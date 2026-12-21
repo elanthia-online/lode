@@ -267,6 +267,131 @@ RSpec.describe LichLode::Install do
     end
   end
 
+  describe 'swapping the new files in' do
+    def tree(dir)
+      files = Dir.glob('**/*', File::FNM_DOTMATCH, base: dir).select { |f| File.file?(File.join(dir, f)) }
+      files.to_h { |f| [f, File.binread(File.join(dir, f))] }
+    end
+
+    let(:newer) { payload(version: '2.0.0', files: { 'lode.lic' => 's2', 'lode/a.rb' => 'a2', 'lode/main.rb' => 'main2' }) }
+
+    it 'puts back the files already swapped when a later rename fails' do
+      dir = lich
+      described_class.install(dir, root: payload)
+      before = tree(dir)
+      allow(described_class).to receive(:sleep)
+      allow(File).to receive(:rename).and_wrap_original do |rename, from, to|
+        raise Errno::EACCES, to if from.end_with?('.new-part') && to.end_with?('lode/main.rb')
+
+        rename.call(from, to)
+      end
+      expect { described_class.install(dir, root: newer) }.to raise_error(Errno::EACCES)
+      expect(tree(dir)).to eq(before)
+      RSpec::Mocks.space.proxy_for(File).reset
+      expect(described_class.install(dir, root: newer)[:version]).to eq('2.0.0')
+      expect(described_class.check(dir)).to eq(version: '2.0.0', missing: [], changed: [])
+    end
+
+    it 'tries a rename again when the file is held for a moment' do
+      dir = lich
+      held = 2
+      allow(described_class).to receive(:sleep)
+      allow(File).to receive(:rename).and_wrap_original do |rename, from, to|
+        raise Errno::EACCES, to if to.end_with?('lode/main.rb') && (held -= 1) >= 0
+
+        rename.call(from, to)
+      end
+      expect(described_class.install(dir, root: payload)[:version]).to eq('1.0.0')
+      expect(described_class).to have_received(:sleep).twice
+      expect(File.read(File.join(dir, 'scripts', 'lode', 'main.rb'))).to eq('main')
+    end
+
+    it 'keeps a file whose name changes only in its letter case' do
+      dir = lich
+      described_class.install(dir, root: payload(files: { 'lode.lic' => 's', 'lode/story/Parser.rb' => 'one' }))
+      result = described_class.install(dir, root: payload(version: '2.0.0', files: { 'lode.lic' => 's', 'lode/story/parser.rb' => 'two' }))
+      story = File.join(dir, 'scripts', 'lode', 'story')
+      expect(result[:removed]).to eq(['lode/story/Parser.rb'])
+      expect(File.read(File.join(story, 'parser.rb'))).to eq('two')
+      expect(Dir.children(story).size).to eq(1)
+      expect(described_class.check(dir)).to eq(version: '2.0.0', missing: [], changed: [])
+    end
+
+    it 'installs a version where a file became a folder, and back' do
+      dir = lich
+      flat = payload(files: { 'lode.lic' => 's', 'lode/story' => 'a file' })
+      deep = payload(version: '2.0.0', files: { 'lode.lic' => 's', 'lode/story/parser.rb' => 'in a folder' })
+      described_class.install(dir, root: flat)
+      described_class.install(dir, root: deep)
+      expect(File.read(File.join(dir, 'scripts', 'lode', 'story', 'parser.rb'))).to eq('in a folder')
+      described_class.install(dir, root: flat)
+      expect(File.read(File.join(dir, 'scripts', 'lode', 'story'))).to eq('a file')
+      expect(described_class.check(dir)).to include(missing: [], changed: [])
+    end
+
+    it 'marks the folder busy while it swaps, and never leaves the mark' do
+      dir = lich
+      mark = File.join(dir, 'scripts', 'lode', '.installing')
+      seen = []
+      allow(File).to receive(:rename).and_wrap_original do |rename, *args|
+        seen << File.exist?(mark)
+        rename.call(*args)
+      end
+      described_class.install(dir, root: payload)
+      expect(seen).to all(be(true))
+      expect(seen).not_to be_empty
+      expect(File.exist?(mark)).to be(false)
+      allow(FileUtils).to receive(:cp).and_raise(IOError)
+      expect { described_class.install(dir, root: newer) }.to raise_error(IOError)
+      expect(File.exist?(mark)).to be(false)
+    end
+  end
+
+  describe "inside a Lich started with its own folders" do
+    it "installs into that Lich's scripts folder and keeps copies in its data folder" do
+      dir = lich
+      scripts = File.join(@tmp, 'my scripts')
+      data = File.join(@tmp, 'my data')
+      FileUtils.mkdir_p([scripts, data])
+      File.write(File.join(scripts, 'lode.lic'), 'mine')
+      stub_const('LICH_DIR', dir)
+      stub_const('SCRIPT_DIR', scripts)
+      stub_const('DATA_DIR', data)
+      saved = described_class.install(dir, root: payload)[:saved]
+      expect(File.read(File.join(scripts, 'lode', 'main.rb'))).to eq('main')
+      expect(File.exist?(File.join(dir, 'scripts', 'lode'))).to be(false)
+      expect(saved.size).to eq(1)
+      expect(saved.first).to start_with(File.expand_path(File.join(data, 'lode', 'replaced')))
+      expect(described_class.check(dir)).to eq(version: '1.0.0', missing: [], changed: [])
+      expect(described_class.uninstall(dir)).to include('lode.lic', 'lode/main.rb')
+      expect(File.exist?(File.join(scripts, 'lode.lic'))).to be(false)
+    end
+
+    it 'uses the usual folders for any other Lich directory' do
+      dir = lich
+      stub_const('LICH_DIR', lich('Other'))
+      stub_const('SCRIPT_DIR', File.join(@tmp, 'elsewhere'))
+      stub_const('DATA_DIR', File.join(@tmp, 'elsewhere-data'))
+      described_class.install(dir, root: payload)
+      expect(File.read(File.join(dir, 'scripts', 'lode', 'main.rb'))).to eq('main')
+      expect(File.exist?(File.join(@tmp, 'elsewhere'))).to be(false)
+    end
+
+    it 'says to restart an open LODE after an update, and only then' do
+      dir = lich
+      stub_const('Script', double(running?: true))
+      allow(Kernel).to receive(:respond)
+      described_class.install(dir, root: payload)
+      described_class.install(dir, root: payload)
+      expect(Kernel).not_to have_received(:respond)
+      described_class.install(dir, root: payload(version: '2.0.0'))
+      expect(Kernel).to have_received(:respond).with(/LODE 2\.0\.0 is installed\. Close LODE and start it again/).once
+      stub_const('Script', double(running?: false))
+      described_class.install(dir, root: payload(version: '3.0.0'))
+      expect(Kernel).to have_received(:respond).once
+    end
+  end
+
   describe '.uninstall' do
     it 'removes only manifest-listed files and manifest, preserving unrecorded files and data' do
       dir = lich

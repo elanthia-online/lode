@@ -1,0 +1,275 @@
+# The page's model, and the main loop.
+
+module Lode
+  def self.snapshot
+    s = settings
+    mind = XMLData.mind_text.to_s
+    mind += " (#{Experience.fxp_current}/#{Experience.fxp_max})" if s['display-fxp']
+    l6 = l6_view
+    {
+      scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
+      background: s['background'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
+      bonuses: s['display-bonuses'] ? exp_bonuses : nil,
+      show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
+              atp: s['display-atp'], tp: s['display-tp'], percentcap: s['display-percentcap'] },
+      today: UserVars.uberbar_xp_per_day.to_i, per_hour: @exp[:per_hour], pulse: @exp[:last_pulse] + @asc[:pulse],
+      room: s['display-room'] ? (Room.current&.id rescue nil) : nil,
+      silver: s['display-silver'] ? daily_silvers : 0, bounty: s['display-bounty'] ? bounty_points : 0,
+      favor: s['display-favor'] && Society.status.to_s =~ /Voln/ ? Resources.voln_favor.to_i : nil,
+      health: [Char.health, Char.max_health], mana: [Char.mana, Char.max_mana],
+      stamina: [Char.stamina, Char.max_stamina], spirit: [Char.spirit, Char.max_spirit],
+      atp_next: @asc[:next_atp], atp_total: @asc[:total_points], tp_value: @exp[:value], tp_text: @exp[:text],
+      mind_value: XMLData.mind_value.to_i, mind_text: mind,
+      stance_value: XMLData.stance_value.to_i, stance_text: XMLData.stance_text.to_s,
+      enc_value: XMLData.encumbrance_value.to_i, enc_text: XMLData.encumbrance_text.to_s,
+      percentcap: s['display-percentcap'] ? (Experience.txp.to_f / 7_572_500 * 100).round(2) : nil,
+      resources: s['display-resources'] && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
+      essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
+      wounds: wounds, font: s['font-scale'].to_f, suite: suite_state, reader: reader_state,
+      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, quick: quick_keys, wheel: s['wheel-scroll'] != false, styles: style_view, dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_art: s['icon-art'], doll: s['doll'], gender: character_gender, story_native: story_native?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil),
+      fxp: ([Experience.fxp_current.to_i, Experience.fxp_max.to_i] rescue nil)
+    }
+  end
+
+  def self.run
+    @asc = { total_points: 0, experience: 0, pulse: 0, next_atp: 50_000 }
+    @exp = { first: true, start: Time.now, old: 0, value: 0, text: '', per_hour: 0, last_pulse: 0, total: 0,
+             seen_text: nil }
+    reset_day_if_needed
+    @resources_known = resources_known?
+
+    owner = Script.current
+    dir = File.join(DATA_DIR, 'lode')
+    @doll_src = custom_doll_path
+    names = Art.ensure(dir, doll: @doll_src)
+    specs = icon_specs
+    unless specs.all? { |sp| File.exist?(File.join(dir, Icons.file_name(sp))) } && RtArt.names.all? { |n| File.exist?(File.join(dir, n)) }
+      msg 'Drawing the icons (first run only, a few seconds)...'
+    end
+    specs.each { |sp| Icons.ensure_icon(dir, sp) }
+    (0..Icons::RING_STEPS).each { |k| Icons.ensure_ring(dir, k) }
+    RtArt.ensure(dir)
+    prefix = Lich::WebUI.service.register_files("lode_#{Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')}",
+                                                dir, owner: owner)
+    self.art = names.transform_values { |n| prefix + n }
+                    .merge(prefix: prefix, lich: LichArt.installed?(dir), neon: NeonArt.installed?(dir),
+                           paint: PaintArt.installed?(dir), prof: ProfArt.installed?(dir), gates: GateArt.installed?(dir),
+                           dolls: silhouettes?(dir))
+
+    events = Queue.new
+    @story_font = fira_installed? ? :fira : story_font_fallback
+    watch_feet
+    start_messaging
+    watch_feed
+    watch_story(events)
+    watch_exp
+    LodeCharManager.start
+    start_creatures
+    safely('map start', nil) { LodeMap.start(events) }
+    watch_commands
+    filters_tick
+    experience_tick
+    quiet_job { periodic_checks } unless LodeCharManager.open? || Script.running?('go2')
+    last_check = Time.now
+    auto = settings['auto-resize']
+    saved = settings['window'] if auto
+    @window = saved && [saved['width'].to_i, saved['height'].to_i]
+    self.model = snapshot
+    props = { bare: true, theme: :dark, size: @window || page_size(model) }
+    props[:position] = saved['position'] if saved && saved['position']
+    handlers = { close: proc { events << [:close] } }
+    # Macro keys come from the page (the keymap facility); a macro's later steps
+    # (after \p) come back through the queue.
+    @macro_events = events
+    handlers[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
+    # With a configure handler the page owns its geometry: Lich stops saving
+    # it, so the size and position are kept in this script's settings.
+    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto
+    geometry_dirty = nil
+    # The title names the suite, so Task Manager (expand the browser) and the
+    # taskbar tell this window from an ordinary browser one.
+    page = Lich::API.webui_page(owner: owner, id: 'lode', title: "#{Char.name} - LODE",
+                                props: props, on: handlers) do |ui|
+      Lode.render(ui, Lode.model, Lode.art, events)
+    end
+    Lich::API.webui_refresh(page)
+    Lich::API.webui_start
+    unless Lich::API.webui_open(page: page)
+      msg 'Could not open the window. The reason is in the Lich log (look for "unable to open WebUI window").'
+      # With no front end nothing else would show the game: log out rather
+      # than leave the character connected with no window.
+      @end_session = sole_frontend?
+      return
+    end
+    # Only once the window is open: a refused window leaves Saga's panels running.
+    stop_saga_panels
+
+    loop do
+      safely('map centre', nil) { map_push(page) }
+      ev = events.pop(timeout: 0.25)
+      if ev
+        if ev[0] == :close
+          @end_session = sole_frontend?
+          break
+        end
+
+        if ev[0] == :configure
+          g = ev[1]
+          next unless g[:width].to_i >= 50 && g[:height].to_i >= 50
+
+          @window = [g[:width].to_i, g[:height].to_i]
+          settings['window'] = { 'width' => @window[0], 'height' => @window[1], 'position' => g[:position].to_a }
+          geometry_dirty ||= Time.now
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :story
+          story_take
+          fresh = story_state
+          said = reader_state
+          # A busy story can keep the loop below from running: the roundtime counts down here too.
+          rt = safely('rt', nil) { rt_state(model[:l6]) }
+          next if fresh == model[:story] && said == model[:reader] && rt == model[:rt] && !toast_pending?
+
+          self.model = model.merge(story: fresh, reader: said, rt: rt)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :story_link
+          story_link(ev[1])
+          next
+        end
+        if %i[story_menu story_verb story_menu_closed links_toggle].include?(ev[0])
+          ev[0] == :links_toggle ? links_toggle : (ev[0] == :story_menu || story_menu_event(*ev))
+          self.model = model.merge(story: story_state, story_menu: story_menu_state)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if %i[keymap macro_menu macro_pick macro_menu_closed macro_line].include?(ev[0])
+          case ev[0]
+          # While a dialog is open the keys are its own; Esc closes it.
+          when :keymap
+            if @dialog && board?(settings['design'])
+              (@dialog[:prompt] ? dialog_handle([:dialog, :prompt_cancel]) : dialog_close) if ev[1] == 'Escape'
+            else
+              macro_pressed(ev[1], ev[2])
+            end
+          when :macro_menu then macro_menu_open(ev[1], ev[2])
+          when :macro_line then prompt_set(ev[1], ev[2])
+          else macro_menu_event(*ev)
+          end
+          break if @end_session
+
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :story_history
+          story_history_request(ev[1], ev[2])
+          self.model = model.merge(story: story_state)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :story_scroll
+          story_scroll(ev[1], ev[2], at: ev[3])
+          self.model = model.merge(story: story_state)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :prompt
+          ev[1] == :submit ? prompt_submit(ev[2]) : prompt_recall(ev[2])
+          break if @end_session
+
+          self.model = model.merge(prompt: prompt_state)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :dialog
+          dialog_handle(ev)
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :l6
+          case l6_handle(ev)
+          when :view then self.model = model.merge(l6: l6_view)
+          when :dialog then self.model = model.merge(dialog: dialog_view)
+          when :saved then self.model = snapshot
+          else next
+          end
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :map
+          safely('map', nil) { LodeMap.handle(ev) }
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :list_scroll
+          next unless list_scroll(ev[1], ev[2]) # nothing moved: nothing to draw
+
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if %i[feed timers bonuses].include?(ev[0])
+          case ev[0]
+          when :feed then feed_scroll(ev[1], ev[2])
+          when :timers then timers_scroll(ev[1])
+          else bonus_scroll(ev[1])
+          end
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+        end
+        if ev[0] == :region
+          handle_region(ev[1])
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+        end
+        next
+      end
+      if geometry_dirty && Time.now - geometry_dirty > 2
+        geometry_dirty = nil
+        save_settings
+      end
+      # No quiet game commands while go2 walks or the character manager is
+      # open; the display keeps updating. They run on a thread of their own
+      # (quiet_job), so a slow answer never holds up what you type.
+      if !Script.running?('go2') && !LodeCharManager.open? && Time.now - last_check > settings['silent-check-interval'].to_i &&
+         quiet_job { periodic_checks }
+        last_check = Time.now
+      end
+      saga_panels_tick
+      friends_tick
+      experience_tick
+      creatures_tick
+      filters_tick
+      timers_tick
+      combat_tick
+      story_menu_tick
+      fresh = snapshot
+      next if fresh == model && !toast_pending?
+
+      self.model = fresh
+      Lich::API.webui_refresh(page)
+    end
+  ensure
+    stop_commands rescue nil
+    @quiet_job&.kill rescue nil
+    @friends_thread&.kill rescue nil
+    @friends_due = nil
+    LodeCharManager.stop rescue nil
+    LodeCombatStats.stop rescue nil
+    voice_shutdown rescue nil
+    LodeMap.stop rescue nil
+    DownstreamHook.remove(FEET_HOOK) rescue nil
+    DownstreamHook.remove(FEED_HOOK) rescue nil
+    DownstreamHook.remove(CREATURE_HOOK) rescue nil
+    DownstreamHook.remove(EXP_HOOK) rescue nil
+    LodeMessaging.stop rescue nil
+    save_settings if geometry_dirty
+    Lich::WebUI.close(page) rescue nil if page
+  end
+end

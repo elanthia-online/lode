@@ -1,0 +1,352 @@
+# The map part and its menu.
+
+module Lode
+  # --- the map (L6) ----------------------------------------------------------
+  # The ;map window as one of L6's parts; LodeMap (below the runtime
+  # marker) keeps its state and m[:map] carries what to draw. A strip along
+  # the top names the map and your room and holds MENU, FOLLOW, the zoom and
+  # x (hide). Under it the map scrolls in a box of its own: drag to pan,
+  # Ctrl+wheel to zoom, click a room to walk there, Shift+click to show it,
+  # Ctrl+click for the map coordinates, right-click (or MENU) for the rest.
+  # The grip in its corner sizes it at any time, not only while arranging.
+  MAP_GRIP = 12 # the size grip in the map's corner, board pixels
+  MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
+  MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
+  MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
+  MAP_START = [400, 300].freeze # the part's size when it first appears, as ;map's window
+  MAP_MIN_SPOT = [240, 180].freeze # the smallest free space it is put in
+
+  # Where a new part of up to want_w x want_h fits among rects without
+  # covering any of them: the largest such space on the board (top left
+  # first on a tie), else to the right of everything.
+  # @param rects [Hash{String => Array}] [x, y, w, h] per part, board pixels
+  # @return [Array(Integer, Integer, Integer, Integer)]
+  def self.l6_free_spot(rects, want_w, want_h)
+    boxes = rects.values
+    bw = [boxes.map { |x, _, w, _| x + w }.max.to_i, L6_MIN_W].max
+    bh = [boxes.map { |_, y, _, h| y + h }.max.to_i, want_h].max
+    xs = ([0] + boxes.map { |x, _, w, _| x + w + 2 }).uniq.select { |x| x < bw }.sort
+    ys = ([0] + boxes.map { |_, y, _, h| y + h + 2 }).uniq.select { |y| y < bh }.sort
+    bottoms = (boxes.map { |_, y, _, _| y - 2 } + [bh]).uniq.sort
+    best = nil
+    xs.each do |x|
+      ys.each do |y|
+        bottoms.each do |b|
+          next if b - y < MAP_MIN_SPOT[1]
+
+          right = bw
+          clear = boxes.all? do |rx, ry, rw, rh|
+            next true if ry + rh <= y || ry >= b || rx + rw <= x # above, below or left of it
+
+            next false if rx <= x # covers x itself
+
+            right = [right, rx - 2].min
+            true
+          end
+          next unless clear && right - x >= MAP_MIN_SPOT[0]
+
+          w = [right - x, want_w].min
+          h = [b - y, want_h].min
+          score = [w * h, -y, -x]
+          best = [score, [x, y, w, h]] if best.nil? || (score <=> best[0]) == 1
+        end
+      end
+    end
+    best ? best[1] : [bw + 2, 0, want_w, want_h]
+  end
+
+  # The strip along the map's top: x, then + zoom - right to left, FOLLOW,
+  # MENU, and the title (map name, room) in what is left.
+  def self.map_header_layers(l, src, mv, w)
+    mv ||= {}
+    x = w - 14
+    l << { kind: :rectangle, mode: :fill, x: x, y: 2, w: 12, h: 10, color: rgb(196, 72, 83, 0.55) }
+    label(l, x, 2, 12, 10, 'x', VALUE, align: :center, size: 7, strong: true, fixed: true)
+    l << { kind: :region, key: 'map_close', x1: x, y1: 0, x2: x + 12, y2: title_px, activates: true,
+           label: 'Hide the map (MAP in the toolbar, or ;map, brings it back)' }
+    tool = lambda do |text, lit, key, tip|
+      cw = fixed_chip_width(text)
+      x -= cw + 3
+      chip(l, src, x, 3, cw, text, lit, key: key, tip: tip, fixed: true)
+    end
+    if mv[:src]
+      tool.('+', false, 'map_zoom_in', 'Zoom in (or Ctrl+wheel over the map)')
+      pw = fixed_chip_width('200%')
+      x -= pw + 1
+      label(l, x, 3, pw, 9, "#{(mv[:zoom].to_f * 100).round}%", CAPTION, align: :center, size: CHIP_SIZE, strong: true, fixed: true)
+      l << { kind: :region, key: 'map_zoom_now', x1: x, y1: 0, x2: x + pw, y2: title_px,
+             label: mv[:global] ? 'Zoom, the same for every map (Scale > Global Scale)' : 'Zoom for this map' }
+      tool.('-', false, 'map_zoom_out', 'Zoom out (or Ctrl+wheel over the map)')
+    end
+    tool.('FOLLOW', mv[:follow], 'map_follow',
+          mv[:follow] ? 'Following you from room to room: click to stay on this map' : 'Not following you: click to follow again')
+    tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
+    title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
+    tw = [x - 8, 1].max
+    label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
+    hairline(l, 4, title_px - 2, w - 8)
+    l << { kind: :region, key: 'map_title', x1: 4, y1: 0, x2: 4 + tw, y2: title_px, label: clip(mv[:tip], 200) } if mv[:tip]
+  end
+
+  # The map canvas: the image, links to other maps, tag and location
+  # crosses, note pins (hover for the note) and the ring on your room.
+  def self.map_layers(mv)
+    ox, oy = mv[:offset]
+    iw, ih = mv[:size]
+    l = [{ kind: :image, src: mv[:src], x: ox, y: oy, w: iw, h: ih, opacity: mv[:opacity].to_f.clamp(0.1, 1.0) }]
+    (mv[:links] || []).each_with_index do |(x1, y1, x2, y2, tip), i|
+      l << { kind: :region, key: "map_link_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: tip }
+    end
+    { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
+      (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
+    end
+    (mv[:notes] || []).each_with_index do |(x, y, w, h, text), i|
+      l << { kind: :region, key: "map_note_#{i}", x1: x, y1: y, x2: x + w, y2: y + h, label: text }
+      l << { kind: :label, x: [x + w - 10, 0].max, y: [y - 12, 0].max, w: 24, h: 24, text: U8[0x1F4CC], font_unit: :px, font_size: 18,
+             align: :center }
+    end
+    if (mk = mv[:marker])
+      x, y, w, h, lw = mk
+      l << { kind: :marker, shape: :ring, x: x, y: y, w: w, h: h, line_width: lw, color: MAP_RING }
+    end
+    trim(l)
+  end
+
+  # The handlers the map's canvas and box report through.
+  def self.map_procs(events)
+    @map_procs = nil unless @map_procs && @map_procs[:queue].equal?(events)
+    @map_procs ||= {
+      queue: events,
+      surface: proc { |ev| events << [:map, :surface, ev.payload] },
+      zoom: proc { |ev| events << [:map, :zoom, ev.payload[:direction].to_s] },
+      scrolled: proc { |ev| Lode.map_scrolled(ev.payload, ev.viewer_id, ev.component&.cid) },
+      dismiss: proc { events << [:map, :menu_closed] },
+      cancel: proc { events << [:map, :dialog_cancel] },
+      delete: proc { events << [:map, :note_delete] }
+    }
+  end
+
+  # Where the box was last asked to scroll, and when the player last moved
+  # it themselves (Keep Centered leaves the view alone for 2 seconds after).
+  # Also notes which viewers show the box, for map_push.
+  def self.map_scrolled(payload, viewer = nil, cid = nil)
+    if viewer && cid
+      @map_viewers_lock.synchronize do
+        seen = @map_viewers[viewer.to_s]
+        # A new viewer, or the box under a new id: send it the request again.
+        @map_viewers[viewer.to_s] = [cid.to_s, seen && seen[0] == cid.to_s ? seen[1] : nil]
+      end
+    end
+    want = @map_requested
+    at = [payload[:position_x].to_i, payload[:position].to_i]
+    return if want && (at[0] - want[0]).abs <= 3 && (at[1] - want[1]).abs <= 3
+
+    @map_user_scroll = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
+  def self.map_user_scroll_at = @map_user_scroll
+
+  @map_viewers = {}
+  @map_viewers_lock = Mutex.new
+  @map_push_req = @map_requested = nil
+
+  # Sends the newest request to centre the map to each viewer. A scroll box's
+  # position is the viewer's own state: Lich takes it from the page only the
+  # first time it sees the box, so later requests must be set per viewer.
+  def self.map_push(page)
+    want = @map_push_req
+    return unless want
+
+    jobs = @map_viewers_lock.synchronize { @map_viewers.reject { |_v, (_cid, sent)| sent == want[2] }.to_a }
+    jobs.each do |viewer, (cid, _sent)|
+      { scroll_position: want[0], scroll_position_x: want[1], scroll_revision: want[2], scroll_revision_x: want[2] }.each do |k, v|
+        page.set(cid, k, v, viewer: viewer)
+      end
+      @map_viewers_lock.synchronize { @map_viewers[viewer][1] = want[2] if @map_viewers[viewer]&.first == cid }
+    rescue StandardError => e
+      # Gone: forget it. Not drawn yet (or under a new id): try again next pass.
+      if e.message.include?('not attached')
+        @map_viewers_lock.synchronize { @map_viewers.delete(viewer) }
+      end
+    end
+  end
+
+  # The map's box, canvas, dialog and corner grip, in page pixels, under its
+  # strip. @return [String, nil] the dialog's text box, to take the focus
+  def self.map_window(b, events, mv, x, y, w, h, scale, bg, grip)
+    mv ||= {}
+    pr = map_procs(events)
+    bw = [(w * scale).round, 1].max
+    bh = [((h - title_px) * scale).round, 1].max
+    px = (x * scale).round
+    py = ((Lode.l6_top + y + title_px) * scale).round
+    if mv[:src]
+      cw, ch = mv[:canvas]
+      box = { key: 'l6map', placement: { x: px, y: py }, width: bw, height: bh, scrollbars: !mv[:hide_scrollbars],
+              on: { scrolled: pr[:scrolled] } }
+      if (c = mv[:center])
+        sx = (c[0] - bw / 2.0).round.clamp(0, [cw - bw, 0].max)
+        sy = (c[1] - bh / 2.0).round.clamp(0, [ch - bh, 0].max)
+        box.merge!(scroll_position: sy, scroll_position_x: sx, scroll_revision: c[2], scroll_revision_x: c[2])
+        @map_requested = [sx, sy]
+        @map_push_req = [sy, sx, c[2]].freeze
+      end
+      canvas = { key: 'l6map_canvas', width: cw, height: ch, scale: 1.0, clip_layers: true, layers: map_layers(mv),
+                 surface_events: true, context_menu: mv[:menu_key], on: { surface_activate: pr[:surface], zoom: pr[:zoom] } }.compact
+      b.instance_exec { scroll(**box) { composite(**canvas) } }
+    else
+      # No map to show: say why; right-click or MENU still picks one.
+      nw = [(bw / scale).floor, 1].max
+      nh = [(bh / scale).floor, 1].max
+      l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: nw, h: nh, color: bg }]
+      label(l, 6, 4, nw - 12, row_px * 2, mv[:note] || 'No map for this room', CAPTION, size: BODY_SIZE)
+      label(l, 6, 4 + row_px * 2, nw - 12, row_px, 'Right-click here or click MENU to pick a map.', CAPTION, size: BODY_SIZE)
+      b.instance_exec do
+        composite(key: 'l6map_none', placement: { x: px, y: py }, width: nw, height: nh, scale: scale, clip_layers: true, layers: l,
+                  surface_events: true, on: { surface_activate: pr[:surface] }, **{ context_menu: mv[:menu_key] }.compact)
+      end
+    end
+    corner = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: MAP_GRIP, h: MAP_GRIP, color: rgb(12, 14, 18, 0.7) },
+              { kind: :rectangle, mode: :fill, x: 8, y: 2, w: 2, h: 8, color: GOLD },
+              { kind: :rectangle, mode: :fill, x: 2, y: 8, w: 8, h: 2, color: GOLD },
+              { kind: :region, key: 'map_grip', x1: 0, y1: 0, x2: MAP_GRIP, y2: MAP_GRIP, label: 'Drag to make the map bigger or smaller' }]
+    b.instance_exec do
+      overlay(key: 'l6g_map', placement: { x: ((x + w - MAP_GRIP) * scale).round, y: ((Lode.l6_top + y + h - MAP_GRIP) * scale).round },
+              pointer_events: true, pointer_tracking: true, on: grip) do
+        composite(key: 'l6gc_map', width: MAP_GRIP, height: MAP_GRIP, scale: scale, layers: corner)
+      end
+    end
+    map_dialog(b, mv[:dialog], pr, events, px + 4, py + 4, [[bw - 8, 200].max, 460].min)
+  end
+
+  # Find room, or a room's note, over the top of the map.
+  # @return [String, nil] the cid of its text box
+  def self.map_dialog(b, d, pr, events, px, py, width)
+    return nil unless d
+
+    cid = nil
+    b.instance_exec do
+      group(key: 'l6map_dialog', placement: { x: px, y: py }, width: width, padding: 6, border_width: 1, radius: 4,
+            border_color: Lode.rgb(150, 158, 172, 0.6), background: Lode.rgb(20, 23, 30, 0.97)) do
+        if d[:kind] == :find
+          text(key: 'find_title', content: d[:error] || 'Find a room: its number, u and its unique number, or words from its title',
+               tone: d[:error] ? :caution : :neutral)
+          stack(key: 'find_row', orientation: :horizontal, gap: 4) do
+            q = nil
+            go = proc { |ev| events << [:map, :find, ev.submission[q.cid].to_s] }
+            q = text_input(key: "find_q#{d[:rev]}", value: d[:text].to_s, placeholder: '1234, u7120025 or town square',
+                           max_length: 200, width: [width - 170, 80].max, on: { submit: go })
+            submit(q, [q])
+            button(key: 'find_go', label: 'Find', variant: :primary, submit: [q], on: { activate: go })
+            button(key: 'find_cancel', label: 'Cancel', on: { activate: pr[:cancel] })
+            cid = q.cid
+          end
+        else
+          text(key: 'note_title', content: "Note for room #{d[:room]}#{d[:title] ? " - #{d[:title]}" : ''}")
+          t = textarea(key: "note_t#{d[:rev]}", value: d[:text].to_s, rows: 4, max_length: 4000)
+          cid = t.cid
+          stack(key: 'note_row', orientation: :horizontal, gap: 4) do
+            button(key: 'note_save', label: 'Save', variant: :primary, submit: [t],
+                   on: { activate: proc { |ev| events << [:map, :note_save, ev.submission[t.cid].to_s] } })
+            button(key: 'note_delete', label: 'Delete note', variant: :danger, confirm: 'Delete this note?', on: { activate: pr[:delete] }) if d[:exists]
+            button(key: 'note_cancel', label: 'Cancel', on: { activate: pr[:cancel] })
+          end
+        end
+      end
+    end
+    cid
+  end
+
+  # The map's menu: what ;map's right-click menu has, grouped by what it is
+  # for. Maps, Tags and Locations fill in only while the menu is open (they
+  # run to hundreds of entries). pos opens it there (MENU was clicked).
+  def self.map_menu(b, events, mv, pos)
+    mn = mv[:menu] || {}
+    pr = map_procs(events)
+    act = ->(*a) { proc { events << [:map, :menu, *a] } }
+    props = { key: mv[:menu_key], menu: :context, on: { dismiss: pr[:dismiss] } }
+    props.merge!(open: true, popup_position: pos) if mv[:menu_open] && pos
+    file = mv[:file]
+    b.instance_exec do
+      check = ->(key, text, on, *a) { button(key: key, label: text, indicator: :check, checked: on ? true : false, on: { activate: act.(*a) }) }
+      pick = ->(key, text, on, *a) { button(key: key, label: text, indicator: :radio, checked: on ? true : false, on: { activate: act.(*a) }) }
+      waiting = ->(text) { button(key: 'wait', label: text, disabled: true) }
+      list = lambda do |entries|
+        entries.each_with_index { |(name, f), j| pick.("m#{j}", name, f == file, :map, f) }
+      end
+      group(**props) do
+        check.('follow', 'Follow', mv[:follow], :follow)
+        check.('centered', 'Keep Centered', mn[:keep_centered], :keep_centered)
+        button(key: 'find', label: 'Find room...', on: { activate: act.(:find) })
+        divider(key: 'd1')
+        group(key: 'maps', menu: :submenu, label: 'Maps') do
+          maps = mn[:maps]
+          if maps.nil?
+            waiting.(mn[:full] ? 'Reading the map list...' : '...')
+          else
+            maps[:categories].each_with_index do |(cat, entries), i|
+              group(key: "c#{i}", menu: :submenu, label: cat) { list.(entries) }
+            end
+            divider(key: 'd_all')
+            group(key: 'all', menu: :submenu, label: 'All Maps') { list.(maps[:all]) }
+            unless maps[:uncategorized].empty?
+              divider(key: 'd_unc')
+              group(key: 'unc', menu: :submenu, label: 'Uncategorized Maps') { list.(maps[:uncategorized]) }
+            end
+          end
+        end
+        { 'tags'      => ['Tags', :tag, mn[:tags], mn[:active_tag], 'Clear Tag Markers'],
+          'locations' => ['Locations', :location, mn[:locations], mn[:active_location], 'Clear Location Markers'] }.each do |key, (title, kind, names, active, clear)|
+          group(key: key, menu: :submenu, label: title) do
+            if !file
+              waiting.('(No map loaded)')
+            elsif names.nil?
+              waiting.('...')
+            elsif names.empty?
+              waiting.("(No #{title.downcase} on this map)")
+            else
+              button(key: 'clear', label: clear, disabled: active.nil?, on: { activate: act.(kind, nil) })
+              divider(key: 'd')
+              names.each_with_index { |name, j| pick.("t#{j}", name, name == active, kind, name) }
+            end
+          end
+        end
+        divider(key: 'd2')
+        group(key: 'scale', menu: :submenu, label: 'Scale') do
+          check.('global', 'Global Scale', mn[:global], :global_scale)
+          divider(key: 'd')
+          Lode::MAP_SCALES.each_with_index do |v, j|
+            pick.("s#{j}", "#{(v * 100).to_i}%", (mn[:scale].to_f - v).abs < 0.001, :scale, v)
+          end
+        end
+        group(key: 'opacity', menu: :submenu, label: 'Opacity') do
+          Lode::MAP_OPACITIES.each_with_index do |v, j|
+            pick.("o#{j}", "#{(v * 100).round}%", (mn[:opacity].to_f - v).abs < 0.001, :opacity, v)
+          end
+        end
+        check.('dark', 'Dark Mode', mn[:dark], :dark)
+        check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
+        check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
+        check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
+        check.('on_top', 'Keep window on top', mn[:on_top], :on_top)
+        divider(key: 'd3')
+        if mn[:note_room]
+          button(key: 'note', label: "#{mn[:note_exists] ? 'Edit' : 'Add'} Note (room #{mn[:note_room]})...", on: { activate: act.(:note) })
+        else
+          button(key: 'note', label: 'Add/Edit Note (right-click a room)', disabled: true)
+        end
+        divider(key: 'd4')
+        group(key: 'advanced', menu: :submenu, label: 'Advanced') do
+          check.('fix', 'Fix coordinates (Ctrl+Shift+click two corners)', mv[:fix], :fix)
+          check.('diag', 'Click diagnostics', mn[:diag], :diag)
+          divider(key: 'd')
+          button(key: 'reset', label: 'Reset map settings', confirm: 'Put every map setting back to its default?', on: { activate: act.(:reset) })
+          button(key: 'hide', label: 'Hide the map', on: { activate: act.(:hide) })
+        end
+      end
+    end
+  end
+
+  MAP_SCALES = [0.10, 0.25, 0.33, 0.50, 0.66, 0.75, 0.90, 1.0, 1.10, 1.25, 1.33, 1.50, 1.66, 1.75, 1.90, 2.0].freeze # ;map's Scale menu
+  MAP_OPACITIES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0].freeze
+end

@@ -45,6 +45,7 @@ jobs:
       - run: bundle exec rspec
         env:
           LICH5_PATH: ${{ github.workspace }}/tmp/lich-5
+      - run: bundle exec rake gem
 
   ci-gate:
     if: always()

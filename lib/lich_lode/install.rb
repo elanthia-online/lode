@@ -155,8 +155,8 @@ module LichLode
 
     # Copy the script into Lich, replacing an earlier install.
     #
-    # The manifest is written last, so an install that fails part way still
-    # has the old one and can be run again.
+    # The manifest is written last, so an install that fails still has the old
+    # one and can be run again; lich5-update does so at the next login.
     #
     # @param lich_dir [String] a Lich directory
     # @param root [String] a `scripts/` directory to install from
@@ -172,7 +172,7 @@ module LichLode
       stale = old.keys - files
       scripts = File.join(lich_dir, 'scripts')
       saved = save_changed(lich_dir, files + stale, old, digests)
-      files.each { |rel| replace(File.join(root, rel), File.join(scripts, rel)) }
+      replace_all(root, scripts, files)
       stale.each { |rel| FileUtils.rm_f(File.join(scripts, rel)) }
       prune(scripts, stale)
       write_manifest(File.join(scripts, MANIFEST), 'version' => new_version, 'files' => digests)
@@ -245,15 +245,18 @@ module LichLode
       end
     end
 
-    # Copy beside the target and rename, so a failed copy never leaves half a
-    # file where Lich would load it.
-    def replace(source, target)
-      FileUtils.mkdir_p(File.dirname(target))
-      part = "#{target}.part"
-      FileUtils.cp(source, part)
-      File.rename(part, target)
+    # Copy every new file beside the one it replaces, then rename them all.
+    # A copy that fails (a full disk, say) changes nothing, so the version in
+    # use stays whole.
+    def replace_all(root, scripts, files)
+      parts = files.to_h { |rel| [File.join(scripts, "#{rel}.new-part"), File.join(scripts, rel)] }
+      files.zip(parts.keys) do |rel, part|
+        FileUtils.mkdir_p(File.dirname(part))
+        FileUtils.cp(File.join(root, rel), part)
+      end
+      parts.each { |part, target| File.rename(part, target) }
     ensure
-      FileUtils.rm_f(part) if part
+      parts&.each_key { |part| FileUtils.rm_f(part) }
     end
 
     def write_manifest(path, record)

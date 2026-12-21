@@ -1,0 +1,108 @@
+# The small layers every part is built from.
+
+module UberSuiteWebUI
+  class << self
+    attr_accessor :model, :art
+  end
+
+  def self.commas(n) = n.to_i.to_s.reverse.scan(/\d{1,3}/).join(',').reverse.then { |s| n.to_i.negative? ? "-#{s}" : s }
+
+  # The text size factor for this render (A- / A+), 1 outside a render.
+  def self.font_scale = Thread.current[:ubersuite_font] || 1.0
+
+  # A- / A+: the next step down or up from now (a size typed in between goes to the nearest step past it).
+  def self.font_step(now, up)
+    up ? FONT_STEPS.find { |v| v > now + 0.001 } || FONT_STEPS.last : FONT_STEPS.reverse.find { |v| v < now - 0.001 } || FONT_STEPS.first
+  end
+
+  def self.label(layers, x, y, w, h, text, color, align: :start, size: 11, strong: false, fixed: false)
+    # All text follows A- / A+ except the toolbar's own buttons (fixed).
+    size = [(size * font_scale).round(2), 6].max unless fixed
+    layers << { kind: :label, x: x, y: y, w: w, h: h, text: text.to_s, align: align, font_unit: :px,
+                font_size: size, font_family: FONT, foreground: color, emphasis: strong ? :strong : :normal }
+  end
+
+  def self.tinted(layers, src, x, y, w, h, color)
+    layers << { kind: :image, src: src, x: x, y: y, w: w, h: h, tint: color } if src && w.positive?
+  end
+
+  # A rounded bar: tinted end caps around a solid middle (track) or a
+  # stretched gradient strip (fill), so the corners stay round at any width.
+  def self.rounded(layers, src, x, y, w, h, grad: nil, color: nil)
+    r = [Art::RADIUS, h / 2.0].min.ceil
+    left = color || rgb(*GRADIENTS[grad][0])
+    right = color || rgb(*GRADIENTS[grad][1])
+    if w < 2 * r
+      tinted(layers, src[:"cap_l_#{h}"], x, y, w, h, left)
+      return
+    end
+    tinted(layers, src[:"cap_l_#{h}"], x, y, r, h, left)
+    mid = w - 2 * r
+    if mid.positive?
+      if grad && src[:"grad_#{grad}"]
+        layers << { kind: :image, src: src[:"grad_#{grad}"], x: x + r, y: y, w: mid, h: h }
+      else
+        layers << { kind: :rectangle, mode: :fill, x: x + r, y: y, w: mid, h: h, color: left }
+      end
+    end
+    tinted(layers, src[:"cap_r_#{h}"], x + w - r, y, r, h, right)
+  end
+
+  # Saga pill: a track, the filled part, the name on the left and the value
+  # on the right.
+  def self.pill(layers, src, x, y, w, frac, grad, name, value)
+    frac = frac.to_f.clamp(0.0, 1.0)
+    rounded(layers, src, x, y, w, 13, color: track)
+    fw = (w * frac).round
+    rounded(layers, src, x, y, fw, 13, grad: grad) if fw.positive?
+    # Dark text only where it sits on a light fill.
+    dark = GRADIENTS[grad][2] == :dark
+    # Name and value share the bar; when both do not fit they shrink alike.
+    need = text_w(name, CAP_SIZE, strong: true) + text_w(value, BODY_SIZE)
+    fit = need > w - 16 ? (w - 16) / need : 1.0
+    label(layers, x + 6, y, w - 12, 13, name, dark && fw >= 26 ? DARK : VALUE,
+          size: (CAP_SIZE * fit).round(2), strong: true)
+    label(layers, x + w / 3, y, w - w / 3 - 6, 13, value, dark && frac > 0.85 ? DARK : VALUE, align: :end, size: (BODY_SIZE * fit).round(2))
+  end
+
+  VITALS = [[:health, 'HEALTH'], [:mana, 'MANA'], [:stamina, 'STAMINA'], [:spirit, 'SPIRIT']].freeze
+
+  # The doll, its eyes and captions, and the wound badges. @return the body map.
+  # nerves_top puts NERVES over the head, in the empty strip a canvas of its own has above it.
+  def self.figure_layers(l, m, src, nerves_top: false)
+    kind = doll_kind(m, src)
+    body = kind ? doll_body(kind) : BODY
+    body = body.merge('nsys' => ['nerves', body['head'][1] + 19, -6]) if nerves_top
+    if kind
+      l << doll_layer(doll_src(kind, src), kind)
+    elsif src[:figure]
+      l << { kind: :image, src: src[:figure], x: 0, y: 4, w: Art::FIG_W, h: Art::FIG_H }
+    end
+    %w[rightEye leftEye].each do |eye|
+      _n, ex, ey = body[eye]
+      l << { kind: :image, src: src[:eye], x: ex - 7, y: ey - 4, w: 14, h: 8 } if src[:eye]
+    end
+    [%w[back BACK], %w[nsys NERVES]].each do |area, text|
+      _n, cx, cy = body[area]
+      if area == 'nsys' && nerves_top
+        label(l, cx - 39, cy - 5, 40, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true)
+      else
+        label(l, cx - 13, cy + 6, 26, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true)
+      end
+    end
+
+    # Badges carry the rank; wounds take the place of scars.
+    (m[:wounds] || {}).each do |area, (wound, scar)|
+      _name, cx, cy = body[area]
+      next unless cx
+
+      rank = wound.to_i.positive? ? wound : scar
+      next unless rank.to_i.between?(1, 3)
+
+      kind = area == 'nsys' ? :nerve : (wound.to_i.positive? ? :wound : :scar)
+      tinted(l, src[:dot], cx - 5, cy - 5, 10, 10, BADGE[kind])
+      label(l, cx - 5, cy - 5, 10, 10, rank.to_s, DARK, align: :center, size: 7.5, strong: true)
+    end
+    body
+  end
+end

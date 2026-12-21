@@ -1,0 +1,377 @@
+# Icon sizes, status badges, chips and section headings.
+
+module UberSuiteWebUI
+  # --- the suite: hands, room, players, creatures, effects ---------------------
+  # Each section is drawn in a 200 pixel column from a given top (y0), with a
+  # given number of rows, so the compact and large layouts share the code.
+
+  SUITE_W = 200
+  FONT_RANGE = [0.75, 2.0].freeze # A- / A+: 5% steps to 100%, then 10%
+  FONT_STEPS = ((75..100).step(5).to_a + (110..200).step(10).to_a).map { |p| p / 100.0 }.freeze
+  TOOLBAR_H = 13 # the strip along the top with the BG and layout buttons
+  GOLD = rgb(232, 200, 120)
+  STATUS_TEXT = rgb(236, 150, 120) # a status as words (text only windows)
+  EXIT_GRID = [%w[nw n ne], %w[w out e], %w[sw s se]].freeze
+  EXIT_LABEL = { 'nw' => 'NW', 'n' => 'N', 'ne' => 'NE', 'w' => 'W', 'out' => 'OUT', 'e' => 'E',
+                 'sw' => 'SW', 's' => 'S', 'se' => 'SE', 'up' => U8[0x2191], 'down' => U8[0x2193] }.freeze
+  MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
+
+  # One type scale for the panels, in Fira Code (Saga's font): captions
+  # (uppercase titles and field names, bold), body text (every value, name
+  # and line) and the chips' button text. 100% is body text at 12, as Saga
+  # shows it; A- / A+ step from there. Color shows state (gold, dim); size
+  # and weight do not.
+  CAP_SIZE = 10
+  BODY_SIZE = 12
+  CHIP_SIZE = 7.5
+  CHIP_H = 9 # a chip's height
+  # In an L6 part a chip is larger, to see and to click (the L6 toolbar is
+  # drawn larger as a whole instead, see L6_BAR_ZOOM). 13: a cap height Art draws.
+  L6_CHIP_H = 13
+  L6_CHIP_SIZE = 10.0
+  ROW = 14 # one line of body text
+  TITLE_H = 14 # a section title over its hairline; the rows start under it
+  # Over 100% text the rows and titles grow with it (A+ goes to 200%), so
+  # larger text never runs into the line below; under 100% they keep their size.
+  def self.row_px = font_scale > 1 ? (ROW * font_scale).round : ROW
+  def self.title_px = font_scale > 1 ? (TITLE_H * font_scale).round : TITLE_H
+
+  # Fira Code is monospaced: every character 0.6 of the font size, regular
+  # and bold alike (measured in Chrome).
+  MONO_W = 60
+  # A leading emoji (with its joiners and variation selectors) and the space after it.
+  LEAD_EMOJI = Regexp.new("\\A(\\p{Extended_Pictographic}[#{U8[0xFE0F]}#{U8[0x200D]}#{U8[0x1F3FB]}-#{U8[0x1F3FF]}" \
+                           '\p{Extended_Pictographic}]*)\s*').freeze
+
+  LARGE = { players: 10, creatures: 20, creature_h: ROW + 1, badges: 6, hp: true, effects: 2, buffs: 2, debuffs: 2,
+            hazards: 3, feet: 4, treasure: 8 }.freeze
+
+  # The status windows: each shows its statuses as icons, emoji or text, its
+  # icons any size from 2 to 72 pixels. The toolbar's button sets the mode
+  # for all (settings 'icons'); setup's Window tab the usual sizes
+  # ('effect-icons' for buffs and debuffs, 'creature-icons', 'player-icons');
+  # a board part's right-click menu or Text style its own (its style's
+  # 'status' and 'icons'). A combined effects window goes by buffs. Taken
+  # from the model by page_size and render (apply_icon_sizes).
+  STATUS_WINDOWS = %w[buffs debuffs players creatures].freeze
+  STATUS_MODES = %w[icons emoji text].freeze
+  STATUS_MODE_NAMES = { 'icons' => 'icons', 'emoji' => 'emoji', 'text' => 'text only' }.freeze
+  STATUS_STYLE_KEYS = %w[status icons].freeze # a part's style keys that are not its text style
+  # The switches a part's own buttons set (NAME / NOUN), back to these by
+  # its right-click Reset to default settings.
+  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full' }, 'treasure' => { 'treasure-names' => 'full' },
+                    'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
+                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' } }.freeze
+  # What those switches are, as Reset to default settings names them.
+  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN', 'treasure' => 'NAME or NOUN', 'rt' => 'its look and gauges',
+                        'bonuses' => 'average, current and their order' }.freeze
+  ICON_PX_RANGE = [2, 72].freeze
+  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24 }.freeze
+  ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures }.freeze
+  # The sizes by name before 1.39.0 (--effect-icons=large still works).
+  LEGACY_ICON_PX = { 'xxlarge' => 48, 'xlarge' => 40, 'large' => 32, 'medium' => 24, 'small' => 16 }.freeze
+  # The icon art: the neon set, the lich pixel art or the drawn icons.
+  ICON_ARTS = %w[neon lich drawn].freeze
+  ICON_ART_NAMES = { 'neon' => 'the neon icons', 'lich' => 'the lich pixel art', 'drawn' => 'the drawn icons' }.freeze
+
+  # A size in pixels from a number or a legacy name; else nil.
+  def self.icon_px(value)
+    n = if value.is_a?(Numeric) then value.positive? ? value.round : nil
+        else LEGACY_ICON_PX[value.to_s] || (value.to_s.match?(/\A\d+(?:\.\d+)?\z/) ? value.to_f.round : nil)
+        end
+    n&.clamp(*ICON_PX_RANGE)
+  end
+
+  # A status mode; the icon styles before 1.39.0 (art, lich) are icons.
+  def self.status_mode(value)
+    v = value.to_s
+    STATUS_MODES.include?(v) ? v : (%w[art lich].include?(v) ? 'icons' : nil)
+  end
+
+  def self.icon_art_of(value) = ICON_ARTS.include?(value.to_s) ? value.to_s : 'neon'
+
+  # { window => { px:, mode: } }, from the toolbar's mode, the usual sizes
+  # and each part's own style.
+  def self.status_windows(m)
+    given = m[:icon_sizes] || {}
+    styles = m[:styles] || {}
+    global = status_mode(m[:icons]) || 'icons'
+    STATUS_WINDOWS.to_h do |win|
+      st = styles[win].is_a?(Hash) ? styles[win] : {}
+      px = icon_px(st['icons']) || icon_px(given[ICON_SIZE_SETTING[win]]) || ICON_PX_DEFAULTS[win]
+      [win, { px: px, mode: status_mode(st['status']) || global }.freeze]
+    end.freeze
+  end
+
+  def self.icon_sizes = @icon_sizes || (@icon_sizes_default ||= status_windows({}))
+
+  def self.apply_icon_sizes(m)
+    @icon_sizes = status_windows(m)
+  end
+
+  # The window an effects list draws as: buffs or debuffs, a combined one as buffs.
+  def self.fx_window(win) = win.to_s == 'debuffs' ? 'debuffs' : 'buffs'
+  def self.window_px(win) = icon_sizes.fetch(win.to_s)[:px]
+  def self.window_mode(win) = icon_sizes.fetch(win.to_s)[:mode]
+  def self.text_window?(win) = window_mode(win) == 'text'
+
+  # The lich art's illustration (lg_) for effects 32 and up, else its symbol.
+  def self.large_icons?(win) = %w[buffs debuffs].include?(win.to_s) && window_px(win) >= 32
+  # An effect: its icon, the ring around it, the step to the next, a row with its time under it.
+  def self.fx_px(win = 'buffs') = window_px(fx_window(win))
+  def self.fx_ring(win = 'buffs') = fx_px(win) + 6
+  def self.fx_pitch(win = 'buffs') = fx_px(win) + 8
+  def self.fx_row(win = 'buffs') = fx_px(win) + (font_scale > 1 ? (16 * font_scale).round : 16)
+  def self.list_px(kind) = window_px(kind)
+  # A list row tall enough for its icons, at least ROW; text only: ROW.
+  def self.list_row(kind) = text_window?(kind) ? row_px : [row_px, list_px(kind) + 4].max
+  def self.cr_h(row_h) = [row_h, list_row(:creatures)].max
+  def self.pc_row = list_row(:players)
+  def self.l4_player_h = [L4_PLAYER_H, pc_row].max
+
+  def self.players_h(rows) = title_px + 2 + pc_row * rows
+  # The creatures heading: the title, or the counts' icons when they are
+  # taller (text only: the title).
+  def self.cr_head_h = text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
+  # The heading, two lines, the bounty button row, the rows.
+  def self.creatures_top(y0) = y0 + cr_head_h + 2 * row_px + chip_h + 3 # under the bounty's chip
+  def self.effects_h(rows, win = 'buffs') = title_px + fx_row(win) * rows
+
+  # Cuts text to max characters (fewer when the text is drawn larger).
+  def self.clip(text, max)
+    max = [(max / font_scale).floor, 4].max
+    text = text.to_s.strip
+    text.length > max ? "#{text[0, max - 2].rstrip}.." : text
+  end
+
+  # Cuts text to fit room pixels at size (before A- / A+), ending in "..".
+  def self.clip_w(text, room, size, strong: false)
+    text = text.to_s.strip
+    return text if text_w(text, size, strong: strong) <= room
+
+    "#{text[0, fit_chars(text, room - text_w('..', size, strong: strong), size, strong: strong)].rstrip}.."
+  end
+
+  # How many leading characters of text fit in room pixels at size.
+  def self.fit_chars(text, room, size, strong: false)
+    k = size * font_scale / 100.0
+    used = 0.0
+    text.each_char.with_index do |c, i|
+      used += glyph_w(c, strong) * k
+      return i if used > room
+    end
+    text.length
+  end
+
+  # Breaks text into lines that fit room pixels at size, at spaces when it can.
+  def self.wrap_w(text, room, size)
+    lines = []
+    rest = text.to_s.strip
+    until rest.empty?
+      cut = [fit_chars(rest, room, size), 1].max
+      if cut < rest.length
+        space = rest.rindex(' ', cut)
+        cut = space if space && space > cut / 2
+      end
+      lines << rest[0, cut].rstrip
+      rest = rest[cut..].lstrip
+    end
+    lines.empty? ? [''] : lines
+  end
+
+  def self.hairline(layers, x, y, w)
+    return if no_dividers?
+
+    layers << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: 1, color: rgb(150, 158, 172, 0.2) }
+  end
+
+  # True while drawing L6 parts with their titles off (part-titles).
+  def self.no_titles? = Thread.current[:ubersuite_bare] ? true : false
+  # True while drawing L6 parts with their divider lines off (part-dividers).
+  def self.no_dividers? = Thread.current[:ubersuite_nolines] ? true : false
+
+  # A section title over a hairline. With titles off, neither: the line
+  # underlines the title. With divider lines off, the title alone.
+  # h: a taller heading (the title centred in it, the line under it).
+  def self.section(layers, y, title, w: SUITE_W, h: title_px)
+    return if no_titles?
+
+    label(layers, 4, y + (h - title_px) / 2, w - 8, title_px - 2, title, CAPTION, size: CAP_SIZE, strong: true)
+    hairline(layers, 4, y + h - 2, w - 8)
+  end
+
+  # The status mode being drawn: the window's own while one is drawn
+  # (in_window), else the toolbar's.
+  def self.status_now = Thread.current[:ubersuite_status] || 'icons'
+
+  # True while drawing with the e-panels' original emoji instead of icons.
+  def self.emoji_mode? = status_now == 'emoji'
+
+  # True while a window shows its statuses as words.
+  def self.text_mode? = status_now == 'text'
+
+  # The icon art in use (setup's Icon art): neon, lich or drawn.
+  def self.icon_art = Thread.current[:ubersuite_art] || 'neon'
+
+  # Draws the block in a status window's own mode.
+  def self.in_window(win)
+    was = Thread.current[:ubersuite_status]
+    Thread.current[:ubersuite_status] = window_mode(win)
+    yield
+  ensure
+    Thread.current[:ubersuite_status] = was
+  end
+
+  # The toolbar button's order: icons, emoji, text only.
+  def self.next_status_mode(current) = STATUS_MODES[((STATUS_MODES.index(status_mode(current) || 'icons') || 0) + 1) % STATUS_MODES.size]
+  STATUS_CHIP = { 'icons' => 'ICONS', 'emoji' => 'EMOJI', 'text' => 'TEXT' }.freeze
+
+  # Where READ sends what it reads, in its tip and the settings.
+  READER_TO = { 'auto' => "your screen reader when one is running, else the computer's voice",
+                'screen' => 'your screen reader (Narrator, NVDA, JAWS)', 'voice' => "the computer's voice",
+                'both' => "your screen reader and the computer's voice" }.freeze
+
+  def self.reader_tip(rd)
+    to = READER_TO[rd[:now] || rd[:to]] || READER_TO['auto']
+    if rd[:on]
+      "Reading aloud to #{to}. Click to stop reading. Ctrl hushes the voice; SETTINGS, Screen reader picks what is read"
+    else
+      "Read new game text aloud to #{to}. Type *read to switch it from the command line; SETTINGS, Screen reader picks what is read"
+    end
+  end
+
+  def self.status_toggle_tip(mode)
+    "Statuses: #{STATUS_MODE_NAMES[mode]} in every window; click for #{STATUS_MODE_NAMES[next_status_mode(mode)]} " \
+      '(right-click a window for its own and its icon size)'
+  end
+
+  # An icon by spec, or in emoji mode the item's own emoji (the one its
+  # e-panel shows), else the emoji standing for that spec. With the neon or
+  # lich art, the item's status art (lich:, else the one for the spec; the
+  # two sets share their names, and neon has a few of its own): neon picks the file for the size, lich
+  # large the illustration, else the symbol. With none it is the drawn
+  # icon. Text mode draws icons too: its windows leave out the statuses.
+  def self.icon(layers, src, spec, x, y, size, tip = nil, emoji: nil, lich: nil, large: false, paint: nil, prof: nil)
+    art = icon_art
+    slug = art != 'drawn' && src[art.to_sym] && src[:prefix] ? (lich || LichArt.for_spec(spec)) : nil
+    slug ||= NeonArt.for_spec(spec) if art == 'neon' && src[:neon] && src[:prefix]
+    if emoji_mode?
+      text = emoji || spec_emoji(spec)
+      return unless text
+
+      label(layers, x - 2, y - 1, size + 4, size + 2, text, VALUE, align: :center, size: [size * 0.82, 6].max.round(1),
+                                                                    fixed: true)
+    elsif paint && src[:paint] && src[:prefix]
+      layers << { kind: :image, src: src[:prefix] + PaintArt.file(paint, size), x: x, y: y, w: size, h: size }
+    elsif prof && src[:prof] && src[:prefix]
+      layers << { kind: :image, src: src[:prefix] + ProfArt.file(prof, size), x: x, y: y, w: size, h: size }
+    elsif slug && art == 'neon'
+      layers << { kind: :image, src: src[:prefix] + NeonArt.file(slug, size), x: x, y: y, w: size, h: size }
+    elsif slug
+      layers << { kind: :image, src: src[:prefix] + LichArt.file(slug, large), x: x, y: y, w: size, h: size }
+    else
+      return unless spec && src[:prefix] && Icons.valid?(spec)
+
+      layers << { kind: :image, src: src[:prefix] + Icons.file_name(spec), x: x, y: y, w: size, h: size }
+    end
+    layers << { kind: :region, key: "tip_#{x}_#{y}", x1: x, y1: y, x2: x + size, y2: y + size, label: tip } if tip
+  end
+
+  # A small rounded chip, lit (gold) or dim, with an optional click region.
+  def self.chip(layers, src, x, y, w, text, lit, key: nil, tip: nil, dim: false, activates: !dim, fixed: false)
+    h = chip_h(fixed: fixed)
+    rounded(layers, src, x, y, w, h, **(lit ? { grad: :gold } : { color: track }))
+    label(layers, x, y, w, h, text, lit ? DARK : (dim ? rgb(150, 158, 172, 0.5) : CAPTION), align: :center,
+          size: chip_size, strong: true, fixed: fixed)
+    (chips = Thread.current[:ubersuite_chips]) && (chips[layers.last] = true)
+    layers << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: tip, activates: activates } if key
+  end
+
+  # Whether chips draw at L6's larger size (while an L6 part is drawn).
+  def self.big_chips? = Thread.current[:ubersuite_chip] ? true : false
+
+  # Over 100% text a chip grows with its words, but not one of fixed size (the toolbar's).
+  def self.chip_h(fixed: false)
+    h = big_chips? ? L6_CHIP_H : CHIP_H
+    fixed || font_scale <= 1 ? h : (h * font_scale).round
+  end
+
+  def self.chip_size = big_chips? ? L6_CHIP_SIZE : CHIP_SIZE
+  def self.chip_pad = big_chips? ? 12 : 8
+
+  # One character's width in hundredths of the font size. Joiners and
+  # variation selectors take none; emoji and symbols about 1.37.
+  def self.glyph_w(char, _strong)
+    o = char.ord
+    return MONO_W if o.between?(32, 126)
+    return 0 if o == 0xFE0F || o == 0x200D || o.between?(0x1F3FB, 0x1F3FF)
+
+    o >= 0x2600 ? 137 : 60
+  end
+
+  # How wide text is drawn at this render's text size (A- / A+), in pixels.
+  def self.text_w(text, size, strong: false)
+    text.to_s.each_char.sum { |c| glyph_w(c, strong) } * size * font_scale / 100.0
+  end
+
+  def self.chip_width(text) = (text_w(text, chip_size, strong: true) + chip_pad).round
+
+  # One exit cell of the compass: teal and clickable when the exit is open.
+  def self.exit_cell(l, exits, dir, x, y, w, h)
+    open = exits.include?(dir)
+    arrow = %w[up down].include?(dir)
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: open ? rgb(84, 168, 148, 0.9) : track }
+    label(l, x, y, w, h, EXIT_LABEL[dir], open ? DARK : rgb(150, 158, 172, 0.35), align: :center,
+                                         size: arrow ? (h > 14 ? 11 : 9) : (w > 14 ? 8 : 6), strong: true, fixed: true)
+    l << { kind: :region, key: "exit_#{dir}", x1: x, y1: y, x2: x + w, y2: y + h, label: "go #{dir}", activates: true } if open
+  end
+
+  # L# and U# on one line from x. @return the x after them.
+  def self.room_numbers(l, room, x, y)
+    [['L#', room[:lich]], ['U#', room[:uid]]].each do |cap, value|
+      cw = (text_w(cap, CAP_SIZE, strong: true) + 3).ceil
+      label(l, x, y, cw, row_px, cap, CAPTION, size: CAP_SIZE, strong: true)
+      vw = (text_w(value || '?', BODY_SIZE) + 8).ceil
+      label(l, x + cw, y, vw, row_px, value || '?', VALUE, size: BODY_SIZE)
+      x += cw + vw
+    end
+    x
+  end
+
+  ROOM_BAND_H = 58 # L4's room: three compass rows of 18
+
+  # The players filters as [key, text, lit, tip], and whether they are dim
+  # (the filters not running). Lit means on; off is just the name, dark.
+  # FLARES and COMBAT add their mode and cycle through them as eplayer does.
+  # long spells the names out.
+  def self.filter_chips(s, long: false)
+    f = s[:filters] || {}
+    dim = !f[:live]
+    why = dim ? ' (the filters are not running)' : ''
+    mode = ->(v) { v.nil? || v.to_s == 'off' ? '' : " #{long ? v.to_s.upcase : (MODE_SHORT[v] || '?')}" }
+    chips = [['spam', 'SPAM', f[:spam], "Spam filter: #{f[:spam] ? 'on' : 'off'}#{why}"],
+             ['flare', "#{long ? 'FLARES' : 'FLR'}#{mode.(f[:flare])}", f[:flare] && f[:flare] != 'off',
+              "Flare filter: #{f[:flare] || 'unknown'}; click for the next mode#{why}"],
+             ['combat', "#{long ? 'COMBAT' : 'CMBT'}#{mode.(f[:combat])}", f[:combat] && f[:combat] != 'off',
+              "Combat filter: #{f[:combat] || 'unknown'}; click for the next mode#{why}"],
+             ['animals', long ? 'ANIMALS' : 'ANML', f[:animals], "Animal filter: #{f[:animals] ? 'on' : 'off'}#{why}"]]
+    [chips, dim]
+  end
+
+  # A chip's width at the toolbar's fixed text size.
+  def self.fixed_chip_width(text) = (text_w(text, chip_size, strong: true) / font_scale + chip_pad).round
+
+  # FILTERS and its chips along the toolbar row (L4), from x.
+  def self.toolbar_filters(l, src, s, x)
+    chips, dim = filter_chips(s, long: true)
+    fw = (text_w('FILTERS', CHIP_SIZE, strong: true) / font_scale).ceil + 2
+    label(l, x, 2, fw, 10, 'FILTERS', CAPTION, size: CHIP_SIZE, strong: true, fixed: true)
+    x += fw + 2
+    chips.each do |key, text, lit, tip|
+      cw = fixed_chip_width(text)
+      chip(l, src, x, 2, cw, text, lit && !dim, key: "pf_#{key}", tip: tip, dim: dim, fixed: true)
+      x += cw + 3
+    end
+    x
+  end
+end

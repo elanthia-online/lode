@@ -5,8 +5,8 @@ require 'tmpdir'
 require_relative '../spec_helper'
 
 # Spec for ubersuite_webui_frontend.lic. The script draws one Lich WebUI page from a
-# model (plain hashes built from the game each tick). Its modules are
-# evaluated here, without the entry point that opens the window, and every
+# model (plain hashes built from the game each tick). Its files are loaded
+# here, without the entry point that opens the window, and every
 # page is built through the REAL lich-5 WebUI TreeBuilder from the local or
 # CI-pinned checkout (see lich5_path in spec_helper.rb). TreeBuilder#build
 # validates the whole tree against the WebUI schema exactly as a live
@@ -17,7 +17,9 @@ require_relative '../spec_helper'
 module UberSuiteWebUISpec
   SOURCE_PATH = find_lic_source('ubersuite_webui_frontend.lic', from: __dir__)
   SOURCE = File.read(SOURCE_PATH)
-  MODULES_SRC = extract_from_source(SOURCE, /\A.*?(?=^args = Script\.current\.vars)/m, label: 'modules', source_path: SOURCE_PATH)
+  FILES_DIR = File.join(File.dirname(SOURCE_PATH), 'ubersuite')
+  require File.join(FILES_DIR, 'load')
+  CODE = UberSuiteFiles::ORDER.map { |file| File.read(File.join(FILES_DIR, "#{file}.rb")) }.join("\n")
 
   def self.load_webui
     root = lich5_path
@@ -31,7 +33,7 @@ module UberSuiteWebUISpec
   end
 
   WEBUI = load_webui
-  TOPLEVEL_BINDING.eval(MODULES_SRC, SOURCE_PATH) if WEBUI && !defined?(::UberSuiteWebUI)
+  UberSuiteFiles.load_all if WEBUI && !defined?(::UberSuiteWebUI)
   # A new character's empty settings store, inside the module (found before any
   # top-level CharSettings), so the saved defaults and migrations run as on a
   # first start.
@@ -116,6 +118,11 @@ RSpec.describe 'ubersuite_webui_frontend.lic' do
     it 'matches the VERSION constant to the header' do
       header = UberSuiteWebUISpec::SOURCE[/^\s*Version: (\S+)$/, 1]
       expect(suite::VERSION).to eq(header)
+    end
+
+    it 'loads every file in the folder, once' do
+      found = Dir.glob('**/*.rb', base: UberSuiteWebUISpec::FILES_DIR).map { |file| file.delete_suffix('.rb') } - ['load']
+      expect(UberSuiteFiles::ORDER.sort).to eq(found.sort)
     end
   end
 
@@ -765,7 +772,7 @@ RSpec.describe 'ubersuite_webui_frontend.lic' do
 
   describe 'as the launcher frontend' do
     # The switch at the top of the module, run again as a fresh start would.
-    let(:switch) { UberSuiteWebUISpec::SOURCE.delete("\r")[/^  if \$frontend\.to_s == FRONTEND_ENTRY .*?^  end$/m] }
+    let(:switch) { UberSuiteWebUISpec::CODE.delete("\r")[/^  if \$frontend\.to_s == FRONTEND_ENTRY .*?^  end$/m] }
     let(:frontend) { Module.new { class << self; attr_accessor :client; end } }
 
     around do |example|

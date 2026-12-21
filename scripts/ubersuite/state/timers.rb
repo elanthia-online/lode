@@ -1,0 +1,299 @@
+# The timers' state and clicks.
+
+module UberSuiteWebUI
+  # --- the timers (L5) -------------------------------------------------------
+  # etimers_sagapanel's active spells, effects, cooldowns, missing spells and
+  # totals, built in (UberSuiteTimers): it starts the first time L5 or L6 is
+  # shown, on the same saved settings.
+  TIMER_HOOK = 'ubersuite_webui_timers'.freeze
+  TIMER_CMD = /\A\*tm(?:\s|\z)/i.freeze
+  TIMER_STEP = 3 # rows per wheel notch
+
+  def self.timer_module
+    @own_timers && defined?(UberSuiteTimers) ? UberSuiteTimers : nil
+  end
+
+  def self.timers_tick
+    return unless board?(settings['design']) && defined?(UberSuiteTimers)
+    return if @own_timers || @timers_failed
+
+    t = UberSuiteTimers
+    t.load_settings!
+    DownstreamHook.remove(TIMER_HOOK) rescue nil
+    # First, like etimers: it reads the raw damage lines before any filter drops them.
+    DownstreamHook.add(TIMER_HOOK, proc do |line|
+      begin
+        t.rusalka_observe(line)
+        t.rage_observe(line)
+      rescue StandardError
+        nil # an observer error must never get the hook removed
+      end
+      line
+    end, priority: 100, persist: false)
+    @own_timers = true
+  rescue StandardError => e
+    @timers_failed = true
+    msg "The timers could not start: #{e.message}"
+  end
+
+  # XML character references in etimers' icons and labels, as text.
+  def self.unentity(text)
+    text.to_s.gsub(/&#x(\h+);/) { [Regexp.last_match(1).hex].pack('U') }.gsub(/&#(\d+);/) { [Regexp.last_match(1).to_i].pack('U') }
+        .gsub(/&(lt|gt|amp|quot|apos);/) { ENTITIES[Regexp.last_match(1)] }
+  end
+
+  def self.timers_back = (@timers_back ||= 0)
+  def self.bonus_back = (@bonus_back ||= 0)
+
+  # The AS/CS/DS/TD part's wheel, as the timers'.
+  def self.bonus_scroll(notches)
+    @bonus_back = notches.nil? ? 0 : (bonus_back + notches * TIMER_STEP).clamp(0, [@bonus_rows.to_i - 1, 0].max)
+  end
+
+  def self.timers_scroll(notches)
+    # Wheel down (positive) moves down the list; nil goes back to the top.
+    @timers_back = notches.nil? ? 0 : (timers_back + notches * TIMER_STEP).clamp(0, [@timer_rows.to_i - 1, 0].max)
+  end
+
+  # The rows etimers would show, in its order and by its settings: Invoker,
+  # missing spells (top or bottom), each category (headers and circles when
+  # on) and the totals. Clicks send etimers' own commands (see timer_click).
+  # Seconds left, only as precise as the panel can show: the time and its
+  # color change at whole seconds, and above 600 a bar moves less than a
+  # pixel in 10 seconds. Finer values made every snapshot differ, so each
+  # tick refreshed the whole page.
+  def self.timer_secs(secs)
+    s = secs.to_f
+    return s unless s.finite?
+
+    # Rounded up, so the 600 and 100 color thresholds still fall where they did.
+    s > 600 ? (s / 10).ceil * 10.0 : s.ceil.to_f
+  end
+
+  # A row's name as the timers show it. etimers_sagapanel's own copy (used
+  # while it runs) takes no category and numbers everything, so its number
+  # comes off here the same way: none on buffs, debuffs and cooldowns, nor
+  # on item effects from 9000 up (9084 Item Supercharger).
+  def self.timer_name(t, name, category)
+    return t.display_text(name, category) unless t.method(:display_text).arity == 1
+
+    shown = t.display_text(name).to_s
+    num = shown[/\A(\d+)(?=\s|\z)/, 1]
+    return shown unless num && (UberSuiteTimers::TEXT_ONLY_CATEGORIES.include?(category) ||
+                                num.to_i >= UberSuiteTimers::FIRST_PSEUDO_SPELL)
+
+    rest = shown.sub(/\A\d+\s*/, '')
+    return rest unless rest.empty?
+
+    t.respond_to?(:abbreviate_name) ? t.abbreviate_name(name).to_s : name.to_s
+  end
+
+  # The totals as the Bonuses part shows them: grouped under AS, CS, DS, TD
+  # and Other, each a value and a short name (bAS, pAS, MnS, MjS, Emp...),
+  # names in order within a group. Only the grand totals: what the
+  # character has, buffs, stats, skills and gear together.
+  STAT_GROUPS = [['AS', /AS\z/], ['CS', /(?:CS|\A(?:min|maj)[SEM])\z/], ['DS', /DS\z/], ['TD', /TD\z/]].freeze
+  STAT_SHORT = { 'minS' => 'MnS', 'majS' => 'MjS', 'minE' => 'MnE', 'majE' => 'MjE', 'minM' => 'MnM',
+                 'spirCS' => 'Spir', 'elemCS' => 'Elem', 'mentCS' => 'Ment', 'sorcCS' => 'Sorc' }.freeze
+  # A profession's own circle, by the CS label the timers give it.
+  PROF_CS = { 'Empath' => %w[spirCS Emp], 'Cleric' => %w[spirCS Clr], 'Ranger' => %w[spirCS Rng],
+              'Paladin' => %w[spirCS Pal], 'Wizard' => %w[elemCS Wiz], 'Bard' => %w[elemCS Brd],
+              'Sorcerer' => %w[sorcCS Sor] }.freeze
+
+  # @param grand [Array<Array(String, String)>] ["Grand Total pAS", "745"], ...
+  # @return [Array<Array(String, Array)>] [["AS", [[name, short, value], ...]], ...]
+  def self.stat_groups(grand, prof = (Stats.prof.to_s rescue ''))
+    own, own_short = PROF_CS[prof]
+    groups = Hash.new { |h, k| h[k] = [] }
+    Array(grand).each do |name, value|
+      label = name.to_s.sub(/\A(?:Grand )?Total /, '')
+      head = STAT_GROUPS.find { |_, rx| label.match?(rx) }&.first || 'Other'
+      short = label == own ? own_short : STAT_SHORT.fetch(label, label)
+      groups[head] << [name.to_s, short, value]
+    end
+    (STAT_GROUPS.map(&:first) + ['Other']).filter_map do |head|
+      list = groups[head]
+      [head, list.sort_by { |_, short, _| short.downcase }] unless list.empty?
+    end
+  end
+
+  def self.timers_state
+    t = timer_module
+    return { live: false } unless t
+
+    cmds = []
+    cmd = lambda do |c|
+      next nil if c.to_s.empty?
+
+      cmds << c.to_s
+      cmds.size - 1
+    end
+    rows = []
+    t.in_pass do
+      if t.invoker_enabled
+        rows << { kind: :row, icon: unentity(t::INVOKER_ICON), name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
+                  cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*tm invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
+                  sec: :spells }
+      end
+      missing = lambda do
+        list = t.missing_entries
+        next if list.empty?
+
+        rows << { kind: :head, text: "#{unentity(t::MISSING_ICON)} Missing Spells", sec: :missing }
+        list.each do |num, name|
+          rows << { kind: :row, icon: unentity(t::MISSING_ICON), name: unentity(timer_name(t, name, nil)), time: '', missing: true,
+                    cmd: cmd.(t.missing_spell_command(num)), x: (cmd.("*tm untrack #{num}") unless t.hide_arrows),
+                    tip: "#{name} (#{num}) is not up: click to cast", sec: :missing }
+        end
+      end
+      missing.call if t.missing_position == 'top'
+      t::CATEGORY_ORDER.each do |category|
+        entries = t.category_entries(category)
+        next if entries.empty?
+
+        sec = TIMER_COLUMN_OF.fetch(category, :spells)
+        if t.category_headers
+          rows << { kind: :head, text: unentity(t::CATEGORY_LABELS[category]).sub(/\s*-\s*Click to Track All\z/, ''),
+                    cmd: cmd.("*tm trackall #{category}"), tip: 'Track every one of these', sec: sec, own: sec == category }
+        end
+        groups = t.panel_headers ? t.group_by_circle(entries) : [[nil, entries]]
+        groups.each do |label, list|
+          rows << { kind: :sub, text: unentity(label), sec: sec } if label
+          list.each do |name, duration, secs|
+            spell = t.spell_lookup(name)
+            icon = if category == :society
+                     (spell && t::SOCIETY_ICONS[t.circle_num(spell.num)]) || t::SOCIETY_HEADER_ICON
+                   else
+                     t::CATEGORY_ICONS[category]
+                   end
+            run = spell && (t.macros.key?(spell.num.to_i) || t.default_action_spell?(spell.num))
+            rows << { kind: :row, icon: unentity(icon), name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
+                      bar: t.show_bars ? true : false, cmd: cmd.(run ? "*tm run #{spell.num}" : "*tm track #{name}"),
+                      x: (cmd.("*tm ignore #{t.key(name)}") unless t.hide_arrows),
+                      tip: "#{name}: #{duration}#{run ? ' - click to recast' : ' - click to track'}", sec: sec }
+            summary = t.show_bonuses && t.bonus_summary(name)
+            rows << { kind: :note, text: unentity(summary), sec: sec } if summary
+          end
+        end
+      end
+      missing.call if t.missing_position == 'bottom'
+      if t.show_totals
+        stat_groups(t.totals_entries[:grand]).each do |head, list|
+          rows << { kind: :head, text: head, sec: :totals }
+          list.each do |name, short, value|
+            rows << { kind: :stat, text: short, value: value.to_s, tip: "#{name.sub(/\AGrand Total /, '')}: #{value}", sec: :totals,
+                      x: (cmd.("*tm ignore #{t.key(name)}") unless t.hide_arrows) }
+          end
+        end
+      end
+    end
+    # The columns' headers track all of a kind.
+    track_all = %i[spells buffs cooldowns debuffs].to_h { |c| [c, cmd.("*tm trackall #{c}")] }
+    @timer_cmds = cmds
+    @timer_rows = rows.size
+    { live: true, rows: rows, back: [timers_back, [rows.size - 1, 0].max].min, left: t.duration_position == 'left',
+      track_all: track_all }
+  end
+
+  # A timer row clicked: *tm commands run here; anything else (incant, ;go2)
+  # is sent as if typed.
+  def self.timer_click(index)
+    c = (@timer_cmds || [])[index]
+    return unless c
+    return command_queue << [:timers, c] if c.match?(TIMER_CMD) && @own_timers
+
+    do_client(c)
+  end
+
+  # *pwparse <profession|all>: eplayer_sagapanel's WHO PROFESSION lookup, one
+  # profession after another, merged into the shared roster (professions never
+  # change, so someone offline keeps the one already known).
+  def self.pwparse(text)
+    return msg('Not while the character manager is open: leave it first.') if UberSuiteCharManager.open?
+
+    f = UberSuiteFilters
+    names = f::PROFESSION_NAMES
+    requested = text[PWPARSE_CMD, 1].to_s.strip
+    list = if requested.casecmp?('all') then names
+           else names.select { |p| p.casecmp?(requested) }
+           end
+    if list.empty?
+      return msg("Choose one of #{names.join(', ')}, or all: *pwparse <profession|all>.") if requested.empty?
+
+      return msg("'#{requested}' isn't a valid profession. Choose one of #{names.join(', ')}, or all.")
+    end
+    list.each_with_index do |profession, i|
+      msg "looking up the #{profession} roster..."
+      roster = profession_roster(profession)
+      if roster == :invalid
+        msg "the game rejected '#{profession}' as a profession."
+      elsif roster == :timeout
+        msg "no complete #{profession} roster came back in time. Try *pwparse #{profession.downcase} again."
+      else
+        roster.each { |name| f.profession_map[name.downcase] = profession }
+        f.save_profession_map! unless roster.empty?
+        left = list.size - i - 1
+        msg "#{profession} roster updated (#{roster.size} player#{roster.size == 1 ? '' : 's'})#{" (#{left} more to go)" if left.positive?}."
+      end
+    end
+  end
+
+  # eplayer's fetch_profession_roster: WHO PROFESSION's reply sits in a mono
+  # block (a "...:" header, the names, then "Total: N"); nothing outside it
+  # is taken for a name, and the reply is kept out of the story.
+  def self.profession_roster(profession, timeout: 6)
+    names = []
+    state = :before
+    invalid = false
+    hook = "ubersuite_webui_who_#{Time.now.to_f}"
+    DownstreamHook.add(hook, proc do |line|
+      clean = strip_xml(line).to_s
+      case state
+      when :before
+        if clean =~ /^Valid options:/i
+          invalid = true
+          state = :done
+          nil
+        elsif line =~ /<output class=["']mono["']\s*\/>/i
+          state = :header
+          nil
+        else
+          line
+        end
+      when :header
+        if clean.strip.empty?
+          nil
+        elsif clean.strip.end_with?(':')
+          state = :capturing
+          nil
+        else
+          state = :before
+          line
+        end
+      when :capturing
+        if clean =~ /^Total:\s*\d+/i || line =~ /<output class=["']["']\s*\/>/i
+          state = :done
+        else
+          names.concat(clean.scan(/\S+/))
+        end
+        nil
+      else
+        line
+      end
+    end)
+    fput "who profession #{profession.downcase}"
+    ttl = Time.now + timeout
+    sleep 0.05 until state == :done || Time.now > ttl
+    return :invalid if invalid
+    return :timeout unless state == :done
+
+    names
+  ensure
+    DownstreamHook.remove(hook) if hook
+  end
+
+  def self.run_timer_command(text)
+    rest = UberSuiteTimers.handle_command(text)
+    respond "Timers: unknown command #{rest.strip} (*tm help lists them)" if rest
+  end
+end

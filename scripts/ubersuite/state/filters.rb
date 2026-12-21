@@ -1,0 +1,103 @@
+# The player filters' state and clicks.
+
+module UberSuiteWebUI
+  # --- the player filters ----------------------------------------------------
+  # eplayer_sagapanel's spam, flare, combat and animal filters, built in
+  # (UberSuiteFilters, copied from it) on the same saved settings.
+  FILTER_HOOK = 'ubersuite_webui_filters'.freeze
+  INV_STREAM_PUSH = /<pushStream id=['"]inv['"]/.freeze
+  FILTER_CMD = /\A\*(?:filter(?:spam|animals?|combat|flares?)|pw(?:combat|flare))(?:\s+(\w+))?\s*\z/i.freeze
+
+  def self.filter_module = (@own_filters && defined?(UberSuiteFilters) ? UberSuiteFilters : nil)
+
+  def self.filters_tick
+    return unless defined?(UberSuiteFilters)
+
+    start_filters unless @own_filters || @filters_failed
+  end
+
+  def self.start_filters
+    f = UberSuiteFilters
+    f.load_settings!
+    filter = f.downstream_proc
+    # The game resends the whole worn-inventory stream (a hundred lines or
+    # so, between <pushStream id='inv'/> and <popStream/>) every time the
+    # hands change. Those lines are the inventory window's, never story
+    # text, and the filters never dropped one, but each went through every
+    # phrase list: 100 us a line with spam on, 260 with the combat filter
+    # (replayed ;webuicpu capture, same output either way). They pass
+    # straight on. A prompt ends the skip in case a popStream goes missing.
+    in_inv = false
+    DownstreamHook.remove(FILTER_HOOK) rescue nil
+    DownstreamHook.add(FILTER_HOOK, proc do |line|
+      if in_inv
+        next line unless line.include?('<popStream') || line.include?('<prompt')
+
+        in_inv = false
+      end
+      result = filter.call(line)
+      push = line.rindex(INV_STREAM_PUSH)
+      in_inv = true if push && !line.index('<popStream', push)
+      result
+    rescue StandardError => e
+      debug "filters: #{e.message}"
+      line
+    end, persist: false)
+    @own_filters = true
+  rescue StandardError => e
+    @filters_failed = true
+    msg "The player filters could not start: #{e.message}"
+  end
+
+  def self.filters_state
+    f = filter_module
+    if f
+      { live: true, spam: f.filter_spam ? true : false, flare: f.flare_filter_mode.to_s,
+        combat: f.combat_filter_mode.to_s, animals: f.filter_animals ? true : false }
+    else
+      saved = lichwindows('playerwindow')
+      { live: false, spam: saved.fetch('filter_spam', true) ? true : false, flare: saved.fetch('flare_filter_mode', 'off').to_s,
+        combat: saved.fetch('combat_filter_mode', 'off').to_s, animals: saved.fetch('filter_animals', false) ? true : false }
+    end
+  end
+
+  # A filter chip: the same change its * command makes.
+  # FLARES and COMBAT step to the next mode, as eplayer's buttons do.
+  def self.filter_click(region)
+    cmd = { 'pf_spam' => '*filterspam', 'pf_animals' => '*filteranimals', 'pf_flare' => '*filterflares',
+            'pf_combat' => '*filtercombat' }[region]
+    return unless cmd
+    return msg('The player filters are not running.') unless @own_filters
+
+    filter_command(cmd)
+  end
+
+  # The *filter commands, as eplayer_sagapanel handles them (same messages, same saved settings).
+  def self.filter_command(text)
+    f = UberSuiteFilters
+    mode = text.strip[FILTER_CMD, 1]&.downcase
+    case text.strip
+    when /\A\*filterspam/i
+      f.filter_spam = !f.filter_spam
+      respond "Spam filtering is now #{f.filter_spam ? 'ENABLED' : 'DISABLED'}."
+      f.update_player_setting('filter_spam', f.filter_spam)
+    when /\A\*filteranimal/i
+      f.filter_animals = !f.filter_animals
+      respond "Animal filtering is now #{f.filter_animals ? 'ENABLED' : 'DISABLED'}."
+      f.update_player_setting('filter_animals', f.filter_animals)
+    when /\A\*(?:pwflare|filterflares?)/i
+      return respond('Flare filtering unavailable. flare_patterns.rb not loaded.') if f.flare_patterns.empty?
+      return respond('Flare filter modes: all, 3p, off.') if mode && !%w[all 3p off].include?(mode)
+
+      mode ? f.flare_filter_mode = mode : f.cycle_flare_filter_mode!
+      respond "Flare filtering is now #{f.flare_filter_mode.upcase}."
+      f.update_player_setting('flare_filter_mode', f.flare_filter_mode)
+    when /\A\*(?:pwcombat|filtercombat)/i
+      return respond('Combat filter modes: all, numbers, damage, off.') if mode && !%w[all numbers damage off].include?(mode)
+
+      mode ? f.combat_filter_mode = mode : f.cycle_combat_filter_mode!
+      respond "Combat filtering is now #{f.combat_filter_mode.upcase}."
+      f.update_player_setting('combat_filter_mode', f.combat_filter_mode)
+    end
+  end
+end

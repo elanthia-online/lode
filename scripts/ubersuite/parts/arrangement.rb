@@ -1,0 +1,339 @@
+# The parts of a layout: styles, places and defaults.
+
+module UberSuiteWebUI
+  # --- design 6 (L6) ---------------------------------------------------------
+  # Your own arrangement. Every part is a canvas of its own, at the place and
+  # size saved for it (board pixels: x from the left, y from under the
+  # toolbar). ARRANGE shows them as frames: drag one to move it, its corner
+  # to size it, x to hide it; HIDDEN brings one back. Lists and feeds show
+  # more as they grow; the doll, the bars and the compass zoom instead.
+
+  # [id, name, fit (shows more as it grows) or zoom (scales)], in drawing order.
+  L6_PARTS = [
+    %w[gems Gemstones fit], %w[room Room fit], %w[compass Compass zoom], %w[players Players fit],
+    %w[speech Speech fit], %w[thoughts Thoughts fit], %w[announcements Announcements fit], %w[doll Doll zoom],
+    %w[bars Bars fit], %w[buffs Buffs fit], %w[debuffs Debuffs fit], ['hands', 'Hands and feet', 'fit'],
+    %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[treasure Treasure fit],
+    %w[bigshot Bigshot fit],
+    %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
+  ].freeze
+  L6_IDS = L6_PARTS.map(&:first).freeze
+  L6_NAMES = L6_PARTS.to_h { |id, name, _| [id, name] }.freeze
+  # A zoomed part's own size at 100%.
+  L6_NATURAL = { 'compass' => [90, 56], 'doll' => [94, 182] }.freeze
+  L6_ZOOM_RANGE = [0.5, 3.0].freeze
+  # The corners a part is sized from while arranging: [right?, bottom?] (0 or 1).
+  # :size is the bottom right, the map's grip outside ARRANGE too.
+  L6_CORNERS = { size_nw: [0, 0], size_ne: [1, 0], size_sw: [0, 1], size: [1, 1] }.freeze
+  # The bars fit their part: in as many columns as draws them largest, the
+  # text growing with them. One bar's cell at 100%, and the part's first size.
+  L6_BAR_CELL = [L3_BAR_W + 4, 16].freeze
+  L6_BARS_START = [102, 176].freeze # ten bars and the chips in two rows
+  L6_HAND_W = 150 # hands and feet: the narrowest a column gets
+  L6_MIN = [60, TITLE_H + ROW].freeze # the smallest a part that shows more can be
+  L6_DOLL_DY = 12 # the doll drawn lower, so NERVES over its head stays inside
+  L6_SNAP = 6 # an edge this close to another part's edge lines up with it
+  L6_MIN_W = 800 # room for the toolbar (drawn L6_BAR_ZOOM larger), HIDDEN and the close button
+  # The L6 toolbar drawn this much larger than the board, its buttons easier
+  # to see and to hit; the board starts under it (L6_TOP).
+  L6_BAR_ZOOM = 1.5
+  L6_TOP = (TOOLBAR_H * L6_BAR_ZOOM).ceil # where the board starts, under the toolbar
+  L6_GRID = 50 # the faint grid while arranging
+  L6_BAR_GRIP = 16 # the toolbar's grip while customizing, board pixels
+  L6_BAR_END = 10 # its sizing grip at the right end
+  L6_BAR_MIN_W = 320
+  # A region's label that is no tip (a blank one; WebUI would show the key
+  # for none): the click-off layers under an open menu or dialog.
+  QUIET_TIP = ' '.freeze
+  # A part's own text style (Text style... in its right-click menu, or in
+  # OPTIONS): settings['styles'][id] = { 'font', 'fixed', 'size', 'color', 'link' }.
+  # The fonts offered are the ones the system ships (any other can be typed).
+  STYLE_FONTS = case OS_KIND
+                when :mac
+                  ['Fira Code', 'Menlo', 'Monaco', 'Courier New', 'Andale Mono', 'Helvetica Neue', 'Arial', 'Verdana',
+                   'Avenir Next', 'Gill Sans', 'Georgia', 'Times New Roman']
+                when :linux
+                  ['Fira Code', 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono', 'Ubuntu Mono', 'DejaVu Sans',
+                   'Liberation Sans', 'Noto Sans', 'Ubuntu', 'DejaVu Serif', 'Liberation Serif', 'Noto Serif']
+                else
+                  ['Fira Code', 'Consolas', 'Cascadia Mono', 'Courier New', 'Lucida Console', 'Segoe UI', 'Arial', 'Verdana',
+                   'Tahoma', 'Calibri', 'Georgia', 'Times New Roman']
+                end.freeze
+  STYLE_FONT_RX = /\A[A-Za-z0-9][A-Za-z0-9 .\-]{0,59}\z/
+  STYLE_SIZES = [50, 250].freeze # the size, in percent
+  STYLE_LINK = rgb(127, 170, 255) # a story window's links, with no Saga colour for them
+  # A font's name as a font list, the usual font behind it (one the system
+  # lacks falls back to it), else nil. At most 128 characters, the page's
+  # limit: a long name drops fallbacks before monospace.
+  def self.style_font(name)
+    n = name.to_s.strip
+    return nil unless n.match?(STYLE_FONT_RX)
+
+    list = [%("#{n}")] + FONT.split(', ')
+    list.delete_at(-2) while list.join(', ').length > 128 && list.size > 2
+    list.join(', ')
+  end
+
+  # Every part has a text style but the map (it has a menu of its own) and the command line.
+  def self.style_part?(id) = !%w[map prompt].include?(id.to_s)
+  # Size zooms a drawn part; the compass and doll have zoom of their own, the bars fit theirs.
+  def self.style_sizable?(id) = style_part?(id) && !L6_NATURAL.key?(id.to_s) && id.to_s != 'bars'
+
+  # A style's size as a factor, nil at 100% or none.
+  def self.style_factor(st)
+    pct = (st || {})['size'].to_i
+    pct.between?(*STYLE_SIZES) && pct != 100 ? pct / 100.0 : nil
+  end
+
+  # A drawn part in its text style: its font on every label; its colour for
+  # the plain text (the titles and captions a little dimmer); its link colour
+  # for the plain words that do something when clicked. Text in a colour of
+  # its own (a status, a warning) and the buttons (chips) keep theirs.
+  def self.l6_restyle(layers, st, chips = nil)
+    font = style_font(st['font'])
+    fg = hex_rgb(st['color'])
+    link = hex_rgb(st['link'])
+    return layers unless font || fg || link
+
+    dim = fg&.merge(a: 0.66)
+    hot = link ? layers.select { |ly| ly[:kind] == :region && ly[:activates] } : []
+    layers.map do |ly|
+      next ly unless ly[:kind] == :label
+
+      out = ly.dup
+      out[:font_family] = font if font
+      if [VALUE, CAPTION].include?(ly[:foreground]) && !chips&.key?(ly)
+        cx = ly[:x].to_f + ly[:w].to_f / 2
+        cy = ly[:y].to_f + ly[:h].to_f / 2
+        if link && hot.any? { |r| cx.between?(*[r[:x1], r[:x2]].minmax) && cy.between?(*[r[:y1], r[:y2]].minmax) }
+          out[:foreground] = link
+        elsif fg
+          out[:foreground] = ly[:foreground] == VALUE ? fg : dim
+        end
+      end
+      out
+    end
+  end
+
+  # Each part's right-click menu: Text style... and back to the usual one,
+  # and Reset to default settings (resets: the parts with any to reset).
+  # The same callbacks every render, so a pick as the page redraws counts.
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil)
+    @style_procs = nil unless @style_queue.equal?(events)
+    @style_queue = events
+    @style_procs ||= {}
+    ids.each do |id|
+      open = (@style_procs[[id, :open]] ||= proc { @style_queue << [:dialog, :style_open, id] })
+      clear = (@style_procs[[id, :clear]] ||= proc { @style_queue << [:dialog, :style_clear, id] })
+      styled = styles[id].is_a?(Hash) && !styles[id].except(*STATUS_STYLE_KEYS).empty?
+      panel = id.start_with?('cp_')
+      edit = if own.include?(id)
+               @style_procs[[id, :edit]] ||= proc { @style_queue << [:dialog, panel ? :panel_edit : :window_edit, id] }
+             end
+      # A status window: its statuses as icons, emoji or text, its icons larger or smaller.
+      status = if STATUS_WINDOWS.include?(id)
+                 px = window_px(id)
+                 { mode: window_mode(id), px: px,
+                   picks: STATUS_MODES.to_h { |mo| [mo, @style_procs[[id, :mode, mo]] ||= proc { @style_queue << [:dialog, :status_mode, id, mo] }] },
+                   up: @style_procs[[id, :up]] ||= proc { @style_queue << [:dialog, :status_step, id, ICON_PX_STEP] },
+                   down: @style_procs[[id, :down]] ||= proc { @style_queue << [:dialog, :status_step, id, -ICON_PX_STEP] },
+                   max: px >= ICON_PX_RANGE[1], min: px <= ICON_PX_RANGE[0] }
+               end
+      # The doll: which doll to draw, and a doll image of your own.
+      doll = if id == 'doll'
+               { now: doll_choice(doll_now), have: DOLL_CHOICES.to_h { |k| [k, doll_available?(k, src || {})] },
+                 picks: DOLL_CHOICES.to_h do |k|
+                   [k, @style_procs[[id, :doll, k]] ||= proc { @style_queue << [:dialog, :doll_pick, k] }]
+                 end,
+                 file: @style_procs[[id, :doll_file]] ||= proc { @style_queue << [:dialog, :open, 'settings'] } }
+             end
+      # CREATURES: the target on a row of its own, or listed with the rest.
+      hero = if id == 'creatures'
+               { on: target_row != false,
+                 flip: @style_procs[[id, :target_row, target_row != false]] ||=
+                         proc { @style_queue << [:dialog, :target_row, target_row == false] } }
+             end
+      # ROUNDTIME: its look, its gauges side by side or not, and the cast gauge.
+      rtm = if id == 'rt'
+              rt ||= {}
+              cast = rt[:cast_on] != false
+              { style: rt[:style], layout: rt[:layout], cast: cast,
+                styles: RT_STYLES.to_h { |k| [k, @style_procs[[id, :rt_style, k]] ||= proc { @style_queue << [:dialog, :rt_set, 'rt-style', k] }] },
+                layouts: RT_LAYOUTS.to_h do |k|
+                  [k, @style_procs[[id, :rt_layout, k]] ||= proc { @style_queue << [:dialog, :rt_set, 'rt-layout', k] }]
+                end,
+                flip: @style_procs[[id, :rt_cast, cast]] ||= proc { @style_queue << [:dialog, :rt_set, 'rt-cast', !cast] } }
+            end
+      # AS/CS/DS/TD: average, current or both; with both, together or grouped.
+      # From the model (combat_state): the render half never reads settings.
+      combat = if id == 'bonuses'
+                 now = combat_now || {}
+                 show = COMBAT_SHOWS.include?(now[:show]) ? now[:show] : 'both'
+                 order = COMBAT_ORDERS.include?(now[:order]) ? now[:order] : 'together'
+                 { show: show, order: order,
+                   shows: COMBAT_SHOWS.to_h { |k| [k, @style_procs[[id, :cshow, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-show', k] }] },
+                   orders: COMBAT_ORDERS.to_h { |k| [k, @style_procs[[id, :corder, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-order', k] }] } }
+               end
+      reset = (@style_procs[[id, :reset]] ||= proc { @style_queue << [:dialog, :part_reset, id] })
+      what = ['its text style', status ? 'statuses and icon size' : nil, PART_SWITCH_NAMES[id]].compact
+      ask = "Put #{l6_name({ names: names }, id)} back to its default settings (#{what.join(', ')})? Where it sits stays."
+      can_reset = resets.include?(id)
+      b.instance_exec do
+        group(key: "l6cm_#{id}", menu: :context) do
+          button(key: 'style', label: 'Text style...', on: { activate: open })
+          button(key: 'plain', label: 'Usual text style', disabled: !styled, on: { activate: clear })
+          if status
+            divider(key: 'd_status')
+            { 'icons' => 'Status as icons', 'emoji' => 'Status as emoji', 'text' => 'Status as text only' }.each do |mo, text|
+              button(key: "st_#{mo}", label: text, indicator: :radio, checked: status[:mode] == mo, on: { activate: status[:picks][mo] })
+            end
+            button(key: 'st_up', label: "Larger icons (now #{status[:px]} px)", disabled: status[:max], on: { activate: status[:up] })
+            button(key: 'st_down', label: 'Smaller icons', disabled: status[:min], on: { activate: status[:down] })
+            button(key: 'st_size', label: 'Icon size (2-72)...', on: { activate: open })
+          end
+          if hero
+            divider(key: 'd_hero')
+            button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
+                   on: { activate: hero[:flip] })
+          end
+          if rtm
+            divider(key: 'd_rt')
+            RT_STYLES.each do |k|
+              button(key: "rts_#{k}", label: RT_STYLE_NAMES[k], indicator: :radio, checked: rtm[:style] == k,
+                     on: { activate: rtm[:styles][k] })
+            end
+            divider(key: 'd_rt_layout')
+            RT_LAYOUTS.each do |k|
+              button(key: "rtl_#{k}", label: RT_LAYOUT_NAMES[k], indicator: :radio, checked: rtm[:layout] == k,
+                     on: { activate: rtm[:layouts][k] })
+            end
+            divider(key: 'd_rt_cast')
+            button(key: 'rt_cast', label: 'Cast roundtime too', indicator: :check, checked: rtm[:cast], on: { activate: rtm[:flip] })
+          end
+          if combat
+            divider(key: 'd_cshow')
+            COMBAT_SHOWS.each do |k|
+              button(key: "cshow_#{k}", label: COMBAT_SHOW_NAMES[k], indicator: :radio, checked: combat[:show] == k,
+                     on: { activate: combat[:shows][k] })
+            end
+            divider(key: 'd_corder')
+            COMBAT_ORDERS.each do |k|
+              button(key: "corder_#{k}", label: COMBAT_ORDER_NAMES[k], indicator: :radio, checked: combat[:order] == k,
+                     disabled: combat[:show] != 'both', on: { activate: combat[:orders][k] })
+            end
+          end
+          if doll
+            divider(key: 'd_doll')
+            DOLL_CHOICES.each do |kind|
+              have = doll[:have][kind]
+              why = kind == 'custom' ? 'pick an image first' : 'not installed'
+              button(key: "doll_#{kind}", label: have ? DOLL_MENU_NAMES[kind] : "#{DOLL_MENU_NAMES[kind]} - #{why}", indicator: :radio,
+                     checked: doll[:now] == kind, disabled: !have, on: { activate: doll[:picks][kind] })
+            end
+            button(key: 'doll_file', label: 'Pick my doll image...', on: { activate: doll[:file] })
+          end
+          if edit
+            divider(key: 'd_win')
+            button(key: 'win', label: panel ? 'Edit this module...' : 'Edit this stream...', on: { activate: edit })
+          end
+          divider(key: 'd_reset')
+          button(key: 'reset', label: 'Reset to default settings', disabled: !can_reset, confirm: ask, on: { activate: reset })
+        end
+      end
+    end
+  end
+
+  # Where the board starts in this render: under the toolbar's strip, or at
+  # the top once the toolbar is moved onto the board (render_l6 sets it).
+  def self.l6_top = Thread.current[:ubersuite_top] || L6_TOP
+  L6_COL = 170 # hazards, creatures and treasure: one column per 170 pixels
+  L6_STORY_H = 300 # the story's height to start with, under everything L5 has
+  L6_STREAM_H = 150 # a custom stream's, under the command line
+  L6_BONUS_H = 150 # the Bonuses part's, under the timers
+  # Wrayth's quick links (the game's own "main" bar, <openDialog id="quick">):
+  # [key, text, what it does, tip]. What it does: a command sent as typed,
+  # [:menu, exist] for the game's menu (roleplay..., actions...), or :goals,
+  # the GOALS menu: skill goals (the trainer in the browser) and the training windows.
+  # ADVANCED shows or hides each (settings quick-<key>).
+  QUICK_LINKS = [
+    %w[look look look] + ['LOOK: the room again'],
+    ['roleplay', 'roleplay...', [:menu, 'qlinkrp'], 'The game\'s roleplay menu: emotes and gestures'],
+    ['actions', 'actions...', [:menu, 'qlinkmech'], 'The game\'s actions menu'],
+    %w[search search search] + ['SEARCH the room'],
+    %w[inventory inventory inventory] + ['INVENTORY: what you wear and carry'],
+    ['sheet', 'character sheet', 'info', 'INFO: your stats, skills and experience'],
+    ['goals', 'goals...', :goals, 'Skill goals, and the training windows: maneuvers, armor, shield, feats, weapon, ascension'],
+    %w[directions directions directions] + ['DIRECTIONS to the places in town'],
+    ['assist', 'get assistance', 'assist', 'ASSIST: advice, help, bugs, policy and the assist queue'],
+    %w[society society society] + ['SOCIETY: your rank and its abilities'],
+    %w[simucoins SimuCoins simucoin] + ['SIMUCOIN: your balance and pending deliveries']
+  ].freeze
+  QUICK_H = 22 # the part's height: one row of links
+  QUICK_ROW = 18
+  def self.quick_row = font_scale > 1 ? (QUICK_ROW * font_scale).round : QUICK_ROW
+  QUICK_SIZE = 11
+  # The smallest a part can be: the quick links are a single row.
+  def self.l6_min(id) = id == 'quick' ? [60, QUICK_ROW + 2] : L6_MIN
+
+  # Parts with a wheel of their own.
+  def self.l6_wheel?(id) = %w[speech thoughts announcements timers bonuses story].include?(id) || l6_story_id?(id) ||
+    L6_LISTS.include?(id) || L6_PANES.include?(id)
+
+  def self.l6_story_id?(id) = id == 'story' || id.start_with?('cs_')
+  # The lists the wheel scrolls (L6): the rows past the part's foot.
+  L6_LISTS = %w[players creatures treasure buffs debuffs hazards].freeze
+  L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
+  # Parts that show everything they have when they fit: when they do not,
+  # the wheel moves their contents by pixels (gems, room, hands and the quick links).
+  L6_PANES = %w[gems room hands quick bigshot].freeze
+  # The feeds: story windows when Lich has them (story_native?).
+  L6_FEEDS = %w[speech thoughts announcements].freeze
+  LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds
+
+  # A part's name: its own, or the custom stream's (from the view).
+  def self.l6_name(v, id) = L6_NAMES[id] || ((v || {})[:names] || {})[id] || id
+
+  # L5's arrangement, as L6 starts: [x, y, w, h] for every part. The doll's
+  # column is 10 taller than L5's, the doll keeping its NERVES label inside.
+  # The rows depend on the icon sizes, so it is worked out again when they change.
+  # How wide Custom 1 is as it comes: its parts' right edge.
+  def self.l6_default_w = l6_defaults.values.map { |x, _, w, _| x.to_i + w.to_i }.max.to_i
+
+  def self.l6_defaults
+    @l6_defaults = nil unless @l6_defaults_sizes == icon_sizes
+    @l6_defaults_sizes = icon_sizes
+    @l6_defaults ||= begin
+      bottom = l3_wide_h + 10
+      vx = L5_LEFT_W
+      tx = vx + SUITE_W
+      hx = tx + SUITE_W
+      bw = 2 * L5_COL_W
+      haz = hazards_h(L4_HAZARD_ROWS)
+      tt = bottom - treasure_h(L4_TREASURE)
+      fx = L6_NATURAL['doll'][1]
+      d = {
+        'gems'      => [0, 4, L5_LEFT_W - L5_ROOM_W, KILLTRACKER_H],
+        'room'      => [L5_LEFT_W - L5_ROOM_W, 4, L5_ROOM_W - 92, ROOM_BAND_H],
+        'compass'   => [L5_LEFT_W - 92, 4, *L6_NATURAL['compass']],
+        'players'   => [0, L4_TOP_H, L5_LEFT_W, players_h(L4_PLAYER_ROWS)],
+        'doll'      => [vx, 0, *L6_NATURAL['doll']],
+        'bars'      => [vx + L3_BAR_X - 2, 4, *L6_BARS_START],
+        'buffs'     => [vx, fx, SUITE_W, effects_h(2)],
+        'debuffs'   => [vx, fx + effects_h(2), SUITE_W, effects_h(1, 'debuffs')],
+        'hands'     => [vx, fx + effects_h(2) + effects_h(1, 'debuffs'), SUITE_W, bottom - fx - effects_h(2) - effects_h(1, 'debuffs')],
+        'timers'    => [tx, 4, SUITE_W, bottom - 4 - L6_BONUS_H],
+        'bonuses'   => [tx, bottom - L6_BONUS_H, SUITE_W, L6_BONUS_H],
+        'hazards'   => [hx, 4, bw, haz],
+        'creatures' => [hx, 4 + haz, bw, tt - 4 - haz],
+        'treasure'  => [hx, tt, bw, bottom - tt]
+      }
+      l4_feed_boxes.each { |kind, top, h| d[kind.to_s] = [0, top, L5_LEFT_W, h] }
+      d['announcements'][3] = bottom - d['announcements'][1]
+      # The story and the command line across everything, under it.
+      d['story'] = [0, bottom + 2, hx + bw, L6_STORY_H]
+      d['prompt'] = [0, bottom + 2 + L6_STORY_H, hx + bw, STORY_PROMPT_H]
+      d['quick'] = [0, bottom + 2 + L6_STORY_H + STORY_PROMPT_H, hx + bw, QUICK_H]
+      d.freeze
+    end
+  end
+end

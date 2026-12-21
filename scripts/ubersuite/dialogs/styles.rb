@@ -1,0 +1,294 @@
+# Text styles, and icons or text per window.
+
+module UberSuiteWebUI
+  # --- Text style: a part's font, size and colours ---------------------------
+
+  # The saved styles: { part id => { 'font', 'fixed', 'size', 'color', 'link' } }.
+  def self.style_saved
+    st = settings['styles']
+    st.is_a?(Hash) ? st.select { |id, h| id.is_a?(String) && h.is_a?(Hash) } : {}
+  end
+
+  # What the board draws with: the open Text Style's draft (so each change
+  # shows at once), else the saved styles.
+  def self.style_view
+    src = @dialog && @dialog[:kind] == 'style' ? @dialog[:draft]['styles'] : style_saved
+    src.to_h { |id, h| [id, h.dup.freeze] }
+  end
+
+  # Only what differs from the usual: no empty styles, no 100%.
+  def self.style_clean(styles)
+    styles.to_h { |id, h| [id, h.reject { |k, v| v.nil? || v == '' || (k == 'size' && v.to_i == 100) }] }.reject { |_, h| h.empty? }
+  end
+
+  # The parts on this board that have a text style, [id, name], in its order.
+  def self.style_choices
+    rects, = l6_layout
+    names = custom_names
+    rects.keys.select { |id| style_part?(id) }.map { |id| [id, l6_name({ names: names }, id)] }
+  end
+
+  # Whether the part is drawn as a story window (it has a fixed-width font then).
+  def self.style_window?(id) = story_native? && (l6_story_id?(id) || L6_FEEDS.include?(id))
+
+  # Text Style for a part (its right-click menu, OPTIONS, or the dialog's own
+  # Panel list): opened, or switched to that part.
+  def self.style_open(id)
+    choices = style_choices
+    id = id.to_s
+    id = choices.first&.first unless choices.any? { |c, _| c == id }
+    return unless id
+
+    dialog_open('style') unless @dialog && @dialog[:kind] == 'style'
+    d = @dialog
+    return unless d && d[:kind] == 'style'
+
+    d[:draft]['part'] = id
+    d[:sk] = d[:sk].to_i + 1 # its boxes show the new part's values
+    d[:target] = 'color'
+  end
+
+  # The right-click menu's Usual text style: that part's text style gone,
+  # saved (its status mode and icon size stay).
+  def self.style_clear(id)
+    id = id.to_s
+    styles = style_saved
+    return unless styles.key?(id)
+
+    (kept = status_keys_of(styles[id])) ? styles[id] = kept : styles.delete(id)
+    settings['styles'] = styles.empty? ? nil : styles
+    save_settings
+    msg "#{l6_name({ names: custom_names }, id)} is back to the usual text style."
+  end
+
+  # The parts with a setting of their own to reset: a text style, statuses
+  # or icon size (settings['styles'][id]), or a NAME / NOUN switched.
+  def self.part_resets(styles = style_saved)
+    ids = styles.reject { |_, h| h.empty? }.keys
+    ids + PART_SWITCHES.select { |_, sw| sw.any? { |k, v| settings[k].to_s != v } }.keys
+  end
+
+  # The right-click menu's Reset to default settings: the part's text style,
+  # statuses and icon size, and its own switches, as they first were. Where
+  # it sits stays (CUSTOMIZE LAYOUT moves it).
+  def self.part_reset(id)
+    id = id.to_s
+    styles = style_saved
+    return unless part_resets(styles).include?(id)
+
+    styles.delete(id)
+    settings['styles'] = styles.empty? ? nil : styles
+    PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v, v) }
+    # Text style open: its draft forgets the part too, so Okay keeps the reset.
+    if @dialog && @dialog[:kind] == 'style'
+      @dialog[:draft]['styles'].delete(id)
+      @dialog[:sk] = @dialog[:sk].to_i + 1 if @dialog[:draft]['part'] == id
+    end
+    save_settings
+    msg "#{l6_name({ names: custom_names }, id)} is back to its default settings."
+  end
+
+  # The draft style of the part in the dialog.
+  def self.style_draft
+    dr = @dialog && @dialog[:draft]
+    id = dr && dr['part']
+    id && (dr['styles'][id] ||= {})
+  end
+
+  def self.style_set(key, value)
+    st = style_draft
+    return unless st
+
+    case key
+    when 'font', 'fixed'
+      name = value.to_s.strip
+      if name.empty? then st.delete(key)
+      elsif name.match?(STYLE_FONT_RX) then st[key] = name
+      else return dialog_note('A font name is letters, digits, spaces, dots and dashes.', error: true)
+      end
+    when 'size'
+      n = value.to_f.round
+      n == 100 || !n.positive? ? st.delete('size') : st['size'] = n.clamp(*STYLE_SIZES)
+    when 'status' # '' follows the toolbar
+      (mode = status_mode(value)) ? st['status'] = mode : st.delete('status')
+    when 'icons'
+      (px = icon_px(value.to_f.round.to_s)) ? st['icons'] = px : st.delete('icons')
+    end
+  end
+
+  # A colour from the palette or typed; nil or :default: the usual one.
+  def self.style_pick(hex)
+    st = style_draft
+    return unless st
+
+    key = @dialog[:target] == 'link' ? 'link' : 'color'
+    if hex.nil? || hex == :default
+      st.delete(key)
+      return
+    end
+
+    value = hex.to_s.strip.downcase.sub(/\A(?!#)/, '#')
+    return dialog_note('A color is #rrggbb, as #ffd75e.', error: true) unless value.match?(/\A#\h{6}\z/)
+
+    st[key] = value
+  end
+
+  # A style with only its status keys (a window's status mode and icon size), or nil.
+  def self.status_keys_of(st)
+    kept = (st || {}).slice(*STATUS_STYLE_KEYS)
+    kept.empty? ? nil : kept
+  end
+
+  # Usual style: the part's text style gone; its status mode and icon size stay.
+  def self.style_reset
+    d = @dialog
+    id = d[:draft]['part'].to_s
+    kept = status_keys_of(d[:draft]['styles'][id])
+    kept ? d[:draft]['styles'][id] = kept : d[:draft]['styles'].delete(id)
+    d[:sk] = d[:sk].to_i + 1
+  end
+
+  # Use on every panel: this part's text style for each part on the board
+  # (each keeps its own status mode and icon size).
+  def self.style_all
+    d = @dialog
+    dr = d[:draft]
+    st = (dr['styles'][dr['part'].to_s] || {}).reject { |k, _| STATUS_STYLE_KEYS.include?(k) }
+    style_choices.each do |id, _|
+      both = st.merge(status_keys_of(dr['styles'][id]) || {})
+      both.empty? ? dr['styles'].delete(id) : dr['styles'][id] = both
+    end
+    d[:sk] = d[:sk].to_i + 1
+    dialog_note('Every panel has this style now. Okay keeps it; Cancel undoes it.')
+  end
+
+  # --- status windows: icons, emoji or text, and the icon size -------------
+
+  # The settings key of a status window's usual icon size.
+  ICON_SIZE_KEYS = { 'buffs' => 'effect-icons', 'debuffs' => 'effect-icons', 'players' => 'player-icons',
+                     'creatures' => 'creature-icons' }.freeze
+  ICON_PX_STEP = 2 # the right-click menu's Larger / Smaller
+
+  # Changes a status window's own keys: in the open Text style's draft (its
+  # Okay or Cancel then decides), else saved at once.
+  def self.status_style_edit(id)
+    if @dialog && @dialog[:kind] == 'style'
+      dr = @dialog[:draft]['styles']
+      st = (dr[id] ||= {})
+      yield st
+      dr.delete(id) if st.empty?
+      @dialog[:sk] = @dialog[:sk].to_i + 1
+    else
+      styles = style_saved
+      st = (styles[id] || {}).dup
+      yield st
+      st.empty? ? styles.delete(id) : styles[id] = st
+      settings['styles'] = styles.empty? ? nil : styles
+      save_settings
+    end
+  end
+
+  # The toolbar's button: one mode for every window (their own choices go).
+  def self.status_mode_all(mode)
+    settings['icons'] = mode
+    strip = ->(styles) { styles.each_value { |h| h.delete('status') }.reject! { |_, h| h.empty? } }
+    saved = style_saved.transform_values(&:dup)
+    strip.(saved)
+    settings['styles'] = saved.empty? ? nil : saved
+    strip.(@dialog[:draft]['styles']) if @dialog && @dialog[:kind] == 'style'
+    save_settings
+  end
+
+  # CREATURES' right-click menu: the target on its own row, or not.
+  # ROUNDTIME's right-click menu: its look, its gauges' layout, the cast gauge.
+  def self.rt_set(key, value)
+    case key
+    when 'rt-style', 'rt-layout'
+      return unless (key == 'rt-style' ? RT_STYLES : RT_LAYOUTS).include?(value.to_s)
+
+      settings[key] = value.to_s
+    when 'rt-cast' then settings[key] = value ? true : false
+    else return
+    end
+    save_settings
+  end
+
+  # The Roundtime part's gauges while it shows, on the board or in a module
+  # of your own (nil otherwise, so a hidden part never redraws the page).
+  def self.rt_state(l6)
+    return nil unless rt_shown?(l6)
+
+    s = settings
+    { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
+      hard: rt_gauge(:hard, XMLData.roundtime_end), cast: rt_gauge(:cast, XMLData.cast_roundtime_end) }
+  end
+
+  def self.rt_shown?(l6) = part_shown?(l6, 'rt')
+
+  # Whether a part shows: on the board or in a panel of your own that shows.
+  def self.part_shown?(l6, part)
+    rects = (l6 || {})[:rects] || {}
+    rects.key?(part) || ((l6 || {})[:panels] || {}).any? { |id, pn| rects.key?(id) && Array(pn[:parts]).include?(part) }
+  end
+
+  # One gauge: the seconds left (as checkrt and checkcastrt count them),
+  # the whole roundtime they belong to (its length when first seen) and how
+  # much of the dial is lit. The whole stays once it is over, for the blocks.
+  def self.rt_gauge(kind, ends)
+    @rt_seen ||= {}
+    ends = ends.to_f
+    left = ends - Time.now.to_f + XMLData.server_time_offset.to_f
+    seen = @rt_seen[kind]
+    seen = @rt_seen[kind] = [ends, left.ceil.clamp(1, RT_MAX)] if left > 0.05 && seen&.first != ends
+    total = seen ? seen[1] : 0
+    return { secs: 0, step: 0, total: total } if left <= 0.05 || total.zero?
+
+    if rt_clock?
+      # The same every time it is read until the roundtime ends, so the page
+      # is not redrawn for it; the browser counts it down.
+      # The end is fixed when the roundtime is first seen, so a later
+      # change in the clock offset does not redraw it either.
+      end_ms = (seen[2] ||= ((ends + XMLData.server_time_offset.to_f) * 1000).round)
+      return { clock: true, total: total, start_ms: end_ms - total * 1000, end_ms: end_ms }
+    end
+
+    { secs: left.ceil.clamp(1, total), step: (left / total * RtArt::DIAL_STEPS).ceil.clamp(1, RtArt::DIAL_STEPS), total: total }
+  end
+
+  def self.target_row_set(on)
+    settings['target-row'] = on ? true : false
+    save_settings
+  end
+
+  # The doll's right-click menu: which doll to draw.
+  def self.doll_pick(kind)
+    kind = kind.to_s
+    return unless DOLL_CHOICES.include?(kind)
+
+    settings['doll'] = kind
+    save_settings
+  end
+
+  # A window's right-click menu: its statuses as icons, emoji or text.
+  def self.status_window_mode(id, mode)
+    id = id.to_s
+    mode = status_mode(mode)
+    return unless STATUS_WINDOWS.include?(id) && mode
+
+    status_style_edit(id) { |st| st['status'] = mode }
+  end
+
+  # A window's icon size now: its own, else the usual for its kind.
+  def self.status_window_px(id, styles = style_view)
+    icon_px((styles[id] || {})['icons']) || icon_px(settings[ICON_SIZE_KEYS[id]]) || ICON_PX_DEFAULTS[id]
+  end
+
+  # A window's right-click menu: icons step larger or smaller.
+  def self.status_window_step(id, step)
+    id = id.to_s
+    return unless STATUS_WINDOWS.include?(id)
+
+    px = (status_window_px(id) + step.to_i).clamp(*ICON_PX_RANGE)
+    status_style_edit(id) { |st| st['icons'] = px }
+  end
+end

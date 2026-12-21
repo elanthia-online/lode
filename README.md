@@ -1,1 +1,67 @@
-# lode
+# LODE
+
+The Lich Omnibus Display Environment: GemStone IV in one Lich window. Story
+and command line, vitals, injuries, hands, room and compass, players and
+creatures with status icons, buffs and debuffs with timers, speech, thoughts,
+bonuses, treasure and the map. Every part can be moved, resized or hidden. Run
+it beside your usual frontend, or as the only window.
+
+LODE was called UberSuite while it was written.
+
+## Installing
+
+LODE needs Lich 5.28.0 or later. In the game:
+
+```
+;lich5-update --add-gem=elanthia-online/lode
+;lode
+```
+
+Lich then keeps it up to date: a new version is installed at login. Restart
+LODE to use it.
+
+To install by hand, download `lich-lode-<version>.gem` from
+[Releases](https://github.com/elanthia-online/lode/releases), then, from the
+folder it is in:
+
+```
+gem install ./lich-lode-<version>.gem
+lode install
+```
+
+`lode install` finds Lich by itself, or takes `--lich-dir <path>`. `lode doctor`
+shows what is installed and where. `lode uninstall` takes the script out again
+and leaves your settings.
+
+Installing replaces `scripts/lode.lic` and the files in `scripts/lode/`. If you
+had changed one, your copy is kept in `data/lode/replaced/`.
+
+## Using it
+
+- `;lode` opens the window, `;lode help` lists the commands.
+- Right-click a part for its menu. CUSTOMIZE LAYOUT moves and resizes them.
+- `;lode frontend install` adds LODE to the Frontends tab of the Lich launcher,
+  so it can be the only window. Closing it then logs the character out.
+
+## Coming from UberSuite
+
+The first start brings each character's UberSuite settings along, and copies the
+art and saved verbs. The old ones are not changed. Only one of the two can be
+open at a time. If you added UberSuite to the launcher, run
+`;lode frontend install` once to add LODE.
+
+## Working on it
+
+`scripts/lode.lic` starts the files in `scripts/lode/`, in the order listed in
+`scripts/lode/load.rb`. The specs use Lich's own WebUI code:
+
+```
+bundle install
+LICH5_PATH=/path/to/lich-5 bundle exec rspec
+bundle exec rubocop
+bundle exec rake gem
+```
+
+To release, change `VERSION` in `scripts/lode/version.rb` and the header of
+`scripts/lode.lic`, then push a tag of the same number, such as `v1.0.0`. A tag
+such as `v1.1.0.beta1` makes a pre-release, which Lich does not offer to players.

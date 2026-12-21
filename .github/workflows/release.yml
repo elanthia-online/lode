@@ -1,0 +1,44 @@
+name: release
+
+# A tag like v1.0.0 builds the lich-lode gem and attaches it to a GitHub
+# release of the same name. Lich installs it from there; it is not pushed to
+# rubygems.org. A tag with a letter in it, like v1.1.0.beta1, makes a
+# pre-release, which Lich's updater does not offer to players.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Keep in step with ci.yml.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: elanthia-online/lich-5
+          ref: v5.26.0
+          path: tmp/lich-5
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - name: Check the tag matches the version
+        run: |
+          version=$(ruby -Ilib -rlich_lode/install -e 'puts LichLode::Install.version')
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but Lode::VERSION is $version"; exit 1; }
+      - run: bundle exec rspec
+        env:
+          LICH5_PATH: ${{ github.workspace }}/tmp/lich-5
+      - run: bundle exec rake gem
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=
+          case "${GITHUB_REF_NAME#v}" in *[a-z]*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/lich-lode-*.gem --verify-tag --generate-notes $pre

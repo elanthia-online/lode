@@ -235,6 +235,25 @@ RSpec.describe LichLode::Install do
       expect(Dir.glob("**/*", base: File.join(dir, "scripts")).select { |f| File.file?(File.join(dir, "scripts", f)) }).to be_empty
     end
 
+    it "leaves the installed version whole when a copy fails during an update" do
+      dir = lich
+      described_class.install(dir, root: payload)
+      tree = lambda do
+        files = Dir.glob("**/*", File::FNM_DOTMATCH, base: dir).select { |f| File.file?(File.join(dir, f)) }
+        files.to_h { |f| [f, File.binread(File.join(dir, f))] }
+      end
+      before = tree.call
+      newer = payload(version: "2.0.0", files: { "lode.lic" => "s2", "lode/a.rb" => "a2", "lode/main.rb" => "main2" })
+      calls = 0
+      allow(FileUtils).to receive(:cp).and_wrap_original do |method, *args|
+        raise IOError, "disk full" if (calls += 1) == 4
+
+        method.call(*args)
+      end
+      expect { described_class.install(dir, root: newer) }.to raise_error(IOError)
+      expect(tree.call).to eq(before)
+    end
+
     it "never deletes a file outside LODE that a manifest names" do
       dir = lich
       victims = { "../data/lich.db3" => "db", "ubersuite_webui_frontend.lic" => "old suite", "../outside" => "x", "lode/../other.lic" => "y" }

@@ -33,6 +33,9 @@ module LodeSpec
   end
 
   WEBUI = load_webui
+  # On a runner the checkout is always there: a WebUI that did not load is a
+  # broken setup, and skipping would pass with almost nothing run.
+  raise 'lode_spec: lich-5 WebUI did not load (LICH5_PATH, or a gem missing from the Gemfile)' if ENV['CI'] && !WEBUI
   LodeFiles.load_all if WEBUI && !defined?(::Lode)
   # A new character's empty settings store, inside the module (found before any
   # top-level CharSettings), so the saved defaults and migrations run as on a
@@ -848,6 +851,63 @@ RSpec.describe 'lode.lic' do
       stub_const('Script', double(current: me, running: [me, double(name: 'lode')]))
       expect(LodeFiles.in_use?).to be(true)
       expect(LodeSpec::SOURCE).to match(/^unless defined\?\(LodeFiles\) && LodeFiles\.in_use\?\n  load .*\n  LodeFiles\.load_all\nend$/)
+    end
+  end
+
+  describe 'loading while an update comes in' do
+    around do |example|
+      Dir.mktmpdir('lode-load') do |dir|
+        @dir = dir
+        $lode_spec_loads = 0
+        example.run
+      end
+    ensure
+      $lode_spec_loads = nil
+    end
+
+    before do
+      stub_const('LodeFiles::ORDER', %w[one])
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\n")
+    end
+
+    let(:mark) { File.join(@dir, '.installing') }
+    let(:manifest) { File.join(@dir, '.install-manifest.json') }
+
+    it 'loads once when nothing is being installed' do
+      File.write(manifest, '{}')
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'waits for an install under way to finish' do
+      File.write(mark, '')
+      done = nil
+      installer = Thread.new do
+        sleep 0.4
+        done = Time.now
+        File.delete(mark)
+      end
+      LodeFiles.load_all(@dir)
+      installer.join
+      expect(Time.now).to be >= done
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'loads again when an install finished while the files loaded' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\nFile.write(#{manifest.inspect}, '{}') if $lode_spec_loads == 1\n")
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(2)
+    end
+
+    it 'does not wait on a mark left by an install that was cut short' do
+      File.write(mark, '')
+      File.utime(Time.now - 600, Time.now - 600, mark)
+      started = Time.now
+      LodeFiles.load_all(@dir)
+      expect(Time.now - started).to be < 2
+      expect($lode_spec_loads).to eq(1)
     end
   end
 

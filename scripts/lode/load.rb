@@ -78,10 +78,44 @@ module LodeFiles
     Script.running.any? { |other| other.name == Script.current.name && !other.equal?(Script.current) }
   end
 
-  # +load+ rather than +require+, so a restart picks up changed files.
+  # The installer's mark while it swaps the files in, and how long (seconds)
+  # a mark is believed: one older than that was left by an install cut short.
+  BUSY = '.installing'.freeze
+  BUSY_FOR = 60
+  BUSY_WAIT = 15
+
+  # Whether an update is swapping the files in right now.
+  # @param dir [String] the folder holding the files
+  # @return [Boolean]
+  def self.installing?(dir)
+    mark = File.join(dir, BUSY)
+    File.exist?(mark) && Time.now - File.mtime(mark) < BUSY_FOR
+  rescue SystemCallError
+    false
+  end
+
+  # When the installer last finished here, or nil for a copy put in by hand.
+  # @param dir [String] the folder holding the files
+  # @return [Time, nil]
+  def self.installed_at(dir)
+    File.mtime(File.join(dir, '.install-manifest.json'))
+  rescue SystemCallError
+    nil
+  end
+
+  # +load+ rather than +require+, so a restart picks up changed files. An
+  # update at login can land while they load: wait for one under way, and
+  # load once more if one came in meanwhile, so the files of two versions
+  # are never left loaded together.
   # @param dir [String] the folder holding the files
   # @return [void]
   def self.load_all(dir = __dir__)
-    ORDER.each { |file| load File.join(dir, "#{file}.rb") }
+    2.times do
+      waited = Time.now
+      sleep 0.1 while installing?(dir) && Time.now - waited < BUSY_WAIT
+      before = installed_at(dir)
+      ORDER.each { |file| load File.join(dir, "#{file}.rb") }
+      break unless installing?(dir) || installed_at(dir) != before
+    end
   end
 end

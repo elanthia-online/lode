@@ -36,6 +36,11 @@ and leaves your settings.
 Installing replaces `scripts/lode.lic` and the files in `scripts/lode/`. If you
 had changed one, your copy is kept in `data/lode/replaced/`.
 
+An install that cannot finish leaves the version you had as it was, and Lich
+tries again at the next login. A Lich started with its own `--scripts` or
+`--data` folder gets LODE in those folders when Lich does the installing; by
+hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
+
 ## Using it
 
 - `;lode` opens the window, `;lode help` lists the commands.

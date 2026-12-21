@@ -15,7 +15,8 @@ module LichLode
   # upgrade removes a file a newer version dropped and an uninstall removes
   # exactly what was put there. A file the player changed is copied to
   # data/lode/replaced/ before it is replaced or removed. Nothing else under
-  # data/ is touched.
+  # data/ is touched. Inside a Lich started with --scripts or --data, the
+  # folders that Lich uses are the ones written to.
   module Install
     # The paths under `scripts/` that make up an install.
     PAYLOAD = %w[lode.lic lode].freeze
@@ -25,6 +26,18 @@ module LichLode
 
     # Where a player's changed files are kept, relative to the Lich folder.
     REPLACED = 'data/lode/replaced'
+
+    # A file in Lich's scripts/lode/ while an install is swapping files in.
+    # LodeFiles.load_all waits for it to go, so it never loads the files of
+    # two versions together.
+    BUSY = 'lode/.installing'
+
+    # A file just written can be held for a moment (a virus scanner reading
+    # it), and Windows refuses to rename it meanwhile. Try again this often.
+    RENAME_TRIES = 6
+
+    # Seconds between those tries.
+    RENAME_WAIT = 0.25
 
     # Directory names a Lich install usually has, for .candidates.
     LICH_NAMES = %w[Lich5 lich5 Lich lich].freeze
@@ -64,7 +77,35 @@ module LichLode
     # @param dir [String]
     # @return [Boolean] whether it looks like a Lich install
     def lich?(dir)
-      File.file?(File.join(dir, 'lich.rbw')) && File.directory?(File.join(dir, 'scripts'))
+      File.file?(File.join(dir, 'lich.rbw')) && File.directory?(scripts_dir(dir))
+    end
+
+    # Where this Lich keeps its scripts. Lich can be started with
+    # --scripts=<path>; when the installer runs inside that Lich, its own
+    # SCRIPT_DIR says where they are.
+    #
+    # @param lich_dir [String] a Lich directory
+    # @return [String]
+    def scripts_dir(lich_dir) = lich_constant(lich_dir, :SCRIPT_DIR) || File.join(lich_dir, 'scripts')
+
+    # Where this Lich keeps its data, found the same way (--data=<path>).
+    #
+    # @param lich_dir [String] a Lich directory
+    # @return [String]
+    def data_dir(lich_dir) = lich_constant(lich_dir, :DATA_DIR) || File.join(lich_dir, 'data')
+
+    # A directory constant of the Lich this code is running in, when that
+    # Lich is the one being installed into.
+    #
+    # @param lich_dir [String] a Lich directory
+    # @param name [Symbol] SCRIPT_DIR or DATA_DIR
+    # @return [String, nil] nil outside Lich, or for another Lich directory
+    def lich_constant(lich_dir, name)
+      return unless Object.const_defined?(:LICH_DIR) && Object.const_defined?(name)
+      return unless File.expand_path(Object.const_get(:LICH_DIR).to_s) == File.expand_path(lich_dir)
+
+      value = Object.const_get(name).to_s
+      value.empty? ? nil : File.expand_path(value)
     end
 
     # @param dir [String] a Lich directory
@@ -131,7 +172,7 @@ module LichLode
     # @return [Hash, nil] 'version' and 'files' (path => digest), or nil when
     #   nothing readable is recorded
     def manifest(lich_dir)
-      path = File.join(lich_dir, 'scripts', MANIFEST)
+      path = File.join(scripts_dir(lich_dir), MANIFEST)
       return unless File.file?(path)
 
       record = JSON.parse(File.read(path, encoding: 'UTF-8'))
@@ -168,15 +209,64 @@ module LichLode
       new_version = version(root)
       files = payload_files(root)
       digests = files.to_h { |rel| [rel, digest(File.join(root, rel))] }
-      old = manifest(lich_dir)&.fetch('files') || {}
+      record = manifest(lich_dir)
+      old = record&.fetch('files') || {}
       stale = old.keys - files
-      scripts = File.join(lich_dir, 'scripts')
+      scripts = scripts_dir(lich_dir)
       saved = save_changed(lich_dir, files + stale, old, digests)
+      busy = File.join(scripts, BUSY)
+      FileUtils.mkdir_p(File.dirname(busy))
+      File.write(busy, "LODE #{new_version} is being installed.\n")
+      blocking = in_the_way(files, stale)
+      blocking.each { |rel| FileUtils.rm_f(File.join(scripts, rel)) }
+      prune(scripts, blocking)
       replace_all(root, scripts, files)
-      stale.each { |rel| FileUtils.rm_f(File.join(scripts, rel)) }
+      stale.each { |rel| FileUtils.rm_f(File.join(scripts, rel)) unless respelled?(scripts, rel, files) }
       prune(scripts, stale)
       write_manifest(File.join(scripts, MANIFEST), 'version' => new_version, 'files' => digests)
+      say_restart(new_version) if record && record['version'] != new_version
       { version: new_version, copied: files, removed: stale, saved: saved }
+    ensure
+      FileUtils.rm_f(busy) if busy
+    end
+
+    # Old files that sit where a new file needs a folder, or under where a
+    # new file goes: a path that was a file in one version and a folder in
+    # the other. They go first, or the new files could not be placed.
+    #
+    # @param files [Array<String>] the new version's files
+    # @param stale [Array<String>] recorded files the new version dropped
+    # @return [Array<String>]
+    def in_the_way(files, stale)
+      stale.select { |rel| files.any? { |file| file.start_with?("#{rel}/") || rel.start_with?("#{file}/") } }
+    end
+
+    # Whether a dropped file is a new one under another spelling of its name.
+    # Windows, and macOS by default, hold Parser.rb and parser.rb as one file,
+    # so removing the old name would remove the file just installed.
+    #
+    # @param scripts [String] Lich's scripts directory
+    # @param rel [String] a recorded file the new version dropped
+    # @param files [Array<String>] the new version's files
+    # @return [Boolean]
+    def respelled?(scripts, rel, files)
+      twin = files.find { |file| file.casecmp?(rel) } or return false
+      path = File.join(scripts, rel)
+      File.exist?(path) && File.identical?(path, File.join(scripts, twin))
+    end
+
+    # Tells a player whose LODE window is open that it still runs the old
+    # version. Only inside Lich, where lich5-update calls .install; Lich's own
+    # hint looks for a script named after the gem, which LODE's is not.
+    #
+    # @param new_version [String]
+    # @return [void]
+    def say_restart(new_version)
+      return unless Object.const_defined?(:Script) && Script.respond_to?(:running?) && Script.running?('lode')
+
+      Kernel.send(:respond, "[lode: LODE #{new_version} is installed. Close LODE and start it again to use it.]")
+    rescue StandardError
+      nil
     end
 
     # Remove exactly what the manifest says was installed.
@@ -186,7 +276,7 @@ module LichLode
     # @raise [Error] when nothing readable is recorded
     def uninstall(lich_dir)
       record = manifest(lich_dir) or raise Error, "no LODE install recorded in #{lich_dir}"
-      scripts = File.join(lich_dir, 'scripts')
+      scripts = scripts_dir(lich_dir)
       files = record['files']
       save_changed(lich_dir, files.keys, files)
       files.each_key { |rel| FileUtils.rm_f(File.join(scripts, rel)) }
@@ -202,7 +292,7 @@ module LichLode
     #   or nil when nothing readable is recorded
     def check(lich_dir)
       record = manifest(lich_dir) or return nil
-      scripts = File.join(lich_dir, 'scripts')
+      scripts = scripts_dir(lich_dir)
       missing, present = record['files'].partition { |(rel, _)| !File.file?(File.join(scripts, rel)) }
       changed = present.reject { |(rel, was)| digest(File.join(scripts, rel)) == was }
       { version: record['version'], missing: missing.map(&:first), changed: changed.map(&:first) }
@@ -215,7 +305,7 @@ module LichLode
     # @param new [Hash] path => digest about to be installed
     # @return [Array<String>] the absolute paths of the copies
     def save_changed(lich_dir, rels, old, new = {})
-      scripts = File.join(lich_dir, 'scripts')
+      scripts = scripts_dir(lich_dir)
       changed = rels.select do |rel|
         path = File.join(scripts, rel)
         File.file?(path) && ![old[rel], new[rel]].include?(digest(path))
@@ -233,7 +323,7 @@ module LichLode
 
     # @return [String] a new, empty folder for one install's copies
     def replaced_folder(lich_dir)
-      base = File.expand_path(REPLACED, lich_dir)
+      base = File.expand_path(File.join(data_dir(lich_dir), 'lode', 'replaced'))
       FileUtils.mkdir_p(base)
       stamp = Time.now.strftime('%Y%m%d-%H%M%S')
       (1..).each do |n|
@@ -245,18 +335,62 @@ module LichLode
       end
     end
 
-    # Copy every new file beside the one it replaces, then rename them all.
-    # A copy that fails (a full disk, say) changes nothing, so the version in
-    # use stays whole.
+    # Copy every new file beside the one it replaces, keep a copy of each file
+    # about to be replaced, then rename the new ones in. A copy that fails (a
+    # full disk, say) changes nothing. A rename that fails after others went
+    # through puts those back, so the version in use stays whole either way.
+    #
+    # @param root [String] the `scripts/` directory to install from
+    # @param scripts [String] Lich's scripts directory
+    # @param files [Array<String>] relative paths to place
+    # @return [void]
     def replace_all(root, scripts, files)
-      parts = files.to_h { |rel| [File.join(scripts, "#{rel}.new-part"), File.join(scripts, rel)] }
-      files.zip(parts.keys) do |rel, part|
-        FileUtils.mkdir_p(File.dirname(part))
-        FileUtils.cp(File.join(root, rel), part)
+      parts = files.to_h { |rel| [rel, File.join(scripts, "#{rel}.new-part")] }
+      kept = {}
+      files.each do |rel|
+        FileUtils.mkdir_p(File.dirname(parts[rel]))
+        FileUtils.cp(File.join(root, rel), parts[rel])
       end
-      parts.each { |part, target| File.rename(part, target) }
+      files.each do |rel|
+        target = File.join(scripts, rel)
+        next unless File.file?(target)
+
+        kept[rel] = "#{target}.old-part"
+        FileUtils.copy_file(target, kept[rel], true)
+      end
+      swap_in(scripts, files, parts, kept)
     ensure
-      parts&.each_key { |part| FileUtils.rm_f(part) }
+      (parts.to_h.values + kept.to_h.values).each { |part| FileUtils.rm_f(part) }
+    end
+
+    # Rename the new files in; on a failure, put back the ones already done.
+    def swap_in(scripts, files, parts, kept)
+      done = []
+      files.each do |rel|
+        rename(parts[rel], File.join(scripts, rel))
+        done << rel
+      end
+    rescue StandardError
+      done.each do |rel|
+        target = File.join(scripts, rel)
+        kept[rel] ? rename(kept[rel], target) : FileUtils.rm_f(target)
+      rescue StandardError
+        next # put back what can be; the first failure is the one reported
+      end
+      raise
+    end
+
+    # File.rename, tried again for a while when the file is held open.
+    def rename(from, to)
+      tries = 0
+      begin
+        File.rename(from, to)
+      rescue Errno::EACCES, Errno::EBUSY, Errno::EPERM
+        raise if (tries += 1) >= RENAME_TRIES
+
+        sleep RENAME_WAIT
+        retry
+      end
     end
 
     def write_manifest(path, record)

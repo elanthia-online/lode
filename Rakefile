@@ -23,7 +23,7 @@ end
 # The same pictures always make the same bytes: names in order, one fixed
 # time, so the checksum in scripts/lode/art/install.rb can be checked by
 # anyone who builds the pack again.
-desc 'Build the full color line art pack into dist/ (ART_DIR=a folder holding full1line and hotfull1line)'
+desc 'Build the optional art pack into dist/ (ART_DIR=a folder holding full1line, hotfull1line, msg1/fullline and doll)'
 task :art do
   require 'digest'
   require 'fileutils'
@@ -33,8 +33,8 @@ task :art do
   # The time RubyGems stamps on each entry: its own fixed one (1980-01-02),
   # set here for an older RubyGems that would use the current time.
   ENV['SOURCE_DATE_EPOCH'] = '315619200'
-  dir = ENV.fetch('ART_DIR') { abort 'Set ART_DIR to the folder that holds full1line and hotfull1line.' }
-  names = %w[full1line hotfull1line].flat_map do |d|
+  dir = ENV.fetch('ART_DIR') { abort 'Set ART_DIR to the folder that holds full1line, hotfull1line, msg1/fullline and doll.' }
+  names = %w[full1line hotfull1line msg1/fullline doll].flat_map do |d|
     found = Dir.children(File.join(dir, d)).grep(/\A[a-z0-9_-]+\.png\z/).sort
     abort "#{d} has no pictures" if found.empty?
     found.map { |n| "#{d}/#{n}" }
@@ -52,7 +52,7 @@ task :art do
   z.write(tar.string)
   z.close
   FileUtils.mkdir_p(File.join(__dir__, 'dist'))
-  out = File.join(__dir__, 'dist', 'lode-full-color-line-art.tar.gz')
+  out = File.join(__dir__, 'dist', 'lode-optional-art.tar.gz')
   File.binwrite(out, gz.string)
   puts "built #{out}: #{names.size} pictures, #{gz.string.bytesize} bytes, sha256 #{Digest::SHA256.hexdigest(gz.string)}"
 end

@@ -1545,24 +1545,27 @@ RSpec.describe 'lode.lic' do
       gz.string
     end
 
+    let(:whole) { { 'full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd' } }
+
     def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
 
     before { allow(suite).to receive(:msg) { |text| said << text } }
     after { FileUtils.rm_rf(dir) }
 
     it 'installs both folders when the download matches its checksum, and removes them' do
-      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      body = pack(whole)
       pinned(body)
       expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
       expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
       expect(suite.full_art_installed?(dir)).to be(true)
-      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+      expect(Dir.children(dir).sort).to eq(%w[doll full1line hotfull1line msg1])
+      expect(File.binread(File.join(dir, 'msg1', 'fullline', 'death.png'))).to eq('c')
       expect(suite.full_art_remove(dir)).to be(true)
       expect(suite.full_art_installed?(dir)).to be(false)
     end
 
     it 'installs nothing from a download that does not match' do
-      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      body = pack(whole)
       expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
       expect(Dir.children(dir)).to be_empty
       expect(said.last).to include('did not match')
@@ -1618,7 +1621,7 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'refuses a picture over the size cap and a pack missing one folder' do
-      big = pack('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1), 'hotfull1line/fire.png' => 'b')
+      big = pack(whole.merge('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1)))
       half = pack('full1line/stun.png' => 'a')
       [big, half].each do |body|
         pinned(body)
@@ -1628,12 +1631,29 @@ RSpec.describe 'lode.lic' do
       expect(said.last).to include('no pictures for hotfull1line')
     end
 
+    it 'takes a new folder away again when a later one cannot be swapped in' do
+      FileUtils.mkdir_p(File.join(dir, 'full1line'))
+      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
+      body = pack(whole)
+      pinned(body)
+      real = File.method(:rename)
+      allow(File).to receive(:rename) do |from, to|
+        raise Errno::EACCES, to if to == File.join(dir, 'doll') && from.include?('.part')
+
+        real.call(from, to)
+      end
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png])
+      expect(File.exist?(File.join(dir, 'hotfull1line'))).to be(false)
+      expect(Dir.exist?(File.join(dir, 'msg1', 'fullline'))).to be(false)
+    end
+
     it 'puts both old folders back when the second cannot be swapped in' do
       %w[full1line hotfull1line].each do |d|
         FileUtils.mkdir_p(File.join(dir, d))
         File.binwrite(File.join(dir, d, 'old.png'), d)
       end
-      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      body = pack(whole)
       pinned(body)
       real = File.method(:rename)
       allow(File).to receive(:rename) do |from, to|
@@ -1656,7 +1676,7 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'gives an open window the new pictures' do
-      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      body = pack(whole)
       pinned(body)
       saved = suite.art
       suite.art = { prefix: '/x/' }

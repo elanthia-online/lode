@@ -32,11 +32,12 @@
   their saved settings, and does not start them again: beside Saga, start
   them yourself after closing the suite. What their * commands did is
   typed as *lode <word> (*lode help lists them); the old names go to the
-  game as typed. The line art, in black and white and in color, is drawn
-  into data/lode/ on first run. The full color line art is an optional
-  download from LODE's GitHub release: ;lode art install, or the box in
-  SETTINGS. The status icon, hotbar and doll art packs are optional and
-  used when installed there.
+  game as typed. The line art in black and white and in color, the race
+  dolls, the hair your own doll is drawn with and the feed pictures are
+  drawn into data/lode/ on first run. The full color line art and the two
+  plain dolls are an optional download from LODE's GitHub release:
+  ;lode art install, or the box in SETTINGS. The icon art packs are
+  optional and used when installed there.
 
   The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2
   Guard, Go2 Furrier, Turn In, Forage Workflow, Gem Workflow) stops bigshot,
@@ -91,7 +92,7 @@
     ;lode --target-row=on|off   - your target on its own row
     ;lode --treasure-names=full|noun - treasure names or nouns
     ;lode frontend install|remove - LODE on the launcher
-    ;lode art install|remove    - the full color line art (about 6 MB)
+    ;lode art install|remove    - the optional art (about 7 MB)
     ;lode --triggers=on|off     - run the triggers
     ;lode help                  - list the options
     ;lode list                  - show the saved settings

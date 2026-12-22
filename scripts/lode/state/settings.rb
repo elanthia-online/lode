@@ -251,7 +251,7 @@ module Lode
     respond '  ;lode help                   this list'
     respond '  ;lode list                   show the saved settings'
     respond '  ;lode frontend install|remove add LODE to the launcher\'s Frontends tab, or take it off'
-    respond '  ;lode art install|remove       download the full color line art (about 6 MB) from LODE\'s GitHub release, or take it away'
+    respond '  ;lode art install|remove       download the full color line art and plain dolls (about 7 MB) from LODE\'s GitHub release, or take it away'
     respond '  ;lode setup                  change the settings in a window (setup macros, story or text: at that tab)'
     respond ''
     DISPLAY_HELP.each { |k, v| respond format('  --%-24s on|off  %s', k, v) }

@@ -47,6 +47,12 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
 - Right-click a part for its menu. CUSTOMIZE LAYOUT moves and resizes them.
 - `;lode frontend install` adds LODE to the Frontends tab of the Lich launcher,
   so it can be the only window. Closing it then logs the character out.
+- `*lode help` lists the commands typed in the game window: timers, story
+  filters, the screen reader, inventory search and more.
+- The line art, race dolls, hair and feed pictures are drawn on first run.
+  `;lode art install`, or the box in SETTINGS, downloads the optional art
+  (the full color line art and two plain dolls, about 7 MB) from this
+  repository's releases; `;lode art remove` takes it away.
 
 ## Coming from UberSuite
 

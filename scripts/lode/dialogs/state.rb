@@ -217,6 +217,7 @@ module Lode
       yes_no.('disarm-box', 'Show the room in a box when I am disarmed or lose an item'),
       yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*lode gone)'),
       yes_no.('hot-ready-flash', 'Flash a hotbar button when its cooldown ends'),
+      yes_no.('full-art', "Full color line art (downloaded from LODE's GitHub release when I press Okay, about #{full_art_size})"),
       *ALERT_KINDS.flat_map do |kind, name|
         [yes_no.("alert-#{kind}", "Play a sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}"),
          { key: "alert-#{kind}-sound", type: :select, label: "Sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}", options: alert_options(kind), play: kind }]
@@ -238,7 +239,7 @@ module Lode
     [
       { name: 'Frontend', about: 'How the whole LODE window looks and behaves.',
         fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
-                 f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
+                 f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('full-art'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
@@ -360,6 +361,7 @@ module Lode
   def self.settings_value(key)
     case key
     when 'saga-import-now' then false
+    when 'full-art' then full_art_installed?
     when 'links', 'story-buffer', 'url-links', 'local-echo', 'sounds', 'wheel-scroll', /\Aquick-/ then advanced_value(key)
     when 'macro-set' then macro_set_name
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
@@ -380,6 +382,7 @@ module Lode
       k = k.to_s
       f = by_key[k]
       next if f.nil? || v.nil? || k == 'saga-import-now'
+      next full_art_want(v ? true : false) if k == 'full-art'
 
       v = case f[:type]
           when :checkbox then v ? true : false

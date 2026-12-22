@@ -36,6 +36,7 @@ module LodeFiles
     dialogs/pages
     parts/map
     art/packs
+    art/install
     parts/story
     feeds/messaging
     feeds/creature_rows

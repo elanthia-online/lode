@@ -20,6 +20,40 @@ task :gem do
   end
 end
 
+# The same pictures always make the same bytes: names in order, one fixed
+# time, so the checksum in scripts/lode/art/install.rb can be checked by
+# anyone who builds the pack again.
+desc 'Build the full color line art pack into dist/ (ART_DIR=a folder holding full1line and hotfull1line)'
+task :art do
+  require 'digest'
+  require 'fileutils'
+  require 'rubygems/package'
+  require 'stringio'
+  require 'zlib'
+  dir = ENV.fetch('ART_DIR') { abort 'Set ART_DIR to the folder that holds full1line and hotfull1line.' }
+  names = %w[full1line hotfull1line].flat_map do |d|
+    found = Dir.children(File.join(dir, d)).grep(/\A[a-z0-9_-]+\.png\z/).sort
+    abort "#{d} has no pictures" if found.empty?
+    found.map { |n| "#{d}/#{n}" }
+  end
+  tar = StringIO.new(+'', 'wb')
+  Gem::Package::TarWriter.new(tar) do |t|
+    names.each do |n|
+      bytes = File.binread(File.join(dir, n))
+      t.add_file_simple(n, 0o644, bytes.bytesize) { |io| io.write(bytes) }
+    end
+  end
+  gz = StringIO.new(+'', 'wb')
+  z = Zlib::GzipWriter.new(gz, Zlib::BEST_COMPRESSION)
+  z.mtime = 1
+  z.write(tar.string)
+  z.close
+  FileUtils.mkdir_p(File.join(__dir__, 'dist'))
+  out = File.join(__dir__, 'dist', 'lode-full-color-line-art.tar.gz')
+  File.binwrite(out, gz.string)
+  puts "built #{out}: #{names.size} pictures, #{gz.string.bytesize} bytes, sha256 #{Digest::SHA256.hexdigest(gz.string)}"
+end
+
 desc 'Remove dist/'
 task :clean do
   require 'fileutils'

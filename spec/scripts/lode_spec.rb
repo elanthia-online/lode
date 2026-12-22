@@ -450,6 +450,7 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite).to receive(:msg)
       allow(suite).to receive(:voice_names).and_return([])
+      allow(suite).to receive(:full_art_installed?).and_return(false)
     end
 
     after do
@@ -1525,6 +1526,73 @@ RSpec.describe 'lode.lic' do
       expect(centred.first(2)).to eq([315, 615])
       expect(centred[2]).to be > first[2]
       expect(at(107.0, 2, [300, 600, 30, 30])).to be_nil
+    end
+  end
+
+  describe 'the full color line art download' do
+    let(:said) { [] }
+    let(:dir) { Dir.mktmpdir('lode-art') }
+
+    def pack(entries)
+      tar = StringIO.new(+'', 'wb')
+      Gem::Package::TarWriter.new(tar) do |t|
+        entries.each { |name, bytes| t.add_file_simple(name, 0o644, bytes.bytesize) { |io| io.write(bytes) } }
+      end
+      gz = StringIO.new(+'', 'wb')
+      z = Zlib::GzipWriter.new(gz)
+      z.write(tar.string)
+      z.close
+      gz.string
+    end
+
+    def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
+
+    before { allow(suite).to receive(:msg) { |text| said << text } }
+    after { FileUtils.rm_rf(dir) }
+
+    it 'installs both folders when the download matches its checksum, and removes them' do
+      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      pinned(body)
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
+      expect(suite.full_art_installed?(dir)).to be(true)
+      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(suite.full_art_installed?(dir)).to be(false)
+    end
+
+    it 'installs nothing from a download that does not match' do
+      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      expect(Dir.children(dir)).to be_empty
+      expect(said.last).to include('did not match')
+    end
+
+    it 'refuses a pack with anything but pictures in the two folders, and keeps the old art' do
+      FileUtils.mkdir_p(File.join(dir, 'full1line'))
+      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
+      %w[../evil.png full1line/../../x.png scripts/x.rb full1line/a.lic].each do |name|
+        body = pack('full1line/stun.png' => 'a', name => 'x')
+        pinned(body)
+        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false), name
+        expect(Dir.children(dir)).to eq(%w[full1line]), name
+        expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png]), name
+      end
+    end
+
+    it 'downloads only over https, from the release page' do
+      expect(suite::FULL_ART_URL).to start_with('https://github.com/elanthia-online/lode/releases/download/')
+      expect { suite.full_art_fetch('http://example.com/x') }.to raise_error(ArgumentError)
+    end
+
+    it 'shows in SETTINGS as a box and is never saved as a setting' do
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      allow(suite).to receive(:full_art_want)
+      field = suite.settings_catalog.fetch('full-art')
+      expect(suite.settings_value('full-art')).to be(false)
+      suite.settings_save({ 'full-art' => true }, [field])
+      expect(suite).to have_received(:full_art_want).with(true)
+      expect(suite.settings).not_to have_key('full-art')
     end
   end
 end

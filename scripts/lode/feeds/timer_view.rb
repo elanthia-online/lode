@@ -333,6 +333,7 @@ def LodeTimers.handle_command(command)
   if command.strip.match?(/\A\*lode\s+(?:help|\?)\z/i)
     respond 'Timers: *lode run <spell number> runs a macro. *lode <spell number> <commands separated by > registers one.'
     respond 'Timers: *lode track <spell>, *lode untrack <spell>, *lode tracked, *lode ignore <entry>, and *lode unignore <entry> manage the display.'
+    respond 'Timers: *lode stop sends STOP for every spell on you that is active and not tracked, one at a time. It does not stop LODE.'
     respond 'Timers: Use *lode macros to list registered macros, or open the Suite Timers tab for display settings.'
     respond 'Timers: *lode setbonus Surge of Strength|20 pAS pins an effect bonus. Remove it with *lode clearbonus Surge of Strength.'
     respond 'Timers: *lode gemstone Star Ruby|10 pAS, 5 pDS sets an always-on bonus. Use *lode gemstones to list them or *lode cleargemstone Star Ruby to remove one.'

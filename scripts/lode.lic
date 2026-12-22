@@ -104,6 +104,7 @@
     *lode messaging help        - messaging markers
     *lode roster <profession|all> - refresh player professions
     *lode read [on|off|screen|voice|both|stop|test|help] - read text aloud
+    *lode stop                  - STOP every active spell you do not track
     *lode track|untrack|macros|run ... - timers (*lode help lists them)
 
   Author: Claude Code(Creator and Feature Additions), Codex(Bug Fixes and Review), RuseofFools (Very Little)

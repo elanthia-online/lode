@@ -13,8 +13,8 @@
 
   The toolbar picks the background, a layout (Custom 1, layouts of your own,
   or a board laid out for a common screen size), text size, how statuses
-  show (icons, emoji or text) and READ, which reads new game text to a
-  screen reader or the computer's voice. HIGHLIGHTS, TRIGGERS, MACROS,
+  show (text, line art or icon art, in color, full color or black and white) and READ,
+  which reads new game text to a screen reader or the computer's voice. HIGHLIGHTS, TRIGGERS, MACROS,
   SETTINGS and ADVANCED open dialogs laid out as Wrayth's are, and
   CUSTOMIZE LAYOUT moves and sizes every part; IMPORT/EXPORT there reads
   Saga and Wrayth settings files. Right-click a part for its menu. Picked
@@ -32,9 +32,8 @@
   it runs, answers their * commands, keeping their saved settings. It
   does not start them again: beside Saga, start them yourself after
   closing the suite. Its
-  art is drawn into data/lode/ on first run; the neon, lich,
-  creature, profession and silhouette doll art packs are optional and used
-  when installed there.
+  art is drawn into data/lode/ on first run; the status
+  icon, hotbar and doll art packs are optional and used when installed there.
 
   The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2
   Guard, Go2 Furrier, Turn In, Forage Workflow, Gem Workflow) stops bigshot,
@@ -60,9 +59,9 @@
     ;lode --doll=auto|male|female|outline|robed|custom|figure
     ;lode --doll-file=<path>    - your own doll image (.png)
     ;lode --effect-icons=<2-72> - buff and debuff icon size
-    ;lode --font-scale=<0.75-2> - text size
-    ;lode --icon-art=neon|lich|drawn - which status art
-    ;lode --icons=icons|emoji|text - how statuses show
+    ;lode --font-scale=<0.75-3> - text size
+    ;lode --icon-color=color|full|bw - one color by use, full color, or black and white
+    ;lode --icons=text|line|icons - how statuses show
     ;lode --import-saga[=file]  - Saga highlights, triggers, etc.
     ;lode --links=on|off        - story links (Alt+L)
     ;lode --macro-set=<name>    - the macro set in use
@@ -75,12 +74,14 @@
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
     ;lode --player-icons=<2-72> - player icon size
+    ;lode --gem-icons=<2-72>    - GEMSTONES icon size
     ;lode --rt-cast=on|off      - ROUNDTIME shows cast roundtime
     ;lode --rt-layout=auto|across|down - ROUNDTIME's gauges
     ;lode --rt-style=dial|blocks|hourglass - ROUNDTIME's look
     ;lode --scale=<n>           - the size it first opens at
     ;lode --silent-check-interval=<seconds> - quiet checks
     ;lode --story-native=on|off - native scrolling story
+    ;lode --feed-pictures=on|off - speech, thoughts, announcements drawn with pictures
     ;lode --story-prompt=on|off - the game prompt in the story
     ;lode --story-split=on|off  - split the story on scrollback
     ;lode --story-times=on|off  - a time on each story line
@@ -91,7 +92,10 @@
     ;lode help                  - list the options
     ;lode list                  - show the saved settings
     ;lode setup [macros|story|text] - settings in a window
+    *disarms                               - the rooms you lost an item in
+    *gone [words]                          - the items that left you, and where
     *filteranimals|*filtercombat|*filterflares|*filterspam [on|off|...]
+    *inventory [words]                     - search what you wear and carry
     *messaging help                        - messaging markers
     *pwparse                               - refresh player professions
     *read [on|off|screen|voice|both|stop|test|help] - read text aloud

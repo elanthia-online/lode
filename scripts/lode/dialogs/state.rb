@@ -136,6 +136,7 @@ module Lode
         **%w[room-brackets mono-presets bold-over-highlights].to_h { |k| [k, l6_option_on?(k)] } }
     when 'training'
       { 'goals' => training_clean_goals(settings['training-goals']), 'filter' => 'all', 'pick' => 0 }
+    when 'inventory' then { 'query' => '', 'show' => 'all', 'pick' => nil, 'to' => nil, 'n' => 0 }
     when 'triggers'
       { 'lines' => settings['triggers'].to_s.lines.map(&:chomp), 'triggers-on' => settings['triggers-on'] != false,
         'trigger-help' => settings['trigger-help'] != false }
@@ -207,7 +208,19 @@ module Lode
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
       yes_no.('bigshot-restart', 'Picking a profile while bigshot hunts stops it and starts it again with that profile'),
-      yes_no.('bigshot-start', 'Start hunting as soon as I pick a profile (when bigshot is not running)')
+      yes_no.('bigshot-start', 'Start hunting as soon as I pick a profile (when bigshot is not running)'),
+      yes_no.('item-drag', 'Drag items between containers (an item is never put on the ground)'),
+      pick.('hot-stance-1', 'First stance button', HOT_STANCE_NAMES), pick.('hot-stance-2', 'Second stance button', HOT_STANCE_NAMES),
+      yes_no.('reconnect', 'Log me back in when the connection to the game drops'),
+      pick.('palette', 'Colors to choose from', PALETTE_NAMES),
+      yes_no.('stay-open', 'Keep a window open with a Reconnect button when I quit or the game logs me out'),
+      yes_no.('disarm-box', 'Show the room in a box when I am disarmed or lose an item'),
+      yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*gone)'),
+      yes_no.('hot-ready-flash', 'Flash a hotbar button when its cooldown ends'),
+      *ALERT_KINDS.flat_map do |kind, name|
+        [yes_no.("alert-#{kind}", "Play a sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}"),
+         { key: "alert-#{kind}-sound", type: :select, label: "Sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}", options: alert_options(kind), play: kind }]
+      end
     ]
     list = setup_main_fields + setup_story_fields.reject { |f| f[:key].start_with?('p_') } + setup_macro_fields + advanced_fields +
            reader_fields + own
@@ -223,18 +236,22 @@ module Lode
     f = ->(key, label = nil) { label ? c.fetch(key).merge(label: label) : c.fetch(key) }
     restyle = 'Its font and colors: right-click it in the window, then Text style...'
     [
-      { name: 'Whole window', about: 'How the whole LODE window looks.',
-        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
-                 f.('icons', 'Show statuses as'), f.('icon-art', 'Icon pictures')],
+      { name: 'Frontend', about: 'How the whole LODE window looks and behaves.',
+        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
+                 f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
                           f.('part-dividers', 'Show the thin grey lines inside parts'), f.('part-outlines', 'Draw an outline around each part'),
                           f.('wheel-scroll', 'The mouse wheel scrolls parts whose contents do not fit')]],
+               ['When you log out or the connection drops', [f.('stay-open'), f.('reconnect')]],
                ['For bug reports and Saga users', [f.('saga-import-now', 'When I press Okay, import my Saga settings (saga-settings.json in the Lich folder)'),
                                                    f.('silent-check-interval', 'Seconds between quiet experience and resource checks'),
                                                    f.('display-debug', 'Show debug messages (for bug reports)')]]],
-        note: 'Keep above and size change the next time LODE starts.' },
+        note: "Keep above and size change the next time LODE starts.\n\n" \
+              "Logging back in needs LODE started from the launcher with a saved login. Closing the window with its X closes everything.\n\n" \
+              'Logging in by itself waits 10 seconds, with a way to stop it, and never happens after you quit, when the account logs in somewhere else, or when the game shuts down or drops you for being idle. ' \
+              'Your hunting scripts do not start again by themselves.' },
       { name: 'Story', about: 'The main window with the game\'s text.',
         fields: [f.('links', 'Clickable links (Alt+L switches them)'), f.('story-times', 'Show the time of each line'),
                  f.('story-prompt', 'Show the game\'s > prompt (R> in roundtime)'), f.('toasts', 'Pop up a note for highlights set to notify')],
@@ -265,27 +282,66 @@ module Lode
         more: [['Onslaught', [f.('onslaught', 'Ask the game when the next onslaught is, every minute (when LODE starts)')]]], note: restyle },
       { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
+      { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Buffs and debuffs', about: 'Your spells and effects, with the time each has left.',
         fields: [f.('effect-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Roundtime', about: 'How long until you can act again.', fields: [f.('rt-style'), f.('rt-layout'), f.('rt-cast')] },
       { name: 'AS/CS/DS/TD', about: 'Your attack and defense numbers for the stance you are in.',
         fields: [f.('combat-show'), f.('combat-order')], note: restyle },
-      { name: 'Speech and feeds', about: 'Speech, thoughts and announcements.',
-        fields: [f.('messaging'), f.('familiar-speech')],
-        note: "Formatting shortens recognized death, login and logout notices, replaces channel tags with icons, and marks announcements.\n" \
+      { name: 'Communication', about: 'Speech, whispers, thoughts and announcements.',
+        fields: [f.('messaging'), f.('familiar-speech'), f.('feed-pictures', 'Pictures before each line (off: select, copy, find and links instead)')],
+        more: [['Sound alerts', (ALERT_KINDS.keys - ['ready']).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
+        note: "Formatting shortens recognized death, login and logout notices and marks announcements.\n" \
               "\"Arlen just bit the dust!\" becomes \"Arlen #{LodeMessaging::DEATH_MARKER} Wehnimer's Landing\". " \
               "\"Arlen joins the adventure.\" becomes \"Arlen On\" and \"Arlen has disconnected.\" becomes \"Arlen Off\".\n" \
-              "\"[Help]-Arlen: Where is the bank?\" becomes \"#{LodeMessaging::CHANNEL_ICONS_UTF8.fetch('Help')}-Arlen: Where is the bank?\". " \
-              "Announcements start with #{LodeMessaging::ANNOUNCEMENT_MARKER_UTF8}.\n\n" \
+              "Announcements start with #{LodeMessaging::ANNOUNCEMENT_MARKER}.\n\n" \
               "Familiar speech goes to Speech or to your custom familiar windows if you have them. For example, a familiar saying \"Hello!\" in the story " \
-              "also appears in that feed. Both options take effect the next time LODE starts. " + restyle },
+              "also appears in that feed. Those two options take effect the next time LODE starts.\n\n" \
+              'The list has the sounds your computer comes with; Browse... takes a file of your own' \
+              "#{' (.wav or .mp3)' if OS_KIND == :windows}. " \
+              'Whispers to the group or aloud, and focused thoughts you send, play nothing. ' + restyle },
       { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command')] },
       { name: 'Bigshot', about: 'Your saved bigshot profiles: click one to hunt with it. HUNT, STOP and SETUP are in the part.',
         fields: [f.('bigshot-restart'), f.('bigshot-start')],
         note: "Profiles are made and changed in bigshot's own setup window (SETUP in the part): Save Current Settings as... " \
               'saves one. While that window is open, close it before picking a profile, as it saves its own settings when it closes.' },
+      { name: 'Inventory', about: 'The containers you wear and hold, and what is in them.',
+        fields: [f.('item-drag')],
+        note: "Type *inventory to search everything you wear, hold and carry, or *inventory and a word (*inventory sapphire). " \
+              "Pick an item there to see what LOOK, ANALYZE and RECALL say about it, or to move it. FIND in the part opens it too, " \
+              "and so does the find items quick link.\n" \
+              "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Inventory. Click a container to list what is in it.\n" \
+              "How many items you carry is at its top right. A + after it means a locked container may hold more: click it once " \
+              "(INVENTORY QUANTITY) and the game's own count is kept from then on.\n" \
+              "With dragging on, drag an item onto another container (or onto anything inside it), or onto an empty hand. " \
+              "The item goes through a free hand, so one hand must be empty.\n" \
+              'Nothing is ever dropped: let go anywhere else and no command is sent, and if the container is closed, full or ' \
+              'refuses the item, it stays in your hand.' },
+      { name: 'Hotbars', about: 'Buttons for fighting, for what you know how to do, and for every spell you know.',
+        fields: [f.('hot-stance-1'), f.('hot-stance-2'), f.('hot-ready-flash'), f.('alert-ready'), f.('alert-ready-sound')],
+        note: "Show them first: CUSTOMIZE LAYOUT, HIDDEN, then Hotbar, Magic hotbar and Favorites hotbar.\n" \
+              "Right-click a button to customize it: its name, its icon, and what it does (a command, a ;script or a macro), to move it, or to remove it. " \
+              "Add a button... there makes a new one of your own. " \
+              "Add to favorites puts it on the Favorites hotbar, a part of its own with favorites from both bars, in the order you move them to: " \
+              "place it anywhere in CUSTOMIZE LAYOUT. While it is hidden, each favorite is back on its own bar. " \
+              "Set a key... gives a button a key (F5, Alt+Q, Num7...), shown on the button. It presses the button while this window has the keyboard, and comes before a macro on the same key.\n" \
+              "Right-click beside the buttons for text, line art or icon art, the buttons' color, and to bring removed ones back.\n" \
+              "The icons' colors: red attacks, yellow is utility, blue buffs, green heals.\n" \
+              "SKIN and LOOT are for the dead creature you targeted last, or the first dead one here when you targeted none of them.\n" \
+              "Under them: hide, ambush and waylay, and every maneuver, weapon technique, shield and armor specialization, feat and warcry Lich says you know " \
+              "(;infomon sync if some are missing). Passive ones have nothing to press and are left out. " \
+              "A click on a heading folds it.\n" \
+              "A spell button sends INCANT and its number, so an attack (Heal, 1101, too) goes at your target. Gold: it is on you, with the time left. " \
+              'Dark, with an orange time: on cooldown. Dim: not enough mana.' },
+      { name: 'Disarms', about: 'The rooms you were disarmed or lost an item in, newest first, with a way back to each.',
+        fields: [f.('disarm-box'), f.('item-log')],
+        note: 'Disarms, itch curse drops, thefts, and anything else the game says RECOVER ITEM can bring back. Type *disarms to open the box at any time, or tick last disarm under Quick links for a link to it. ' \
+              "The last #{DISARM_MAX} are kept. Go walks you with go2; nothing else is sent to the game.\n" \
+              "*gone (or *gone and a word, *gone wand) lists the last #{GONE_MAX} items that left you: sold, dropped, given, put in a locker or a bin. " \
+              'Each has the room, and what the game said when LODE saw it. An item you get back goes off the list. Ammunition, coins, and food and herbs you use up are left out.' },
       { name: 'Quick links', about: 'The row of links to common commands. Tick the ones to show.',
-        fields: QUICK_LINKS.map { |key, label, *| f.("quick-#{key}", label) } },
+        fields: QUICK_LINKS.map { |key, label, *| f.("quick-#{key}", label) },
+        note: 'Links of your own: right-click the quick links in the window, then Add your own link... The same menu removes one.' },
       { name: 'Screen reader', about: 'Reading the game aloud (READ in the toolbar).',
         fields: [f.('reader', 'Read new game text aloud'), f.('reader-to'), f.('reader-voice')],
         more: [['What is read', %w[reader-story reader-others reader-moves reader-lich reader-speech reader-thoughts reader-announcements
@@ -459,7 +515,7 @@ module Lode
     return nil unless d
 
     dr = d[:draft]
-    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort).merge(title: DIALOG_TITLES[d[:kind]])
+    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
     v[:prompt] = d[:prompt].merge(item: dialog_prompt_item) if d[:prompt]
     case d[:kind]
     when 'highlights'
@@ -479,6 +535,8 @@ module Lode
                  end
     when 'training'
       v[:tr] = training_view(d)
+    when 'inventory'
+      v[:inv] = inv_find_view(dr)
     when 'triggers'
       v[:on] = dr['triggers-on']
       v[:help] = dr['trigger-help']
@@ -497,7 +555,7 @@ module Lode
       id = dr['part'].to_s
       v.merge!(part: id, sk: d[:sk].to_i, parts: style_choices, style: (dr['styles'][id] || {}).dup, window: style_window?(id),
                sizable: style_sizable?(id), bg: settings['background'],
-               status: STATUS_WINDOWS.include?(id) ? { px: status_window_px(id, dr['styles']), global: status_mode(settings['icons']) || 'icons' } : nil)
+               status: STATUS_WINDOWS.include?(id) ? { px: status_window_px(id, dr['styles']), global: status_mode(settings['icons']) || 'icons', ink: status_ink(settings['icon-color']) || 'color' } : nil)
     when 'layouts'
       v[:list] = dr['list'].map do |r|
         note = if r['from'] then "new: a copy of #{layout_name(r['from'])}"

@@ -198,8 +198,9 @@ module Lode
     # Drop a cut-off tag kept for the next chunk (script lines are whole).
     def drop_hold = (@hold = +'')
 
-    # Whether text now would be hidden (inside a stream or a dialog).
-    def inside? = !visible?
+    # Whether a stream is open or text now would be hidden (in a dialog):
+    # the lines up to its end are part of it, markup or not.
+    def inside? = !@streams.empty? || !visible?
 
     # A whole line of plain text (a script's output), styled as key.
     def line(text, key = nil)
@@ -208,7 +209,8 @@ module Lode
 
     private
 
-    def visible? = @streams.empty? && @elements.all? { |e| STORY_TEXT_TAGS.include?(e) }
+    # The "main" stream is the story itself (*tm totalscheck writes to it).
+    def visible? = [nil, 'main'].include?(@streams.last) && @elements.all? { |e| STORY_TEXT_TAGS.include?(e) }
 
     # Text and tags, read the way Saga reads them: a "<" that starts no tag
     # is text, and so is a tag Saga does not know. A tag cut off at the end
@@ -417,6 +419,9 @@ module Lode
     settings['story-native'] != false && story_component?
   end
 
+  # Speech, thoughts and announcements drawn, each line with its picture (the art there and on).
+  def self.feed_pictures? = settings['feed-pictures'] != false && art.is_a?(Hash) && art[:msg] ? true : false
+
   def self.story_component?
     defined?(Lich::WebUI::Contract::TYPES) && Lich::WebUI::Contract::TYPES.include?(:story) ? true : false
   end
@@ -463,26 +468,5 @@ module Lode
     end
   rescue StandardError => e
     msg "Could not open the browser: #{e.message}"
-  end
-
-  # The quick links shown (ADVANCED turns each on or off).
-  def self.quick_keys = QUICK_LINKS.map(&:first).select { |k| settings["quick-#{k}"] != false }
-
-  # A quick link clicked: its command as if typed, the game's menu under
-  # it, or the GOALS menu.
-  def self.quick_link(key)
-    _, _text, what, = QUICK_LINKS.find { |k, *| k == key }
-    case what
-    when String then do_client(what.dup)
-    when :goals then goals_menu(key)
-    when Array then story_menu_request(what[1], '', *quick_menu_at(key), quick: true)
-    end
-  end
-
-  # The GOALS menu under its link, drawn as the game's menus are.
-  def self.goals_menu(key)
-    @menu_rev = (@menu_rev || 0) + 1
-    @menu_pending = nil
-    @story_menu = { rev: @menu_rev, items: GOALS_MENU.map(&:dup), pos: quick_menu_at(key) }
   end
 end

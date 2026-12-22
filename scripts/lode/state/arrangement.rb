@@ -57,14 +57,14 @@ module Lode
     r = saved['toolbar']
     return nil unless r.is_a?(Array) && r.size >= 3 && r[0, 3].all?(Integer)
 
-    [r[0].clamp(0, L6_MAX), r[1].clamp(0, L6_MAX), r[2].clamp(L6_BAR_MIN_W, L6_MAX), L6_TOP]
+    [r[0].clamp(0, L6_MAX), r[1].clamp(0, L6_MAX), r[2].clamp(L6_BAR_MIN_W, L6_MAX), l6_bar_h]
   end
 
   # Saves where the toolbar is (page pixels), or nil: back across the top.
   def self.l6_bar_save(rect)
     slot = l6_slot
     all = settings[slot].is_a?(Hash) ? settings[slot].dup : {}
-    rect ? all['toolbar'] = rect.first(3).map(&:to_i) + [L6_TOP, true] : all.delete('toolbar')
+    rect ? all['toolbar'] = rect.first(3).map(&:to_i) + [l6_bar_h, true] : all.delete('toolbar')
     settings[slot] = all
     save_settings
   end
@@ -138,7 +138,7 @@ module Lode
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
-  L6_ADDED = %w[rt bigshot].freeze
+  L6_ADDED = %w[rt bigshot inventory hotbar hotmagic hotfav].freeze
   def self.l6_default_on?(id)
     key = settings['design'].to_s
     BOARD_KEYS.include?(key) ? board_defaults(key).key?(id) : !L6_ADDED.include?(id)
@@ -242,6 +242,11 @@ module Lode
     # Roundtime (1.1.0) starts hidden: shown, it takes a free space of its size.
     return (@l6_rt_default ||= l6_free_spot(l6_defaults, *RT_START).freeze) if id == 'rt'
     return (@l6_bigshot_default ||= l6_free_spot(l6_defaults, *BIGSHOT_START).freeze) if id == 'bigshot'
+    return (@l6_inv_default ||= l6_free_spot(l6_defaults, *INV_START).freeze) if id == 'inventory'
+    return (@l6_hot_default ||= l6_free_spot(l6_defaults, *HOTBAR_START).freeze) if id == 'hotbar'
+    return (@l6_hotmagic_default ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze) if id == 'hotmagic'
+    # Favorites: clear of where the two bars start, so showing all three covers none.
+    return (@l6_hotfav_default ||= l6_free_spot(l6_defaults.merge(HOT_BARS.to_h { |b| [b, l6_default(b)] }), *HOTFAV_START).freeze) if id == 'hotfav'
 
     ids = saga_streams.map { |st| st['id'] }
     i = ids.index(id) || 0
@@ -310,8 +315,8 @@ module Lode
       return dialog_drag_press(kind, x, y, clicks) if id == 'dlg'
 
       rects, = l6_layout
-      top = l6_bar_rect ? 0 : L6_TOP
-      rects = rects.merge('toolbar' => l6_bar_rect || [0, -L6_TOP, cw.to_i, L6_TOP]) if id == 'toolbar'
+      top = l6_bar_rect ? 0 : l6_bar_h
+      rects = rects.merge('toolbar' => l6_bar_rect || [0, -l6_bar_h, cw.to_i, l6_bar_h]) if id == 'toolbar'
       # The map's corner grip sizes it outside ARRANGE too.
       grip = !@l6_arrange && id == 'map' && kind == :size
       return nil unless (@l6_arrange || grip) && rects[id] && scale.to_f.positive?
@@ -379,7 +384,7 @@ module Lode
       end
       l6_save(d[:id], now)
       :saved
-    when :size_set then l6_size_apply(ev[2], ev[3])
+    when :size_set then l6_size_apply(*ev[2..])
     when :size_cancel
       @l6_size = nil
       :view
@@ -402,8 +407,10 @@ module Lode
   # The size box's Set (or Enter): the part at that size, its top left
   # corner where it is. A zoomed part keeps its shape, the largest that fits.
   # Anything else leaves the box open saying what it takes.
+  # ltext: the box's lines, with fit from l6_line_fit and the lines it showed
+  # when it opened: a new number there sets the height instead.
   # @return [Symbol] :saved, or :view to show why not
-  def self.l6_size_apply(wtext, htext)
+  def self.l6_size_apply(wtext, htext, ltext = nil, fit = nil)
     s = @l6_size
     return nil unless s && @l6_arrange
 
@@ -415,6 +422,15 @@ module Lode
     end
     name = l6_name({ names: custom_names }, s[:id])
     w, h = [wtext, htext].map { |t| t.to_s =~ /\A\s*(\d{1,5})\s*(?:px)?\s*\z/i ? Regexp.last_match(1).to_i : nil }
+    if fit && ltext.to_s.strip != fit[2].to_s
+      most = [((L6_MAX - fit[0]) / fit[1]).floor, 1].max
+      n = ltext.to_s[/\A\s*(\d{1,4})\s*\z/, 1].to_i
+      unless n.between?(1, most)
+        s[:error] = "#{name}: type the lines to show as a whole number, 1 to #{most}."
+        return :view
+      end
+      h = [(fit[0] + (fit[1] * n)).ceil, l6_min(s[:id])[1]].max
+    end
     unless w && h
       s[:error] = "#{name}: type the width and the height as whole pixels, as 300 and 200."
       return :view
@@ -449,7 +465,7 @@ module Lode
     others = rects.reject { |id, _| id == d[:id] }.values
     xs = [0] + others.flat_map { |ox, _, ow, _| [ox, ox + ow] }
     ys = [0] + others.flat_map { |_, oy, _, oh| [oy, oy + oh] }
-    top = d[:top] || L6_TOP
+    top = d[:top] || l6_bar_h
     if d[:id] == 'toolbar'
       return [fx, fy, (l6_snap_edge(fx + fw + dx, xs) - fx).round.clamp(L6_BAR_MIN_W, L6_MAX), fh] unless d[:kind] == :move
 
@@ -596,8 +612,8 @@ module Lode
 
     case region
     when 'bg_button' then @bg_menu = !@bg_menu
-    when /\Abg_(\d+)\z/
-      pick = BACKGROUNDS[Regexp.last_match(1).to_i]
+    when /\Abg_(?:default|\h{6}|\d+_\d+)\z/
+      pick = bg_pick(region)
       return unless pick
 
       settings['background'] = pick
@@ -619,19 +635,21 @@ module Lode
       @l6_drag = @l6_size = @l6_frozen = nil
     when /\Al6_/ then l6_click(region)
     when 'dlg_menu' then @dlg_menu = !@dlg_menu
-    when /\Aql_([a-z]+)\z/ then quick_link(Regexp.last_match(1))
+    when /\Aql_([a-z0-9]+)\z/ then quick_link(Regexp.last_match(1))
     when /\Adlg_(highlights|triggers|macros|settings|advanced)\z/
       @dlg_menu = false
       # The open dialog's own chip closes it, as Cancel does.
       @dialog && @dialog[:kind] == Regexp.last_match(1) ? dialog_close : dialog_open(Regexp.last_match(1))
     when /\Amap_/ then LodeMap.click(region)
     when /\Abgs_/ then bigshot_click(region)
+    when /\Ahot_/ then hot_click(region)
     when 'font_down', 'font_up'
       settings['font-scale'] = font_step(settings['font-scale'].to_f, region == 'font_up')
       save_settings
     when 'reader_toggle' then reader_command(nil)
     when 'icons_toggle'
       status_mode_all(next_status_mode(settings['icons']))
+    when 'ink_toggle' then status_ink_all(next_status_ink(settings['icon-color']))
     when /\Aget(f?)_(-?\d+)\z/ then put "get ##{Regexp.last_match(2)}"
     when /\Afeed_newest_(\w+)\z/ then feed_scroll(Regexp.last_match(1).to_sym, nil)
     when /\Astory_newest_(\w+)\z/ then story_scroll(Regexp.last_match(1), nil)

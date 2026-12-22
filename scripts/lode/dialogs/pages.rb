@@ -89,7 +89,7 @@ module Lode
         sound = it[:sound].to_s
         stack(key: 'dlg_hl_sound', orientation: :horizontal, gap: 8) do
           text(key: 'dlg_snd_t', content: 'sound', align: :center)
-          button(key: 'dlg_snd_sel', label: 'Select...', disabled: off, tooltip: 'The .wav file it plays',
+          button(key: 'dlg_snd_sel', label: 'Select...', disabled: off, tooltip: 'The sound file it plays (.wav or .mp3)',
                  on: { activate: proc { events << [:dialog, :prompt, 'sound'] } })
           button(key: 'dlg_snd_listen', label: 'Listen', disabled: sound.empty?, on: { activate: proc { events << [:dialog, :listen, sound] } })
           button(key: 'dlg_snd_clear', label: 'Clear', disabled: sound.empty?, on: { activate: proc { events << [:dialog, :sound, nil] } })
@@ -228,6 +228,94 @@ module Lode
                 on: { activate: proc { events << [:dialog, :use] } })
     end
     dialog_buttons(b, events, d, 'layout', labels: ['Save as new...', 'Rename...', 'Delete...'], right: use)
+  end
+
+  # INVENTORY: what to look for and where, the list, and the item picked
+  # with what the game says about it (see the inventory manager).
+  def self.dialog_inventory(b, events, d, out)
+    v = d[:inv] || {}
+    fire = ->(*a) { proc { events << [:dialog, :inv, *a] } }
+    k = "#{d[:rev]}_#{d[:ed]}"
+    out[:no_ok] = true
+    out[:cancel] = 'Close'
+    b.columns(key: 'dlg_iv_head', count: 2, weights: [1, 0], row_align: :center) do
+      q = text_input(slot: '0', key: "dlg_iv_q_#{k}", value: v[:query].to_s, max_length: 100, search: true, change_mode: :input,
+                     placeholder: 'Search: a name, a word from its description, or a kind such as gem or weapon',
+                     on: { change: proc { |ev| events << [:dialog, :inv, :query, ev.payload[:value].to_s] } })
+      out[:focus] = q.cid
+      stack(slot: '1', key: 'dlg_iv_btns', orientation: :horizontal, gap: 6) do
+        button(key: 'dlg_iv_clear', label: 'Clear', disabled: v[:query].to_s.empty? && v[:show].to_s == 'all',
+               tooltip: 'List everything again', on: { activate: fire.(:clear) })
+        button(key: 'dlg_iv_refresh', label: 'Refresh', tooltip: 'Ask the game for your inventory again', on: { activate: fire.(:refresh) })
+      end
+    end
+    b.stack(key: 'dlg_iv_bar', orientation: :horizontal, gap: 8) do
+      if v[:shows]
+        component(:select, key: "dlg_iv_show_#{k}", value: v[:show].to_s, tooltip: 'Which items the list shows', width: 260,
+                           options: v[:shows].map { |key, label| { value: key, label: label } },
+                           on: { change: proc { |ev| events << [:dialog, :inv, :show, ev.payload[:value].to_s] } })
+      end
+      text(key: 'dlg_iv_status', content: v[:status].to_s, tone: :neutral)
+    end
+    rows = v[:rows] || []
+    item = v[:item]
+    b.scroll(key: "dlg_iv_ts_#{k}_#{v[:n]}", height: dialog_area(220)) do
+      if rows.empty?
+        text(key: 'dlg_iv_none', content: v[:shows] ? 'Nothing you wear, hold or carry matches.' : ' ', tone: :neutral)
+      else
+        pick = proc { |ev| events << [:dialog, :inv, :pick, Array(ev.payload[:rows]).first.to_s.delete_prefix('i')] unless Array(ev.payload[:rows]).empty? }
+        table(key: "dlg_iv_t_#{k}_#{v[:n]}", headers: true, selection: :single, scrollable: false, grid_lines: :horizontal, sortable: true,
+              columns: [{ key: 'name', label: 'Item', expand: true, min_width: 200 }, { key: 'where', label: 'Where', min_width: 150 },
+                        { key: 'weight', label: 'Pounds', align: :end }, { key: 'type', label: 'Kind', min_width: 110 }],
+              rows: rows.map { |r| { key: "i#{r[:id]}", cells: { 'name' => r[:name], 'where' => r[:where], 'weight' => r[:weight], 'type' => r[:type] } } },
+              selected: item && rows.any? { |r| r[:id] == item[:id] } ? ["i#{item[:id]}"] : [], on: { selection_change: pick })
+      end
+    end
+    Lode.dialog_inventory_item(b, events, v, item, k)
+  end
+
+  def self.dialog_inventory_item(b, events, v, item, k)
+    unless item
+      b.text(key: 'dlg_iv_pick', content: v[:shows] ? 'Pick an item to see what LOOK, ANALYZE and RECALL say about it.' : ' ', tone: :neutral)
+      return
+    end
+    facts = [item[:kind] == :in ? "in #{item[:where]}" : item[:where], "#{item[:weight]} lb"]
+    if item[:box]
+      facts << item[:shut] if item[:shut]
+      facts << "#{item[:count]} inside" if item[:count]
+      facts << "#{item[:used]} of #{item[:holds]} lb used" if item[:used] && item[:holds]
+    end
+    places = v[:places] || []
+    b.text(key: 'dlg_iv_name', content: "#{item[:name]}: #{facts.join(', ')}", emphasis: :strong)
+    unless places.empty?
+      b.stack(key: 'dlg_iv_move', orientation: :horizontal, gap: 8) do
+        text(key: 'dlg_iv_move_l', content: 'Move to', tone: :neutral)
+        component(:select, key: "dlg_iv_to_#{k}_#{item[:id]}", value: v[:to].to_s, width: 260, tooltip: 'An empty hand, or an open container you wear or hold',
+                           options: places.map { |key, label| { value: key, label: label } },
+                           on: { change: proc { |ev| events << [:dialog, :inv, :to, ev.payload[:value].to_s] } })
+        button(key: 'dlg_iv_go', label: 'Move', disabled: v[:busy] ? true : false,
+               tooltip: 'Through a free hand, never onto the ground. Refused, it stays in your hand',
+               on: { activate: proc { events << [:dialog, :inv, :move, [item[:id], v[:to], item[:name]]] } })
+      end
+    end
+    note = v[:busy] || v[:note]
+    b.text(key: 'dlg_iv_note', content: note, foreground: v[:busy] ? Lode.rgb(232, 200, 120) : Lode.rgb(120, 214, 140)) if note
+    view = v[:view] || {}
+    b.scroll(key: "dlg_iv_view_#{item[:id]}", height: 190) do
+      stack(key: 'dlg_iv_said', gap: 4) do
+        case view[:state]
+        when :ready
+          view[:results].each_with_index do |r, i|
+            text(key: "dlg_iv_c#{i}", content: r[:name], emphasis: :strong, foreground: Lode.rgb(232, 200, 120))
+            text(key: "dlg_iv_r#{i}", content: r[:text], **(r[:mono] ? { font_family: 'Consolas, Menlo, monospace' } : {}))
+          end
+        when :failed
+          text(key: 'dlg_iv_fail', content: 'The game did not answer about this item. It may have moved: Refresh, then try again.', tone: :caution)
+          button(key: 'dlg_iv_again', label: 'Try again', on: { activate: proc { events << %i[dialog inv again] } })
+        else text(key: 'dlg_iv_wait', content: 'Asking the game...', tone: :neutral)
+        end
+      end
+    end
   end
 
   # GOALS' training windows (1.46.0): the game's training systems as the
@@ -561,7 +649,7 @@ module Lode
                    word = { 2 => 'Name', 3 => 'Ignore' }.fetch(d[:tab].to_i, 'Highlight')
                    ["#{pr[:mode] == :edit ? 'Edit' : 'Add'} #{word} Text",
                     "Enter the #{d[:tab].to_i == 2 ? 'name' : 'text'} that you want #{d[:tab].to_i == 3 ? 'ignored' : 'highlighted'}."]
-                 when 'sound' then ['Highlight Sound', 'Enter the sound file (.wav) to play when it shows.']
+                 when 'sound' then ['Highlight Sound', 'Enter the sound file (.wav or .mp3) to play when it shows.']
                  when 'trigger' then ["#{pr[:mode] == :edit ? 'Edit' : 'Create'} Trigger", nil]
                  when 'macro' then ["#{pr[:mode] == :edit ? 'Edit' : 'Create'} Macro", nil]
                  when 'window' then ["#{pr[:mode] == :edit ? 'Edit' : 'Create'} Custom Stream", nil]
@@ -575,7 +663,7 @@ module Lode
     error = d[:error]
     b.instance_exec do
       group(key: "dlg_p_#{pr[:kind]}_#{k}", placement: { x: x, y: y }, width: width, padding: 8, border_width: 1, radius: 4,
-            border_color: Lode.rgb(170, 178, 192, 0.85), background: Lode.rgb(26, 29, 38, 0.99)) do
+            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         columns(key: 'dlg_p_head', count: 2, weights: [1, 0], row_align: :center) do
           text(slot: '0', key: 'dlg_p_title', content: title, emphasis: :strong)
           button(slot: '1', key: 'dlg_p_x', label: 'X', tooltip: 'Cancel', on: { activate: cancel })
@@ -761,13 +849,15 @@ module Lode
     k = "#{d[:rev]}_#{d[:sk].to_i}"
     set = ->(key) { proc { |ev| events << [:dialog, :style_set, key, ev.payload[:value]] } }
     fire = ->(*a) { proc { events << [:dialog, *a] } }
-    target = d[:target] == 'link' ? 'link' : 'color'
+    bar = HOT_PARTS.include?(d[:part])
+    target = d[:target] == 'link' || (d[:target] == 'tile' && bar) ? d[:target] : 'color'
     current = st[target].to_s.downcase
     region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
     # A whole colour pasted or typed takes at once; a part of one waits.
     hex_typed = proc { |ev| v = ev.payload[:value].to_s.strip; events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) }
-    palette = dialog_palette_layers(current, false, usual: true)
+    palette = dialog_palette_layers(current, false, usual: true, style: d[:palette])
+    pw, ph = palette_size(d[:palette])
     preview = style_preview_layers(d, out[:w] - 2)
     parts = (d[:parts] || []).map { |id, name| { value: id, label: name } }
     fonts = ->(usual) { [{ value: '', label: usual }] + STYLE_FONTS.map { |f| { value: f, label: f } } }
@@ -783,13 +873,17 @@ module Lode
                      on: { change: set.('size') })
       end
       if (sv = d[:status])
-        # A status window: its statuses as icons, emoji or text, and its icon size.
+        # A status window: its statuses as text, line art or icon art, its ink, and its icon size.
         modes = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_MODE_NAMES[sv[:global]]})" }] +
                 Lode::STATUS_MODES.map { |mo| { value: mo, label: Lode::STATUS_MODE_NAMES[mo].capitalize } }
         stack(key: 'dlg_sty_status', orientation: :horizontal, gap: 12) do
-          component(:select, key: "dlg_sty_s_#{k}", label: 'Status as', options: modes, value: st['status'].to_s,
-                    tooltip: 'Its statuses as icons, emoji or words (the toolbar button sets every window)',
+          component(:select, key: "dlg_sty_s_#{k}", label: 'Status as', options: modes, value: Lode.status_mode(st['status']).to_s,
+                    tooltip: 'Its statuses as words, line art or icon art (the toolbar button sets every window)',
                     on: { change: set.('status') })
+          inks = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_INK_NAMES[sv[:ink]]})" }] +
+                 Lode::STATUS_INKS.map { |i| { value: i, label: Lode::STATUS_INK_NAMES[i].capitalize } }
+          component(:select, key: "dlg_sty_k_#{k}", label: 'In', options: inks, value: Lode.status_ink(st['ink']).to_s,
+                    tooltip: 'Its icons in one color by use, colored in, or in black and white (the toolbar button sets every window)', on: { change: set.('ink') })
           number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: sv[:px], min: Lode::ICON_PX_RANGE[0],
                        max: Lode::ICON_PX_RANGE[1], step: 1, width: 90,
                        tooltip: 'Its icons, 2 to 72 pixels (rows grow to fit)', on: { change: set.('icons') })
@@ -810,9 +904,13 @@ module Lode
                tooltip: 'Pick the color of its plain text (titles a little dimmer)', on: { activate: fire.(:target, 'color') })
         button(key: 'dlg_sty_tl', label: 'Links', variant: target == 'link' ? :primary : :default,
                tooltip: 'Pick the color of the words you can click', on: { activate: fire.(:target, 'link') })
+        if bar
+          button(key: 'dlg_sty_tt', label: 'Buttons', variant: target == 'tile' ? :primary : :default,
+                 tooltip: 'What is behind its icons (usual: the window\'s background)', on: { activate: fire.(:target, 'tile') })
+        end
       end
       stack(key: 'dlg_sty_colors', orientation: :horizontal, gap: 8) do
-        composite(key: 'dlg_palette', width: 24 * Lode::PAL_X + 2, height: 5 * Lode::PAL_Y + 2, scale: 1, layers: palette,
+        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
                   on: { region_activate: region })
         hex = text_input(key: "dlg_hex_#{k}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb', max_length: 9,
                          width: 86, align: :end, tooltip: 'Or type or paste a color: #rrggbb',
@@ -826,7 +924,7 @@ module Lode
         button(key: 'dlg_sty_all', label: 'Use on every panel', tooltip: 'Every panel gets this font, size and colors (Cancel undoes it)',
                on: { activate: fire.(:style_all) })
       end
-      text(key: 'dlg_sty_about', content: 'Text in a color of its own (status, warnings, highlights) and the buttons keep theirs.',
+      text(key: 'dlg_sty_about', content: "Text in a color of its own (status, warnings, highlights)#{' and the buttons' unless bar} keeps it.",
            tone: :neutral)
     end
   end
@@ -855,11 +953,24 @@ module Lode
     { layers: l, h: h }
   end
 
+  # A list of sounds with a Play button for the one picked.
+  def self.dialog_sound_choice(ui, events, kind, choice)
+    sel = nil
+    ui.stack(key: "#{choice[:key]}_row", orientation: :horizontal, gap: 8) do
+      sel = component(:select, **choice)
+      button(key: "#{choice[:key]}_play", label: 'Play', submit: [sel],
+             on: { activate: proc { |ev| events << [:dialog, :alert_play, kind, ev.submission[sel.cid].to_s] } })
+      button(key: "#{choice[:key]}_browse", label: 'Browse...', tooltip: 'Use a sound file of your own',
+             on: { activate: proc { events << [:dialog, :alert_browse, kind] } })
+    end
+    sel
+  end
+
   # SETTINGS: a tab down the left for the whole window and for each part
   # with options, one plain line on what it covers, its everyday choices,
   # then the rest under headings (all shown: nothing folded away), and a
   # note on where its other options live. Kept on Okay.
-  def self.dialog_settings(b, d, out)
+  def self.dialog_settings(b, events, d, out)
     values = d[:values] || {}
     sections = d[:sections] || []
     refs = {}
@@ -870,8 +981,9 @@ module Lode
       refs[f[:key]] = case f[:type]
                       when :checkbox then ui.checkbox(key: key, label: f[:label], checked: v ? true : false, **tip)
                       when :select
-                        ui.component(:select, key: key, label: f[:label], options: f[:options], **tip,
-                                              **(f[:options].any? { |o| o[:value] == v.to_s } ? { value: v.to_s } : {}))
+                        choice = { key: f[:turn] ? "#{key}_#{f[:turn]}" : key, label: f[:label], options: f[:options], **tip,
+                                   **(f[:options].any? { |o| o[:value] == v.to_s } ? { value: v.to_s } : {}) }
+                        f[:play] ? dialog_sound_choice(ui, events, f[:play], choice) : ui.component(:select, **choice)
                       when :number_input
                         ui.number_input(key: key, label: f[:label], value: v.to_f.clamp(f[:min], f[:max]), min: f[:min], max: f[:max],
                                         step: f[:step] || 1, **tip)

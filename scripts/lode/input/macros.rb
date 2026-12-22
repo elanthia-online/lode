@@ -197,6 +197,10 @@ module Lode
       { code: code, state: state, numlock: numlock, in_text: mac[:func] || mac[:typing] ? true : false,
         pass: mac[:func] == 'clear' }
     end
+    if hot_keys_on?
+      mine = hot_keymap
+      map = (mine + map.reject { |k| mine.any? { |h| h[:code] == k[:code] && h[:state] == k[:state] } }).first(500)
+    end
     if recall
       PROMPT_RECALL_KEYS.each_key do |code|
         map << { code: code, state: 0, in_text: true } if map.none? { |k| k[:code] == code && k[:state].zero? }
@@ -214,6 +218,13 @@ module Lode
   def self.macro_pressed(code, state)
     return voice_stop if code.to_s.start_with?('Control')
 
+    return hot_key_pick(code.to_s, state.to_i) if @quick_box && @quick_box[:key_for]
+
+    region = hot_keys[[code.to_s, state.to_i]]
+    if region && hot_keys_on?
+      # Removed from its bar, a button's key does nothing either.
+      return hot_list(hot_bar_of(region), :hidden).include?(region) ? nil : hot_press(region)
+    end
     mac = macro_bindings[[code.to_s, state.to_i]]
     mac ||= { func: 'clear' } if @macro_ask && code.to_s == 'Escape' && state.to_i.zero?
     mac = nil unless macros_on?

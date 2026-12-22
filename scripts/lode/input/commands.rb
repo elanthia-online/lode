@@ -32,6 +32,7 @@ module Lode
     UpstreamHook.remove(COMMAND_HOOK) rescue nil
     UpstreamHook.add(COMMAND_HOOK, proc do |input|
       text = input.to_s.strip.sub(/\A<c>\s*/i, '')
+      reconnect_awake(text)
       story_command(text) if @story_events && !text.start_with?(CONNECTOR_QUESTION)
       @goals_at = l6_now if text.match?(GOALS_CMD) # its answer opens the trainer
       friends_fetch(delay: 3) if @friends_asked && text.match?(/\Abefriend\s+(?!list\b|find\b)\S/i) # a friend added or cleared
@@ -51,6 +52,15 @@ module Lode
         nil
       elsif (rm = text.match(READ_CMD))
         reader_command(rm[1])
+        nil
+      elsif @disarm_events && (im = text.match(INV_CMD))
+        @disarm_events << [:dialog, :inv_open, im[1]]
+        nil
+      elsif @disarm_events && (gm = text.match(GONE_CMD))
+        @disarm_events << [:disarm, :gone, gm[1]]
+        nil
+      elsif @disarm_events && text.match?(DISARM_CMD)
+        @disarm_events << %i[disarm open]
         nil
       elsif text.match?(TRAIN_CMD)
         training_request(text)

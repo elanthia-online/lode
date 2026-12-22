@@ -59,7 +59,7 @@ module Lode
     split = settings['story-split'] != false
     ids = ['story'] + saga_streams.map { |st| st['id'] }
     # Speech, thoughts and announcements as story windows, when shown.
-    ids += L6_FEEDS & l6_layout[0].keys if story_native?
+    ids += L6_FEEDS & l6_layout[0].keys if story_native? && !feed_pictures?
     story_mutex.synchronize do
       ids.to_h do |id|
         list = story_lines[id]

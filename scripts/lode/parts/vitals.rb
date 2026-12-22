@@ -9,6 +9,7 @@ module Lode
   L3_BAR_X = 96
   L3_BAR_W = 98
   KILLTRACKER_H = TITLE_H + 2 + ROW * 3
+  GEMS_H = TITLE_H + 2 + 28 # the title and a row of 24-pixel pictures
 
   def self.feet_h(rows) = row_px * rows
   def self.treasure_h(rows) = title_px + 1 + row_px * rows
@@ -43,7 +44,7 @@ module Lode
 
   # Clickable item rows (get #id): what is at your feet or on the ground.
   # Fills cols columns across w, row by row.
-  def self.item_rows(l, src, list, top, rows, key, none, w: SUITE_W, cols: 1, scroll: nil, scroll_id: nil)
+  def self.item_rows(l, _src, list, top, rows, key, none, w: SUITE_W, cols: 1, scroll: nil, scroll_id: nil)
     cells = rows * cols
     cw = (w - 8) / cols
     if scroll
@@ -57,13 +58,12 @@ module Lode
     shown.each_with_index do |it, i|
       x = 4 + cw * (i % cols)
       y = top + row_px * (i / cols)
-      icon(l, src, it[:icon], x + 2, y + 2, 10, emoji: it[:emoji])
-      label(l, x + 15, y, cw - 17, row_px, clip_w(it[:name], cw - 19, BODY_SIZE), VALUE, size: BODY_SIZE)
+      label(l, x + 2, y, cw - 4, row_px, clip_w(it[:name], cw - 6, BODY_SIZE), VALUE, size: BODY_SIZE)
       l << { kind: :region, key: "#{key}_#{it[:id]}", x1: x, y1: y, x2: x + cw - 2, y2: y + row_px, label: "get #{it[:full] || it[:name]}",
              activates: true }
     end
     if list.size > cells && !scroll
-      label(l, 4 + cw * (cols - 1) + 15, top + row_px * (rows - 1), cw - 17, row_px, "+#{list.size - cells + 1} more", CAPTION,
+      label(l, 4 + cw * (cols - 1) + 2, top + row_px * (rows - 1), cw - 4, row_px, "+#{list.size - cells + 1} more", CAPTION,
             size: BODY_SIZE)
     end
     label(l, 4, top, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if list.empty?
@@ -92,9 +92,24 @@ module Lode
 
   # Killtracker's week as gemstone progress: searches, the weekly and monthly
   # gemstones with their resets, codex pages and dust. Gold once a goal is met.
+  # Each cell's picture (MSG_DIR), before its name.
+  GEM_PICS = { 'SEARCHES' => 'searches', 'SINCE GEM' => 'since_gem', 'WEEKLY' => 'weekly', 'MONTHLY' => 'monthly',
+               'CODEX' => 'codex', 'DUST' => 'dust' }.freeze
   GEM_CELL_MAX = 190 # the widest a gemstones cell is drawn, at 100% text
 
-  def self.killtracker_layers(l, src, s, y0, w: SUITE_W, cols: 2)
+  def self.killtracker_layers(l, src, s, y0, w: SUITE_W, cols: 2, h: nil)
+    in_window('gems') { gem_cells(l, src, s, y0, w, cols, h) }
+  end
+
+  # GEMSTONES' cell pictures: their size, nil while it shows text or without the art.
+  def self.gem_px(src = art) = src && src[:msg] && !text_window?('gems') ? window_px('gems') : nil
+  # A GEMSTONES row: tall enough for its pictures, at least a text row.
+  def self.gem_row(src = art, h = nil)
+    rh = (px = gem_px(src)) ? [row_px, px + 4].max : row_px
+    h ? [[rh, h - title_px - 2].min, row_px].max : rh
+  end
+
+  def self.gem_cells(l, src, s, y0, w, cols, h)
     kt = (s[:treasure] || {})[:killtracker]
     section(l, y0, 'GEMSTONES', w: w)
     unless kt
@@ -103,15 +118,15 @@ module Lode
       return
     end
     cells = [
-      ['lens.gem', 'SEARCHES', commas(kt[:searches]), nil, false, "Ascension searches this week: #{kt[:searches]}"],
-      ['lens.gem', 'SINCE GEM', commas(kt[:since_gem]), nil, false, "Searches since your last gemstone: #{kt[:since_gem]}"],
-      ['gem.gem', 'WEEKLY', "#{kt[:week_gem]}/1", kt[:week_reset], kt[:week_gem] >= 1,
+      ['SEARCHES', commas(kt[:searches]), nil, false, "Ascension searches this week: #{kt[:searches]}"],
+      ['SINCE GEM', commas(kt[:since_gem]), nil, false, "Searches since your last gemstone: #{kt[:since_gem]}"],
+      ['WEEKLY', "#{kt[:week_gem]}/1", kt[:week_reset], kt[:week_gem] >= 1,
        "Weekly gemstone: #{kt[:week_gem]}/1, resets in #{kt[:week_reset]}"],
-      ['gem.gem', 'MONTHLY', "#{kt[:month_gem]}/3", kt[:month_reset], kt[:month_gem] >= 3,
+      ['MONTHLY', "#{kt[:month_gem]}/3", kt[:month_reset], kt[:month_gem] >= 3,
        "Monthly gemstones: #{kt[:month_gem]}/3, resets in #{kt[:month_reset]}"],
-      ['book.codex', 'CODEX', "#{kt[:codex]}/#{kt[:codex_cap]}", nil, kt[:codex] >= kt[:codex_cap],
+      ['CODEX', "#{kt[:codex]}/#{kt[:codex_cap]}", nil, kt[:codex] >= kt[:codex_cap],
        "Codex this week: #{kt[:codex]}/#{kt[:codex_cap]}"],
-      ['sparkle.gem', 'DUST', commas(kt[:dust]), nil, false,
+      ['DUST', commas(kt[:dust]), nil, false,
        "Dust this week: #{kt[:dust]}; #{kt[:since_dust]} searches since the last"]
     ]
     # Three across: weekly, codex, dust over monthly, searches, since gem.
@@ -125,19 +140,23 @@ module Lode
     # A wide cell keeps its count near its name (GEM_CELL_MAX), not at the
     # far edge against the next cell's name.
     cc = [cw, (GEM_CELL_MAX * font_scale).round].min
-    order.map { |k| [cells[k], k] }.each_with_index do |((spec, name, value, reset, done, tip), k), i|
+    order.map { |k| [cells[k], k] }.each_with_index do |((name, value, reset, done, tip), k), i|
       x = 4 + cw * (i % cols)
-      y = y0 + title_px + row_px * (i / cols)
-      emoji = { 'gem.gem' => U8[0x1F48E], 'book.codex' => U8[0x1F4DA], 'sparkle.gem' => U8[0x2728] }[spec]
-      icon(l, src, spec, x, y + 2, 10, emoji: emoji || U8[0x1F50D])
-      label(l, x + 13, y, cc - 13, row_px, name, CAPTION, size: CAP_SIZE, strong: true)
+      rh = gem_row(src, h)
+      top = y0 + title_px + rh * (i / cols)
+      y = top + ((rh - row_px) / 2) # the text in the row's middle
+      sz = gem_px(src) && [gem_px(src), rh - 4].min
+      pic = sz && GEM_PICS[name]
+      l << msg_image(src, pic, x, top + ((rh - sz) / 2), sz) if pic
+      pw = pic ? msg_w(pic, sz) + 3 : 0
+      label(l, x + pw, y, cc - pw, row_px, name, CAPTION, size: CAP_SIZE, strong: true)
       vw = (text_w(value, BODY_SIZE) + 2).ceil
-      name_end = 13 + text_w(name, CAP_SIZE, strong: true)
+      name_end = pw + text_w(name, CAP_SIZE, strong: true)
       rw = reset ? (text_w(reset, BODY_SIZE) + 2).ceil : 0
       fits = reset && cc - 4 - vw - 6 - rw >= name_end + 4
       label(l, x + cc - 4 - vw - 6 - rw, y, rw, row_px, reset.to_s, CAPTION, align: :end, size: BODY_SIZE) if fits
       label(l, x + cc - 4 - vw, y, vw, row_px, value, done ? GOLD : VALUE, align: :end, size: BODY_SIZE)
-      l << { kind: :region, key: "kt_#{k}", x1: x, y1: y, x2: x + cc - 2, y2: y + row_px, label: tip }
+      l << { kind: :region, key: "kt_#{k}", x1: x, y1: top, x2: x + cc - 2, y2: top + rh, label: tip }
     end
   end
 
@@ -161,6 +180,7 @@ module Lode
   # The bars vital_bars draws, as [kind, gradient, name, fraction, value,
   # tip], and the one text size they share.
   # @return [Array(Array<Array>, Float)]
+  BAR_TEXT_MAX = 1.25 # the largest text a bar holds, top to bottom
   def self.vital_bar_rows(m)
     rows = VITALS.map do |key, name|
       cur, max = m[key]
@@ -188,7 +208,7 @@ module Lode
     rows = rows.map do |r|
       r[0] == :slim && plain.(r[2], r[4]) * font_scale > room ? r.dup.tap { |x| x[4] = x[4].split('/').first } : r
     end
-    k = rows.map { |r| room / plain.(r[2], r[4]) }.push(font_scale).min.floor(3)
+    k = rows.map { |r| room / plain.(r[2], r[4]) }.push(font_scale, BAR_TEXT_MAX).min.floor(3)
     [rows, k]
   end
 
@@ -205,6 +225,47 @@ module Lode
   # channel icon) gets a slot of its own, so a wrapped line lines up with the
   # text above it. The mouse wheel scrolls back through the session; a bar on
   # the right shows where, and NEWER jumps to the latest.
+  # The picture a feed line starts with (data/lode/msg1), and the line without
+  # its tag: a death, an announcement, a thought channel. None while statuses show as text
+  # or without the art: the line keeps its tag.
+  MSG_DIR = 'msg1'
+  # The sets beside the white icon art, as the folders under msg1 hold them.
+  MSG_SETS = %w[line full fullline].freeze
+  # COLOR's ink for each picture: what it is drawn of.
+  MSG_TINTS = { 'death' => [174, 180, 189], 'announcement' => [234, 185, 60], 'thoughts' => [159, 211, 247], 'weekly' => [143, 220, 245],
+                'monthly' => [176, 108, 240], 'codex' => [214, 165, 102], 'dust' => [243, 212, 137], 'searches' => [234, 185, 60],
+                'since_gem' => [234, 185, 60], 'general' => [236, 217, 168], 'help' => [255, 181, 46], 'invoker' => [176, 108, 240],
+                'merchant' => [234, 185, 60], 'onslaught' => [176, 108, 240], 'realm' => [174, 180, 189], 'wyrmwatch' => [216, 35, 47] }.freeze
+
+  # How much wider than tall each picture is (those not named: square).
+  MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
+  def self.msg_w(name, h) = (h * MSG_ASPECT.fetch(name, 1.0)).round
+
+  # A picture's image layer in the look drawn just now: line or icon art, full color, tinted or white.
+  def self.msg_image(src, name, x, y, sz)
+    set = (full? ? 'full' : '') + (line_mode? ? 'line' : '')
+    set = '' unless Array(src[:msg_sets]).include?(set)
+    l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set.empty? ? '' : "#{set}/"}#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
+    return l if set.start_with?('full')
+
+    l.merge(tint: mono? || full? ? MONO_INK : rgb(*MSG_TINTS.fetch(name, [240, 243, 248])))
+  end
+  MSG_CHANNELS = { 'merchant' => 'merchant', 'general' => 'general', 'help' => 'help', 'wyrmwatch' => 'wyrmwatch',
+                   'onslaughts' => 'onslaught', 'realm' => 'realm', 'invoker' => 'invoker' }.freeze
+  def self.msg_pic(line, src)
+    t = line.to_s
+    return [nil, t] if text_mode? || !src[:msg]
+
+    return ['death', t.sub(/\s*\[RIP\]\s*/, ' ').strip] if t.include?('[RIP]')
+    return ['announcement', t.sub(/\A\s*\[Announcement\]\s*/, '')] if t.match?(/\A\s*\[Announcement\]/)
+    if (m = t.match(/\A\s*\[([A-Za-z]+)\]\s*/))
+      return [MSG_CHANNELS[m[1].downcase] || 'thoughts', t.sub(m[0], MSG_CHANNELS[m[1].downcase] ? '' : "[#{m[1]}] ")]
+    end
+    return ['thoughts', t] if t.match?(/\AYou hear the (?:faint )?thoughts of/)
+
+    [nil, t]
+  end
+
   def self.feed_layers(l, src, y0, w, h, title, feed, none, kind = :feed)
     feed = { lines: feed || [], back: 0, total: (feed || []).size } unless feed.is_a?(Hash)
     lines = feed[:lines] || []
@@ -218,9 +279,10 @@ module Lode
     text_w_max = w - 12 # the scroll bar keeps the last 6 pixels
     rows = []
     lines.reverse_each do |line|
-      mark = line.to_s[LEAD_EMOJI, 1]
-      x = mark ? slot : 4
-      parts = wrap_w(mark ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
+      pic, line = msg_pic(line, src)
+      mark = pic ? [:pic, pic] : line.to_s[LEAD_EMOJI, 1]
+      x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
+      parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
       rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part] } + rows
       break if rows.size >= room
     end
@@ -228,7 +290,12 @@ module Lode
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if rows.empty?
     rows.each_with_index do |(mark, x, text), i|
       y = y0 + title_px + row_px * i
-      label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE) if mark
+      if mark.is_a?(Array)
+        sz = row_px # as tall as the line of text beside it
+        l << msg_image(src, mark[1], 4, y, sz)
+      elsif mark
+        label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE)
+      end
       label(l, x, y, [text_w_max - x, 0].max, row_px, text, VALUE, size: BODY_SIZE)
     end
     return unless total > room / 2 || back.positive?

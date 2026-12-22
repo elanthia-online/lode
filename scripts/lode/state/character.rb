@@ -61,7 +61,8 @@ module Lode
     [/\A(?:disarmed|amputated)/, 'disarm.debuff'], [/\Aslow/, 'snail.debuff'], [/\A(?:terrified|panic)/, 'bang.debuff'],
     [/\Apoison/, 'vial.debuff'], [/\Aparalyz/, 'lock.debuff'], [/\A(?:vulnerable|sunburst)/, 'burst.debuff'],
     [/\A(?:disoriented|dazed|hypnotism)/, 'spiral.debuff'], [/\Alimb_favored/, 'drop.debuff'],
-    [/\A(?:roundtime|breeze)/, 'watch.cooldown'], [/\Ashielded/, 'shield.spell'], [/\Asympath/, 'hearts.empath']
+    [/\A(?:roundtime|breeze)/, 'watch.cooldown'], [/\Ashielded/, 'shield.spell'], [/\Asympath/, 'hearts.empath'],
+    [/\Ariding/, 'paw.prone']
   ].freeze
   # Lich's crtrStatus names, in ecreature's words.
   CRTR_NAMES = { 'immobilized' => 'frozen', 'sleeping' => 'unconscious', 'calm' => 'calmed' }.freeze
@@ -72,14 +73,6 @@ module Lode
     [/prone|lying down|knocked to the ground/i, 'prone'], [/flying/i, 'flying'], [/sitting/i, 'sitting'],
     [/sounds/i, 'sounds'], [/kneeling/i, 'kneeling']
   ].freeze
-
-  def self.icon_specs
-    (PROF_ICONS.values + STATUS_ICONS.map(&:last) + DEBUFF_GLYPHS.values.map { |g| "#{g}.debuff" } +
-      BUFF_ICONS.values + SPELL_ICONS.values + COOLDOWN_ICONS.values +
-      %w[vial.debuff bang.debuff kneel.posture down.posture chair.posture unseen.hidden claw.creature hazard.hazard
-         skull.dead alien.alien saucer.saucer person.unknown dot.debuff gem.gem lens.gem sparkle.gem book.codex
-         chest.treasure sack.treasure coin.treasure] + CREATURE_STATUS_ICONS.map(&:last)).uniq
-  end
 
   def self.status_icon(status) = STATUS_ICONS.find { |rx, _| status.to_s =~ rx }&.last
 
@@ -263,10 +256,9 @@ module Lode
       member = group.include?(pc.noun.to_s)
       tip = [pc.name.to_s, prof || 'profession not known (*pwparse <profession>)',
              (status.empty? ? nil : status), (member ? 'in your group' : nil)].compact.join(' - ')
-      mark = PLAYER_STATUS_EMOJI.find { |rx, _| status =~ rx }&.last
       { name: pc.noun.to_s, icon: PROF_ICONS[prof] || 'person.unknown', prof: ProfArt.slug(prof),
         badges: badge ? [badge] : [], group: member,
-        emoji: PROF_EMOJI[prof], badge_emojis: [mark], badge_lich: [LichArt.player(status)], status: status.empty? ? nil : status,
+        badge_lich: [LichArt.player(status)], status: status.empty? ? nil : status,
         tip: clip(tip, 200) }
     end
     list = list.each_with_index.sort_by { |pc, i| [pc[:group] ? 0 : 1, i] }.map(&:first)

@@ -8,9 +8,10 @@ module Lode
 
     scale = l6_geometry[0]
     # At the text size the links are drawn at.
-    with_font(settings['font-scale'].to_f.clamp(*FONT_RANGE)) do
-      _, _, sx, sy, = quick_slots(quick_keys, r[2]).find { |k, *| k == key } || [nil, nil, 0, 0]
-      top = l6_bar_rect ? 0 : L6_TOP
+    font = with_font(settings['font-scale'].to_f.clamp(*FONT_RANGE)) { l6_part_font('quick', r[2], r[3]) }
+    with_font(font) do
+      _, _, sx, sy, = quick_slots(quick_shown, r[2]).find { |k, *| k == key } || [nil, nil, 0, 0]
+      top = l6_bar_rect ? 0 : l6_bar_h
       [((r[0] + sx) * scale).round, ((top + r[1] + sy + quick_row) * scale).round]
     end
   end

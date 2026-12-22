@@ -28,11 +28,12 @@ module Lode
 
   # go: a room feature (a door, an arch, a shop): its menu's go (or climb)
   # runs at once, as Saga goes through on a click; one without shows its menu.
-  def self.story_menu_request(exist, noun, x, y, go: false, quick: false)
+  # extra: [[menu text, command]] added to the game's verbs (the inventory's recall).
+  def self.story_menu_request(exist, noun, x, y, go: false, quick: false, extra: nil)
     @menu_seq = ((@menu_seq || MENU_IDS.last) - MENU_IDS.first + 1) % MENU_IDS.size + MENU_IDS.first
     id = @menu_seq.to_s
     @menu_pending = { id: id, exist: exist, noun: noun, pos: [x.to_i.clamp(0, 65_536), y.to_i.clamp(0, 65_536)], at: l6_now,
-                      go: go, quick: quick }
+                      go: go, quick: quick, extra: extra }
     @menu_waiting = nil
     @story_menu = nil
     if verbs.empty? && !@verbs_asked
@@ -125,6 +126,8 @@ module Lode
     @menu_pending = nil
     return story_menu_fallback(pend) if items.empty?
 
+    items += story_menu_extra(pend, items)
+
     if pend[:go] && (enter = STORY_GO_VERBS.lazy.filter_map { |rx| items.find { |_t, c, _k| c.match?(rx) } }.first)
       return do_client(enter[1].dup)
     end
@@ -132,6 +135,14 @@ module Lode
     @menu_rev = (@menu_rev || 0) + 1
     @story_menu = { rev: @menu_rev, items: items.first(MENU_MAX), pos: pend[:pos] }
     @story_events&.<<([:story_menu])
+  end
+
+  # The verbs of our own a menu was asked for with, but those the game's
+  # menu already has, listed with its first verbs.
+  def self.story_menu_extra(pend, items)
+    cat = items.first ? items.first[2] : ''
+    Array(pend[:extra]).reject { |_text, cmd| items.any? { |_t, c, _k| c.to_s.split.first.to_s.casecmp?(cmd.to_s.split.first.to_s) } }
+                       .map { |text, cmd| [text, cmd, cat] }
   end
 
   # A room feature's menu items that go through it, best first.
@@ -142,6 +153,14 @@ module Lode
     @menu_pending = @menu_waiting = nil
     # A quick link's menu that never came: nothing to look at instead.
     return unless pend && !pend[:quick]
+
+    # Asked for with verbs of our own: a menu of look and those.
+    if pend[:extra]
+      @menu_rev = (@menu_rev || 0) + 1
+      @story_menu = { rev: @menu_rev, items: [['look', "look ##{pend[:exist]}", '']] + story_menu_extra(pend, []), pos: pend[:pos] }
+      @story_events&.<<([:story_menu])
+      return
+    end
 
     do_client(pend[:go] && !pend[:noun].to_s.empty? ? "go #{pend[:noun]}" : "look ##{pend[:exist]}")
   end

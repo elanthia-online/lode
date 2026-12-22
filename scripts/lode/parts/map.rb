@@ -67,7 +67,7 @@ module Lode
     tool = lambda do |text, lit, key, tip|
       cw = fixed_chip_width(text)
       x -= cw + 3
-      chip(l, src, x, 3, cw, text, lit, key: key, tip: tip, fixed: true)
+      chip(l, src, x, 0, cw, text, lit, key: key, tip: tip, fixed: true)
     end
     if mv[:src]
       tool.('+', false, 'map_zoom_in', 'Zoom in (or Ctrl+wheel over the map)')
@@ -102,7 +102,7 @@ module Lode
     end
     (mv[:notes] || []).each_with_index do |(x, y, w, h, text), i|
       l << { kind: :region, key: "map_note_#{i}", x1: x, y1: y, x2: x + w, y2: y + h, label: text }
-      l << { kind: :label, x: [x + w - 10, 0].max, y: [y - 12, 0].max, w: 24, h: 24, text: U8[0x1F4CC], font_unit: :px, font_size: 18,
+      l << { kind: :label, x: [x + w - 10, 0].max, y: [y - 12, 0].max, w: 24, h: 24, text: U8[0x2691], font_unit: :px, font_size: 18,
              align: :center }
     end
     if (mk = mv[:marker])
@@ -200,7 +200,9 @@ module Lode
       nh = [(bh / scale).floor, 1].max
       l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: nw, h: nh, color: bg }]
       label(l, 6, 4, nw - 12, row_px * 2, mv[:note] || 'No map for this room', CAPTION, size: BODY_SIZE)
-      label(l, 6, 4 + row_px * 2, nw - 12, row_px, 'Right-click here or click MENU to pick a map.', CAPTION, size: BODY_SIZE)
+      hint = 'Right-click here or click MENU to pick a map.'
+      small = font_scale > 1 ? [(nw - 12) / [text_w(hint, BODY_SIZE), 1].max, 1.0].min : 1.0 # larger text: the whole hint, however wide the box
+      label(l, 6, 4 + row_px * 2, nw - 12, row_px, hint, CAPTION, size: BODY_SIZE * small)
       b.instance_exec do
         composite(key: 'l6map_none', placement: { x: px, y: py }, width: nw, height: nh, scale: scale, clip_layers: true, layers: l,
                   surface_events: true, on: { surface_activate: pr[:surface] }, **{ context_menu: mv[:menu_key] }.compact)
@@ -227,7 +229,7 @@ module Lode
     cid = nil
     b.instance_exec do
       group(key: 'l6map_dialog', placement: { x: px, y: py }, width: width, padding: 6, border_width: 1, radius: 4,
-            border_color: Lode.rgb(150, 158, 172, 0.6), background: Lode.rgb(20, 23, 30, 0.97)) do
+            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         if d[:kind] == :find
           text(key: 'find_title', content: d[:error] || 'Find a room: its number, u and its unique number, or words from its title',
                tone: d[:error] ? :caution : :neutral)
@@ -341,8 +343,9 @@ module Lode
           check.('diag', 'Click diagnostics', mn[:diag], :diag)
           divider(key: 'd')
           button(key: 'reset', label: 'Reset map settings', confirm: 'Put every map setting back to its default?', on: { activate: act.(:reset) })
-          button(key: 'hide', label: 'Hide the map', on: { activate: act.(:hide) })
         end
+        divider(key: 'd5')
+        button(key: 'hide', label: Lode::HIDE_PART, on: { activate: act.(:hide) })
       end
     end
   end

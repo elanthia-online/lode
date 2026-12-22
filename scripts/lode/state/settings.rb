@@ -16,7 +16,7 @@ module Lode
       # in pixels, 36 for buffs and debuffs, 24 for creatures and players.
       if s['defaults-rev'].to_i < 3
         s['icons'] = status_mode(s['icons']) || 'icons'
-        s.merge!('icon-art' => 'neon', 'effect-icons' => 36, 'creature-icons' => 24, 'player-icons' => 24)
+        s.merge!('effect-icons' => 36, 'creature-icons' => 24, 'player-icons' => 24)
         s['defaults-rev'] = 3
       end
       # 1.48.1: read aloud starts on auto (1.47.0's screen reader only was
@@ -31,8 +31,15 @@ module Lode
         s['doll'] = 'auto' unless %w[custom figure robed].include?(s['doll'].to_s)
         s['defaults-rev'] = 5
       end
+      # 1.1.0: a doll for every race; the silhouettes and the lich outline make way for it.
+      if s['defaults-rev'].to_i < 6
+        s['doll'] = 'auto' unless %w[custom figure robed].include?(s['doll'].to_s)
+        s['defaults-rev'] = 6
+      end
       # 1.45.0: the old designs L1 to L5 are gone; Custom 1 takes their place.
       s['design'] = 'l6' if %w[l1 l2 l3 l4 l5].include?(s['design'].to_s)
+      s['icons'] = 'icons' if s['icons'] == 'emoji' # emoji are gone
+      %w[icon-art hot-tint hot-magic-tint].each { |k| s.delete(k) } # one set of pictures, one color switch
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
       DEFAULT_SETTINGS.each { |k, v| s[k] = v if s[k].nil? }
@@ -84,7 +91,7 @@ module Lode
         saga_import_message(value)
       when 'font-scale'
         v = value.to_f
-        raise '--font-scale takes 0.75 to 2' unless v.between?(*FONT_RANGE)
+        raise '--font-scale takes 0.75 to 3' unless v.between?(*FONT_RANGE)
 
         settings['font-scale'] = ((v * 20).round / 20.0).round(2)
         msg "text size is now #{(settings['font-scale'] * 100).round}%"
@@ -116,6 +123,10 @@ module Lode
       when 'story-split'
         settings['story-split'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "scrolling the story back #{settings['story-split'] ? 'now splits it, the live lines below' : 'no longer splits it'}"
+      when 'feed-pictures'
+        settings['feed-pictures'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg(settings['feed-pictures'] ? 'speech, thoughts and announcements now show their pictures (drawn: the wheel scrolls them)' \
+                                     : 'speech, thoughts and announcements are scrolling windows again (select, copy, find, links)')
       when 'story-native'
         settings['story-native'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(if !story_component? then "this version of Lich has no scrolling WebUI story window; the story stays drawn"
@@ -148,24 +159,23 @@ module Lode
         msg "the story #{settings['story-times'] ? 'now shows' : 'no longer shows'} the time of each line (the story window only)"
       when 'icons'
         want = value.to_s.downcase
-        # The icon styles before 1.39.0 still work: art (the drawn icons) and lich.
-        settings['icon-art'] = want == 'art' ? 'drawn' : 'lich' if %w[art lich].include?(want)
         mode = status_mode(want)
-        raise '--icons takes icons, emoji or text' unless mode
+        raise '--icons takes text, line or icons' unless mode
 
         status_mode_all(mode)
-        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}"
-      when 'icon-art'
-        raise '--icon-art takes neon, lich or drawn' unless ICON_ARTS.include?(value.to_s.downcase)
+        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}#{ART_MISSING if mode == 'icons' && !art_on_disk[:bw]}"
+      when 'icon-color'
+        ink = status_ink(value.to_s.downcase)
+        raise '--icon-color takes color, full or bw' unless ink
 
-        settings['icon-art'] = value.to_s.downcase
-        msg "icons are now #{ICON_ART_NAMES[settings['icon-art']]}#{ART_MISSING unless icon_art_available?(settings['icon-art'], art_on_disk)}"
-      when 'effect-icons', 'creature-icons', 'player-icons'
+        status_ink_all(ink)
+        msg "every window now shows its statuses in #{STATUS_INK_NAMES[ink]}"
+      when 'effect-icons', 'creature-icons', 'player-icons', 'gem-icons'
         px = icon_px(value.to_s.downcase)
         raise "--#{name} takes a size in pixels, #{ICON_PX_RANGE.join(' to ')}" unless px
 
         settings[name] = px
-        msg "the usual #{{ 'effect' => 'buff and debuff', 'creature' => 'creature', 'player' => 'player' }[name.split('-').first]} icon size is now #{px} px"
+        msg "the usual #{{ 'effect' => 'buff and debuff', 'creature' => 'creature', 'player' => 'player', 'gem' => 'gemstone' }[name.split('-').first]} icon size is now #{px} px"
       when 'doll'
         raise "--doll takes #{DOLL_CHOICES.join(', ')}" unless DOLL_CHOICES.include?(value.to_s.downcase)
 
@@ -254,15 +264,16 @@ module Lode
     respond '  --design=custom1|<name>|<board>      the layout (or the button by BG): custom1 is your own, a name one'
     respond '                                       of yours (Layouts... in that list saves more),'
     respond "                                       a board fills a screen: #{BOARD_KEYS.join(', ')}"
-    respond '  --icons=icons|emoji|text             statuses in every window as icons, the e-panel emoji or text only'
-    respond '  --icon-art=neon|lich|drawn           the neon icons, the lich pixel art or the drawn icons'
+    respond '  --icons=text|line|icons              statuses in every window as text only, line art or icon art'
+    respond '  --icon-color=color|full|bw           statuses in one color by use, full color, or black and white'
     respond '  --effect-icons=<2-72>                buff and debuff icon size in pixels (a window can have its own)'
     respond '  --combat-show=both|average|current   AS/CS/DS/TD: averages from combat rolls, COMBAT\'s current, or both (both)'
     respond '  --combat-order=together|grouped      AS/CS/DS/TD with both: each stat\'s two together, or all averages then all current'
     respond '  --creature-icons=<2-72>              creature status icon size in pixels'
     respond '  --player-icons=<2-72>                player icon size in pixels'
+    respond '  --gem-icons=<2-72>                   GEMSTONES icon size in pixels'
     respond '  --doll=auto|male|female|outline|robed|custom|figure'
-    respond '                                       which paper doll; auto (the default) is the silhouette matching your character'
+    respond '                                       which paper doll; auto (the default) matches the race and gender of your character'
     respond '  --target-row=on|off                  your target on a row of its own at the top of CREATURES (on)'
     respond '  --doll-file=<path>                   your own doll image (empty: scripts/customuberbarwebuidoll.png)'
     respond '  --creature-names=full|noun           full creature names or nouns only (or click NAME/NOUN)'
@@ -274,6 +285,7 @@ module Lode
     respond '  --messaging=on|off                   death, arrival and channel markers in the story, familiar speech in Speech'
     respond '  --story-split=on|off                 scrolling the story back splits it, the live lines below'
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
+    respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
     respond '  --story-prompt=on|off                the game\'s > prompt (R> in roundtime) in the story, as Saga shows it'
     respond '  --links=on|off                       story links: click to send, an object for its verbs (or Alt+L while it runs)'
@@ -281,7 +293,7 @@ module Lode
     respond '  --macros=on|off                      the macro keys (MACROS in the toolbar; F-keys, numpad, sets)'
     respond '  --macro-set=<name or number>         the macro set in use (or Alt+0 to Alt+9, or the keyboard button)'
     respond '  --map-command=on|off                 ;map opens the suite\'s map (on) or ;map\'s own window (off); ;map help lists the rest'
-    respond '  --font-scale=0.75-2                  text size, in steps of 0.05 (or click A- / A+ at the top)'
+    respond '  --font-scale=0.75-3                  text size, in steps of 0.05 (or click A- / A+ at the top)'
     respond '  *read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *read help)'
     respond '  --import-saga[=file]                 Saga highlights, sounds, toasts, triggers, text presets, ignores and custom streams'
     respond '                                       (Saga: Settings > Export; saga-settings.json in the Lich folder by default)'
@@ -314,24 +326,23 @@ module Lode
     fields << { key: 'saga-import-now', type: :checkbox, group: 'Window',
                 label: 'On save, import Saga highlights, sounds, triggers, text presets and custom streams (saga-settings.json in the Lich folder)' }
     fields << { key: 'icons', type: :select, label: 'Statuses in every window (a right-click on a window sets its own)', group: 'Window',
-                options: [{ value: 'icons', label: 'Icons' }, { value: 'emoji', label: 'Original e-panel emoji' },
-                          { value: 'text', label: 'Text only' }] }
+                options: [{ value: 'text', label: 'Text only' }, { value: 'line', label: 'Line art (drawn by LODE)' }, { value: 'icons', label: 'Icon art' }] }
+    fields << { key: 'icon-color', type: :select, label: 'Color, full color or black and white, every window (a right-click on a window sets its own)', group: 'Window',
+                options: STATUS_INKS.map { |k| { value: k, label: STATUS_INK_NAMES[k].capitalize } } }
     have = art_on_disk
     missing = ->(ok, label) { ok ? label : "#{label} (not installed)" }
-    fields << { key: 'icon-art', type: :select, label: 'Icon art', group: 'Window',
-                options: [{ value: 'neon', label: missing.(have[:neon], 'Neon icons') },
-                          { value: 'lich', label: missing.(have[:lich], 'Lich pixel art') },
-                          { value: 'drawn', label: 'Drawn icons' }] }
     range = { min: ICON_PX_RANGE[0], max: ICON_PX_RANGE[1], group: 'Window' }
     fields << { key: 'effect-icons', type: :number_input, label: 'Buff and debuff icon size (pixels)', **range }
     fields << { key: 'creature-icons', type: :number_input, label: 'Creature icon size (pixels)', **range }
     fields << { key: 'player-icons', type: :number_input, label: 'Player icon size (pixels)', **range }
+    fields << { key: 'gem-icons', type: :number_input, label: 'Gemstones icon size (pixels)', **range }
     fields << { key: 'doll', type: :select, label: 'Doll (a right-click on the doll picks it too)', group: 'Window',
                 options: DOLL_CHOICES.map { |v| { value: v, label: missing.(doll_available?(v, have), DOLL_NAMES[v].sub(/\Athe /, '').capitalize) } } }
     fields << { key: 'doll-file', type: :text_input, group: 'Window',
                 label: 'Your own doll image (full path to a .png; empty: scripts/' + DOLL_FILE + ')' }
     fields << { key: 'story-split', type: :checkbox, label: 'Scrolling the story back splits it (the live lines below)', group: 'Window' }
     fields << { key: 'story-native', type: :checkbox, label: 'The story as a scrolling window when Lich has it (select, find, click links)', group: 'Window' }
+    fields << { key: 'feed-pictures', type: :checkbox, label: 'Speech, thoughts and announcements with their pictures (no select, find or links there)', group: 'Window' }
     fields << { key: 'story-times', type: :checkbox, label: 'Show the time of each line in the story window', group: 'Window' }
     fields << { key: 'story-prompt', type: :checkbox, label: "Show the game's > prompt in the story (R> in roundtime), as Saga does",
                 group: 'Window' }
@@ -342,7 +353,7 @@ module Lode
     fields << { key: 'part-titles', type: :checkbox, label: 'Each part\'s title (CREATURES, TREASURE...)', group: 'Window' }
     fields << { key: 'part-dividers', type: :checkbox, label: 'The thin grey divider lines', group: 'Window' }
     fields << { key: 'part-outlines', type: :checkbox, label: 'An outline around each part', group: 'Window' }
-    fields << { key: 'font-scale', type: :number_input, label: 'Text size (0.75 - 2)', min: FONT_RANGE[0], max: FONT_RANGE[1],
+    fields << { key: 'font-scale', type: :number_input, label: 'Text size (0.75 - 3)', min: FONT_RANGE[0], max: FONT_RANGE[1],
                 step: 0.05, group: 'Window' }
     fields << { key: 'background', type: :text_input, label: 'Background color (#rrggbb)', group: 'Window' }
     fields

@@ -28,8 +28,8 @@ module Lode
     lh = 4 + 13 * cols.map(&:size).max
     mw = widths.sum + 3 * cols.size + 3
     l = []
-    l << { kind: :rectangle, mode: :fill, x: x0, y: 14, w: mw, h: lh, color: rgb(12, 14, 18, 0.94) }
-    l << { kind: :rectangle, mode: :stroke, x: x0 + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: rgb(150, 158, 172, 0.6), line_width: 1 }
+    l << { kind: :rectangle, mode: :fill, x: x0, y: 14, w: mw, h: lh, color: PANEL_BG }
+    l << { kind: :rectangle, mode: :stroke, x: x0 + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: PANEL_EDGE, line_width: 1 }
     x = x0 + 3
     cols.each_with_index do |col, c|
       col.each_with_index do |(key, name, tip), i|
@@ -40,18 +40,16 @@ module Lode
     l
   end
 
-  # The toolbar's height with the list open.
-  def self.design_menu_h(layouts) = 15 + 4 + 13 * design_menu_cols(layouts).map(&:size).max
-
   # A board's toolbar starts with BG, the layout, A- / A+ and the icon
-  # style as chips the size of the filters'. @return [Array(Array, Integer)]
-  # the layers (with the BG palette and the layout list when open) and the
-  # x where the filters start
+  # style as chips the size of the filters'. @return [Array(Array, Integer, Array)]
+  # the layers, the x where the filters start, and the open menus (the BG
+  # palette, the layout list), each its own layers
   def self.board_buttons(m, src)
     l = []
     x = 2
-    add = lambda do |text, lit, key, tip, dim: false|
-      w = fixed_chip_width(text)
+    # room: every text the chip can show, so the ones after it stay put.
+    add = lambda do |text, lit, key, tip, dim: false, room: [text]|
+      w = room.map { |t| fixed_chip_width(t) }.max
       chip(l, src, x, 2, w, text, lit ? true : false, key: key, tip: tip, dim: dim, fixed: true)
       x += w + 3
       x - w - 3
@@ -64,12 +62,14 @@ module Lode
     add.('A-', false, 'font_down', "Smaller text #{pct}", dim: font <= FONT_RANGE.first)
     add.('A+', false, 'font_up', "Larger text #{pct}", dim: font >= FONT_RANGE.last)
     mode = status_mode(m[:icons]) || 'icons'
-    add.(STATUS_CHIP[mode], false, 'icons_toggle', status_toggle_tip(mode))
+    add.(STATUS_CHIP[mode], false, 'icons_toggle', status_toggle_tip(mode), room: STATUS_CHIP.values)
+    ink = status_ink(m[:icon_color]) || 'color'
+    add.(STATUS_INK_CHIP[ink], false, 'ink_toggle', status_ink_tip(ink), room: STATUS_INK_CHIP.values)
     rd = m[:reader] || {}
     add.('READ', rd[:on], 'reader_toggle', reader_tip(rd))
-    l.concat(bg_palette(m))
-    l.concat(design_menu(src, m[:design].to_s, dx, m[:layouts])) if m[:design_menu]
-    [l, x]
+    menus = [bg_palette(m)]
+    menus << design_menu(src, m[:design].to_s, dx, m[:layouts]) if m[:design_menu]
+    [l, x, menus.reject(&:empty?)]
   end
 
   # --- fitting it into the window --------------------------------------------
@@ -134,12 +134,12 @@ module Lode
       # size that fits (at most 9). Two chips a row (l6_bars) get it larger.
       per = chips.map { |c| text_w(c[1], 1, strong: true) }
       room_w = (room * k).floor - 2 * (chips.size - 1)
-      size = [9.0, (room_w - 4 * chips.size) / [per.sum, 1].max].min.round(2)
+      size = [9.0, 10.0 / font_scale, (room_w - 4 * chips.size) / [per.sum, 1].max].min.round(2) # (a chip here keeps its height at any text size)
       widths = per.map { |pw| (pw * size + 4).floor }
     end
     chips.zip(widths) do |(key, text, lit, tip), w|
-      rounded(l, src, x, y, w, h, **(lit ? { grad: :gold } : { color: track }))
-      label(l, x, y, w, h, text, lit ? DARK : CAPTION, align: :center, size: size, strong: true)
+      button_shape(l, src, x, y, w, h, lit)
+      label(l, x, y, w, h, text, lit ? DARK : VALUE, align: :center, size: size, strong: true)
       l << { kind: :region, key: "bonus_#{key}", x1: x, y1: y, x2: x + w, y2: y + h, label: tip }
       x += w + 2
     end
@@ -156,7 +156,7 @@ module Lode
   def self.hazards_h(rows) = title_px + 1 + row_px * rows
 
   # Hazards across w, filling cols columns of 200 pixels row by row.
-  def self.hazards_layers(l, src, s, y0, rows, w: SUITE_W, cols: 1, col_w: SUITE_W, scroll: nil)
+  def self.hazards_layers(l, _src, s, y0, rows, w: SUITE_W, cols: 1, col_w: SUITE_W, scroll: nil)
     list = (s[:creatures] || {})[:hazards] || []
     section(l, y0, "HAZARDS #{list.size}", w: w)
     cells = rows * cols
@@ -171,11 +171,10 @@ module Lode
     shown.each_with_index do |name, i|
       x = col_w * (i % cols)
       y = y0 + title_px + row_px * (i / cols)
-      icon(l, src, 'hazard.hazard', x + 8, y + 2, 10)
-      label(l, x + 22, y, col_w - 28, row_px, clip_w(name, col_w - 30, BODY_SIZE), VALUE, size: BODY_SIZE)
+      label(l, x + 8, y, col_w - 14, row_px, clip_w(name, col_w - 16, BODY_SIZE), VALUE, size: BODY_SIZE)
     end
     if list.size > cells && !scroll
-      label(l, col_w * (cols - 1) + 22, y0 + title_px + row_px * (rows - 1), col_w - 28, row_px, "+#{list.size - cells + 1} more", CAPTION,
+      label(l, col_w * (cols - 1) + 8, y0 + title_px + row_px * (rows - 1), col_w - 14, row_px, "+#{list.size - cells + 1} more", CAPTION,
             size: BODY_SIZE)
     end
     label(l, 4, y0 + title_px, w - 8, row_px, 'No hazards', CAPTION, size: BODY_SIZE) if list.empty?

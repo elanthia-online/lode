@@ -1,9 +1,4 @@
-# What the suite needs from Ruby, and its version.
-
-require 'zlib'
-require 'json'
-require 'rbconfig'
-require 'fileutils'
+# The suite's version.
 
 module Lode
   VERSION = '1.0.0'.freeze # keep in step with the header

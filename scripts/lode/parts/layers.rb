@@ -32,6 +32,9 @@ module Lode
     r = [Art::RADIUS, h / 2.0].min.ceil
     left = color || rgb(*GRADIENTS[grad][0])
     right = color || rgb(*GRADIENTS[grad][1])
+    # A height with no rounded ends drawn for it: square.
+    return layers << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: left } if !src[:"cap_l_#{h}"] && w.positive?
+
     if w < 2 * r
       tinted(layers, src[:"cap_l_#{h}"], x, y, w, h, left)
       return
@@ -39,30 +42,68 @@ module Lode
     tinted(layers, src[:"cap_l_#{h}"], x, y, r, h, left)
     mid = w - 2 * r
     if mid.positive?
-      if grad && src[:"grad_#{grad}"]
-        layers << { kind: :image, src: src[:"grad_#{grad}"], x: x + r, y: y, w: mid, h: h }
-      else
-        layers << { kind: :rectangle, mode: :fill, x: x + r, y: y, w: mid, h: h, color: left }
-      end
+      # A pixel under each end, so no seam shows between them.
+      layers << { kind: :rectangle, mode: :fill, x: x + r - 1, y: y, w: mid + 2, h: h, color: left }
     end
     tinted(layers, src[:"cap_r_#{h}"], x + w - r, y, r, h, right)
   end
 
-  # Saga pill: a track, the filled part, the name on the left and the value
-  # on the right.
+  # A thin outline with rounded corners (square at a height with no ends drawn for it).
+  def self.outlined(layers, src, x, y, w, h, color)
+    r = [Art::RADIUS, h / 2.0].min.ceil
+    if w < 2 * r || !src[:"edge_l_#{h}"]
+      return layers << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: y + 0.5, w: [w - 1, 0].max, h: [h - 1, 0].max, color: color, line_width: 1 }
+    end
+    tinted(layers, src[:"edge_l_#{h}"], x, y, r, h, color)
+    [y, y + h - 1].each { |ly| layers << { kind: :rectangle, mode: :fill, x: x + r - 1, y: ly, w: w - 2 * r + 2, h: 1, color: color } } if w > 2 * r
+    tinted(layers, src[:"edge_r_#{h}"], x + w - r, y, r, h, color)
+  end
+
+  # A button's shape: filled when it is on, else outlined (faintly when it does nothing now).
+  def self.button_shape(layers, src, x, y, w, h, lit, dim: false)
+    lit ? rounded(layers, src, x, y, w, h, color: GOLD) : outlined(layers, src, x, y, w, h, dim ? EDGE_DIM : EDGE)
+  end
+
+  # Text over a bar's edge: dark on the fill, light past it. The edge lies
+  # between two letters (bar_edge). tx: where the text starts; cw: a letter's width.
+  def self.split_label(layers, tx, y, h, text, edge, size, cw, strong: false)
+    n = ((edge - tx) / cw).round.clamp(0, text.length)
+    on = text[0, n]
+    off = text[n..].to_s
+    lead = off.length - off.lstrip.length
+    label(layers, tx.round, y, (cw * on.length).ceil + 2, h, on, DARK, size: size, strong: strong) unless on.strip.empty?
+    return if off.strip.empty?
+
+    label(layers, (tx + cw * (n + lead)).round, y, (cw * (off.length - lead)).ceil + 2, h, off.lstrip, VALUE, size: size, strong: strong)
+  end
+
+  # A fill's edge moved to the nearest gap between letters, so none is cut. spans: [start, letters, letter width].
+  def self.bar_edge(edge, spans)
+    spans.each { |tx, n, cw| return tx + ((edge - tx) / cw).round * cw if n.positive? && edge > tx && edge < tx + n * cw }
+    edge
+  end
+
+  # A bar: a thin outline, the filled part, the name on the left and the
+  # value on the right, dark where they are on the fill and light past it.
   def self.pill(layers, src, x, y, w, frac, grad, name, value)
     frac = frac.to_f.clamp(0.0, 1.0)
-    rounded(layers, src, x, y, w, 13, color: track)
-    fw = (w * frac).round
-    rounded(layers, src, x, y, fw, 13, grad: grad) if fw.positive?
-    # Dark text only where it sits on a light fill.
-    dark = GRADIENTS[grad][2] == :dark
+    name = name.to_s
+    value = value.to_s
     # Name and value share the bar; when both do not fit they shrink alike.
     need = text_w(name, CAP_SIZE, strong: true) + text_w(value, BODY_SIZE)
     fit = need > w - 16 ? (w - 16) / need : 1.0
-    label(layers, x + 6, y, w - 12, 13, name, dark && fw >= 26 ? DARK : VALUE,
-          size: (CAP_SIZE * fit).round(2), strong: true)
-    label(layers, x + w / 3, y, w - w / 3 - 6, 13, value, dark && frac > 0.85 ? DARK : VALUE, align: :end, size: (BODY_SIZE * fit).round(2))
+    ns = [(CAP_SIZE * fit).round(2), 6 / font_scale].max
+    vs = [(BODY_SIZE * fit).round(2), 6 / font_scale].max
+    nc = text_w('0', ns)
+    vc = text_w('0', vs)
+    vx = x + w - 6 - vc * value.length
+    fw = w * frac
+    fw = bar_edge(x + fw, [[x + 6, name.length, nc], [vx, value.length, vc]]) - x if frac.positive? && frac < 1
+    fw = fw.round.clamp(0, w)
+    rounded(layers, src, x, y, fw, 13, color: mono? ? BAR_FILL_MONO : BAR_FILL.fetch(grad, BAR_FILL[:mind])) if fw.positive?
+    outlined(layers, src, x, y, w, 13, EDGE)
+    split_label(layers, x + 6, y, 13, name, x + fw, ns, nc, strong: true)
+    split_label(layers, vx, y, 13, value, x + fw, vs, vc)
   end
 
   VITALS = [[:health, 'HEALTH'], [:mana, 'MANA'], [:stamina, 'STAMINA'], [:spirit, 'SPIRIT']].freeze
@@ -82,12 +123,14 @@ module Lode
       _n, ex, ey = body[eye]
       l << { kind: :image, src: src[:eye], x: ex - 7, y: ey - 4, w: 14, h: 8 } if src[:eye]
     end
+    # Fixed: the doll grows with the text already (its column does), so these
+    # captions and ranks, drawn on the art, follow the art and not A+ again.
     [%w[back BACK], %w[nsys NERVES]].each do |area, text|
       _n, cx, cy = body[area]
       if area == 'nsys' && nerves_top
-        label(l, cx - 39, cy - 5, 40, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true)
+        label(l, cx - 39, cy - 5, 40, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true, fixed: true)
       else
-        label(l, cx - 13, cy + 6, 26, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true)
+        label(l, cx - 13, cy + 6, 26, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true, fixed: true)
       end
     end
 
@@ -100,8 +143,11 @@ module Lode
       next unless rank.to_i.between?(1, 3)
 
       kind = area == 'nsys' ? :nerve : (wound.to_i.positive? ? :wound : :scar)
-      tinted(l, src[:dot], cx - 5, cy - 5, 10, 10, BADGE[kind])
-      label(l, cx - 5, cy - 5, 10, 10, rank.to_s, DARK, align: :center, size: 7.5, strong: true)
+      fill, ring, ink = badge_colors(kind, rank)
+      px = BADGE_PX
+      tinted(l, src[:dot], cx - px / 2 - 1, cy - px / 2 - 1, px + 2, px + 2, ring)
+      tinted(l, src[:dot], cx - px / 2, cy - px / 2, px, px, fill)
+      label(l, cx - px / 2, cy - px / 2, px, px, rank.to_s, ink, align: :center, size: 8.5, strong: true, fixed: true)
     end
     body
   end

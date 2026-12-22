@@ -34,29 +34,14 @@ module Lode
     nil
   end
 
-  # The painterly tile for a creature name, or nil to keep the claw marks:
-  # the bestiary looked up once per name, kept only while its tile is on disk.
-  def self.paint_slugs
-    @paint_slugs ||= PaintArt.slugs(File.join(DATA_DIR, 'lode'))
-  end
-
-  def self.creature_fam(name)
-    a = art
-    return unless a && a[:paint] && defined?(Lich::Gemstone::CreatureTemplate)
-
-    @fam_cache = {} if !@fam_cache || @fam_cache.size > 4000
-    key = name.to_s
-    return @fam_cache[key] if @fam_cache.key?(key)
-
-    t = safely('creature fam', nil) { Lich::Gemstone::CreatureTemplate[key] }
-    slug = CreatureArt.slug(t ? t.name.to_s : key, t&.family, t&.type)
-    @fam_cache[key] = slug && paint_slugs[slug] ? slug : nil
-  end
-
   # Every status in effect on a creature. ecreature_sagapanel's list when it
   # runs (Lich's crtrStatus statuses plus what it reads from the text);
   # otherwise Lich's statuses plus the one the room text names.
   def self.creature_statuses(obj, cw)
+    creature_words(obj, cw) | (safely('riding', false) { creature_record(obj.id)&.crtr_flag?(:rider) } ? ['riding'] : [])
+  end
+
+  def self.creature_words(obj, cw)
     if cw.respond_to?(:creature_status_fix)
       begin
         return cw.creature_status_fix(obj.status, obj.name, obj.id).to_s.split.uniq
@@ -94,10 +79,9 @@ module Lode
     end
     list = targets.map do |t|
       words = creature_statuses(t, cw)
-      marks = creature_marks(words)
       { id: t.id.to_s, name: t.name.to_s, full: t.name.to_s, noun: t.noun.to_s, icon: 'claw.creature',
-        fam: creature_fam(t.name), statuses: words,
-        badges: marks.map(&:first), badge_emojis: marks.map(&:last), badge_lich: creature_liches(words),
+        statuses: words,
+        badges: creature_marks(words), badge_lich: creature_liches(words),
         hp: creature_hp(t.id), target: t.id.to_s == target_id, dead: false }
     end
     list += dead.map do |t|
@@ -142,7 +126,7 @@ module Lode
     clock = fx_clock?
     seen = {}
     out = []
-    add = lambda do |name, spec, expires, emoji = nil, lich = nil|
+    add = lambda do |name, spec, expires, lich = nil|
       key = name.to_s.downcase
       return if seen[key] || !tracked.(name)
 
@@ -154,7 +138,6 @@ module Lode
         peak = @fx_peak[key] = [@fx_peak[key].to_f, left].max
         ring = (left / peak * Icons::RING_STEPS).ceil.clamp(1, Icons::RING_STEPS)
       end
-      emoji ||= EFFECT_EMOJI[name.to_s] || (name.to_s =~ WALL_OF_THORNS ? U8[0x1F922] : nil)
       lich ||= LichArt.effect(name) || (name.to_s =~ WALL_OF_THORNS ? 'poisoned' : nil)
       if left && clock
         # The same every time it is read (an end that wanders by under 2 s
@@ -164,11 +147,11 @@ module Lode
         held = @fx_end[key]
         held = nil if held && (held[:end_ms] - end_ms).abs >= 2000
         cl = @fx_end[key] = held || { start_ms: end_ms - (peak * 1000).round, end_ms: end_ms }
-        out << { name: name.to_s, icon: spec, color: spec.split('.', 2).last.to_sym, emoji: emoji, lich: lich, time: ' ',
+        out << { name: name.to_s, icon: spec, color: spec.split('.', 2).last.to_sym, lich: lich, time: ' ',
                  clock: cl, tip: clip("#{name}: ends at #{Time.at(cl[:end_ms] / 1000.0).strftime('%-I:%M:%S %p')}", 120) }
         return
       end
-      out << { name: name.to_s, icon: spec, color: spec.split('.', 2).last.to_sym, ring: ring, emoji: emoji, lich: lich,
+      out << { name: name.to_s, icon: spec, color: spec.split('.', 2).last.to_sym, ring: ring, lich: lich,
                time: left ? effect_time(left) : '', tip: clip(left ? "#{name}: #{long_time(left)} left" : name.to_s, 120) }
     end
     add.('Dead', 'skull.dead', nil) if checkdead
@@ -187,7 +170,7 @@ module Lode
       spell = Spell[num]
       next unless spell&.active?
 
-      add.(spell.name, spec, Time.now + spell.timeleft.to_f * 60, SPELL_EMOJI[num], LichArt::SPELLS[num])
+      add.(spell.name, spec, Time.now + spell.timeleft.to_f * 60, LichArt::SPELLS[num])
     end
     Effects::Cooldowns.to_h.each { |name, expires| add.(name, COOLDOWN_ICONS[name], expires) if name.is_a?(String) && COOLDOWN_ICONS[name] }
     @fx_peak.select! { |k, _| seen[k] }

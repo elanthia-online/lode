@@ -6,8 +6,10 @@ module Lode
   # given number of rows, so the compact and large layouts share the code.
 
   SUITE_W = 200
-  FONT_RANGE = [0.75, 2.0].freeze # A- / A+: 5% steps to 100%, then 10%
-  FONT_STEPS = ((75..100).step(5).to_a + (110..200).step(10).to_a).map { |p| p / 100.0 }.freeze
+  # A- / A+: 5% steps to 100%, 10% to 200%, then 25% to 300% (1.1.0). Only
+  # the text grows: every part keeps its place and size.
+  FONT_RANGE = [0.75, 3.0].freeze
+  FONT_STEPS = ((75..100).step(5).to_a + (110..200).step(10).to_a + (225..300).step(25).to_a).map { |p| p / 100.0 }.freeze
   TOOLBAR_H = 13 # the strip along the top with the BG and layout buttons
   GOLD = rgb(232, 200, 120)
   STATUS_TEXT = rgb(236, 150, 120) # a status as words (text only windows)
@@ -31,10 +33,12 @@ module Lode
   L6_CHIP_SIZE = 10.0
   ROW = 14 # one line of body text
   TITLE_H = 14 # a section title over its hairline; the rows start under it
-  # Over 100% text the rows and titles grow with it (A+ goes to 200%), so
+  # Over 100% text the rows and titles grow with it (A+ goes to 300%), so
   # larger text never runs into the line below; under 100% they keep their size.
   def self.row_px = font_scale > 1 ? (ROW * font_scale).round : ROW
   def self.title_px = font_scale > 1 ? (TITLE_H * font_scale).round : TITLE_H
+  # A width that holds text: larger with it over 100%.
+  def self.wide_px(px) = font_scale > 1 ? (px * font_scale).round : px
 
   # Fira Code is monospaced: every character 0.6 of the font size, regular
   # and bold alike (measured in Chrome).
@@ -46,34 +50,43 @@ module Lode
   LARGE = { players: 10, creatures: 20, creature_h: ROW + 1, badges: 6, hp: true, effects: 2, buffs: 2, debuffs: 2,
             hazards: 3, feet: 4, treasure: 8 }.freeze
 
-  # The status windows: each shows its statuses as icons, emoji or text, its
-  # icons any size from 2 to 72 pixels. The toolbar's button sets the mode
-  # for all (settings 'icons'); setup's Window tab the usual sizes
+  # The status windows: each shows its statuses as text, line art (what this
+  # script draws itself, art packs or not) or icon art, its icons any size
+  # from 2 to 72 pixels, in color, full color or black and white. The two toolbar
+  # buttons set the mode ('icons') and the ink ('icon-color') for all;
+  # setup's Window tab the usual sizes
   # ('effect-icons' for buffs and debuffs, 'creature-icons', 'player-icons');
   # a board part's right-click menu or Text style its own (its style's
-  # 'status' and 'icons'). A combined effects window goes by buffs. Taken
+  # 'status', 'ink' and 'icons'). A combined effects window goes by buffs. Taken
   # from the model by page_size and render (apply_icon_sizes).
-  STATUS_WINDOWS = %w[buffs debuffs players creatures].freeze
-  STATUS_MODES = %w[icons emoji text].freeze
-  STATUS_MODE_NAMES = { 'icons' => 'icons', 'emoji' => 'emoji', 'text' => 'text only' }.freeze
-  STATUS_STYLE_KEYS = %w[status icons].freeze # a part's style keys that are not its text style
+  STATUS_WINDOWS = %w[buffs debuffs players creatures hotbar hotmagic hotfav gems].freeze
+  STATUS_MODES = %w[text line icons].freeze
+  STATUS_MODE_NAMES = { 'text' => 'text only', 'line' => 'line art', 'icons' => 'icon art' }.freeze
+  STATUS_INKS = %w[color full bw].freeze
+  STATUS_INK_NAMES = { 'color' => 'color', 'full' => 'full color', 'bw' => 'black and white' }.freeze
+  STATUS_STYLE_KEYS = %w[status ink icons tile].freeze # a part's style keys that are not its text style
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full' }, 'treasure' => { 'treasure-names' => 'full' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
-                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' } }.freeze
+                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
+                    'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
+                                  'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true' },
+                    'hotmagic' => { 'hot-magic-own' => '', 'hot-magic-order' => '', 'hot-magic-hidden' => '',
+                                    'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true',
+                                    'hot-magic-times' => 'false', 'hot-magic-hide-running' => 'false' },
+                    'hotfav' => { 'hot-favorites' => '', 'hot-magic-favorites' => '', 'hot-favorites-order' => '',
+                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false' } }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN', 'treasure' => 'NAME or NOUN', 'rt' => 'its look and gauges',
-                        'bonuses' => 'average, current and their order' }.freeze
+                        'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
+                        'hotmagic' => 'what it shows, its keys, and the buttons you added, customized, moved or removed',
+                        'hotfav' => 'what it shows, and which buttons are favorites and their order' }.freeze
   ICON_PX_RANGE = [2, 72].freeze
-  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24 }.freeze
-  ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures }.freeze
+  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'gems' => 24 }.freeze
+  ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures, 'gems' => :gems }.freeze
   # The sizes by name before 1.39.0 (--effect-icons=large still works).
   LEGACY_ICON_PX = { 'xxlarge' => 48, 'xlarge' => 40, 'large' => 32, 'medium' => 24, 'small' => 16 }.freeze
-  # The icon art: the neon set, the lich pixel art or the drawn icons.
-  ICON_ARTS = %w[neon lich drawn].freeze
-  ICON_ART_NAMES = { 'neon' => 'the neon icons', 'lich' => 'the lich pixel art', 'drawn' => 'the drawn icons' }.freeze
-
   # A size in pixels from a number or a legacy name; else nil.
   def self.icon_px(value)
     n = if value.is_a?(Numeric) then value.positive? ? value.round : nil
@@ -82,24 +95,32 @@ module Lode
     n&.clamp(*ICON_PX_RANGE)
   end
 
-  # A status mode; the icon styles before 1.39.0 (art, lich) are icons.
+  # A status mode; older ones (art, lich, emoji) are icon art now.
   def self.status_mode(value)
     v = value.to_s
-    STATUS_MODES.include?(v) ? v : (%w[art lich].include?(v) ? 'icons' : nil)
+    STATUS_MODES.include?(v) ? v : (%w[art lich emoji].include?(v) ? 'icons' : nil)
   end
 
-  def self.icon_art_of(value) = ICON_ARTS.include?(value.to_s) ? value.to_s : 'neon'
+  # 'color' (one color, by use), 'full' (colored in) or 'bw', nil for anything else.
+  def self.status_ink(value) = STATUS_INKS.include?(value.to_s) ? value.to_s : nil
 
-  # { window => { px:, mode: } }, from the toolbar's mode, the usual sizes
+  # { window => { px:, mode:, mono:, full: } }, from the toolbar's mode and ink, the usual sizes
   # and each part's own style.
   def self.status_windows(m)
     given = m[:icon_sizes] || {}
     styles = m[:styles] || {}
     global = status_mode(m[:icons]) || 'icons'
+    ink = status_ink(m[:icon_color]) || 'color'
     STATUS_WINDOWS.to_h do |win|
       st = styles[win].is_a?(Hash) ? styles[win] : {}
       px = icon_px(st['icons']) || icon_px(given[ICON_SIZE_SETTING[win]]) || ICON_PX_DEFAULTS[win]
-      [win, { px: px, mode: status_mode(st['status']) || global }.freeze]
+      own = status_ink(st['ink']) || ink
+      look = { px: px, mode: status_mode(st['status']) || global, mono: own == 'bw', full: own == 'full' }
+      if HOT_PARTS.include?(win) # the buttons' own color, and what is behind them
+        tile = hex_rgb(st['tile'])
+        look.merge!(tile: tile ? true : false, back: tile || hex_rgb(m[:background]) || BG)
+      end
+      [win, look.freeze]
     end.freeze
   end
 
@@ -114,13 +135,16 @@ module Lode
   def self.window_px(win) = icon_sizes.fetch(win.to_s)[:px]
   def self.window_mode(win) = icon_sizes.fetch(win.to_s)[:mode]
   def self.text_window?(win) = window_mode(win) == 'text'
+  def self.window_mono?(win) = icon_sizes.fetch(win.to_s)[:mono] ? true : false
+  def self.window_full?(win) = icon_sizes.fetch(win.to_s)[:full] ? true : false
+  def self.window_ink(win) = window_mono?(win) ? 'bw' : (window_full?(win) ? 'full' : 'color')
 
-  # The lich art's illustration (lg_) for effects 32 and up, else its symbol.
-  def self.large_icons?(win) = %w[buffs debuffs].include?(win.to_s) && window_px(win) >= 32
   # An effect: its icon, the ring around it, the step to the next, a row with its time under it.
-  def self.fx_px(win = 'buffs') = window_px(fx_window(win))
+  # Over 100% text the icons grow with it, so they stay as easy to see as their times.
+  def self.fx_px(win = 'buffs') = font_scale > 1 ? (window_px(fx_window(win)) * font_scale).round : window_px(fx_window(win))
   def self.fx_ring(win = 'buffs') = fx_px(win) + 6
-  def self.fx_pitch(win = 'buffs') = fx_px(win) + 8
+  # Wide enough for the time under it too, which grows with A+ while the icon keeps its size.
+  def self.fx_pitch(win = 'buffs') = [fx_px(win) + 8, text_w('00m', CAP_SIZE, strong: true).ceil + 4].max
   def self.fx_row(win = 'buffs') = fx_px(win) + (font_scale > 1 ? (16 * font_scale).round : 16)
   def self.list_px(kind) = window_px(kind)
   # A list row tall enough for its icons, at least ROW; text only: ROW.
@@ -134,7 +158,10 @@ module Lode
   # taller (text only: the title).
   def self.cr_head_h = text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
   # The heading, two lines, the bounty button row, the rows.
-  def self.creatures_top(y0) = y0 + cr_head_h + 2 * row_px + chip_h + 3 # under the bounty's chip
+  def self.creatures_top(y0) = y0 + cr_head_h + 2 * cr_line_h + chip_h + 3 # under the bounty's chip
+  # The onslaught and bounty lines: an icon half the creatures' size, never under the text.
+  def self.cr_line_px = (list_px(:creatures) * 0.5).round.clamp(row_px - 1, [36, row_px - 1].max)
+  def self.cr_line_h = text_window?(:creatures) ? row_px : [row_px, cr_line_px + 1].max
   def self.effects_h(rows, win = 'buffs') = title_px + fx_row(win) * rows
 
   # Cuts text to max characters (fewer when the text is drawn larger).
@@ -182,7 +209,7 @@ module Lode
   def self.hairline(layers, x, y, w)
     return if no_dividers?
 
-    layers << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: 1, color: rgb(150, 158, 172, 0.2) }
+    layers << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: 1, color: rgb(150, 158, 172, 0.45) }
   end
 
   # True while drawing L6 parts with their titles off (part-titles).
@@ -204,27 +231,69 @@ module Lode
   # (in_window), else the toolbar's.
   def self.status_now = Thread.current[:lode_status] || 'icons'
 
-  # True while drawing with the e-panels' original emoji instead of icons.
-  def self.emoji_mode? = status_now == 'emoji'
-
   # True while a window shows its statuses as words.
   def self.text_mode? = status_now == 'text'
 
-  # The icon art in use (setup's Icon art): neon, lich or drawn.
-  def self.icon_art = Thread.current[:lode_art] || 'neon'
+  # True while a window shows its statuses as line art.
+  def self.line_mode? = status_now == 'line'
 
-  # Draws the block in a status window's own mode.
-  def self.in_window(win)
+  # True while a window draws in black and white: white on its background.
+  def self.mono? = Thread.current[:lode_mono] ? true : false
+  MONO_INK = rgb(240, 243, 248)
+
+  # True while a window draws its pictures colored in.
+  def self.full? = Thread.current[:lode_full] ? true : false
+  MONO_STATUS = rgb(186, 192, 204) # a status as words, a shade under the name beside it
+  def self.status_text = mono? ? MONO_STATUS : STATUS_TEXT
+
+  # Layers with their colours taken out, for black and white: anything
+  # coloured is white, the greys stay. keep: colours left as they are (the
+  # background's, and one you picked).
+  def self.to_mono(layers, keep = [])
+    kept = [track, *keep].compact.map { |c| c.values_at(:r, :g, :b) }
+    layers.map do |ly|
+      at = { rectangle: :color, label: :foreground, image: :tint }[ly[:kind]]
+      c = at && ly[at]
+      next ly unless c.is_a?(Hash)
+
+      three = c.values_at(:r, :g, :b)
+      top = three.max
+      sat = top - three.min
+      next ly if sat <= 12 || kept.include?(three)
+
+      v = sat > 60 && top >= 120 ? 255 : top
+      ly.merge(at => c.merge(r: v, g: v, b: v))
+    end
+  end
+
+  # The parts drawn in the game's own colours or yours.
+  MONO_NEVER = %w[story map quick speech thoughts announcements].freeze
+  def self.part_mono?(id)
+    return false if MONO_NEVER.include?(id) || id.start_with?('cs_', 'cp_')
+
+    STATUS_WINDOWS.include?(id) ? window_mono?(id) : mono?
+  end
+
+  # Draws the block in a status window's own mode and ink.
+  def self.in_window(win, mono: window_mono?(win))
     was = Thread.current[:lode_status]
+    was_mono = Thread.current[:lode_mono]
+    was_full = Thread.current[:lode_full]
     Thread.current[:lode_status] = window_mode(win)
+    Thread.current[:lode_mono] = mono
+    Thread.current[:lode_full] = !mono && window_full?(win)
     yield
   ensure
     Thread.current[:lode_status] = was
+    Thread.current[:lode_mono] = was_mono
+    Thread.current[:lode_full] = was_full
   end
 
-  # The toolbar button's order: icons, emoji, text only.
+  # The toolbar buttons' order: text only, line art, icon art; color, full color, black and white.
   def self.next_status_mode(current) = STATUS_MODES[((STATUS_MODES.index(status_mode(current) || 'icons') || 0) + 1) % STATUS_MODES.size]
-  STATUS_CHIP = { 'icons' => 'ICONS', 'emoji' => 'EMOJI', 'text' => 'TEXT' }.freeze
+  STATUS_CHIP = { 'text' => 'TEXT', 'line' => 'LINE ART', 'icons' => 'ICON ART' }.freeze
+  def self.next_status_ink(current) = STATUS_INKS[((STATUS_INKS.index(status_ink(current) || 'color') || 0) + 1) % STATUS_INKS.size]
+  STATUS_INK_CHIP = { 'color' => 'COLOR', 'full' => 'FULL COLOR', 'bw' => 'B&W' }.freeze
 
   # Where READ sends what it reads, in its tip and the settings.
   READER_TO = { 'auto' => "your screen reader when one is running, else the computer's voice",
@@ -245,43 +314,39 @@ module Lode
       '(right-click a window for its own and its icon size)'
   end
 
-  # An icon by spec, or in emoji mode the item's own emoji (the one its
-  # e-panel shows), else the emoji standing for that spec. With the neon or
-  # lich art, the item's status art (lich:, else the one for the spec; the
-  # two sets share their names, and neon has a few of its own): neon picks the file for the size, lich
-  # large the illustration, else the symbol. With none it is the drawn
-  # icon. Text mode draws icons too: its windows leave out the statuses.
-  def self.icon(layers, src, spec, x, y, size, tip = nil, emoji: nil, lich: nil, large: false, paint: nil, prof: nil)
-    art = icon_art
-    slug = art != 'drawn' && src[art.to_sym] && src[:prefix] ? (lich || LichArt.for_spec(spec)) : nil
-    slug ||= NeonArt.for_spec(spec) if art == 'neon' && src[:neon] && src[:prefix]
-    if emoji_mode?
-      text = emoji || spec_emoji(spec)
-      return unless text
+  def self.status_ink_tip(ink)
+    "Statuses, hotbars and roundtime: #{STATUS_INK_NAMES[ink]} in every window; click for #{STATUS_INK_NAMES[next_status_ink(ink)]} " \
+      '(right-click a window for its own)'
+  end
 
-      label(layers, x - 2, y - 1, size + 4, size + 2, text, VALUE, align: :center, size: [size * 0.82, 6].max.round(1),
-                                                                    fixed: true)
-    elsif paint && src[:paint] && src[:prefix]
-      layers << { kind: :image, src: src[:prefix] + PaintArt.file(paint, size), x: x, y: y, w: size, h: size }
-    elsif prof && src[:prof] && src[:prefix]
-      layers << { kind: :image, src: src[:prefix] + ProfArt.file(prof, size), x: x, y: y, w: size, h: size }
-    elsif slug && art == 'neon'
-      layers << { kind: :image, src: src[:prefix] + NeonArt.file(slug, size), x: x, y: y, w: size, h: size }
-    elsif slug
-      layers << { kind: :image, src: src[:prefix] + LichArt.file(slug, large), x: x, y: y, w: size, h: size }
-    else
-      return unless spec && src[:prefix] && Icons.valid?(spec)
+  # A status's color, by what its icon is for; white in black and white.
+  def self.line_tint(spec) = mono? ? MONO_INK : rgb(*Icons::COLORS.fetch(spec.to_s.split('.').last.to_sym, [192, 128, 28]).map { |c| (c + (255 - c) * 0.4).round })
 
-      layers << { kind: :image, src: src[:prefix] + Icons.file_name(spec), x: x, y: y, w: size, h: size }
-    end
+  # A status, effect, profession or count: its picture (BwArt), or the same
+  # one as line art, which also stands in when the pack is not installed.
+  # Both are white, tinted by what the icon is for, or left white in black
+  # and white; in full color each comes colored in, unless it is given an
+  # ink. lich: the picture's name, when its spec alone does not say;
+  # name: an effect with a picture of its own; ink: a color of its own.
+  def self.icon(layers, src, spec, x, y, size, tip = nil, lich: nil, prof: nil, name: nil, ink: nil)
+    return unless spec && src[:prefix]
+
+    art = BwArt.pick(spec, slug: lich, prof: prof, name: name)
+    full = BwArt.full(src, art) unless ink
+    layers << { kind: :image, src: src[:prefix] + (full || BwArt.file(src, art)), x: x, y: y, w: size, h: size }
+    layers.last[:tint] = ink || line_tint(spec) unless full
     layers << { kind: :region, key: "tip_#{x}_#{y}", x1: x, y1: y, x2: x + size, y2: y + size, label: tip } if tip
   end
 
   # A small rounded chip, lit (gold) or dim, with an optional click region.
   def self.chip(layers, src, x, y, w, text, lit, key: nil, tip: nil, dim: false, activates: !dim, fixed: false)
     h = chip_h(fixed: fixed)
-    rounded(layers, src, x, y, w, h, **(lit ? { grad: :gold } : { color: track }))
-    label(layers, x, y, w, h, text, lit ? DARK : (dim ? rgb(150, 158, 172, 0.5) : CAPTION), align: :center,
+    if h == CHIP_H # a small one: a pixel more above and below, so its outline clears the letters
+      y -= 1
+      h += 2
+    end
+    button_shape(layers, src, x, y, w, h, lit, dim: dim)
+    label(layers, x, y, w, h, text, lit ? DARK : (dim ? rgb(150, 158, 172, 0.6) : VALUE), align: :center,
           size: chip_size, strong: true, fixed: fixed)
     (chips = Thread.current[:lode_chips]) && (chips[layers.last] = true)
     layers << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: tip, activates: activates } if key
@@ -300,7 +365,7 @@ module Lode
   def self.chip_pad = big_chips? ? 12 : 8
 
   # One character's width in hundredths of the font size. Joiners and
-  # variation selectors take none; emoji and symbols about 1.37.
+  # variation selectors take none; symbols (another script's emoji too) about 1.37.
   def self.glyph_w(char, _strong)
     o = char.ord
     return MONO_W if o.between?(32, 126)
@@ -316,12 +381,12 @@ module Lode
 
   def self.chip_width(text) = (text_w(text, chip_size, strong: true) + chip_pad).round
 
-  # One exit cell of the compass: teal and clickable when the exit is open.
-  def self.exit_cell(l, exits, dir, x, y, w, h)
+  # One exit cell of the compass: lit and clickable when the exit is open.
+  def self.exit_cell(l, src, exits, dir, x, y, w, h)
     open = exits.include?(dir)
     arrow = %w[up down].include?(dir)
-    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: open ? rgb(84, 168, 148, 0.9) : track }
-    label(l, x, y, w, h, EXIT_LABEL[dir], open ? DARK : rgb(150, 158, 172, 0.35), align: :center,
+    button_shape(l, src, x, y, w, h, open, dim: true)
+    label(l, x, y, w, h, EXIT_LABEL[dir], open ? DARK : rgb(150, 158, 172, 0.5), align: :center,
                                          size: arrow ? (h > 14 ? 11 : 9) : (w > 14 ? 8 : 6), strong: true, fixed: true)
     l << { kind: :region, key: "exit_#{dir}", x1: x, y1: y, x2: x + w, y2: y + h, label: "go #{dir}", activates: true } if open
   end

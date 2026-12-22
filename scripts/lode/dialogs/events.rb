@@ -114,14 +114,26 @@ module Lode
     return style_open(args[0]) if action == :style_open
     return style_clear(args[0]) if action == :style_clear
     return part_reset(args[0]) if action == :part_reset
+    return part_hide(args[0]) if action == :part_hide
     return doll_pick(args[0]) if action == :doll_pick
+    return doll_looks_set(args[0]) if action == :doll_looks
+    return (@looks_wanted = true) if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
     return rt_set(args[0], args[1]) if action == :rt_set
     return combat_set(args[0], args[1]) if action == :combat_set
+    return timers_show(args[0], args[1]) if action == :timers_show
+    return hot_stance_set(args[0], args[1]) if action == :hot_stance
+    if action == :tile_open
+      style_open(args[0])
+      @dialog[:target] = 'tile' if @dialog && @dialog[:kind] == 'style'
+      return
+    end
     return status_window_mode(args[0], args[1]) if action == :status_mode
+    return status_window_ink(args[0], args[1]) if action == :status_ink
     return status_window_step(args[0], args[1]) if action == :status_step
     return window_edit(args[0]) if action == :window_edit
     return panel_edit(args[0]) if action == :panel_edit
+    return inv_find_open(args[0]) if action == :inv_open
     return training_open(args[0].to_s) if action == :train_open
 
     d = @dialog
@@ -130,6 +142,7 @@ module Lode
     d[:note] = d[:error] = nil unless %i[ok].include?(action)
     return transfer_event(*args) if action == :tx && d[:kind] == 'transfer'
     return training_event(*args) if action == :tr && d[:kind] == 'training'
+    return inv_find_event(*args) if action == :inv && d[:kind] == 'inventory'
 
     case action
     when :cancel then dialog_close
@@ -174,7 +187,7 @@ module Lode
       dialog_prompt_open('set_name', :add)
     when :delete then dialog_delete
     when :target
-      d[:target] = if d[:kind] == 'style' then args[0].to_s == 'link' ? 'link' : 'color'
+      d[:target] = if d[:kind] == 'style' then %w[link tile].include?(args[0].to_s) ? args[0].to_s : 'color'
                    else args[0] == 'background' ? 'background' : 'color'
                    end
     when :style_part then style_open(args[0])
@@ -188,6 +201,10 @@ module Lode
       dialog_apply(args[0] || {})
       d[:prompt] = nil unless d[:error]
     when :preset_reset then dialog_preset_reset
+    when :alert_play then alert_try(args[0].to_s, args[1])
+    when :alert_browse then alert_browse(args[0].to_s)
+    when :sound_failed then dialog_note("Windows cannot play #{args[0]}. It may be damaged, or not really an MP3.", error: true)
+    when :alert_picked then alert_picked(args[0].to_s, args[1], args[2])
     when :listen
       file = args[0].to_s.strip
       return dialog_note(sound_missing_note, error: true) unless @sound_ready
@@ -453,6 +470,7 @@ module Lode
     dr = d[:draft]
     return transfer_ok(values) if d[:kind] == 'transfer'
     return training_start if d[:kind] == 'training'
+    return dialog_close if d[:kind] == 'inventory' # it has nothing to save
 
     case d[:kind]
     when 'highlights'

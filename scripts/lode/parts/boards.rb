@@ -115,7 +115,7 @@ module Lode
     # Furthest left, out of the way: the gemstones, the people and the feeds.
     social = lambda do |ph, wide: false|
       talk = wide ? [[0.4, feeds.('announcements', 'thoughts')], [0.6, 'speech']] : [[0.25, 'announcements'], [0.35, 'thoughts'], [0.4, 'speech']]
-      [:rows, [[28, 'gems'], [ph, 'players']] + talk]
+      [:rows, [[GEMS_H, 'gems'], [ph, 'players']] + talk]
     end
     way = [:rows, [[56, nav], [1.0, 'map']]]
     # A vertical screen: the feeds over the story (the map beside it), the
@@ -123,7 +123,7 @@ module Lode
     vertical = lambda do |fh, side, hud, left_w, foot|
       fight = [:cols, [[left_w, [:rows, [[hud - 146, vitals.((hud - 146) / 2)], [73, 'debuffs'], [73, 'buffs']]]],
                        [1.0, [:rows, [[50, 'hazards'], [1.0, 'creatures'], [66, 'treasure']]]]]]
-      [:rows, [[28, 'gems'], [fh, feeds.('announcements', 'thoughts', 'speech')], [60, 'players'],
+      [:rows, [[GEMS_H, 'gems'], [fh, feeds.('announcements', 'thoughts', 'speech')], [60, 'players'],
                [1.0, [:cols, [[1.0, 'story'], [side, way]]]], [QUICK_H, 'quick'], [40, 'prompt'],
                [hud, fight], [foot, [:cols, [[1.0, 'timers'], [left_w / 2, 'hands'], [240, 'bonuses']]]]]]
     end
@@ -137,11 +137,11 @@ module Lode
                [340, [:rows, [[56, nav], [44, 'hazards'], [1.0, 'creatures'], [60, 'treasure']]]]]]
     when 'd1920x1080'
       [:cols, [[460, left.(280, 150, 190)],
-               [1.0, center.([[28, 'gems'], [130, feeds.('announcements', 'thoughts', 'speech')], [56, 'players']])],
+               [1.0, center.([[GEMS_H, 'gems'], [130, feeds.('announcements', 'thoughts', 'speech')], [56, 'players']])],
                [460, right.(50, 66, 150)]]]
     when 'l1920x1200'
       [:cols, [[460, left.(300, 160, 220)],
-               [1.0, center.([[28, 'gems'], [170, feeds.('announcements', 'thoughts', 'speech')], [56, 'players']])],
+               [1.0, center.([[GEMS_H, 'gems'], [170, feeds.('announcements', 'thoughts', 'speech')], [56, 'players']])],
                [460, right.(50, 66, 150)]]]
     when 'd2560x1440'
       [:cols, [[400, social.(110)], [480, left.(320, 170, 260, hands_h: 140, buffs_h: 130)], [1.0, center.()], [560, right.(60, 80, 150)]]]
@@ -161,7 +161,8 @@ module Lode
     end
   end
 
-  # A board's starting arrangement: { id => [x, y, w, h] }.
+  # A board's starting arrangement: { id => [x, y, w, h] }, the same at every
+  # text size (A+ makes the text larger inside the parts, never moves them).
   def self.board_defaults(key)
     @board_defaults ||= {}
     @board_defaults[key] ||= begin
@@ -178,7 +179,9 @@ module Lode
     return d[id] if d[id]
 
     @board_spots ||= {}
-    want = { 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START }.fetch(id, [400, L6_STREAM_H])
+    want = { 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'inventory' => INV_START,
+             'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START }.fetch(id, [400, L6_STREAM_H])
+    d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
   end
 
@@ -197,9 +200,10 @@ module Lode
     v = m[:l6] || {}
     rects = l6_live_rects(v).values
     bar = l6_bar_live(v)
-    rects += [bar] if bar
-    top = v[:bar] ? 0 : L6_TOP
-    w = [rects.map { |x, _, rw, _| x + rw }.max.to_i, L6_MIN_W].max
+    w = [(rects + [bar].compact).map { |x, _, rw, _| x + rw }.max.to_i, L6_MIN_W].max
+    rows = l6_bar_rows(m, bar ? bar[2] : w)
+    rects += [bar.first(3) + [l6_bar_h(rows)]] if bar
+    top = v[:bar] ? 0 : l6_bar_h(rows)
     h = top + [rects.map { |_, y, _, rh| y + rh }.max.to_i + 2, 60].max
     fw, fh = v[:frozen] || [0, 0]
     [[w, fw].max, [h, fh].max]
@@ -214,27 +218,28 @@ module Lode
 
   # The toolbar's layers turned over, for a toolbar near the bottom: its
   # buttons along the foot of the canvas and its menus opening upward.
-  def self.l6_bar_flip(layers, h)
-    down = h - TOOLBAR_H
+  def self.l6_bar_flip(layers, h, rows = 1)
+    row_h = TOOLBAR_H * rows
+    down = h - row_h
     layers.map do |ly|
       y = ly[:kind] == :region ? ly[:y1] : ly[:y]
-      dy = y < TOOLBAR_H ? down : -TOOLBAR_H
+      dy = y < row_h ? down : -row_h
       ly[:kind] == :region ? ly.merge(y1: ly[:y1] + dy, y2: ly[:y2] + dy) : ly.merge(y: y + dy)
     end
   end
 
   # The toolbar's grip while customizing: dots to drag it by.
-  def self.l6_bar_grip(moved)
-    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: L6_BAR_GRIP, h: L6_TOP, color: rgb(12, 14, 18, 0.9) }]
+  def self.l6_bar_grip(moved, h = L6_TOP)
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: L6_BAR_GRIP, h: h, color: rgb(12, 14, 18, 0.9) }]
     [5, 10].each { |x| [4, 9, 14].each { |y| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 2, h: 2, color: GOLD } } }
     tip = moved ? 'Drag to move the toolbar; drop it in the top left corner to put it back across the top' : 'Drag to move the toolbar'
-    l << { kind: :region, key: 'l6_bar_grip', x1: 0, y1: 0, x2: L6_BAR_GRIP, y2: L6_TOP, label: tip }
+    l << { kind: :region, key: 'l6_bar_grip', x1: 0, y1: 0, x2: L6_BAR_GRIP, y2: h, label: tip }
   end
 
-  def self.l6_bar_end
-    [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: L6_BAR_END, h: L6_TOP, color: rgb(12, 14, 18, 0.9) },
-     { kind: :rectangle, mode: :fill, x: 4, y: 3, w: 2, h: L6_TOP - 6, color: GOLD },
-     { kind: :region, key: 'l6_bar_end', x1: 0, y1: 0, x2: L6_BAR_END, y2: L6_TOP, label: 'Drag to make the toolbar wider or narrower' }]
+  def self.l6_bar_end(h = L6_TOP)
+    [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: L6_BAR_END, h: h, color: rgb(12, 14, 18, 0.9) },
+     { kind: :rectangle, mode: :fill, x: 4, y: 3, w: 2, h: h - 6, color: GOLD },
+     { kind: :region, key: 'l6_bar_end', x1: 0, y1: 0, x2: L6_BAR_END, y2: h, label: 'Drag to make the toolbar wider or narrower' }]
   end
 
   # How large a zoomed part is drawn: its width over its own.
@@ -246,7 +251,7 @@ module Lode
   L6_BARE_UP = TITLE_H - 2
   def self.l6_bare_up = title_px - 2
   # These always have more on that row (or no title): drawn once, as they are.
-  L6_ROW_KEPT = %w[timers bonuses rt creatures treasure].freeze
+  L6_ROW_KEPT = %w[timers bonuses rt creatures treasure inventory hotbar hotmagic].freeze
   # A pane's layers moved up by its scroll (pixels), with a bar at the right
   # while they reach past its foot; what scrolled out of sight takes no clicks.
   def self.l6_pane(id, layers, w, h, scroll)
@@ -330,9 +335,9 @@ module Lode
     l6_panel_slots(id, m, w, h).flat_map do |p, x, y, sw, sh|
       next [] if sw < 8 || sh < 8
 
-      part = if bare && !L6_NATURAL.key?(p) && !%w[bars quick].include?(p) then l6_bare_layers(p, m, src, sw, sh)
-             else l6_part_layers(p, m, src, sw, sh)
-             end
+      part = with_font(l6_part_font(p, sw, sh)) do
+        bare && !L6_NATURAL.key?(p) && !%w[bars quick].include?(p) ? l6_bare_layers(p, m, src, sw, sh) : l6_part_layers(p, m, src, sw, sh)
+      end
       part = l6_pane(p, part, sw, sh, lists[p].to_i) if L6_PANES.include?(p) && !still
       part = part.filter_map do |ly|
         if ly[:kind] == :region
@@ -347,23 +352,61 @@ module Lode
     end
   end
 
+  # The smallest box, at 100% text, each part still says something in: its
+  # title, a line under it and ten letters across, or what is named here.
+  # Larger text stops growing in a part where its box would hold less.
+  L6_ROOMY = [80, TITLE_H + ROW + 2].freeze
+  L6_ROOMY_PARTS = {
+    'creatures' => [150, 72], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
+    'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'bigshot' => [110, 60],
+    'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
+  }.freeze
+  def self.l6_part_font(id, w, h)
+    return font_scale if font_scale <= 1
+
+    rw, rh = L6_ROOMY_PARTS[id] || L6_ROOMY
+    k = [font_scale, [w / rw.to_f, h / rh.to_f].min.clamp(1.0, FONT_RANGE.last)].min.floor(2)
+    id == 'creatures' ? l6_creatures_font(k, h) : k
+  end
+
+  # The creatures' text, at most k: two rows (or as many as at 100%) always
+  # stay under the target's, else there would be nothing to scroll.
+  def self.l6_creatures_font(k, h)
+    under = ->(f) { with_font(f) { l6_creature_rows(h) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
+    want = [under.(1.0), 2].min
+    ([k] + FONT_STEPS.reverse.select { |f| f > 1 && f < k }).find { |f| under.(f) >= want } || 1.0
+  end
+
+  def self.l6_creature_rows(h) = [(h - 2 - creatures_top(0)) / cr_h(L3_WIDE[:creature_h]), 1].max
+
   # One part's layers from 0, 0: w by h, or a zoomed part at its own size.
   # The bars take their rows from bar_rows (l6_bars_fit's), else work it out.
   # Lists use as many columns as their items need, each at least L6_COL wide
   # and no more than fit; fewer columns leave the names wider.
   def self.l6_part_layers(id, m, src, w, h, bar_rows: nil)
+    l = l6_part_drawn(id, m, src, w, h, bar_rows: bar_rows)
+    return l unless part_mono?(id)
+
+    chips = Thread.current[:lode_chips]
+    plain = to_mono(l, [hex_rgb(m[:background]) || BG, hex_rgb((m[:styles] || {}).dig(id, 'tile'))])
+    # A button's label is still a button's label.
+    l.zip(plain) { |a, b| chips[b] = true if !a.equal?(b) && chips.key?(a) } if chips
+    plain
+  end
+
+  def self.l6_part_drawn(id, m, src, w, h, bar_rows: nil)
     big_was = Thread.current[:lode_chip]
     Thread.current[:lode_chip] = true # L6's larger chips
     s = m[:suite] || {}
     lists = m[:lists] || {}
     l = []
-    cols = ->(n, rows) { ((n + rows - 1) / [rows, 1].max).clamp(1, [w / L6_COL, 1].max) }
+    cols = ->(n, rows) { ((n + rows - 1) / [rows, 1].max).clamp(1, [w / wide_px(L6_COL), 1].max) }
     case id
-    when 'gems' then killtracker_layers(l, src, s, 0, w: w, cols: l6_gem_cols(w, h))
+    when 'gems' then killtracker_layers(l, src, s, 0, w: w, cols: l6_gem_cols(w, h), h: h)
     when 'room' then l6_room(l, s, w, h)
-    when 'compass' then l6_compass(l, s)
+    when 'compass' then l6_compass(l, src, s)
     when 'players'
-      players_layers(l, src, s, 0, [(h - title_px - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / 96, 1].max, filters: false,
+      players_layers(l, src, s, 0, [(h - title_px - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
                                                                      scroll: lists['players'].to_i)
     when 'speech', 'thoughts', 'announcements'
       kind, _top, _h, title, none = l4_feed_boxes.find { |k, *| k.to_s == id }
@@ -385,7 +428,7 @@ module Lode
     when 'hands' then l6_hands(l, src, s, w, h)
     when 'timers'
       tm = s[:timers] || {}
-      if (n = timer_cols(w, h - 4)).positive? && tm[:live] && !(tm[:rows] || []).empty?
+      if (n = timer_cols(w, h - 4, tm[:hide])).positive? && tm[:live] && !(tm[:rows] || []).empty?
         timer_columns(l, tm, 2, w, h - 4, n)
       elsif timer_tiles?(tm, w, h - 4)
         timer_tiles(l, tm, 2, w, h - 4)
@@ -395,14 +438,18 @@ module Lode
     when 'bonuses' then combat_layers(l, src, s[:combat], w, h)
     when 'rt' then rt_layers(l, src, m[:rt], w, h)
     when 'bigshot' then bigshot_layers(l, src, m[:bigshot], w, h)
+    when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
+    when 'hotbar' then hotbar_layers(l, src, m[:hotbar], w)
+    when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
+    when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
       rows = [(h - title_px - 1) / row_px, 1].max
       n = cols.(((s[:creatures] || {})[:hazards] || []).size, rows)
       hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i)
     when 'creatures'
-      # As players: a column for every L6_COL pixels, filled across.
-      rows = [(h - 2 - creatures_top(0)) / cr_h(L3_WIDE[:creature_h]), 1].max
-      n = [w / L6_COL, 1].max
+      # As players: a column for every L6_COL pixels (wider for larger text), filled across.
+      rows = l6_creature_rows(h)
+      n = [w / wide_px(L6_COL), 1].max
       creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows), w: w, cols: n, scroll: lists['creatures'].to_i,
                                                                                    across: true)
     when 'treasure'
@@ -466,8 +513,8 @@ module Lode
   # (a part one row tall, wide enough, shows all six in one row); when none
   # fits both, the most that fit across.
   def self.l6_gem_cols(w, h)
-    rows = [(h - title_px - 2) / row_px, 1].max
-    need = 13 + text_w('SINCE GEM', CAP_SIZE, strong: true) + 8 + text_w('9,999', BODY_SIZE) + 4
+    rows = [(h - title_px - 2) / gem_row(art, h), 1].max
+    need = (gem_px ? (gem_px * 1.5).ceil + 3 : 0) + text_w('SINCE GEM', CAP_SIZE, strong: true) + 8 + text_w('9,999', BODY_SIZE) + 4
     across = [1, 2, 3, 6].select { |c| (w - 8) / c >= need }
     [1, 2, 3, 6].find { |c| (6 + c - 1) / c <= rows && across.include?(c) } || across.max || 1
   end
@@ -571,12 +618,13 @@ module Lode
   # what is there (click one to pick it up), down each column and on into
   # the next; as many columns as that takes (each at least L6_HAND_W), and
   # "+N more" when not every item fits.
-  def self.l6_hands(l, src, s, w, h)
+  def self.l6_hands(l, _src, s, w, h)
     hands = s[:hands] || []
     feet = (s[:treasure] || {})[:feet] || []
     fit = [(h - 2) / row_px, 1].max
     n = hands.size + [feet.size, 1].max
-    cols = ((n + fit - 1) / fit).clamp(1, [w / L6_HAND_W, 1].max)
+    fit = [fit, (n / [w / wide_px(L6_HAND_W), 1].max.to_f).ceil].max if font_scale > 1 # l6_pane scrolls it
+    cols = ((n + fit - 1) / fit).clamp(1, [w / wide_px(L6_HAND_W), 1].max)
     per = [(n + cols - 1) / cols, fit].min
     cells = per * cols
     cw = (w - 4) / cols
@@ -598,27 +646,26 @@ module Lode
     shown = feet.size > room ? feet.first(room - 1) : feet
     shown.each_with_index do |it, j|
       x, y = at.(hands.size + j)
-      icon(l, src, it[:icon], x + nw, y + 2, 10, emoji: it[:emoji])
-      label(l, x + nw + 13, y, cw - 17 - nw, row_px, clip_w(it[:name], cw - 19 - nw, BODY_SIZE), VALUE, size: BODY_SIZE)
+      label(l, x + nw, y, cw - 4 - nw, row_px, clip_w(it[:name], cw - 6 - nw, BODY_SIZE), VALUE, size: BODY_SIZE)
       l << { kind: :region, key: "getf_#{it[:id]}", x1: x, y1: y, x2: x + cw - 4, y2: y + row_px, label: "get #{it[:name]}", activates: true }
     end
     return unless feet.size > room
 
     x, y = at.(cells - 1)
-    label(l, x + nw + 13, y, cw - 17 - nw, row_px, "+#{feet.size - room + 1} more", CAPTION, size: BODY_SIZE)
+    label(l, x + nw, y, cw - 4 - nw, row_px, "+#{feet.size - room + 1} more", CAPTION, size: BODY_SIZE)
   end
 
   # The compass on its own (L4's): up and down left of the nine.
-  def self.l6_compass(l, s)
+  def self.l6_compass(l, src, s)
     exits = (s[:room] || {})[:exits] || []
     cw = 20
     ch = 17
     gx = 4 + cw + 3
     EXIT_GRID.each_with_index do |row, r|
-      row.each_with_index { |dir, c| exit_cell(l, exits, dir, gx + (cw + 1) * c, 1 + (ch + 1) * r, cw, ch) }
+      row.each_with_index { |dir, c| exit_cell(l, src, exits, dir, gx + (cw + 1) * c, 1 + (ch + 1) * r, cw, ch) }
     end
-    exit_cell(l, exits, 'up', 4, 1, cw, ch)
-    exit_cell(l, exits, 'down', 4, 1 + 2 * (ch + 1), cw, ch)
+    exit_cell(l, src, exits, 'up', 4, 1, cw, ch)
+    exit_cell(l, src, exits, 'down', 4, 1 + 2 * (ch + 1), cw, ch)
   end
 
   # While arranging: a part's frame, dimmed, with a strip along the top
@@ -627,7 +674,7 @@ module Lode
   def self.l6_frame(l, name, w, h, live, note, left: 4, right: 18)
     l << { kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: rgb(12, 14, 18, 0.45) }
     color = live ? GOLD : rgb(150, 158, 172, 0.9)
-    l << { kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: 12, color: rgb(12, 14, 18, 0.94) }
+    l << { kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: 12, color: PANEL_BG }
     l << { kind: :rectangle, mode: :stroke, x: 0.5, y: 0.5, w: w - 1, h: h - 1, color: color, line_width: 1 }
     text = note ? "#{name.upcase}  #{note}" : name.upcase
     label(l, left, 1, [w - left - right, 1].max, 11, text, color, size: CHIP_SIZE, strong: true, fixed: true)
@@ -647,6 +694,8 @@ module Lode
       ['STORY WINDOWS', [
         ['story-native', 'Story and feeds as scrolling windows',
          'Story, speech, thoughts, announcements and streams: select and copy, Ctrl+F, PgUp/PgDn, Esc back to live'],
+        ['feed-pictures', 'Pictures in speech, thoughts and announcements',
+         'Those three drawn with a picture before each line; the wheel scrolls them (no select, find or links there)'],
         ['story-split', 'Scrolling back splits the window', 'The lines you scrolled to above, the live ones below'],
         ['story-times', 'The time of each line', 'Each line in the story windows shows when it came'],
         ['story-prompt', 'The game\'s > prompt', 'The prompt after each reply, with its status (R> in roundtime), as Saga shows it']
@@ -678,5 +727,5 @@ module Lode
   L6_OPTION_KEYS = L6_OPTIONS.flatten(1).flat_map { |_, rows| rows.map(&:first) }.freeze
   L6_OPT_ROW = 13
   L6_OPT_COL = 250
-  L6_OPT_SIZE = 9 # its text, as the toolbar's, keeps its size with A- / A+
+  L6_OPT_SIZE = 9 # its text at 100%; it grows with its menu
 end

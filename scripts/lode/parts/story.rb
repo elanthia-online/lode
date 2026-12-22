@@ -223,7 +223,7 @@ module Lode
     x = 2
     y = 1
     keys.filter_map do |key|
-      _, text, = QUICK_LINKS.find { |k, *| k == key }
+      key, text, = quick_entry(key)
       next unless text
 
       sw = (text_w(text, QUICK_SIZE) + 14).ceil
@@ -241,7 +241,7 @@ module Lode
   def self.quick_layers(l, keys, w, h)
     slots = quick_slots(keys, w)
     if slots.empty?
-      label(l, 6, 1, w - 12, quick_row, 'No quick links: ADVANCED shows them', CAPTION, size: QUICK_SIZE)
+      label(l, 6, 1, w - 12, quick_row, 'No quick links: SETTINGS shows them, a right-click adds your own', CAPTION, size: QUICK_SIZE)
       return
     end
     sep = rgb(150, 158, 172, 0.35)
@@ -250,7 +250,7 @@ module Lode
 
       l << { kind: :rectangle, mode: :fill, x: x, y: y + 4, w: 1, h: quick_row - 8, color: sep } if i.positive? && x > 2
       label(l, x + 1, y, sw - 1, quick_row, text, VALUE, align: :center, size: QUICK_SIZE)
-      _, _, _, tip = QUICK_LINKS.find { |k, *| k == key }
+      _, _, _, tip = quick_entry(key)
       l << { kind: :region, key: "ql_#{key}", x1: x, y1: y, x2: x + sw, y2: y + quick_row, label: tip, activates: true }
     end
   end
@@ -269,7 +269,7 @@ module Lode
   def self.prompt_controls(b, m, events, x, y, w, h, scale, page_h = nil)
     pr = m[:prompt] || {}
     rev = pr[:rev].to_i.clamp(1, 2_147_483_647)
-    fs = [(BODY_SIZE * font_scale * scale).round(1), 6].max
+    fs = (BODY_SIZE * font_scale * scale).round(1).clamp(6, PROMPT_BOX_H * 0.7)
     bw, bh = PROMPT_BUTTON
     left = ((x + 16) * scale).round
     # The macro set's button, when Lich hands keys to the page: its name.
@@ -301,15 +301,15 @@ module Lode
                     placement: { x: bx + bw, y: by }, on: { activate: proc { events << [:prompt, :recall, 1] } })
       # Saga's Enable Clickable Links, and its Alt+L.
       on = Lode.links_on?
-      links = button(key: 'cmd_links', label: on ? U8[0x1F517] : U8[0x2298], width: bw, placement: { x: bx + 2 * bw, y: by },
+      links = button(key: 'cmd_links', label: on ? 'L' : U8[0x2298], width: bw, placement: { x: bx + 2 * bw, y: by },
                      tooltip: on ? 'Links are on: click (or Alt+L) to show linked text as plain text' : 'Links are off: click (or Alt+L) to turn them on',
                      on: { activate: Lode.links_proc(events) })
       if pr[:set]
         sx = bx + 3 * bw
         name = pr[:set].to_s
-        label = "#{U8[0x2328]} #{name.size > 12 ? "#{name[0, 11]}#{U8[0x2026]}" : name}"
+        label = name.size > 14 ? "#{name[0, 13]}#{U8[0x2026]}" : name
         tip = pr[:macros] ? "Macro set: #{name}. Click for the sets (Alt+0 to Alt+9 pick one)" : 'Macros are off: click to turn them on'
-        button(key: 'cmd_macros', label: pr[:macros] ? label : "#{U8[0x2328]} off", width: sw, tooltip: tip, placement: { x: sx, y: by },
+        button(key: 'cmd_macros', label: pr[:macros] ? label : 'Macros off', width: sw, tooltip: tip, placement: { x: sx, y: by },
                on: { activate: Lode.macro_menu_proc(events, sx, by + bh) })
       end
       Lode.instance_variable_set(:@prompt_buttons, [up.cid, down.cid, links.cid])
@@ -332,23 +332,33 @@ module Lode
     @links_proc ||= proc { events << [:links_toggle] }
   end
 
-  # The BG button's palette, while it is open.
+  # The BG button's palette, while it is open: the palette SETTINGS picks
+  # (modern or classic, as every other color choice shows), the background in
+  # use framed, and 'usual' for the first background. Its regions are
+  # bg_<rrggbb> (modern), bg_<row>_<col> (classic) and bg_default.
   def self.bg_palette(m)
-    l = []
-    return l unless m[:bg_menu]
+    return [] unless m[:bg_menu]
 
-    l << { kind: :rectangle, mode: :fill, x: 2, y: 15, w: 76, h: 32, color: rgb(12, 14, 18, 0.94) }
-    l << { kind: :rectangle, mode: :stroke, x: 2.5, y: 15.5, w: 75, h: 31, color: rgb(150, 158, 172, 0.6), line_width: 1 }
-    BACKGROUNDS.each_with_index do |hex, i|
-      x = 6 + 14 * (i % 5)
-      y = 19 + 14 * (i / 5)
-      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 12, h: 12, color: hex_rgb(hex) }
-      chosen = hex.casecmp?(m[:background].to_s)
-      l << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: y + 0.5, w: 11, h: 11,
-             color: chosen ? VALUE : rgb(150, 158, 172, 0.5), line_width: 1 }
-      l << { kind: :region, key: "bg_#{i}", x1: x, y1: y, x2: x + 12, y2: y + 12, label: hex, activates: true }
+    style = m[:palette] == 'classic' ? 'classic' : 'modern'
+    usual = [['usual', 'pal_default', "The usual background (#{BACKGROUNDS.first})"]]
+    pal = if style == 'classic'
+            dialog_palette_layers(m[:background].to_s.downcase, false, usual: true, style: 'classic')
+          else
+            modern_palette_layers(m[:background].to_s.downcase, usual)
+          end
+    pal = pal.map { |ly| ly[:kind] == :region ? ly.merge(key: ly[:key].to_s.sub(/\Apal_/, 'bg_')) : ly }
+    w, h = palette_size(style)
+    [{ kind: :rectangle, mode: :fill, x: 2, y: 15, w: w + 8, h: h + 8, color: PANEL_BG.merge(a: 1.0) },
+     { kind: :rectangle, mode: :stroke, x: 2.5, y: 15.5, w: w + 7, h: h + 7, color: PANEL_EDGE, line_width: 1 }] + shift(pal, 6, 19)
+  end
+
+  # The background a BG palette region picks, or nil.
+  def self.bg_pick(region)
+    case region
+    when 'bg_default' then BACKGROUNDS.first
+    when /\Abg_(\h{6})\z/ then "##{Regexp.last_match(1).downcase}"
+    when /\Abg_(\d+)_(\d+)\z/ then DIALOG_PALETTE.dig(Regexp.last_match(1).to_i, Regexp.last_match(2).to_i)
     end
-    l
   end
 
   LAYER_LIMIT = 512 # the most layers a composite takes
@@ -372,13 +382,15 @@ module Lode
     Thread.current[:lode_track] = track_for(hex_rgb(m[:background]) || BG)
     Thread.current[:lode_font] = (m[:font] || 1.0).to_f.clamp(*FONT_RANGE)
     Thread.current[:lode_status] = status_mode(m[:icons]) || 'icons'
-    Thread.current[:lode_art] = icon_art_of(m[:icon_art])
+    Thread.current[:lode_mono] = status_ink(m[:icon_color]) == 'bw'
+    Thread.current[:lode_full] = status_ink(m[:icon_color]) == 'full'
     handler = { region_activate: proc { |ev| events << [:region, ev.payload[:region].to_s] } }
     render_l6(ui, m, src, events, handler, scale, cw, ch)
   ensure
     Thread.current[:lode_track] = nil
     Thread.current[:lode_font] = nil
     Thread.current[:lode_status] = nil
-    Thread.current[:lode_art] = nil
+    Thread.current[:lode_mono] = nil
+    Thread.current[:lode_full] = nil
   end
 end

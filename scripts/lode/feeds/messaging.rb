@@ -13,42 +13,9 @@ module LodeMessaging
 
   @familiar_cache = { mtime: nil, re: nil }
 
-  DEATH_MARKER_UTF8 = [0x1FAA6].pack("U*")
-  DEATH_MARKER_XML = "&#x1FAA6;"
-  DEATH_MARKER_ASCII = "[RIP]"
-  DEATH_MARKER = DEATH_MARKER_UTF8
-
-  # Inserted before the first visible text in each Announcements stream.
-  ANNOUNCEMENT_MARKER_UTF8 = [0x1F4E2].pack("U*")
-  ANNOUNCEMENT_MARKER_XML = "&#x1F4E2;"
-  ANNOUNCEMENT_MARKER_ASCII = "[Announcement]"
-
-  # Channel-name icons: replaces "[Merchant]" etc with an icon in the
-  # transformed text. Same dual-representation approach as DEATH_MARKER --
-  # messaging_transform inserts the UTF8 form, and messaging_frontend_text
-  # below converts it to the XML numeric-character-reference form on Saga
-  # specifically, where raw UTF8 embedded in dialog-control content doesn't
-  # render reliably. Every other frontend gets a plain ASCII fallback.
-
-  CHANNEL_ICONS_UTF8 = {
-    'Merchant'   => [0x1F4B0].pack("U*"),
-    'General'    => [0x1F4DC].pack("U*"),
-    'Help'       => [0x2753].pack("U*"),
-    'Wyrmwatch'  => [0x1F432].pack("U*"),
-    'Onslaughts' => [0x1F6F8].pack("U*"),
-    'Realm'      => [0x1F3F0].pack("U*"),
-    'Invoker'    => [0x1F9D9, 0x200D, 0x2640, 0xFE0F].pack("U*")
-  }.freeze
-
-  CHANNEL_ICONS_XML = {
-    'Merchant'   => "&#x1F4B0;",
-    'General'    => "&#x1F4DC;",
-    'Help'       => "&#x2753;",
-    'Wyrmwatch'  => "&#x1F432;",
-    'Onslaughts' => "&#x1F6F8;",
-    'Realm'      => "&#x1F3F0;",
-    'Invoker'    => "&#x1F9D9;&#x200D;&#x2640;&#xFE0F;"
-  }.freeze
+  # Words, not emoji: a death, and the first visible text of an announcement.
+  DEATH_MARKER = '[RIP]'
+  ANNOUNCEMENT_MARKER = '[Announcement]'
 
   # Cached once at script start rather than re-checked on every call --
   # querying it fresh per line risked an inconsistent answer within the same
@@ -56,28 +23,6 @@ module LodeMessaging
   # raw UTF8 bytes that can arrive mojibake'd depending on how they're
   # ultimately relayed).
   MESSAGING_SAGA_FRONTEND = ($frontend == 'saga')
-
-  # messaging_transform always inserts the raw UTF8 marker/icon forms; this
-  # converts them to whatever's actually safe for the connected frontend.
-  # Emoji substitution is Saga-only (via the XML numeric-character-reference
-  # form). Every other frontend -- Wrayth, GSL (Wizard/Avalon), etc. -- gets
-  # a plain ASCII fallback instead: neither Lich's own transport nor the
-  # server itself reliably supports non-ASCII for those clients (per horibu),
-  # so raw UTF8 is never sent to them. The death marker becomes "[RIP]", and
-  # channel icons revert to the plain "[Channel]" tag the game itself sent.
-  def messaging_frontend_text(text)
-    result = text.to_s
-    if MESSAGING_SAGA_FRONTEND
-      result = result.gsub(DEATH_MARKER_UTF8, DEATH_MARKER_XML)
-      result = result.gsub(ANNOUNCEMENT_MARKER_UTF8, ANNOUNCEMENT_MARKER_XML)
-      CHANNEL_ICONS_UTF8.each { |channel, utf8| result = result.gsub(utf8, CHANNEL_ICONS_XML[channel]) }
-    else
-      result = result.gsub(DEATH_MARKER_UTF8, DEATH_MARKER_ASCII)
-      result = result.gsub(ANNOUNCEMENT_MARKER_UTF8, ANNOUNCEMENT_MARKER_ASCII)
-      CHANNEL_ICONS_UTF8.each { |channel, utf8| result = result.gsub(utf8, "[#{channel}]") }
-    end
-    result
-  end
 
   def messaging_mark_announcement(text, streams)
     return text if streams.empty? && !text.include?('announcements')
@@ -96,7 +41,7 @@ module LodeMessaging
       when /\A\s*[^<\s]/
         if streams.last
           streams[-1] = false
-          part = part.sub(/\A\s*/) { |indent| "#{indent}#{ANNOUNCEMENT_MARKER_UTF8} " }
+          part = part.sub(/\A\s*/) { |indent| "#{indent}#{ANNOUNCEMENT_MARKER} " }
         end
       end
       part
@@ -331,11 +276,6 @@ BEGIN LOGIN/LOGOUT MESSAGING
                server_string
              end
 
-    # Plain-text swaps, only when a tag could be present (no regex built per line).
-    if result&.include?('[')
-      CHANNEL_ICONS_UTF8.each { |channel, icon| result = result.gsub("[#{channel}]", icon) }
-    end
-
     messaging_mark_announcement(result, announcement_streams)
   end
 
@@ -388,22 +328,6 @@ BEGIN LOGIN/LOGOUT MESSAGING
     end
   end
 
-  # Wraps text in the same stream tags the game itself uses for the Thoughts
-  # panel (where official channel messages -- Merchant, General, etc. --
-  # normally land), so *esptest can confirm the channel icons render there.
-  # XML frontends get the real <pushStream id="thoughts"/>...<popStream/>
-  # pair; GSL frontends have no simple marker pair for this stream (see
-  # lib/messaging.rb's stream_window), so it's phrased the same way Lich's
-  # own core ESP helper already does for GSL clients.
-  def messaging_thoughts_window(text)
-    text = text.to_s.chomp
-    if MESSAGING_GSL_FRONTEND
-      "You hear the faint thoughts of LICH-MESSAGE echo in your mind:\r\n#{text}\r\n"
-    else
-      "<pushStream id=\"thoughts\"/>#{text}<popStream/>\r\n"
-    end
-  end
-
   def messaging_self_test
     tests = {
       "Wehnimer's Landing"           => '* Testperson just bit the dust!',
@@ -436,7 +360,7 @@ BEGIN LOGIN/LOGOUT MESSAGING
 
     area, input = tests.to_a.sample
     actual = messaging_transform(input).to_s.strip
-    frontend_actual = messaging_frontend_text(actual)
+    frontend_actual = actual
 
     respond ''
     respond "#{DEATH_MARKER} Messaging random death test: #{area}"
@@ -454,32 +378,6 @@ BEGIN LOGIN/LOGOUT MESSAGING
     _respond(messaging_apply_sentinel(messaging_death_window(frontend_actual))) unless frontend_actual.empty?
   end
 
-  # Runs every channel through messaging_transform at once and pushes the
-  # results into the Thoughts panel as a single block, so all seven icons
-  # can be visually checked in one shot instead of relying on random sampling
-  # the way the death test does.
-  def messaging_esp_test
-    respond ''
-    respond "Messaging ESP/channel icon test (#{CHANNEL_ICONS_UTF8.size} channels):"
-
-    panel_lines = []
-    CHANNEL_ICONS_UTF8.each do |channel, icon|
-      input = "[#{channel}]-Testperson: \"This is a test message.\""
-      actual = messaging_transform(input).to_s
-      passed = actual.include?(icon) && !actual.include?("[#{channel}]")
-
-      respond "  #{channel.ljust(10)} input:  #{input}"
-      respond "  #{' ' * 10} output: #{actual}"
-      respond "  #{' ' * 10} #{passed ? 'PASS' : 'FAIL: channel tag was not replaced.'}"
-
-      panel_lines << messaging_frontend_text(actual)
-    end
-    respond ''
-
-    combined = panel_lines.join("\r\n")
-    _respond(messaging_apply_sentinel(messaging_thoughts_window(combined))) unless combined.empty?
-  end
-
   def messaging_announcement_test
     samples = {
       'inline'              => ["<pushStream id='announcements'/>This is a test announcement.<popStream/>"],
@@ -491,9 +389,9 @@ BEGIN LOGIN/LOGOUT MESSAGING
     samples.each do |label, chunks|
       streams = []
       actual = chunks.map { |chunk| messaging_transform(chunk, streams) }.join
-      if actual.scan(ANNOUNCEMENT_MARKER_UTF8).size == 1 && actual.include?("#{ANNOUNCEMENT_MARKER_UTF8} This is")
+      if actual.scan(ANNOUNCEMENT_MARKER).size == 1 && actual.include?("#{ANNOUNCEMENT_MARKER} This is")
         respond "Messaging announcement test (#{label}): PASS"
-        _respond(messaging_apply_sentinel(messaging_frontend_text(actual)))
+        _respond(messaging_apply_sentinel(actual))
       else
         respond "Messaging announcement test (#{label}): FAIL"
       end
@@ -549,7 +447,7 @@ BEGIN LOGIN/LOGOUT MESSAGING
   end
 
   HOOK = 'lode_messaging'.freeze
-  COMMAND = /\A\*messaging\s+(anntest|esptest|help|test)\z/i.freeze
+  COMMAND = /\A\*messaging\s+(anntest|help|test)\z/i.freeze
 
   # The panel's hook: familiar speech copied to Speech, then the markers.
   def start(mark_messages: true, familiar_speech: true)
@@ -566,7 +464,7 @@ BEGIN LOGIN/LOGOUT MESSAGING
             _respond(messaging_apply_sentinel(copy))
           end
         end
-        mark_messages ? messaging_frontend_text(messaging_transform(server_string, announcement_streams)) : server_string
+        mark_messages ? messaging_transform(server_string, announcement_streams) : server_string
       rescue StandardError
         server_string
       end
@@ -577,11 +475,10 @@ BEGIN LOGIN/LOGOUT MESSAGING
     DownstreamHook.remove(HOOK) rescue nil
   end
 
-  # *messaging help / test / esptest / anntest, as the panel answers them.
+  # *messaging help / test / anntest, as the panel answers them.
   def command(text)
     case text[COMMAND, 1].to_s.downcase
     when 'test' then messaging_self_test
-    when 'esptest' then messaging_esp_test
     when 'anntest' then messaging_announcement_test
     when 'help'
       respond ""

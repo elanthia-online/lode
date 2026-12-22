@@ -8,7 +8,7 @@ module Lode
     l6 = l6_view
     {
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
-      background: s['background'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
+      background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
       bonuses: s['display-bonuses'] ? exp_bonuses : nil,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
               atp: s['display-atp'], tp: s['display-tp'], percentcap: s['display-percentcap'] },
@@ -26,7 +26,7 @@ module Lode
       resources: s['display-resources'] && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
       essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
       wounds: wounds, font: s['font-scale'].to_f, suite: suite_state, reader: reader_state,
-      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, quick: quick_keys, wheel: s['wheel-scroll'] != false, styles: style_view, dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_art: s['icon-art'], doll: s['doll'], gender: character_gender, story_native: story_native?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil),
+      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], look: (@look if s['doll-looks'] != false), gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil),
       fxp: ([Experience.fxp_current.to_i, Experience.fxp_max.to_i] rescue nil)
     }
   end
@@ -36,29 +36,34 @@ module Lode
     @exp = { first: true, start: Time.now, old: 0, value: 0, text: '', per_hour: 0, last_pulse: 0, total: 0,
              seen_text: nil }
     reset_day_if_needed
+    reconnect_begin
     @resources_known = resources_known?
 
     owner = Script.current
     dir = File.join(DATA_DIR, 'lode')
     @doll_src = custom_doll_path
     names = Art.ensure(dir, doll: @doll_src)
-    specs = icon_specs
-    unless specs.all? { |sp| File.exist?(File.join(dir, Icons.file_name(sp))) } && RtArt.names.all? { |n| File.exist?(File.join(dir, n)) }
+    lines = hot_lines + Line::STATUS.keys.map { |n| "bw_#{n}" }
+    unless lines.map { |n| Line.file_name(n) }.all? { |n| File.exist?(File.join(dir, n)) } && RtArt.names.all? { |n| File.exist?(File.join(dir, n)) }
       msg 'Drawing the icons (first run only, a few seconds)...'
     end
-    specs.each { |sp| Icons.ensure_icon(dir, sp) }
+    lines.each { |n| Line.ensure(dir, n) }
     (0..Icons::RING_STEPS).each { |k| Icons.ensure_ring(dir, k) }
     RtArt.ensure(dir)
     prefix = Lich::WebUI.service.register_files("lode_#{Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')}",
                                                 dir, owner: owner)
     self.art = names.transform_values { |n| prefix + n }
-                    .merge(prefix: prefix, lich: LichArt.installed?(dir), neon: NeonArt.installed?(dir),
-                           paint: PaintArt.installed?(dir), prof: ProfArt.installed?(dir), gates: GateArt.installed?(dir),
-                           dolls: silhouettes?(dir))
+                    .merge(prefix: prefix, lich: LichArt.installed?(dir), hot: HotArt.found(dir), bw: BwArt.found(dir), full: BwArt.found_full(dir),
+                           hot_full: HotArt.found_full(dir),
+                           dolls: silhouettes?(dir), race_dolls: race_dolls?(dir), looks: looks?(dir), msg: File.file?(File.join(dir, MSG_DIR, 'death.png')),
+                           msg_sets: MSG_SETS.select { |set| File.file?(File.join(dir, MSG_DIR, set, 'death.png')) })
+    @looks_dir = dir
+    @looks_wanted = true
 
     events = Queue.new
     @story_font = fira_installed? ? :fira : story_font_fallback
     watch_feet
+    watch_disarms(events)
     start_messaging
     watch_feed
     watch_story(events)
@@ -186,6 +191,7 @@ module Lode
           next
         end
         if ev[0] == :dialog
+          hot_menu_shut
           dialog_handle(ev)
           self.model = snapshot
           Lich::API.webui_refresh(page)
@@ -198,6 +204,27 @@ module Lode
           when :saved then self.model = snapshot
           else next
           end
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :inv
+          next unless safely('inventory', false) { inv_handle(ev) }
+
+          # The dialog too: FIND opens one, and a busy story would keep it waiting for the next full redraw.
+          self.model = model.merge(inventory: safely('inventory', nil) { inventory_state(model[:l6]) }, dialog: dialog_view)
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :disarm
+          next unless safely('disarms', false) { disarm_handle(ev) }
+
+          self.model = snapshot
+          Lich::API.webui_refresh(page)
+          next
+        end
+        if ev[0] == :quick
+          safely('quick links', nil) { quick_handle(ev) }
+          self.model = snapshot
           Lich::API.webui_refresh(page)
           next
         end
@@ -241,6 +268,10 @@ module Lode
          quiet_job { periodic_checks }
         last_check = Time.now
       end
+      # Your own doll: PROFILE FULL is read at the start and when the doll's menu asks again.
+      if @looks_wanted && !Script.running?('go2') && !LodeCharManager.open? && quiet_job { safely('your doll', nil) { load_looks } }
+        @looks_wanted = false
+      end
       saga_panels_tick
       friends_tick
       experience_tick
@@ -256,6 +287,7 @@ module Lode
       Lich::API.webui_refresh(page)
     end
   ensure
+    reconnect_end rescue nil
     stop_commands rescue nil
     @quiet_job&.kill rescue nil
     @friends_thread&.kill rescue nil
@@ -265,6 +297,9 @@ module Lode
     voice_shutdown rescue nil
     LodeMap.stop rescue nil
     DownstreamHook.remove(FEET_HOOK) rescue nil
+    stop_disarms rescue nil
+    pick_stop rescue nil
+    @mp3_thread&.kill rescue nil
     DownstreamHook.remove(FEED_HOOK) rescue nil
     DownstreamHook.remove(CREATURE_HOOK) rescue nil
     DownstreamHook.remove(EXP_HOOK) rescue nil

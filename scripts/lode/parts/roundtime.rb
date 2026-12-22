@@ -16,25 +16,23 @@ module Lode
   RT_STYLE_NAMES = { 'dial' => 'Dial (as Saga)', 'blocks' => 'Blocks (as Wrayth)', 'hourglass' => 'Hourglass' }.freeze
   RT_LAYOUTS = %w[auto across down].freeze
   RT_LAYOUT_NAMES = { 'auto' => 'Fit the part', 'across' => 'Side by side', 'down' => 'One above the other' }.freeze
-  RT_EMOJI = { hard: U8[0x23F1, 0xFE0F], cast: U8[0x23F3] }.freeze # stopwatch, hourglass with flowing sand
-  RT_NEON = { hard: 'hard_rt', cast: 'cast_rt' }.freeze
+  RT_ART = { hard: 'hard_rt', cast: 'cast_rt' }.freeze
   RT_START = [170, 84].freeze # its size when first shown
   RT_IDLE_BLOCKS = 5 # blocks drawn before any roundtime has been seen
   RT_MAX = 600 # no roundtime counted as longer than this
   RT_NUM = 0.3 # the seconds under a ring, as a share of the ring's size
 
-  # As the statuses go (the toolbar's ICONS / EMOJI / TEXT): text, Hard RT
-  # and Cast RT in their colours with the seconds under each; emoji, the
-  # stopwatch and the hourglass each in a ring that counts down; icons, the
-  # look picked (rt-style), the gates standing for each.
+  def self.rt_tint(kind) = mono? ? MONO_INK : RT_TINT[kind]
+  def self.rt_text(kind) = mono? ? MONO_INK : RT_TEXT[kind]
+
+  # As the statuses go (the toolbar's TEXT / LINE ART / ICON ART): text, Hard RT
+  # and Cast RT in their colours with the seconds under each; else the look
+  # picked (rt-style), an hourglass with a sword or a wand standing for each.
   def self.rt_layers(l, src, rt, w, h)
     rt ||= {}
     kinds = rt[:cast_on] == false ? RT_KINDS.first(1) : RT_KINDS
     style = RT_STYLES.include?(rt[:style]) ? rt[:style] : 'dial'
-    look = if text_mode? then 'text'
-           elsif emoji_mode? then 'ring'
-           else style
-           end
+    look = text_mode? ? 'text' : style
     n = kinds.size
     across = rt_across?(look, rt[:layout], w, h, n)
     cells = kinds.each_index.map do |i|
@@ -139,31 +137,20 @@ module Lode
     tw > w && tw.positive? ? [(size * w / tw).floor(1), 6].max : size
   end
 
-  # Which gauge it is: its gate (the roundtime art, when installed and the
-  # icon art is not the drawn set), the neon sign, else a drawn badge.
+  # Which gauge it is: its hourglass, in the gauge's color.
   def self.rt_emblem(l, src, kind, x, y, size, dim: false)
-    fade = dim ? 0.45 : 1.0
-    x = x.round
-    y = y.round
     size = size.round
     return unless src[:prefix] && size.positive?
 
-    if src[:gates] && icon_art != 'drawn'
-      l << { kind: :image, src: src[:prefix] + GateArt.file(kind, size), x: x, y: y, w: size, h: size, opacity: fade }
-    elsif icon_art == 'neon' && src[:neon]
-      l << { kind: :image, src: src[:prefix] + NeonArt.file(RT_NEON[kind], size), x: x, y: y, w: size, h: size, opacity: fade }
-    else
-      l << { kind: :image, src: src[:prefix] + RtArt.badge_name(kind), x: x, y: y, w: size, h: size, tint: RT_TINT[kind],
-             opacity: fade }
-      return if size < 16
-
-      label(l, x, y, size, size, 'RT', rgb(255, 255, 255, fade), align: :center, size: (size * 0.3).round(1), strong: true, fixed: true)
-    end
+    full = BwArt.full(src, RT_ART[kind])
+    l << { kind: :image, src: src[:prefix] + (full || BwArt.file(src, RT_ART[kind])), x: x.round, y: y.round, w: size, h: size,
+           opacity: dim ? 0.45 : 1.0 }
+    l.last[:tint] = rt_tint(kind) unless full
   end
 
-  # A ring lit for the part of the roundtime left, round the gate (icons) or
-  # the emoji, the seconds under it in the gauge's colour; idle, the ring
-  # faint, the gate or emoji dim, and the gauge's name under it.
+  # A ring lit for the part of the roundtime left, round its hourglass,
+  # the seconds under it in the gauge's colour; idle, the ring faint, the
+  # hourglass dim, and the gauge's name under it.
   def self.rt_ring(l, src, kind, short, g, x, y, w, h)
     d = rt_ring_size(w, h)
     return if d < 14 || !src[:prefix]
@@ -176,24 +163,19 @@ module Lode
     secs = g[:secs].to_i
     idle = !secs.positive?
     if g[:live]
-      l << { kind: :image, src: src[:prefix] + RtArt.track_name, x: dx, y: dy, w: d, h: d, tint: RT_TINT[kind] }
-      l << { kind: :image, src: src[:prefix] + RtArt.lit_name, x: dx, y: dy, w: d, h: d, tint: RT_TINT[kind],
+      l << { kind: :image, src: src[:prefix] + RtArt.track_name, x: dx, y: dy, w: d, h: d, tint: rt_tint(kind) }
+      l << { kind: :image, src: src[:prefix] + RtArt.lit_name, x: dx, y: dy, w: d, h: d, tint: rt_tint(kind),
              sweep: { start: g[:start_ms], end: g[:end_ms] } }
     else
-      l << { kind: :image, src: src[:prefix] + RtArt.dial_name(step), x: dx, y: dy, w: d, h: d, tint: RT_TINT[kind] }
+      l << { kind: :image, src: src[:prefix] + RtArt.dial_name(step), x: dx, y: dy, w: d, h: d, tint: rt_tint(kind) }
     end
     inner = (d * 0.5).round
     ix = dx + (d - inner) / 2
     iy = dy + (d - inner) / 2
-    if emoji_mode?
-      label(l, ix - 2, iy - 1, inner + 4, inner + 2, RT_EMOJI[kind], rgb(255, 255, 255, idle ? 0.45 : 1.0), align: :center,
-                                                                     size: [inner * 0.82, 6].max.round(1), fixed: true)
-    else
-      rt_emblem(l, src, kind, ix, iy, inner, dim: idle)
-    end
+    rt_emblem(l, src, kind, ix, iy, inner, dim: idle)
     text = idle ? short : secs.to_s
     size = idle ? rt_fit(short, [ns * 0.62, 6].max.round(1), w) : rt_fit(text, ns, w)
-    label(l, x, dy + d, w, nh, text, idle ? RT_IDLE_TEXT : RT_TINT[kind], align: :center, size: size, strong: true, fixed: true)
+    label(l, x, dy + d, w, nh, text, idle ? RT_IDLE_TEXT : rt_tint(kind), align: :center, size: size, strong: true, fixed: true)
     l.last[:countdown] = { end: g[:end_ms] } if g[:live]
   end
 
@@ -201,7 +183,7 @@ module Lode
   # while there is none), both as large as the cell allows.
   def self.rt_words(l, kind, short, g, x, y, w, h)
     secs = g[:secs].to_i
-    color = secs.positive? ? RT_TINT[kind] : rgb(RT_TINT[kind][:r], RT_TINT[kind][:g], RT_TINT[kind][:b], 0.5)
+    color = secs.positive? ? rt_tint(kind) : rt_tint(kind).merge(a: 0.5)
     ts = rt_fit(short, [[h * 0.3, 18].min, 6].max.round(1), w)
     th = (ts * 1.3).round
     ns = rt_fit(secs.to_s, [[h - th, 1].max / 1.25, 40].min.round(1), w)
@@ -235,20 +217,20 @@ module Lode
     end
     sand = (g[:step].to_i * RtArt::GLASS_STEPS / RtArt::DIAL_STEPS.to_f).ceil.clamp(0, RtArt::GLASS_STEPS)
     idle = secs.zero?
-    l << { kind: :image, src: src[:prefix] + RtArt.glass_name, x: bx, y: by, w: gw, h: gh, tint: RT_TEXT[kind], opacity: idle ? 0.4 : 0.95 }
+    l << { kind: :image, src: src[:prefix] + RtArt.glass_name, x: bx, y: by, w: gw, h: gh, tint: rt_text(kind), opacity: idle ? 0.4 : 0.95 }
     if g[:live]
       span = g[:end_ms] - g[:start_ms]
       (1..RtArt::GLASS_STEPS).each do |k|
-        l << { kind: :image, src: src[:prefix] + RtArt.sand_name(k), x: bx, y: by, w: gw, h: gh, tint: RT_TINT[kind],
+        l << { kind: :image, src: src[:prefix] + RtArt.sand_name(k), x: bx, y: by, w: gw, h: gh, tint: rt_tint(kind),
                shown_from: g[:end_ms] - (span * k / RtArt::GLASS_STEPS.to_f).round,
                shown_until: g[:end_ms] - (span * (k - 1) / RtArt::GLASS_STEPS.to_f).round }
       end
     else
-      l << { kind: :image, src: src[:prefix] + RtArt.sand_name(sand), x: bx, y: by, w: gw, h: gh, tint: RT_TINT[kind],
+      l << { kind: :image, src: src[:prefix] + RtArt.sand_name(sand), x: bx, y: by, w: gw, h: gh, tint: rt_tint(kind),
              opacity: idle ? 0.35 : 1.0 }
     end
     size = idle ? rt_fit(short, [ns * 0.5, 6].max.round(1), tw) : ns
-    label(l, tx, ty, tw, th, idle ? short : secs.to_s, idle ? RT_IDLE_TEXT : RT_TEXT[kind], align: :center, size: size, strong: true,
+    label(l, tx, ty, tw, th, idle ? short : secs.to_s, idle ? RT_IDLE_TEXT : rt_text(kind), align: :center, size: size, strong: true,
                                                                                              fixed: true)
     l.last[:countdown] = { end: g[:end_ms] } if g[:live]
   end
@@ -302,18 +284,18 @@ module Lode
           next if !on && out >= g[:end_ms] # the first goes out at the end, when the idle blocks take over
 
           l << { kind: :image, src: src[:prefix] + RtArt.block_name(on), x: (bx - pad).round, y: (by - pad).round, w: halo.round,
-                 h: halo.round, tint: RT_TINT[kind], opacity: on ? 1.0 : 0.6, **shown }
+                 h: halo.round, tint: rt_tint(kind), opacity: on ? 1.0 : 0.6, **shown }
         end
         next
       end
       on = i < lit
       l << { kind: :image, src: src[:prefix] + RtArt.block_name(on), x: (bx - pad).round, y: (by - pad).round, w: halo.round,
-             h: halo.round, tint: RT_TINT[kind], opacity: on ? 1.0 : 0.6 }
+             h: halo.round, tint: rt_tint(kind), opacity: on ? 1.0 : 0.6 }
     end
     return unless g[:secs].to_i.positive?
 
     tx, ty, tw, th = flat ? [x + w - nl, y, nl, h] : [x, y + h - nl, w, nl]
-    label(l, tx, ty, tw, th, g[:secs].to_s, RT_TEXT[kind], align: :center, size: ns, strong: true, fixed: true)
+    label(l, tx, ty, tw, th, g[:secs].to_s, rt_text(kind), align: :center, size: ns, strong: true, fixed: true)
     l.last[:countdown] = { end: g[:end_ms] } if g[:live]
   end
 end

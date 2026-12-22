@@ -20,7 +20,8 @@ module Lode
   def self.timers_layers(l, _src, tm, y0, w, h, key: 'timers', none: nil)
     tm ||= {}
     rows = tm[:rows] || []
-    text = tm[:live] ? (none || 'Nothing active or missing') : 'The timers are starting...'
+    none ||= Array(tm[:hide]).empty? ? 'Nothing active or missing' : 'Nothing to show. Right-click to show the kinds you hid'
+    text = tm[:live] ? none : 'The timers are starting...'
     return label(l, 4, y0, w - 8, row_px, text, CAPTION, size: BODY_SIZE) if rows.empty?
 
     total = rows.sum { |r| timer_row_h(r) }
@@ -86,8 +87,7 @@ module Lode
         label(l, right - xw - tw, y, tw, h, time, tone, align: :end, size: BODY_SIZE)
         ix = 4
       end
-      label(l, ix, y, 16, h, r[:icon].to_s, VALUE, align: :center, size: 9, fixed: true)
-      nx = ix + 17
+      nx = ix + 4
       nw = (left ? right - xw : right - xw - tw) - nx
       label(l, nx, y, nw, h, clip_w(r[:name], nw - 2, BODY_SIZE), r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE)
       timer_bar(l, nx, y + h - 2, nw - 4, secs) if r[:bar]
@@ -125,7 +125,7 @@ module Lode
 
   # --- the timers as tiles (L6) ----------------------------------------------
   # A timers part much wider than tall shows each timer as a tile, the way
-  # buffs and debuffs are drawn: its icon left of the first line, the name
+  # buffs and debuffs are drawn: the name
   # (as *tm display and *tm abbr have it: 218, Spirit Servant, 218 S
   # Servant...) broken at a space onto two lines at most, the time under it.
   # Headers take a line of their own; a bonus note goes into its spell's tip.
@@ -142,7 +142,7 @@ module Lode
     word = names.flat_map(&:split).map { |wd| text_w(wd, BODY_SIZE) }.max.to_f
     tw = word.clamp(text_w('0' * 4, BODY_SIZE), text_w('0' * TILE_MAX_CHARS, BODY_SIZE)).ceil
     time_w = rows.map { |r| text_w(r[:time].to_s, BODY_SIZE) }.max.to_f
-    [tw, (17 + [tw, time_w].max + 14).ceil]
+    [tw, (4 + [tw, time_w].max + 14).ceil]
   end
 
   # A tile's name on one or two lines tw wide, broken only between words
@@ -217,14 +217,13 @@ module Lode
     l << { kind: :region, key: 'timers_top', x1: w - 7, y1: y0, x2: w, y2: y0 + h, label: 'Back to the top', activates: true } if back.positive?
   end
 
-  # One tile at x, y: the icon, the name on up to two lines (red when the
+  # One tile at x, y: the name on up to two lines (red when the
   # spell is missing), the time under it in its color with etimers' bar,
   # and the red triangle (etimers' ignore) at its top right.
   def self.timer_tile(l, r, x, y, tw, nlines, tile_w)
     names = tile_lines(r[:name], tw)
-    label(l, x, y, 16, row_px, r[:icon].to_s, VALUE, align: :center, size: 9, fixed: true)
-    nx = x + 17
-    inner = tile_w - 17 - 14
+    nx = x + 4
+    inner = tile_w - 4 - 14
     names.first(nlines).each_with_index do |text, j|
       label(l, nx, y + row_px * j, inner + 2, row_px, text, r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE)
     end
@@ -251,6 +250,9 @@ module Lode
   # can be. A kind with nothing in it keeps its header, over "None".
   TIMER_SECTIONS = [[:spells, 'ACTIVE SPELLS'], [:buffs, 'BUFFS'], [:cooldowns, 'COOLDOWNS'], [:debuffs, 'DEBUFFS'],
                     [:missing, 'MISSING SPELLS']].freeze
+  # The kinds as the right-click menu names them.
+  TIMER_KIND_NAMES = { spells: 'Active spells', buffs: 'Buffs', cooldowns: 'Cooldowns', debuffs: 'Debuffs',
+                       missing: 'Missing spells' }.freeze
   # etimers' categories, by the column each goes in.
   TIMER_COLUMN_OF = { spells: :spells, offense: :spells, defense: :spells, both: :spells, society: :spells,
                       buffs: :buffs, debuffs: :debuffs, cooldowns: :cooldowns }.freeze
@@ -261,8 +263,9 @@ module Lode
   def self.timer_sec(r) = r[:sec] || (r[:missing] || r[:text].to_s.include?('Missing Spells') ? :missing : :spells)
 
   # Columns for a part w by h: 0 when it is too narrow or short for two.
-  def self.timer_cols(w, h)
-    n = ((w - 4) / TIMER_COL_W).clamp(0, TIMER_SECTIONS.size)
+  # hide: the kinds left out, which take no column.
+  def self.timer_cols(w, h, hide = [])
+    n = ((w - 4) / wide_px(TIMER_COL_W)).clamp(0, (TIMER_SECTIONS.map(&:first) - Array(hide)).size)
     n >= 2 && h >= TIMER_COLS_MIN_H ? n : 0
   end
 
@@ -270,7 +273,7 @@ module Lode
   # @param heights [Hash{Symbol=>Integer}] each kind's height
   # @return [Array<Array<Symbol>>] each column's kinds
   def self.timer_packing(heights, n)
-    ids = TIMER_SECTIONS.map(&:first)
+    ids = heights.keys
     return ids.map { |id| [id] } if n >= ids.size
 
     best = nil
@@ -287,7 +290,8 @@ module Lode
   # header for the kind is left out (the column's stands for it); the
   # offense, defense, both and society headers stay inside active spells.
   def self.timer_section_lines(tm)
-    by = TIMER_SECTIONS.to_h { |id, _| [id, []] }
+    kinds = TIMER_SECTIONS.reject { |id, _| Array(tm[:hide]).include?(id) }
+    by = kinds.to_h { |id, _| [id, []] }
     (tm[:rows] || []).each do |r|
       next if r[:sec] == :totals
 
@@ -297,7 +301,7 @@ module Lode
 
       by[sec] << r
     end
-    TIMER_SECTIONS.to_h do |id, title|
+    kinds.to_h do |id, title|
       list = by[id]
       count = list.count { |r| r[:kind] == :row }
       head = { kind: :colhead, sec: id, text: count.positive? ? "#{title}  #{count}" : title, lit: count.positive?,

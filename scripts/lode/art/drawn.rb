@@ -7,7 +7,8 @@ module Lode
   BG      = rgb(27, 33, 45)
   TRACK   = rgb(41, 49, 64)
 
-  # The BG button's palette: Saga navy first, then other dark backgrounds.
+  # The usual background (the BG palette's 'usual' block): Saga navy. The rest were the BG button's
+  # own choices before it showed the SETTINGS palette; kept so the list stays the same.
   BACKGROUNDS = %w[#1b212d #000000 #202024 #28303c #101830 #0e282c #14241a #28182c #301216 #2c2018].freeze
 
   # '#rrggbb' => rgb, or nil when it is not a color.
@@ -21,9 +22,14 @@ module Lode
   def self.track_for(bg) = rgb(*[bg[:r] + 14, bg[:g] + 16, bg[:b] + 19].map { |c| c.clamp(0, 255) })
 
   def self.track = Thread.current[:lode_track] || TRACK
-  CAPTION = rgb(150, 158, 172)
+  CAPTION = rgb(182, 184, 190)
   VALUE   = rgb(234, 236, 242)
-  DARK    = rgb(38, 40, 50)
+  DARK    = rgb(0, 0, 0) # text on anything lit
+  # Menus, dialogs and boxes: black, with a thin light outline.
+  PANEL_BG   = rgb(0, 0, 0, 0.97)
+  PANEL_EDGE = rgb(214, 216, 222)
+  EDGE       = rgb(214, 216, 222) # a button's outline
+  EDGE_DIM   = rgb(150, 158, 172, 0.4) # one that does nothing now
   # The system the suite runs on: :windows, :mac or :linux (any other Unix).
   OS_KIND = if RUBY_PLATFORM =~ /mingw|mswin|cygwin/i then :windows
             elsif RUBY_PLATFORM.include?('darwin') then :mac
@@ -49,12 +55,26 @@ module Lode
     essence: [[112, 62, 164], [166, 94, 206], :light]
   }.freeze
 
-  # Badge tint by injury kind; the rank is printed on the badge.
-  BADGE = {
-    wound: rgb(251, 160, 96),
-    scar: rgb(160, 168, 180),
-    nerve: rgb(105, 150, 246)
+  # A vital bar's fill, and in black and white.
+  BAR_FILL = {
+    health: rgb(226, 90, 58), mana: rgb(106, 134, 240), stamina: rgb(224, 154, 30), spirit: rgb(214, 221, 230), gold: rgb(232, 200, 120),
+    mind: rgb(84, 168, 148), stance: rgb(127, 154, 208), burden: rgb(214, 150, 58), atp: rgb(105, 150, 246), essence: rgb(186, 124, 222)
   }.freeze
+  BAR_FILL_MONO = rgb(255, 255, 255)
+
+  # An injury badge's colour: a wound's by its rank (yellow, orange, red), a
+  # scar's grey, the nerves' blue; the rank is printed on it. In black and
+  # white a wound is black and a scar white, each ringed in the other.
+  BADGE = { wound: [rgb(242, 193, 74), rgb(240, 138, 60), rgb(226, 64, 47)].freeze, scar: rgb(160, 174, 200), nerve: rgb(105, 150, 246) }.freeze
+  BADGE_PX = 11
+  # @return its fill, its ring and its number's colour
+  def self.badge_colors(kind, rank)
+    white = BAR_FILL_MONO
+    return kind == :scar ? [white, DARK, DARK] : [DARK, white, white] if mono?
+
+    fill = kind == :wound ? BADGE[:wound][rank.to_i.clamp(1, 3) - 1] : BADGE[kind]
+    [fill, DARK, kind == :wound && rank.to_i == 3 ? white : DARK]
+  end
 
   # Draws the figure, eyes, badge and bar pieces as PNGs. Original art in the
   # style of Saga's player panel, made from signed distances so it needs no gems.
@@ -64,13 +84,15 @@ module Lode
     FIG_W = 90
     FIG_H = 126
     RADIUS = 3
-    CAP_HEIGHTS = [13, 9, 6].freeze
+    CAP_HEIGHTS = [17, 13, 11, 9, 6].freeze
 
     def self.files
       f = { figure: "figure_v#{VERSION}.png", dot: "dot_v#{VERSION}.png", eye: "eye_v#{VERSION}.png" }
       CAP_HEIGHTS.each do |h|
         f[:"cap_l_#{h}"] = "cap_l_#{h}_v#{VERSION}.png"
         f[:"cap_r_#{h}"] = "cap_r_#{h}_v#{VERSION}.png"
+        f[:"edge_l_#{h}"] = "edge_l_#{h}_v#{VERSION}.png"
+        f[:"edge_r_#{h}"] = "edge_r_#{h}_v#{VERSION}.png"
       end
       GRADIENTS.each_key { |g| f[:"grad_#{g}"] = "grad_#{g}_v#{VERSION}.png" }
       f
@@ -90,11 +112,12 @@ module Lode
         when 'figure' then png(path, FIG_W * SS, FIG_H * SS) { |x, y| figure_px((x + 0.5) / SS, (y + 0.5) / SS) }
         when 'dot' then png(path, 30, 30) { |x, y| dot_px(x, y) }
         when 'eye' then png(path, 14 * SS, 8 * SS) { |x, y| eye_px((x + 0.5) / SS, (y + 0.5) / SS) }
-        when /\Acap_([lr])_(\d+)\z/
+        when /\A(?:cap|edge)_([lr])_(\d+)\z/
           side = Regexp.last_match(1)
           h = Regexp.last_match(2).to_i
           r = [RADIUS, h / 2.0].min
-          png(path, (r * SS).ceil, h * SS) { |x, y| cap_px((x + 0.5) / SS, (y + 0.5) / SS, r, h, side) }
+          line = key.to_s.start_with?('edge') ? 1.0 : nil
+          png(path, (r * SS).ceil, h * SS) { |x, y| cap_px((x + 0.5) / SS, (y + 0.5) / SS, r, h, side, line) }
         when /\Agrad_(\w+)\z/
           from, to, = GRADIENTS.fetch(Regexp.last_match(1).to_sym)
           png(path, 64, 2) { |x, _y| from.zip(to).map { |a, b| a + (b - a) * x / 63.0 }.map(&:round) + [255] }
@@ -218,13 +241,15 @@ module Lode
       [255, 255, 255, (a * 255).round]
     end
 
-    # The rounded end of a bar, white so a tint colors it.
-    def self.cap_px(x, y, r, h, side)
+    # The rounded end of a bar, white so a tint colors it; line: only its outline, that thick.
+    def self.cap_px(x, y, r, h, side, line = nil)
       cx = side == 'l' ? r : 0.0
       cy = y.clamp(r, h - r)
       dx = side == 'l' ? [cx - x, 0].max : [x - cx, 0].max
       d = Math.hypot(dx, y - cy) - r
-      [255, 255, 255, ((0.5 - d * SS).clamp(0.0, 1.0) * 255).round]
+      a = (0.5 - d * SS).clamp(0.0, 1.0)
+      a -= (0.5 - (d + line) * SS).clamp(0.0, 1.0) if line
+      [255, 255, 255, (a * 255).round]
     end
   end
 
@@ -284,6 +309,7 @@ module Lode
     end
 
     SHIELD = [[16, 5], [25.5, 8.5], [24.5, 17], [16, 27], [7.5, 17], [6.5, 8.5]].freeze
+    STITCHES = [[:+, :l, 7, 26, 25, 26, 1.7], [:+, :l, 11, 23.8, 11, 28.2, 1.5], [:+, :l, 16, 23.8, 16, 28.2, 1.5], [:+, :l, 21, 23.8, 21, 28.2, 1.5]].freeze
     SLASH = [[:-, :l, 6.5, 25.5, 25.5, 6.5, 4.6], [:+, :l, 7, 25, 25, 7, 2.2]].freeze
 
     GLYPHS = {
@@ -389,32 +415,80 @@ module Lode
       chest: [[:+, :box, 16, 20, 10, 6, 1], [:+, :box, 16, 11.5, 10, 3.8, 2.6], [:-, :l, 6, 15.2, 26, 15.2, 1.3],
               [:-, :box, 16, 17.6, 1.7, 2.4, 0.4]],
       sack: [[:+, :c, 16, 19.5, 8], [:+, :p, [[12, 12.5], [20, 12.5], [18.6, 8], [13.4, 8]]], [:+, :l, 11, 6.5, 21, 6.5, 2.2],
-             [:-, :l, 12.6, 12.4, 19.4, 12.4, 1]]
+             [:-, :l, 12.6, 12.4, 19.4, 12.4, 1]],
+      # The hotbars' own.
+      bone: [[:+, :l, 11, 21, 21, 11, 3.6], [:+, :c, 8.4, 20.4, 3], [:+, :c, 11.6, 23.6, 3], [:+, :c, 20.4, 8.4, 3], [:+, :c, 23.6, 11.6, 3]],
+      hand: [[:+, :box, 15.5, 20.5, 6, 5.8, 2.6], [:+, :l, 10.9, 18, 10.3, 9.5, 2.6], [:+, :l, 14.1, 17, 14, 6.5, 2.6],
+             [:+, :l, 17.3, 17, 17.6, 7, 2.6], [:+, :l, 20.3, 18, 21.2, 10, 2.4], [:+, :l, 20, 22.5, 25.5, 16.5, 2.8]],
+      pulse: [[:+, :pl, [[4.5, 17], [10.5, 17], [13.5, 8], [18, 25], [21, 17], [27.5, 17]], 2.5]],
+      head: [[:+, :c, 16.5, 13, 8.5], [:+, :p, [[8.5, 12], [5.5, 18.5], [10.5, 19]]], [:+, :box, 14.5, 19.5, 5, 2.4, 1],
+             [:+, :box, 18, 23.5, 4.6, 4, 1], [:-, :pl, spiral(17, 12.5, 1.6, 0.8, 5.2, 30), 1.5]],
+      lungs: [[:+, :e, 10, 19, 4.1, 8, 14], [:+, :e, 22, 19, 4.1, 8, -14], [:-, :l, 16, 12, 16, 28, 1.8], [:+, :l, 16, 4.5, 16, 12.5, 2.6],
+              [:+, :l, 16, 12, 11.5, 16, 1.6], [:+, :l, 16, 12, 20.5, 16, 1.6]],
+      scales: [[:+, :l, 16, 5.5, 16, 26, 2], [:+, :l, 7, 9, 25, 9, 2], [:+, :l, 11, 26.5, 21, 26.5, 2.2],
+               [:+, :l, 7.5, 9, 4.5, 17, 0.9], [:+, :l, 7.5, 9, 10.5, 17, 0.9], [:+, :p, [[3, 17], [12, 17], [9.8, 21], [5.2, 21]]],
+               [:+, :l, 24.5, 9, 21.5, 17, 0.9], [:+, :l, 24.5, 9, 27.5, 17, 0.9], [:+, :p, [[20, 17], [29, 17], [26.8, 21], [22.2, 21]]]],
+      sun: [[:+, :c, 16, 16, 5.6]] + (0...8).map { |i|
+        t = i * Math::PI / 4
+        [:+, :l, 16 + 8.4 * Math.sin(t), 16 - 8.4 * Math.cos(t), 16 + 11.6 * Math.sin(t), 16 - 11.6 * Math.cos(t), 2.2]
+      },
+      eye: [[:+, :ering, 16, 16, 10.5, 6.2, 0, 2], [:+, :c, 16, 16, 3.4], [:-, :c, 17.2, 14.8, 1]],
+      target: [[:+, :ring, 16, 16, 10.2, 2.1], [:+, :ring, 16, 16, 5.6, 2], [:+, :c, 16, 16, 1.9]],
+      cross_hair: [[:+, :ring, 16, 16, 7.6, 2], [:+, :l, 16, 4.5, 16, 12, 2], [:+, :l, 16, 20, 16, 27.5, 2], [:+, :l, 4.5, 16, 12, 16, 2],
+                   [:+, :l, 20, 16, 27.5, 16, 2]],
+      paw: [[:+, :e, 16, 20.5, 5.8, 4.8, 0], [:+, :e, 8.8, 15.2, 2.2, 2.9, -20], [:+, :e, 13, 10, 2.3, 3.1, -6],
+            [:+, :e, 19, 10, 2.3, 3.1, 6], [:+, :e, 23.2, 15.2, 2.2, 2.9, 20]],
+      knife: [[:+, :p, [[24.5, 4.5], [26.5, 8.5], [16.5, 20.5], [12, 16.5]]], [:+, :l, 11.8, 20.2, 6.5, 25.5, 3.8], [:-, :l, 10, 15.5, 17, 22, 1.1]],
+      rage: [[:+, :c, 16, 16, 10.2], [:-, :l, 9.5, 11, 14, 14, 1.9], [:-, :l, 22.5, 11, 18, 14, 1.9], [:-, :c, 12.2, 15.4, 1.4],
+             [:-, :c, 19.8, 15.4, 1.4], [:-, :arc, 16, 24.5, 5.4, 1.9, 310, 50]],
+      wave: [9.5, 16, 22.5].map { |y| [:+, :pl, (0..24).map { |i| [5 + i * 22 / 24.0, y - 2 * Math.sin(i * Math::PI / 6)] }, 2.3] },
+      fog: [[:+, :l, 6.5, 9, 19, 9, 2.7], [:+, :l, 12, 14, 26, 14, 2.7], [:+, :l, 6, 19, 21, 19, 2.7], [:+, :l, 12, 24, 24, 24, 2.7]],
+      mushroom: [[:+, :c, 16, 16, 10.2], [:&, :box, 16, 10.5, 12, 6, 0], [:+, :box, 16, 21, 3.3, 5.5, 1.6], [:-, :c, 11.6, 11.8, 1.7],
+                 [:-, :c, 17.8, 9.4, 1.9], [:-, :c, 21.6, 13.4, 1.3]],
+      broom: [[:+, :l, 25.5, 4.5, 16.5, 15.5, 2.2], [:+, :p, [[12.5, 13.5], [19, 19], [13.5, 28], [4.5, 21]]], [:-, :l, 11.2, 14.6, 18.2, 20.6, 1],
+              [:-, :l, 13, 20, 9.8, 24.6, 0.9], [:-, :l, 10.4, 17.8, 7.2, 22.4, 0.9]],
+      ghost: [[:+, :c, 16, 13.5, 8], [:+, :box, 16, 19.5, 8, 6.5, 0], [:-, :c, 10.7, 27, 2.3], [:-, :c, 16, 27, 2.3], [:-, :c, 21.3, 27, 2.3],
+              [:-, :e, 13, 13, 1.5, 2.2, 0], [:-, :e, 19, 13, 1.5, 2.2, 0]],
+      stars: [[:+, :p, star(11, 11.5, 5, 6.2, 2.6)], [:+, :p, star(23, 9.5, 5, 4, 1.7)], [:+, :p, star(20, 21.5, 5, 6, 2.5)]],
+      heartbreak: [[:+, :c, 11.6, 12.6, 5], [:+, :c, 20.4, 12.6, 5], [:+, :p, [[7, 15], [25, 15], [16, 26]]],
+                   [:-, :pl, [[16.5, 7], [13.5, 12.5], [18.5, 16], [15.5, 27]], 1.8]],
+      hammer: [[:+, :l, 8, 26, 18, 13.5, 2.9], [:+, :p, [[12.5, 7.5], [16.5, 4.5], [27, 13], [23.5, 17.5]]]],
+      cycle: [[:+, :arc, 16, 16, 8.4, 2.7, 25, 165], [:+, :arc, 16, 16, 8.4, 2.7, 205, 345], [:+, :p, [[19.5, 4], [19.5, 12.4], [13.2, 8.2]]],
+              [:+, :p, [[12.5, 28], [12.5, 19.6], [18.8, 23.8]]]],
+      swap: [[:+, :l, 6, 11, 21, 11, 2.7], [:+, :p, [[20, 5.8], [27.5, 11], [20, 16.2]]], [:+, :l, 26, 21, 11, 21, 2.7],
+             [:+, :p, [[12, 15.8], [4.5, 21], [12, 26.2]]]],
+      up: [[:+, :p, [[16, 4.5], [25, 14.5], [7, 14.5]]], [:+, :l, 16, 13, 16, 19, 5], [:+, :l, 11.5, 24.5, 20.5, 24.5, 2.6]],
+      knot: [[:+, :ering, 11.5, 16, 6, 4.4, 0, 2.4], [:+, :ering, 20.5, 16, 6, 4.4, 0, 2.4]],
+      broken_chain: [[:+, :ering, 10.5, 21.5, 6, 3.4, -45, 2], [:+, :ering, 21.5, 10.5, 6, 3.4, -45, 2], [:-, :l, 9, 9, 23, 23, 3],
+                     [:+, :l, 10, 7, 11.5, 10.5, 1.5], [:+, :l, 7, 10, 10.5, 11.5, 1.5]],
+      globe: [[:+, :ring, 16, 16, 10.4, 2], [:+, :ering, 16, 16, 4.4, 10.4, 0, 1.6], [:+, :l, 6, 16, 26, 16, 1.6]],
+      static: [[:+, :pl, [[5, 10], [9, 7], [13, 13], [17, 7], [21, 13], [25, 7], [27, 10]], 2.1],
+               [:+, :pl, [[5, 17], [9, 14], [13, 20], [17, 14], [21, 20], [25, 14], [27, 17]], 2.1],
+               [:+, :pl, [[5, 24], [9, 21], [13, 27], [17, 21], [21, 27], [25, 21], [27, 24]], 2.1]],
+      play: [[:+, :p, [[10.5, 6.5], [26, 16], [10.5, 25.5]]]],
+      keys: [[:+, :box, 16, 16, 11, 7, 2], *[10, 14, 18, 22].flat_map { |x| [[:-, :box, x, 13, 1.1, 1.1, 0.2]] }, [:-, :box, 16, 18.6, 6, 1.2, 0.3]],
+      temple: [[:+, :p, [[16, 4.5], [27, 11.5], [5, 11.5]]], [:+, :l, 9, 13, 9, 23, 2.6], [:+, :l, 16, 13, 16, 23, 2.6], [:+, :l, 23, 13, 23, 23, 2.6],
+               [:+, :l, 6, 25.5, 26, 25.5, 2.6]],
+      candle: [[:+, :box, 16, 20.5, 3.4, 6.5, 0.6], [:+, :c, 16, 9.2, 2.6], [:+, :p, [[13.6, 8.6], [16, 3.4], [18.4, 8.6]]], [:+, :l, 10, 27, 22, 27, 1.8]],
+      mask: [[:+, :p, [[5, 10], [16, 12.5], [27, 10], [25.5, 18], [20, 22], [16, 18.5], [12, 22], [6.5, 18]]], [:-, :e, 11, 15.3, 2.7, 1.8, 12],
+             [:-, :e, 21, 15.3, 2.7, 1.8, -12]],
+      shield_one: [[:+, :p, SHIELD], [:-, :l, 16, 10.5, 16, 20.5, 2.4]],
+      shield_two: [[:+, :p, SHIELD], [:-, :l, 13, 10.5, 13, 20, 2.2], [:-, :l, 19, 10.5, 19, 20, 2.2]],
+      shield_star: [[:+, :p, SHIELD], [:-, :p, star(16, 14.8, 5, 6.2, 2.6)]],
+      star: [[:+, :p, star(16, 16.8, 5, 12, 5)]],
+      mountain: [[:+, :p, [[3.5, 25.5], [12.5, 7], [17.5, 16.5], [20.5, 12], [28.5, 25.5]]], [:-, :pl, [[8.6, 16], [11, 18], [13, 15.5], [15.2, 18.2]], 1.4]],
+      dome: [[:+, :arc, 16, 23, 11, 2.6, 270, 90], [:+, :arc, 16, 23, 5.8, 2.4, 270, 90], [:+, :l, 4.5, 25, 27.5, 25, 2.6]],
+      static_ring: [[:+, :g, :static, 16, 16, 0.6], [:+, :ring, 16, 16, 11, 1.9]],
+      heart_ring: [[:+, :g, :heart, 16, 16.4, 0.66], [:+, :ring, 16, 16, 11, 1.9]],
+      hand_scar: [[:+, :g, :hand, 16, 12.6, 0.8], *STITCHES],
+      pulse_scar: [[:+, :g, :pulse, 16, 12.6, 0.86], *STITCHES],
+      head_scar: [[:+, :g, :head, 16, 12.6, 0.76], *STITCHES],
+      lungs_scar: [[:+, :g, :lungs, 16, 12.2, 0.76], *STITCHES]
     }.freeze
-
-    def self.valid?(spec)
-      glyph, color = spec.to_s.split('.', 2)
-      GLYPHS.key?(glyph&.to_sym) && COLORS.key?(color&.to_sym)
-    end
-
-    def self.file_name(spec) = "ic_#{spec.to_s.tr('.', '_')}_v#{VERSION}.png"
 
     def self.ring_name(step) = "ring_#{step}_v#{VERSION}.png"
 
-    # Draws the icon (or ring) into dir unless it is there; returns its file name.
-    def self.ensure_icon(dir, spec)
-      name = file_name(spec)
-      path = File.join(dir, name)
-      return name if File.exist?(path)
-
-      glyph, color = spec.to_s.split('.', 2)
-      g = GLYPHS.fetch(glyph.to_sym)
-      base = COLORS.fetch(color.to_sym)
-      FileUtils.mkdir_p(dir)
-      Art.png(path, PX, PX) { |x, y| icon_px(x, y, g, base) }
-      name
-    end
-
+    # Draws the ring into dir unless it is there; returns its file name.
     def self.ensure_ring(dir, step)
       name = ring_name(step)
       path = File.join(dir, name)
@@ -483,36 +557,6 @@ module Lode
       end.min - w / 2.0
     end
 
-    # One pixel of a medallion: a soft shadow, a disc lit from the top left
-    # with a bright rim, the glyph in white over its own shadow, then gloss.
-    def self.icon_px(x, y, glyph, base)
-      u = (x + 0.5) / U
-      v = (y + 0.5) / U
-      r = Math.hypot(u - 16, v - 16)
-      px = [0, 0, 0, 0]
-      px = Art.over(px, [0, 0, 0], ((16.1 - Math.hypot(u - 16, v - 16.9)) / 1.5).clamp(0.0, 1.0) * 0.42)
-      disc = aa(r - 15.2)
-      return px.map { |c| c.round.clamp(0, 255) } if disc <= 0
-
-      t = (((16 - u) * 0.45 + (16 - v) * 0.9) / 15.0).clamp(-1.0, 1.0)
-      k = 0.86 + 0.36 * t - 0.24 * ((r - 9) / 6.2).clamp(0.0, 1.0)
-      px = Art.over(px, base.map { |c| (c * k).clamp(0, 255) }, disc)
-      px = Art.over(px, [255, 255, 255], aa((r - 14.55).abs - 0.6) * disc * (0.5 + 0.35 * (16 - v) / 15.0).clamp(0.12, 0.85))
-      px = Art.over(px, [0, 0, 0], aa((r - 13.75).abs - 0.3) * 0.32)
-      if r < 14
-        gs = 0.74
-        gx = 16 + (u - 16) / gs
-        shadow = dist(glyph, gx, 16 + (v - 16.9 + 0.0) / gs) * gs
-        px = Art.over(px, [0, 0, 0], ((0.6 - shadow) / 1.4).clamp(0.0, 1.0) * 0.5)
-        d = dist(glyph, gx, 16 + (v - 16) / gs) * gs
-        shade = (v - 6) / 20.0
-        px = Art.over(px, [255 - 30 * shade, 255 - 24 * shade, 255 - 12 * shade].map { |c| c.clamp(0, 255) }, aa(d))
-      end
-      gloss = ((0.5 - Art.ellipse(u, v, 16, 9.6, 10.8, 6.4)) / 2.0).clamp(0.0, 1.0)
-      px = Art.over(px, [255, 255, 255], gloss * 0.2 * (1 - ((v - 3.4) / 12.0).clamp(0.0, 1.0)) * disc)
-      px.map { |c| c.round.clamp(0, 255) }
-    end
-
     # A white countdown ring: lit clockwise from twelve o'clock for step /
     # RING_STEPS of the way round, faint for the rest. A tint colors it.
     def self.ring_px(x, y, step)
@@ -527,160 +571,6 @@ module Lode
       ang = Math.atan2(dx, -dy) * 180 / Math::PI % 360
       lit = ang <= 360.0 * step / RING_STEPS
       [255, 255, 255, (a * (lit ? 255 : 56)).round]
-    end
-  end
-
-  # The Roundtime part's art, drawn white (a tint colors it) into small PNGs
-  # the first time: the dial in DIAL_STEPS, the hourglass's frame and its
-  # sand in GLASS_STEPS, a lit and a spent block, and the badges shown when
-  # the neon art is not installed (an octagon for roundtime, a diamond for
-  # cast roundtime). Each lit shape carries a soft glow of its own.
-  module RtArt
-    VERSION = 1
-    DIAL_PX = 120
-    DIAL_STEPS = 48
-    DIAL_R = 47.0 # the ring's middle, in pixels from the centre
-    DIAL_W = 9.0 # the ring's width
-    GLASS_W = 72
-    GLASS_H = 108
-    GLASS_U = 3.0 # image pixels per hourglass unit (a 24 by 36 unit box)
-    GLASS_STEPS = 24
-    BLOCK_PX = 40
-    BLOCK_CORE = 24 # the block itself, inside its glow
-    BADGE_PX = 64
-    TOP_BULB = [[5, 5], [19, 5], [19, 9], [17.2, 12.6], [13.4, 16.8], [10.6, 16.8], [6.8, 12.6], [5, 9]].freeze
-    BOTTOM_BULB = TOP_BULB.map { |x, y| [x, 36 - y] }.reverse.freeze
-
-    def self.dial_name(step) = "rt_dial_#{step}_v#{VERSION}.png"
-    # For a ring the browser sweeps: the faint track with its lens, and the
-    # lit ring alone (no track, no lens), which the browser cuts to the
-    # part of the roundtime left.
-    def self.track_name = "rt_track_v#{VERSION}.png"
-    def self.lit_name = "rt_lit_v#{VERSION}.png"
-    def self.sand_name(step) = "rt_sand_#{step}_v#{VERSION}.png"
-    def self.glass_name = "rt_glass_v#{VERSION}.png"
-    def self.block_name(on) = "rt_block_#{on ? 'on' : 'off'}_v#{VERSION}.png"
-    def self.badge_name(kind) = "rt_badge_#{kind}_v#{VERSION}.png"
-
-    def self.names
-      (0..DIAL_STEPS).map { |k| dial_name(k) } + (0..GLASS_STEPS).map { |k| sand_name(k) } +
-        [glass_name, block_name(true), block_name(false), badge_name(:hard), badge_name(:cast), track_name, lit_name]
-    end
-
-    # Draws whatever is missing into dir.
-    def self.ensure(dir)
-      FileUtils.mkdir_p(dir)
-      (0..DIAL_STEPS).each { |k| draw(dir, dial_name(k), DIAL_PX, DIAL_PX) { |x, y| dial_px(x, y, k) } }
-      draw(dir, track_name, DIAL_PX, DIAL_PX) { |x, y| dial_px(x, y, 1, only: :track) }
-      draw(dir, lit_name, DIAL_PX, DIAL_PX) { |x, y| dial_px(x, y, DIAL_STEPS, only: :lit) }
-      draw(dir, glass_name, GLASS_W, GLASS_H) { |x, y| glass_px(x, y) }
-      (0..GLASS_STEPS).each { |k| draw(dir, sand_name(k), GLASS_W, GLASS_H) { |x, y| sand_px(x, y, k) } }
-      [true, false].each { |on| draw(dir, block_name(on), BLOCK_PX, BLOCK_PX) { |x, y| block_px(x, y, on) } }
-      %i[hard cast].each { |kind| draw(dir, badge_name(kind), BADGE_PX, BADGE_PX) { |x, y| badge_px(x, y, kind) } }
-    end
-
-    def self.draw(dir, name, w, h, &blk)
-      path = File.join(dir, name)
-      Art.png(path, w, h, &blk) unless File.exist?(path)
-    end
-
-    def self.aa(d) = (0.5 - d).clamp(0.0, 1.0)
-    def self.glow(d, reach, strength) = d <= 0 ? strength : strength * Math.exp(-((d / reach)**2))
-    def self.white(a, shade = 1.0) = [255 * shade, 255 * shade, 255 * shade, a * 255].map { |c| c.round.clamp(0, 255) }
-
-    # A ring lit clockwise from twelve o'clock for step / DIAL_STEPS of the
-    # way round, glowing, round at its ends; faint for the rest, with a faint
-    # lens inside while any of it is lit.
-    # only: :track draws the faint ring and lens alone, :lit the lit ring alone.
-    def self.dial_px(x, y, step, only: nil)
-      c = DIAL_PX / 2.0
-      dx = x + 0.5 - c
-      dy = y + 0.5 - c
-      r = Math.hypot(dx, dy)
-      band = (r - DIAL_R).abs - DIAL_W / 2
-      a = aa(band) * 0.16
-      a = [a, 0.07].max if step.positive? && r < DIAL_R - DIAL_W / 2
-      return white(a) if only == :track
-
-      a = 0.0 if only == :lit
-      lit = if step >= DIAL_STEPS then band
-            elsif step.positive? then Icons.arc(dx, dy, 0, 0, DIAL_R, DIAL_W, 0, 360.0 * step / DIAL_STEPS)
-            end
-      return white(a) unless lit
-
-      core = aa(lit)
-      a = [a, core, glow([lit, 0].max, 6.0, 0.5) * (1 - core)].max
-      # A tube: brightest along the ring's middle.
-      shade = core.positive? ? 1.0 - 0.22 * (((r - DIAL_R) / (DIAL_W / 2)).clamp(-1.0, 1.0)**2) : 1.0
-      white(a, shade)
-    end
-
-    def self.bulbs(u, v)
-      neck = Icons.box(u, v, 12, 18, 1.4, 1.6, 0.4)
-      [Art.polygon(u, v, TOP_BULB), Art.polygon(u, v, BOTTOM_BULB), neck].min
-    end
-
-    # The hourglass's frame: two plates, two posts and the glass between.
-    def self.glass_px(x, y)
-      u = (x + 0.5) / GLASS_U
-      v = (y + 0.5) / GLASS_U
-      plates = [Icons.box(u, v, 12, 3.2, 9.6, 1.3, 0.6), Icons.box(u, v, 12, 32.8, 9.6, 1.3, 0.6)].min
-      posts = [Art.capsule(u, v, 3.6, 4, 3.6, 32, 0.5), Art.capsule(u, v, 20.4, 4, 20.4, 32, 0.5)].min
-      solid = [plates, posts].min * GLASS_U
-      line = (bulbs(u, v).abs - 0.45) * GLASS_U
-      a = [aa(solid), aa(line) * 0.9, glow([line, 0].max, 4.0, 0.22), glow([solid, 0].max, 3.0, 0.3)].max
-      white(a, aa(solid).positive? ? 1.0 - 0.3 * ((v - 3.2).abs.clamp(0, 1.3) / 1.3) : 1.0)
-    end
-
-    # The sand step / GLASS_STEPS of the way through: what is left in the
-    # top bulb, a heap in the bottom one, and the stream between.
-    def self.sand_px(x, y, step)
-      u = (x + 0.5) / GLASS_U
-      v = (y + 0.5) / GLASS_U
-      left = step.to_f / GLASS_STEPS
-      top = [Art.polygon(u, v, TOP_BULB) + 0.5, (17.8 - 12.0 * left) - v].max
-      level = 32.2 - 12.0 * (1 - left) - 1.4 * (1 - left) * (1 - ((u - 12) / 7.0)**2).clamp(0.0, 1.0)
-      heap = [Art.polygon(u, v, BOTTOM_BULB) + 0.5, level - v].max
-      sand = [top, heap].min
-      sand = [sand, Art.capsule(u, v, 12, 16.6, 12, level, 0.35)].min if step.positive? && step < GLASS_STEPS
-      d = sand * GLASS_U
-      white([aa(d), glow([d, 0].max, 3.0, 0.35)].max, aa(d).positive? ? 1.0 - 0.18 * ((v - 18).abs / 13.0) : 1.0)
-    end
-
-    # A lit block (rounded, darker at its foot, glowing) or a spent one (a faint outline).
-    def self.block_px(x, y, on)
-      c = BLOCK_PX / 2.0
-      half = BLOCK_CORE / 2.0
-      d = Icons.box(x + 0.5, y + 0.5, c, c, half, half, 4)
-      return white([aa(d.abs - 0.9) * 0.5, aa(d) * 0.1].max) unless on
-
-      core = aa(d)
-      shade = 1.0 - 0.26 * ((y + 0.5 - (c - half)) / BLOCK_CORE).clamp(0.0, 1.0)
-      shade = [shade + 0.12 * aa((y + 0.5 - (c - half + 5)).abs - 1.5), 1.0].min
-      white([core, glow([d, 0].max, 5.0, 0.55) * (1 - core)].max, core.positive? ? shade : 1.0)
-    end
-
-    # An octagon (roundtime) or a diamond (cast roundtime): lit from the top
-    # left, a bright rim, a soft shadow under it.
-    def self.badge_px(x, y, kind)
-      c = BADGE_PX / 2.0
-      pts = if kind == :hard
-              (0...8).map { |i| t = (22.5 + i * 45) * Math::PI / 180; [c + 27 * Math.sin(t), c - 27 * Math.cos(t)] }
-            else
-              [[c, c - 29], [c + 29, c], [c, c + 29], [c - 29, c]]
-            end
-      d = Art.polygon(x + 0.5, y + 0.5, pts) + (kind == :hard ? 0 : 1.5)
-      shadow = Art.polygon(x + 0.5, y - 1.5, pts)
-      px = Art.over([0, 0, 0, 0], [0, 0, 0], glow([shadow, 0].max, 2.0, 0.35))
-      body = aa(d)
-      return px.map { |v| v.round.clamp(0, 255) } if body <= 0
-
-      lift = (((c - x) * 0.4 + (c - y) * 0.9) / c).clamp(-1.0, 1.0)
-      k = 0.82 + 0.18 * lift
-      px = Art.over(px, [255 * k, 255 * k, 255 * k], body)
-      px = Art.over(px, [255, 255, 255], aa((d + 3.2).abs - 1.0) * body * 0.75)
-      px = Art.over(px, [0, 0, 0], aa((d + 5.2).abs - 0.5) * 0.25)
-      px.map { |v| v.round.clamp(0, 255) }
     end
   end
 end

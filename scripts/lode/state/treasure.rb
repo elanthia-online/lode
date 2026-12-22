@@ -35,19 +35,14 @@ module Lode
   def self.watch_feet
     DownstreamHook.add(FEET_HOOK, proc do |line|
       @feet_dirty = true if line.is_a?(String) && line =~ FEET_LINE_RE && line !~ FEET_NOISE_RE
+      inv_line(line) if line.is_a?(String)
       line
     end, persist: false)
   end
 
   def self.item_rec(obj)
-    type = obj.respond_to?(:type) ? obj.type.to_s : ''
-    spec = if type =~ /gem|jewelry|valuable/i then 'gem.gem'
-           elsif type =~ /box/i then 'chest.treasure'
-           elsif type =~ /scroll|magic|wand/i then 'sack.treasure'
-           else 'coin.treasure'
-           end
     noun = obj.respond_to?(:noun) ? obj.noun.to_s : ''
-    { id: obj.id.to_s, name: obj.name.to_s.sub(/\A(?:an?|some|the)\s+/i, ''), noun: noun.empty? ? nil : noun, icon: spec }
+    { id: obj.id.to_s, name: obj.name.to_s.sub(/\A(?:an?|some|the)\s+/i, ''), noun: noun.empty? ? nil : noun }
   end
 
   def self.feet_items

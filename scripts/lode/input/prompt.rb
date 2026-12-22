@@ -41,7 +41,7 @@ module Lode
     end
     # QUIT or EXIT with no front end: log out as the window's close does.
     if sole_frontend? && Lich::Common::ShutdownIntent.user_exit_command?(text)
-      @end_session = true
+      @end_session = @quit_typed = true
       return
     end
     do_client(text)

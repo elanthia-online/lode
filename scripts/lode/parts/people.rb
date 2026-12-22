@@ -17,7 +17,6 @@ module Lode
     end
     row_h = [row_h || 0, pc_row].max
     px = list_px(:players)
-    big = large_icons?(:players)
     cells = rows * cols
     cw = (w - 8) / cols
     dy = ((row_h - px - 1) / 2.0).floor # icons centred in taller rows
@@ -42,17 +41,16 @@ module Lode
           sx = x + text_w(name, BODY_SIZE).ceil + 4
           status = pc[:status].to_s
           if !status.empty? && sx < x + cw - 12
-            label(l, sx, y, x + cw - 4 - sx, row_h - 1, clip_w(status, x + cw - 4 - sx, BODY_SIZE), STATUS_TEXT, size: BODY_SIZE)
+            label(l, sx, y, x + cw - 4 - sx, row_h - 1, clip_w(status, x + cw - 4 - sx, BODY_SIZE), status_text, size: BODY_SIZE)
           end
         else
-          icon(l, src, pc[:icon], x, y + dy, px + 1, emoji: pc[:emoji], large: big, prof: pc[:prof])
+          icon(l, src, pc[:icon], x, y + dy, px + 1, prof: pc[:prof])
           badge = (pc[:badges] || []).first
           # Big icons in a narrow column: the name keeps some room before the
           # badge does, and no width is ever negative.
           badge = nil if badge && x + cw - 4 - (x + 2 * px + 4) < 24
           if badge
-            icon(l, src, badge, x + px + 2, y + dy + 1, px, emoji: (pc[:badge_emojis] || []).first,
-                                                            lich: (pc[:badge_lich] || []).first, large: big)
+            icon(l, src, badge, x + px + 2, y + dy + 1, px, lich: (pc[:badge_lich] || []).first)
           end
           nx = badge ? x + 2 * px + 4 : x + px + 3
           nw = x + cw - 4 - nx
@@ -85,30 +83,37 @@ module Lode
 
   def self.target_row(l, src, cr, y, w)
     h = target_row_h
-    l << { kind: :rectangle, mode: :fill, x: 4, y: y, w: [w - 8, 0].max, h: h - 2, color: rgb(232, 200, 120, 0.13) }
-    l << { kind: :rectangle, mode: :fill, x: 4, y: y, w: 2, h: h - 2, color: GOLD }
+    outlined(l, {}, 4, y, [w - 8, 0].max, h - 1, GOLD)
     if text_mode?
       nx = 10
       tw = [w - nx - 8, 0].max
       label(l, nx, y + 2, tw, row_px - 1, clip_w(cr[:name], tw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
       words = (cr[:statuses] || []).map { |wd| wd.to_s.tr('_', ' ') }.join(', ')
       label(l, nx, y + 2 + row_px, tw, row_px - 1, clip_w(words.empty? ? 'no statuses' : words, tw, BODY_SIZE),
-            words.empty? ? CAPTION : STATUS_TEXT, size: BODY_SIZE)
+            words.empty? ? CAPTION : status_text, size: BODY_SIZE)
       bar_y = y + h - 4
     else
       # A very narrow part shrinks the portrait so the name keeps some room.
       ipx = [[w - 96, 16].max, TARGET_PX].min
-      icon(l, src, cr[:icon], 9, y + ((h - 2 - ipx) / 2.0).floor, ipx, large: true, paint: cr[:fam])
+      icon(l, src, cr[:icon], 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
       nx = 9 + ipx + 8
       tw = [w - nx - 8, 0].max
       label(l, nx, y + 3, tw, row_px - 1, clip_w(cr[:name], tw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
       bar_y = y + 3 + row_px + 1
       # The statuses, wrapped onto as many lines as the row has room for.
       bpx = target_badge_px
-      per = [(tw + 2) / (bpx + 2), 1].max
       by = bar_y + 5
-      lines = [((y + h - 2) - by) / (bpx + 2), 1].max
-      marks = cr[:badge_emojis] || []
+      # As large as the icon size asks and the card has room for, with every status on it.
+      room_h = (y + h - 2) - by
+      count = (cr[:badges] || []).size
+      [list_px(:creatures), room_h - 2].min.downto(bpx + 1) do |sz|
+        next unless [(tw + 2) / (sz + 2), 1].max * [room_h / (sz + 2), 1].max >= count
+
+        bpx = sz
+        break
+      end
+      per = [(tw + 2) / (bpx + 2), 1].max
+      lines = [room_h / (bpx + 2), 1].max
       liches = cr[:badge_lich] || []
       all = cr[:badges] || []
       room = per * lines
@@ -116,14 +121,13 @@ module Lode
       # (the tip still names them all).
       shown = all.size > room ? all.first(room - 1) : all
       shown.each_with_index do |b, j|
-        icon(l, src, b, nx + (bpx + 2) * (j % per), by + (bpx + 2) * (j / per), bpx,
-             emoji: marks[j], lich: liches[j], large: true)
+        icon(l, src, b, nx + (bpx + 2) * (j % per), by + (bpx + 2) * (j / per), bpx, lich: liches[j])
       end
       if shown.size < all.size
         j = shown.size
         more = "+#{all.size - j}"
         label(l, nx + (bpx + 2) * (j % per), by + (bpx + 2) * (j / per) + ((bpx - row_px) / 2.0).floor, [bpx + 8, tw].min, row_px - 1,
-              more, STATUS_TEXT, size: BODY_SIZE, strong: true)
+              more, status_text, size: BODY_SIZE, strong: true)
       end
     end
     if cr[:hp] && tw > 8
@@ -152,11 +156,9 @@ module Lode
 
     cw = opts[:col_w] || SUITE_W # the column's width
     if cr[:target]
-      l << { kind: :rectangle, mode: :fill, x: 4, y: y, w: cw - 8, h: h - 1, color: rgb(232, 200, 120, 0.13) }
-      l << { kind: :rectangle, mode: :fill, x: 4, y: y, w: 2, h: h - 1, color: GOLD }
+      outlined(l, {}, 4, y, cw - 8, h, GOLD)
     end
     px = list_px(:creatures)
-    big = large_icons?(:creatures)
     dy = ((h - 1 - px) / 2.0).floor # icons centred in the row
     ty = y + ((h - row_px) / 2.0).floor # and the name
     color = cr[:dead] ? CAPTION : (cr[:target] ? GOLD : VALUE)
@@ -171,11 +173,11 @@ module Lode
       label(l, nx, ty, name_w, row_px - 1, shown, color, size: BODY_SIZE)
       sx = nx + text_w(shown, BODY_SIZE).ceil + 4
       if !words.empty? && sx < nx + name_w - 8
-        label(l, sx, ty, nx + name_w - sx, row_px - 1, clip_w(words, nx + name_w - sx, BODY_SIZE), STATUS_TEXT, size: BODY_SIZE)
+        label(l, sx, ty, nx + name_w - sx, row_px - 1, clip_w(words, nx + name_w - sx, BODY_SIZE), status_text, size: BODY_SIZE)
       end
     else
       nx = px + 12
-      icon(l, src, cr[:icon], 8, y + dy, px + 1, large: big, paint: cr[:fam])
+      icon(l, src, cr[:icon], 8, y + dy, px + 1)
       badges = (cr[:badges] || []).first(opts[:badges])
       # Big icons in a narrow column: shed badges that no longer fit, and never
       # hand the page a negative width (the schema refuses the whole refresh).
@@ -183,12 +185,11 @@ module Lode
       name_w = [cw - nx - 8 - (px + 1) * badges.size, 0].max
       shown = clip_w(cr[:name], name_w - 2, BODY_SIZE)
       label(l, nx, ty, name_w, row_px - 1, shown, color, size: BODY_SIZE)
-      marks = cr[:badge_emojis] || []
       liches = cr[:badge_lich] || []
       # The statuses straight after the name (a long name is clipped to leave them room).
       bx = nx + [text_w(shown, BODY_SIZE).ceil, name_w - 2].min + 4
       badges.each_with_index do |b, j|
-        icon(l, src, b, bx + (px + 1) * j, y + dy + 1, px, emoji: marks[j], lich: liches[j], large: big)
+        icon(l, src, b, bx + (px + 1) * j, y + dy + 1, px, lich: liches[j])
       end
     end
     if opts[:hp] && cr[:hp] && name_w > 8
@@ -220,7 +221,7 @@ module Lode
   end
 
   # The heading's counts, from x up to right, as many as fit in order (all
-  # creatures first): each an icon (or emoji) at the creature icon size and
+  # creatures first): each an icon at the creature icon size and
   # its number, or in text only "3 creatures" (short words when the long
   # ones do not all fit, and smaller, down to 9, when those do not either).
   # head: the heading's height.
@@ -255,9 +256,18 @@ module Lode
     end
   end
 
-  # Whether a heading line's own icon draws: emoji, or the neon art (the
-  # only art with an onslaught icon).
-  def self.line_icon?(src) = !text_mode? && (emoji_mode? || (icon_art == 'neon' && src[:neon] && src[:prefix]))
+  # Its heading's text size: as large as asked while all the counts fit beside the title.
+  def self.creatures_head_font(counts, w)
+    return font_scale if font_scale <= 1
+
+    room = w - 26
+    text = with_font(1.0) do
+      words = counts.sum { |spec, n, _| text_w(text_mode? ? count_text(spec, n, true) : n.to_s, BODY_SIZE) + 1 }
+      (no_titles? ? 0 : text_w('CREATURES', CAP_SIZE, strong: true)) + chip_width('NOUN') + words
+    end
+    room -= counts.size * (text_mode? ? 10 : list_px(:creatures) + 13)
+    [font_scale, [room / text, 1.0].max].min.floor(2)
+  end
 
   # The creatures heading, counts, the onslaught and bounty lines and the
   # rows, across w; with cols, the rows fill one 200 pixel column, then the next.
@@ -265,28 +275,35 @@ module Lode
   def self.creatures_layers(l, src, s, y0, opts, w: SUITE_W, cols: 1, scroll: nil, across: false)
     c = s[:creatures] || {}
     head = cr_head_h
-    section(l, y0, 'CREATURES', w: w, h: head)
     noun = c[:names] == 'noun'
-    cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
-    ty = y0 + (head - title_px) / 2 # the title's line in the heading
-    chip(l, src, cx, ty, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'cw_names',
-                                                                           tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only')
-    in_window('creatures') { creature_counts(l, src, c[:counts] || [], cx + chip_width('NOUN') + 6, y0, head, w - 4) }
+    with_font(in_window('creatures') { creatures_head_font(c[:counts] || [], w) }) do
+      section(l, y0, 'CREATURES', w: w, h: head)
+      cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
+      ty = y0 + (head - title_px) / 2 # the title's line in the heading
+      chip(l, src, cx, ty, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'cw_names',
+                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only')
+      in_window('creatures') { creature_counts(l, src, c[:counts] || [], cx + chip_width('NOUN') + 6, y0, head, w - 4) }
+    end
     act = c[:action]
     act_w = act ? [chip_width(act[0]), w - 8].min : 0
     (c[:lines] || []).first(2).each_with_index do |(text, tone, spec), i|
       color = tone == :gold ? GOLD : (tone == :dim ? CAPTION : VALUE)
-      y = y0 + head + row_px * i
+      lh, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
+      y = y0 + head + lh * i
       x = 4
       in_window('creatures') do
-        if spec && line_icon?(src)
-          icon(l, src, spec, x, y, row_px - 1)
-          x += row_px + 2
+        if spec && !text_mode? && src[:prefix]
+          icon(l, src, spec, x, y + ((lh - ipx) / 2), ipx)
+          x += ipx + 3
         end
       end
-      label(l, x, y, w - 4 - x, row_px, clip_w(text, w - 4 - x, BODY_SIZE), color, size: BODY_SIZE)
+      y += (lh - row_px) / 2 # the text in the line's middle
+      line = [font_scale, [(w - 4 - x) * font_scale / [text_w(text, BODY_SIZE), 1].max, 1.0].max].min.floor(2)
+      with_font(font_scale > 1 ? line : font_scale) do
+        label(l, x, y, w - 4 - x, row_px, clip_w(text, w - 4 - x, BODY_SIZE), color, size: BODY_SIZE)
+      end
     end
-    chip(l, src, 4, y0 + head + 2 * row_px, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    chip(l, src, 4, y0 + head + 2 * in_window('creatures') { cr_line_h }, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
     rows = opts[:creatures]
     h = cr_h(opts[:creature_h])
     top = creatures_top(y0)

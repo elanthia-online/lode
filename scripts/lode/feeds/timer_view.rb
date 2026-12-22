@@ -338,6 +338,7 @@ def LodeTimers.handle_command(command)
     respond 'Timers: *tm gemstone Star Ruby|10 pAS, 5 pDS sets an always-on bonus. Use *tm gemstones to list them or *tm cleargemstone Star Ruby to remove one.'
     respond 'Timers: *tm mystictattoo 10 wisdom, 10 blunt weapons sets Mystic Tattoo. Use *tm mystictattoo to show it or *tm mystictattoo clear to remove it.'
     respond 'Timers: *tm enchant 35, *tm zelnorn 10, and *tm trandest 3 set weapon enchant, Zelnorn set bonus, and Transcend Destiny rank.'
+    respond 'Timers: *tm totalscheck prints the full bonus math in the story: every buff, skill, stat and custom bonus being added up.'
   elsif command.strip =~ /\*tm\s+track\s+all\b/i
     added = LodeTimers.track_all!
     LodeTimers.push(force: true)

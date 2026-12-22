@@ -3,10 +3,13 @@
 # new one here, beside what it belongs with.
 module LodeFiles
   ORDER = %w[
+    setup
+    art/look_doll
     version
     session/entry
     art/doll
     art/drawn
+    art/line
     parts/layers
     parts/status
     parts/people
@@ -17,6 +20,15 @@ module LodeFiles
     parts/roundtime
     parts/combat_stats
     parts/bigshot
+    parts/inventory
+    parts/inventory_manager
+    parts/hotbars
+    parts/hotbar_known
+    parts/hotbar_icons
+    parts/hotbar_edit
+    parts/hotbar_keys
+    parts/hotbar_view
+    parts/hotbar_custom
     parts/arrangement
     parts/boards
     parts/render
@@ -56,6 +68,8 @@ module LodeFiles
     feeds/speech
     state/arrangement
     story/parser
+    story/quick_links
+    story/disarm
     dialogs/training
     story/paint
     input/triggers

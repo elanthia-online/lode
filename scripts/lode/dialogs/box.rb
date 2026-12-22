@@ -17,11 +17,11 @@ module Lode
   DIALOG_TITLES = { 'highlights' => 'Text Highlights', 'triggers' => 'Triggers', 'macros' => 'Macros',
                     'settings' => 'Settings', 'advanced' => 'Advanced Options', 'style' => 'Text Style',
                     'windows' => 'Custom Streams', 'panels' => 'Custom Modules', 'transfer' => 'Import / Export',
-                    'layouts' => 'Layouts', 'training' => 'Training' }.freeze
+                    'layouts' => 'Layouts', 'training' => 'Training', 'inventory' => 'Inventory' }.freeze
   # The parts a panel of your own can hold: the drawn ones (the story, the
   # streams, the map and the command line are windows of their own).
   L6_PANEL_PARTS = %w[gems room compass players speech thoughts announcements doll bars buffs debuffs hands timers bonuses rt hazards
-                      creatures treasure quick bigshot].freeze
+                      creatures treasure quick bigshot hotbar hotmagic].freeze
   OWN_PANEL_RX = /\Acp_u[0-9a-z]{4,16}\z/
   # The game's streams a window of your own can show (as Wrayth's stream
   # windows do): [stream id, what it is called here].
@@ -70,7 +70,8 @@ module Lode
   # it moves the dialog.
   def self.dialog_head_layers(title, w)
     h = DIALOG_HEAD_H
-    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: rgb(34, 39, 50) }]
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: rgb(0, 0, 0) },
+         { kind: :rectangle, mode: :fill, x: 0, y: h - 1, w: w, h: 1, color: EDGE_DIM }]
     3.times { |r| 2.times { |c| l << { kind: :rectangle, mode: :fill, x: 6 + 4 * c, y: 5 + 5 * r, w: 2, h: 2, color: rgb(150, 158, 172) } } }
     l << { kind: :label, x: 20, y: 0, w: [w - 24, 1].max, h: h, text: title.to_s, align: :start, font_unit: :px, font_size: 14,
            font_family: FONT, foreground: rgb(232, 236, 242), emphasis: :strong }
@@ -81,7 +82,7 @@ module Lode
 
   def self.dialog_grip_layers
     g = DIALOG_GRIP
-    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: g, h: g, color: rgb(34, 39, 50) }]
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: g, h: g, color: rgb(0, 0, 0) }]
     [[g - 4, 3], [g - 8, 7], [g - 12, 11]].each do |x, n|
       n.times { |i| l << { kind: :rectangle, mode: :fill, x: x + i, y: g - 2 - i, w: 1, h: 1, color: GOLD } } if x >= 0
     end
@@ -107,7 +108,7 @@ module Lode
   PAL_Y = 17
   DIALOG_ROW_H = 17 # a coloured list's row
   DLG_TEXT = rgb(193, 193, 193) # the story's own text colour, for a phrase with none
-  DLG_FRAME = rgb(222, 214, 176)
+  DLG_FRAME = PANEL_EDGE
 
   # A Saga colour (#rrggbb or #rrggbbaa) as WebUI's rgba, else nil.
   def self.dlg_rgb(hex)
@@ -133,7 +134,7 @@ module Lode
     # Training is as wide as Custom 1 starts (its table has six columns); the rest are Wrayth's size.
     room = [page_w.floor - 16, DIALOG_MIN_W].max
     geo = d[:geo] || {}
-    width = (geo[:w] || (d[:kind] == 'training' ? [l6_default_w, DIALOG_W].max : DIALOG_W)).clamp(DIALOG_MIN_W, room)
+    width = (geo[:w] || (%w[training inventory].include?(d[:kind]) ? [l6_default_w, DIALOG_W].max : DIALOG_W)).clamp(DIALOG_MIN_W, room)
     # Dragged: where it was let go, kept on the page (its title strip at least).
     px = (geo[:x] || ((page_w - width) / 2).floor).clamp(0, [page_w.floor - width, 0].max)
     py = (geo[:y] || top + 6).clamp(0, [top + (ch * scale).round - DIALOG_HEAD_H - 16, 0].max)
@@ -148,7 +149,7 @@ module Lode
     grip = dialog_grip_layers
     b.instance_exec do
       group(key: "dlg_#{d[:kind]}_#{d[:rev]}", placement: { x: px, y: py }, width: width, padding: 8, border_width: 1, radius: 4,
-            border_color: Lode.rgb(150, 158, 172, 0.7), background: Lode.rgb(20, 23, 30, 0.98)) do
+            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         columns(key: 'dlg_head', count: 2, weights: [1, 0], row_align: :center) do
           overlay(slot: '0', key: 'dlg_move', pointer_events: true, pointer_tracking: true, on: move) do
             composite(key: 'dlg_head_c', width: width - 18 - 36, height: Lode::DIALOG_HEAD_H, scale: 1, layers: head)
@@ -166,7 +167,8 @@ module Lode
         when 'transfer' then Lode.dialog_transfer(self, events, d, out)
         when 'layouts' then Lode.dialog_layouts(self, events, d, out)
         when 'training' then Lode.dialog_training(self, events, d, out)
-        else Lode.dialog_settings(self, d, out)
+        when 'inventory' then Lode.dialog_inventory(self, events, d, out)
+        else Lode.dialog_settings(self, events, d, out)
         end
         # A dialog with no list to make taller grows by blank room above its buttons.
         stack(key: 'dlg_spacer', height: Lode.dialog_grow) { nil } if !Lode.dialog_grew? && Lode.dialog_grow.positive?
@@ -179,7 +181,7 @@ module Lode
             okb = out[:ok] || {}
             button(key: 'dlg_ok', label: okb[:label] || 'Okay', variant: :primary, tooltip: okb[:tooltip] || 'Save these changes and close',
                    disabled: okb[:disabled] ? true : false, **(okb[:confirm] ? { confirm: okb[:confirm] } : {}),
-                   **(refs.empty? ? {} : { submit: refs.values }), on: { activate: ok })
+                   **(refs.empty? ? {} : { submit: refs.values }), on: { activate: ok }) unless out[:no_ok]
             button(key: 'dlg_cancel', label: out[:cancel] || 'Cancel', tooltip: out[:cancel] ? 'Close' : 'Close without saving',
                    on: { activate: cancel })
             # The size grip, in the corner.
@@ -240,7 +242,7 @@ module Lode
     chunks = [[]] if chunks.empty?
     box = w
     w -= 20 # the scrollbar's room
-    b.group(key: "dlg_lb_#{name}", width: box, padding: 0, border_width: 1, radius: 0, border_color: Lode.rgb(110, 116, 128),
+    b.group(key: "dlg_lb_#{name}", width: box, padding: 0, border_width: 1, radius: 0, border_color: Lode::PANEL_EDGE,
             background: Lode.rgb(0, 0, 0)) do
       scroll(key: "dlg_ls_#{name}_#{d[:rev]}_#{d[:tkey]}", height: h) do
         chunks.each_with_index do |chunk, ci|
@@ -254,7 +256,7 @@ module Lode
             y = 2 + j * DIALOG_ROW_H
             if it[:i] == d[:sel]
               l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: w, h: DIALOG_ROW_H, color: Lode.rgb(44, 66, 108) }
-              l << { kind: :label, x: 3, y: y + 1, w: 14, h: 14, text: U8[0x25B6], font_unit: :px, font_size: 12,
+              l << { kind: :label, x: 3, y: y + 1, w: 14, h: 14, text: U8[0x25BA], font_unit: :px, font_size: 12,
                      font_family: Lode::FONT, foreground: Lode.rgb(64, 170, 255) } if arrow
             end
             text = it[:text].to_s
@@ -316,11 +318,77 @@ module Lode
     l
   end
 
+  # The modern palette: a named row for each color, pale to nearly black.
+  # [name, hue, strength]
+  MODERN_COLORS = [['Red', 0, 0.75], ['Orange', 26, 0.8], ['Yellow', 50, 0.8], ['Lime', 85, 0.6], ['Green', 130, 0.5], ['Teal', 175, 0.6],
+                   ['Blue', 210, 0.7], ['Indigo', 240, 0.6], ['Purple', 275, 0.6], ['Pink', 325, 0.7], ['Brown', 25, 0.35], ['Gray', 0, 0]].freeze
+  MODERN_SHADES = 16
+  MODERN_PALETTE = MODERN_COLORS.to_h do |name, hue, strength|
+    [name, (0...MODERN_SHADES).map do |i|
+      # Gray runs all the way from white to black.
+      light = strength.zero? ? 1 - (i / (MODERN_SHADES - 1.0)) : 0.95 - (i * 0.058)
+      amp = strength * [light, 1 - light].min
+      rgb = [0, 8, 4].map do |n|
+        k = (n + (hue / 30.0)) % 12
+        ((light - (amp * [k - 3, 9 - k, 1].min.clamp(-1, 1))) * 255).round
+      end
+      format('#%02x%02x%02x', *rgb).freeze
+    end.freeze]
+  end.freeze
+  # Which palette every color choice shows (settings 'palette').
+  PALETTE_NAMES = { 'modern' => 'Modern: a row for each color, light to dark', 'classic' => "Classic: Wrayth's own colors" }.freeze
+  MODERN_STEP = [24, 15].freeze
+  MODERN_LEFT = 48 # the names' column
+
+  def self.palette_style = settings['palette'] == 'classic' ? 'classic' : 'modern'
+
+  # [width, height] of a palette as it is drawn.
+  def self.palette_size(style)
+    return [24 * PAL_X + 2, DIALOG_PALETTE.size * PAL_Y + 2] if style == 'classic'
+
+    [MODERN_LEFT + (MODERN_SHADES * MODERN_STEP[0]) + 2, ((MODERN_PALETTE.size + 1) * MODERN_STEP[1]) + 6]
+  end
+
+  # The modern palette, the color in use framed; transparent, default or
+  # usual along its foot, as the classic one has them at its right.
+  def self.modern_palette_layers(current, blocks)
+    w, h = palette_size('modern')
+    sx, sy = MODERN_STEP
+    l = [{ kind: :rectangle, mode: :fill, x: MODERN_LEFT, y: 0, w: w - MODERN_LEFT, h: (MODERN_PALETTE.size * sy) + 2, color: rgb(0, 0, 0) }]
+    framed = nil
+    MODERN_PALETTE.each_with_index do |(name, shades), r|
+      y = 2 + (r * sy)
+      label(l, 0, y, MODERN_LEFT - 4, sy - 2, name, CAPTION, size: 10, fixed: true)
+      shades.each_with_index do |hex, c|
+        x = MODERN_LEFT + 2 + (c * sx)
+        l << { kind: :rectangle, mode: :fill, x: x, y: y, w: sx - 2, h: sy - 2, color: hex_rgb(hex) }
+        l << { kind: :region, key: "pal_#{hex.delete('#')}", x1: x, y1: y, x2: x + sx - 2, y2: y + sy - 2, label: "#{name} #{hex}", activates: true }
+        framed ||= [x, y] if hex == current
+      end
+    end
+    l << { kind: :rectangle, mode: :stroke, x: framed[0] - 1, y: framed[1] - 1, w: sx, h: sy, color: GOLD, line_width: 2 } if framed
+    bw = (w - MODERN_LEFT) / blocks.size
+    blocks.each_with_index { |(text, key, tip), i| palette_block(l, MODERN_LEFT + (i * bw), h - 17, bw - 2, 17, text, key, tip) }
+    l
+  end
+
+  def self.palette_block(l, x, y, w, h, text, key, tip)
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: rgb(106, 106, 106) }
+    label(l, x, y + ((h - 13) / 2), w, 13, text, rgb(236, 236, 236), align: :center, size: 10, fixed: true)
+    l << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: tip, activates: true }
+  end
+
   # The palette, the colour in use framed; transparent (no colour) and on
   # Preset default (Saga's own) at the right.
-  def self.dialog_palette_layers(current, presets, usual: false)
-    w = 24 * PAL_X + 2
-    h = 5 * PAL_Y + 2
+  def self.dialog_palette_layers(current, presets, usual: false, style: 'modern')
+    none = ['transparent', 'pal_none', 'No colour (transparent)']
+    blocks = if usual then [['usual', 'pal_default', "The panel's usual colour"]]
+             elsif presets then [none, ['default', 'pal_default', "Saga's own colour"]]
+             else [none]
+             end
+    return modern_palette_layers(current, blocks) unless style == 'classic'
+
+    w, h = palette_size(style)
     l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: rgb(0, 0, 0) }]
     framed = nil
     DIALOG_PALETTE.each_with_index do |row, r|
@@ -335,22 +403,9 @@ module Lode
     if framed
       l << { kind: :rectangle, mode: :stroke, x: framed[0] - 1, y: framed[1] - 1, w: PAL_X, h: PAL_Y, color: GOLD, line_width: 2 }
     end
-    blocks = if usual then [['usual', 'pal_default', 3, 2]]
-             elsif presets then [['transparent', 'pal_none', 3, 1], ['default', 'pal_default', 4, 1]]
-             else [['transparent', 'pal_none', 3, 2]]
-             end
-    blocks.each do |text, key, r, n|
-      x = 2 + 19 * PAL_X
-      y = 2 + r * PAL_Y
-      bw = 5 * PAL_X - 2
-      bh = n * PAL_Y - 2
-      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: bw, h: bh, color: rgb(106, 106, 106) }
-      label(l, x, y + ((bh - 13) / 2), bw, 13, text, rgb(236, 236, 236), align: :center, size: 10, fixed: true)
-      l << { kind: :region, key: key, x1: x, y1: y, x2: x + bw, y2: y + bh,
-             label: if key == 'pal_none' then 'No colour (transparent)'
-                    elsif usual then "The panel's usual colour"
-                    else "Saga's own colour"
-                    end, activates: true }
+    rows = 2 / blocks.size
+    blocks.each_with_index do |(text, key, tip), i|
+      palette_block(l, 2 + 19 * PAL_X, 2 + (3 + i) * PAL_Y, 5 * PAL_X - 2, rows * PAL_Y - 2, text, key, tip)
     end
     l
   end
@@ -367,11 +422,12 @@ module Lode
     # A whole colour pasted or typed takes at once; a part of one waits.
     hex_typed = proc { |ev| v = ev.payload[:value].to_s.strip; events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) }
     swatch = dialog_swatch_layers(fg, bg, target)
-    palette = dialog_palette_layers(current, presets)
+    palette = dialog_palette_layers(current, presets, style: d[:palette])
+    pw, ph = palette_size(d[:palette])
     b.instance_exec do
       stack(key: 'dlg_colors', orientation: :horizontal, gap: 8) do
         composite(key: 'dlg_swatch', width: 92, height: 76, scale: 1, layers: swatch, on: { region_activate: region })
-        composite(key: 'dlg_palette', width: 24 * PAL_X + 2, height: 5 * PAL_Y + 2, scale: 1, layers: palette,
+        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
                   on: { region_activate: region })
         hex = text_input(key: "dlg_hex_#{d[:rev]}_#{d[:ed]}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb',
                          max_length: 9, width: 86, disabled: disabled, align: :end, tooltip: 'Or type or paste a colour: #rrggbb',

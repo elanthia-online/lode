@@ -69,6 +69,479 @@ module Lode
     end
   end
 
+  # --- logging back in after a dropped connection ---------------------------------
+  # settings['reconnect'], off until ticked. When the connection itself fails
+  # (Lich records why a session ended), a small program of its own waits for
+  # this Lich to close, then starts Lich again with the command this session
+  # was started with. Lich signs in with the login saved in it: nothing here
+  # sees a password. Never after you quit, a login elsewhere on the account,
+  # a game shutdown, an idle disconnect, or a session under two minutes old.
+  RECONNECT_REASONS = %i[game_timeout connection_reset connection_pipe connection_aborted connection_tls_error
+                         game_stream_desync unrecoverable_game_thread_error].freeze
+  # What the game says as it closes a connection for good. A real drop says
+  # nothing: Lich reports the failed connection, and that alone decides it.
+  RECONNECT_FINAL = /Invalid login key|[Ss]omeone else is logging on with this account|[Gg]ame is (?:now )?closed|IDLE TOO LONG/.freeze
+  RECONNECT_SAID = 60 # seconds those words count for
+  RECONNECT_MIN = 120 # seconds a session must have lasted
+
+  RECONNECT_SOURCE = <<~'RECONNECT'.freeze
+      # frozen_string_literal: true
+
+      # Logs LODE back in after the connection to the game drops, or when
+      # you press Reconnect in the window it leaves open. Written
+      # and started by lode: rubyw reconnect.rb JOB
+      #
+      # JOB is a small file naming the Lich that is closing and the command that
+      # started it (no password: Lich signs in with the login saved in it). It
+      # is also the off switch: LODE deletes it when the character is back,
+      # however they came back, and this program stops as soon as it is gone.
+
+      require 'json'
+      require 'securerandom'
+      require 'socket'
+
+      module LodeReconnect
+        # Seconds. Tests shorten these.
+        TIMES = {
+          ask: 10,      # the Cancel box
+          close: 90,    # for the old Lich to exit
+          offline: 10,  # between looks for the network
+          limit: 900,   # give up after this long
+          up: 180,      # a Lich still running after this long is in
+          linger: 4,    # this window, once the new one is on its way
+          tick: 0.25
+        }.freeze
+        WAITS = [15, 30, 60].freeze # after a sign-in that failed: four in all
+        LOGIN_HOST = ['eaccess.play.net', 7910].freeze # where Lich signs in
+
+        class Runner
+          attr_reader :events
+
+          def initialize(path, times: {}, waits: WAITS, ask: nil, notify: nil, online: nil, window: nil)
+            @path = path
+            @text = File.read(path)
+            @job = JSON.parse(@text)
+            @times = TIMES.merge(times)
+            @waits = waits
+            @ask = ask || method(:ask_box)
+            @notify = notify || method(:notify_box)
+            @online = online || method(:online?)
+            @events = []
+            @window = @job['window'] && (window || Window.new(@job['window']))
+          end
+
+          # @return [Symbol] :back, :cancelled, :stopped or :failed
+          def run
+            @window = nil unless @window&.open
+            File.write("#{@path}.up", '') if @window
+            if @job['auto'] != false
+              result = attempt_all
+              return result if %i[back stopped].include?(result)
+            end
+            return by_hand(result) if @window&.open?
+
+            @notify.call("LODE could not log #{@job['character']} back in. Start Lich to log in yourself.") if result == :failed
+            result || :cancelled
+          ensure
+            taken = !wanted? # the character is back: the new window is on its way
+            File.delete(@path) unless taken
+            if @window
+              sleep @times[:linger] if @window.open? && (result == :back || taken)
+              @window.close
+            end
+          end
+
+          private
+
+          # The window waits for its button, for as long as it is open.
+          def by_hand(result)
+            say = result == :failed ? 'Could not log back in.' : @job['window']['why']
+            loop do
+              @window.show(say, go: 'Reconnect', stop: 'Close')
+              choice = nil
+              sleep @times[:tick] until (choice = @window.pick) || !@window.open? || !wanted?
+              return :stopped unless wanted?
+              return result || :cancelled unless choice == 'go'
+
+              say = by_hand_once or return :back
+            end
+          end
+
+          # @return [String, nil] what went wrong, nil when logged in
+          def by_hand_once
+            @window.show('Closing the last session...')
+            return 'The last session has not closed yet. Try again in a moment.' unless pause(@times[:close]) { !alive?(@job['pid']) }
+
+            @window.show("Logging #{@job['character']} in...")
+            return 'No connection to the login server. Check your internet connection.' unless @online.call
+
+            @events << :try
+            sign_in ? nil : 'Could not log in. The game may be down, or the saved login may need updating in Lich.'
+          end
+
+          def attempt_all
+            return :cancelled unless go_ahead?
+
+            @window&.show('Logging back in...')
+
+            return (wanted? ? :failed : :stopped) unless pause(@times[:close]) { !alive?(@job['pid']) }
+
+            give_up = now + @times[:limit]
+            tries = 0
+            while now < give_up
+              return :stopped unless wanted?
+              return :cancelled if @window && !@window.open?
+
+              unless @online.call
+                pause(@times[:offline])
+                next
+              end
+              tries += 1
+              @events << :try
+              result = sign_in
+              return result if result
+
+              wait = @waits[tries - 1]
+              return :failed unless wait
+
+              pause(wait)
+            end
+            :failed
+          end
+
+          # Counts down in the window, or in a box of its own without one.
+          def go_ahead?
+            unless @window
+              return @ask.call("#{@job['character']} lost the connection to the game.\n\n" \
+                               "Logging back in in #{@times[:ask]} seconds. OK: now. Cancel: stay logged out.", @times[:ask])
+            end
+            give_up = now + @times[:ask]
+            said = nil
+            while (left = (give_up - now).ceil).positive?
+              @window.show("#{@job['window']['why']} Logging back in in #{left}...", go: 'Reconnect now', stop: 'Stay logged out') unless said == left
+              said = left
+              case @window.pick
+              when 'go' then return true
+              when 'stop' then return false
+              end
+              return false unless @window.open?
+
+              sleep @times[:tick]
+            end
+            true
+          end
+
+          # Starts Lich. One that ends with an error could not sign in.
+          # @return [Symbol, nil] nil to try again
+          def sign_in
+            pid = Process.spawn(*@job['command'], chdir: @job['dir'], in: File::NULL, out: File::NULL, err: File::NULL)
+            give_up = now + @times[:up]
+            while now < give_up
+              _, status = Process.wait2(pid, Process::WNOHANG)
+              return status.success? ? :back : nil if status
+              break unless wanted? # LODE is up
+
+              sleep @times[:tick]
+            end
+            Process.detach(pid)
+            :back
+          rescue SystemCallError
+            nil
+          end
+
+          # Waits; with a block, until it is true.
+          # @return [Boolean] whether the block came true in time (always, without one)
+          def pause(seconds)
+            give_up = now + seconds
+            while now < give_up && wanted?
+              return true if block_given? && yield
+
+              sleep [@times[:tick], seconds].min
+            end
+            block_given? ? false : true
+          end
+
+          def wanted?
+            File.read(@path) == @text
+          rescue SystemCallError
+            false
+          end
+
+          def alive?(pid)
+            return running?(pid) if Gem.win_platform?
+
+            Process.kill(0, pid)
+            true
+          rescue Errno::EPERM
+            true
+          rescue SystemCallError
+            false
+          end
+
+          # Windows keeps a closed program's number while anyone holds on to it
+          # (kill 0 still finds it), so ask whether it has ended.
+          def running?(pid)
+            require 'fiddle/import'
+            @kernel ||= Module.new do
+              extend Fiddle::Importer
+              dlload 'kernel32'
+              extern 'void* OpenProcess(unsigned int, int, unsigned int)'
+              extern 'unsigned int WaitForSingleObject(void*, unsigned int)'
+              extern 'int CloseHandle(void*)'
+            end
+            handle = @kernel.OpenProcess(0x00100000, 0, pid) # SYNCHRONIZE
+            return false if handle.null?
+
+            begin
+              @kernel.WaitForSingleObject(handle, 0) == 0x102 # WAIT_TIMEOUT: not ended
+            ensure
+              @kernel.CloseHandle(handle)
+            end
+          end
+
+          def online?
+            Socket.tcp(*LOGIN_HOST, connect_timeout: 5).close
+            true
+          rescue SystemCallError, SocketError
+            false
+          end
+
+          def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+          # @return [Boolean] false when Cancel was pressed
+          def ask_box(text, seconds)
+            return true unless Gem.win_platform?
+
+            box(text, 0x1 | 0x30 | 0x10000, seconds * 1000) != 2 # OK and Cancel, in front
+          end
+
+          def notify_box(text)
+            Gem.win_platform? ? box(text, 0x30 | 0x10000, 0) : warn(text)
+          end
+
+          # A message box that closes itself after ms (0: never).
+          def box(text, style, ms)
+            require 'fiddle/import'
+            mod = Module.new do
+              extend Fiddle::Importer
+              dlload 'user32'
+              extern 'int MessageBoxTimeoutW(void*, void*, void*, unsigned int, unsigned short, unsigned int)'
+            end
+            wide = ->(s) { "#{s}\0".encode('UTF-16LE') }
+            mod.MessageBoxTimeoutW(nil, wide.call(text), wide.call('LODE'), style, 0, ms.zero? ? 0xFFFFFFFF : ms)
+          rescue StandardError, LoadError
+            0
+          end
+        end
+
+      # The window left after the game session ends: the story as it was, why it
+      # ended, and a button that logs back in. A page this program serves to this
+      # computer only, under an address nobody else is told.
+      class Window
+        CHOICES = %w[go stop].freeze
+
+        # spec: 'page' (the HTML), 'title', 'size', 'position', 'lib' (Lich's lib folder)
+        def initialize(spec, opener: nil)
+          @html = File.read(spec['page'], encoding: 'UTF-8')
+          File.delete(spec['page']) # it holds game text
+          @spec = spec
+          @opener = opener || method(:open_browser)
+          @token = SecureRandom.hex(24)
+          @state = { text: '', go: nil, stop: nil }
+          @picks = Queue.new
+        end
+
+        # @return [Boolean] whether the window opened
+        def open
+          @server = TCPServer.new('127.0.0.1', 0)
+          @port = @server.addr[1]
+          @thread = Thread.new { serve }
+          w, h = @spec['size']
+          @opened = @opener.call("http://127.0.0.1:#{@port}/#{@token}/", { width: w, height: h, position: @spec['position'] }) ? true : false
+        rescue StandardError, LoadError
+          @opened = false
+        end
+
+        def open? = @opened == true && !@gone
+
+        # What the window says. go and stop are the buttons' names, nil for none.
+        def show(text, go: nil, stop: nil)
+          @picks.clear unless @state.values_at(:go, :stop) == [go, stop] # a countdown keeps a press
+          @state = { text: text, go: go, stop: stop }
+        end
+
+        # @return [String, nil] the button pressed since show: 'go', 'stop' or nil
+        def pick
+          @picks.pop(true)
+        rescue ThreadError
+          nil
+        end
+
+        def close
+          Process.kill(Gem.win_platform? ? 'KILL' : 'TERM', @pid) if @pid && !@gone
+        rescue SystemCallError
+          nil
+        ensure
+          @monitor&.join(3) # it removes the browser's own folder
+          @thread&.kill
+          @server&.close
+        end
+
+        private
+
+        # Lich's own way of opening a window, so it is the same kind of window.
+        def open_browser(url, geometry)
+          $LOAD_PATH.unshift(@spec['lib'])
+          require 'os'
+          Object.const_set(:Lich, Module.new) unless defined?(::Lich)
+          require File.join(@spec['lib'], 'webui', 'browser_launcher')
+          ::Lich::WebUI::BrowserLauncher.open(url, geometry: geometry, on_start: ->(pid) { @pid = pid }, on_exit: -> { @gone = true },
+                                                   thread_factory: ->(*a, &b) { @monitor = Thread.new(*a, &b) })
+        end
+
+        def serve
+          loop do
+            client = @server.accept
+            Thread.new do
+              answer(client)
+            rescue StandardError
+              nil
+            ensure
+              client.close
+            end
+          end
+        rescue IOError, SystemCallError
+          nil
+        end
+
+        def answer(client)
+          client.timeout = 5 if client.respond_to?(:timeout=)
+          verb, path, = client.gets("\r\n", 4096).to_s.split
+          host = nil
+          while (line = client.gets("\r\n", 8192)) && line != "\r\n"
+            host = line.split(':', 2)[1].strip if line.match?(/\Ahost:/i)
+          end
+          root = "/#{@token}/"
+          return reply(client, '404 Not Found', 'text/plain', '') unless host == "127.0.0.1:#{@port}" && path.to_s.start_with?(root)
+
+          what = path.delete_prefix(root)
+          if verb == 'GET' && what.empty?
+            reply(client, '200 OK', 'text/html', @html)
+          elsif verb == 'GET' && what == 'state'
+            reply(client, '200 OK', 'application/json', JSON.generate(@state))
+          elsif verb == 'POST' && CHOICES.include?(what) && @state[what.to_sym]
+            @picks << what
+            reply(client, '200 OK', 'text/plain', '')
+          else
+            reply(client, '404 Not Found', 'text/plain', '')
+          end
+        end
+
+        def reply(client, status, type, body)
+          client.write("HTTP/1.1 #{status}\r\nContent-Type: #{type}; charset=utf-8\r\nContent-Length: #{body.bytesize}\r\n" \
+                       "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n" \
+                       "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " \
+                       "connect-src 'self'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n")
+          client.write(body)
+        end
+      end
+      end
+
+      LodeReconnect::Runner.new(ARGV.fetch(0)).run if $PROGRAM_NAME == __FILE__
+  RECONNECT
+
+  def self.reconnect_path = File.join(DATA_DIR, 'lode', 'reconnect.rb')
+  def self.reconnect_job = File.join(DATA_DIR, 'lode', "reconnect-#{Char.name.to_s.gsub(/[^A-Za-z]/, '')}.json")
+
+  # The suite is up: anything still trying to log this character in stops.
+  def self.reconnect_begin
+    @session_at = l6_now
+    @end_said = nil
+    @quit_typed = false
+    # The program that logs back in reads this file while it waits, and
+    # Windows will not delete a file that is being read: try for a second.
+    job = reconnect_job
+    20.times do
+      break unless File.file?(job)
+
+      begin
+        File.delete(job)
+      rescue SystemCallError
+        sleep 0.05
+      end
+    end
+  rescue StandardError
+    nil
+  end
+
+  # Remembers the game's own words on why it is closing the connection.
+  # The idle warning is only final when it goes unanswered: a command to the
+  # game after it means the player is back, so a later drop is a drop.
+  def self.reconnect_awake(text)
+    return unless @end_said && @end_said[2].to_s.include?('IDLE') && text.match?(/\A[^;*\s]/)
+
+    @end_said = nil
+  end
+
+  def self.reconnect_hear(chunk)
+    at = chunk =~ RECONNECT_FINAL or return nil
+    # Somebody saying those words is not the game closing: nothing after a quote mark counts.
+    return nil if chunk[0...at][/[^\n]*\z/].include?('"')
+
+    @end_said = [:final, l6_now, chunk[RECONNECT_FINAL]]
+  end
+
+  # Whether the session that is ending was cut off rather than closed.
+  def self.reconnect_wanted?(reason)
+    return false unless settings['reconnect'] == true && sole_frontend?
+    return false if @session_at.nil? || l6_now - @session_at < RECONNECT_MIN
+
+    said = @end_said && l6_now - @end_said[1] < RECONNECT_SAID ? @end_said[0] : nil
+    return false if said == :final
+
+    RECONNECT_REASONS.include?(reason)
+  end
+
+  # The command this session was started with, nil when it cannot be used
+  # again: not a saved login, or Lich's own --reconnect has the job.
+  def self.reconnect_command(argv = ARGV)
+    return nil unless argv.include?('--login')
+    return nil if argv.any? { |a| a.match?(/\A--(?:password|account|reconnect)(?:=|\z)/i) }
+
+    ruby = RbConfig.ruby
+    windowed = ruby.sub(/ruby(\.exe)?\z/i, 'rubyw.exe')
+    ruby = windowed if OS_KIND == :windows && File.file?(windowed)
+    [ruby, File.expand_path($PROGRAM_NAME), *argv]
+  end
+
+  # As the suite ends: starts the program that logs back in, when it was a
+  # drop or a window is to stay open.
+  def self.reconnect_end
+    return unless defined?(Lich::Common::ShutdownCoordinator)
+
+    reason = Lich::Common::ShutdownCoordinator.reason
+    auto = !@quit_typed && reconnect_wanted?(reason)
+    return unless auto || (settings['stay-open'] == true && signed_out_why(reason))
+
+    command = reconnect_command
+    return Lich.log('info: lode: the session ended; this login cannot be repeated') unless command
+
+    FileUtils.mkdir_p(File.dirname(reconnect_path))
+    File.binwrite(reconnect_path, RECONNECT_SOURCE)
+    window = signed_out_window(reason)
+    up = "#{reconnect_job}.up"
+    File.delete(up) if File.file?(up)
+    File.write(reconnect_job, JSON.generate(pid: Process.pid, at: Time.now.to_f, character: Char.name.to_s, dir: LICH_DIR, command: command,
+                                            auto: auto, window: window))
+    own = OS_KIND == :windows ? { new_pgroup: true } : { pgroup: true }
+    Process.detach(Process.spawn(command[0], reconnect_path, reconnect_job, in: File::NULL, out: File::NULL, err: File::NULL, **own))
+    Lich.log "info: lode: the session ended; #{auto ? 'logging back in once this Lich has closed' : 'the Reconnect window is open'}"
+    # That window first, then this one closes.
+    give_up = l6_now + SIGNED_OUT_WAIT
+    sleep 0.05 while window && !File.file?(up) && l6_now < give_up
+    File.delete(up) if File.file?(up)
+  end
+
   # --- the launcher's Frontends entry ------------------------------------------
   # ;lode frontend install lists LODE on the Lich
   # launcher's Frontends tab, beside Profanity and the rest. Picked there,

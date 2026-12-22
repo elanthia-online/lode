@@ -14,7 +14,8 @@ module Lode
     %w[speech Speech fit], %w[thoughts Thoughts fit], %w[announcements Announcements fit], %w[doll Doll zoom],
     %w[bars Bars fit], %w[buffs Buffs fit], %w[debuffs Debuffs fit], ['hands', 'Hands and feet', 'fit'],
     %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[treasure Treasure fit],
-    %w[bigshot Bigshot fit],
+    %w[bigshot Bigshot fit], %w[inventory Inventory fit],
+    %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
     %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
   ].freeze
   L6_IDS = L6_PARTS.map(&:first).freeze
@@ -37,7 +38,7 @@ module Lode
   # The L6 toolbar drawn this much larger than the board, its buttons easier
   # to see and to hit; the board starts under it (L6_TOP).
   L6_BAR_ZOOM = 1.5
-  L6_TOP = (TOOLBAR_H * L6_BAR_ZOOM).ceil # where the board starts, under the toolbar
+  L6_TOP = (TOOLBAR_H * L6_BAR_ZOOM).ceil # where the board starts, under the toolbar at 100% text
   L6_GRID = 50 # the faint grid while arranging
   L6_BAR_GRIP = 16 # the toolbar's grip while customizing, board pixels
   L6_BAR_END = 10 # its sizing grip at the right end
@@ -118,7 +119,7 @@ module Lode
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil)
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -130,11 +131,13 @@ module Lode
       edit = if own.include?(id)
                @style_procs[[id, :edit]] ||= proc { @style_queue << [:dialog, panel ? :panel_edit : :window_edit, id] }
              end
-      # A status window: its statuses as icons, emoji or text, its icons larger or smaller.
+      # A status window: its statuses as text, line art or icon art, its ink, its icons larger or smaller.
       status = if STATUS_WINDOWS.include?(id)
                  px = window_px(id)
                  { mode: window_mode(id), px: px,
                    picks: STATUS_MODES.to_h { |mo| [mo, @style_procs[[id, :mode, mo]] ||= proc { @style_queue << [:dialog, :status_mode, id, mo] }] },
+                   ink: window_ink(id),
+                   inks: STATUS_INKS.to_h { |k| [k, @style_procs[[id, :ink, k]] ||= proc { @style_queue << [:dialog, :status_ink, id, k] }] },
                    up: @style_procs[[id, :up]] ||= proc { @style_queue << [:dialog, :status_step, id, ICON_PX_STEP] },
                    down: @style_procs[[id, :down]] ||= proc { @style_queue << [:dialog, :status_step, id, -ICON_PX_STEP] },
                    max: px >= ICON_PX_RANGE[1], min: px <= ICON_PX_RANGE[0] }
@@ -145,7 +148,12 @@ module Lode
                  picks: DOLL_CHOICES.to_h do |k|
                    [k, @style_procs[[id, :doll, k]] ||= proc { @style_queue << [:dialog, :doll_pick, k] }]
                  end,
-                 file: @style_procs[[id, :doll_file]] ||= proc { @style_queue << [:dialog, :open, 'settings'] } }
+                 file: @style_procs[[id, :doll_file]] ||= proc { @style_queue << [:dialog, :open, 'settings'] },
+                 looks: if (src || {})[:looks]
+                          on = settings['doll-looks'] != false
+                          { on: on, flip: @style_procs[[id, :looks, on]] ||= proc { @style_queue << [:dialog, :doll_looks, !on] },
+                            again: @style_procs[[id, :looks_again]] ||= proc { @style_queue << [:dialog, :doll_looks_again] } }
+                        end }
              end
       # CREATURES: the target on a row of its own, or listed with the rest.
       hero = if id == 'creatures'
@@ -174,19 +182,46 @@ module Lode
                    shows: COMBAT_SHOWS.to_h { |k| [k, @style_procs[[id, :cshow, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-show', k] }] },
                    orders: COMBAT_ORDERS.to_h { |k| [k, @style_procs[[id, :corder, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-order', k] }] } }
                end
+      # TIMERS: each kind shown or hidden. [name, shown, its flip]
+      kinds = if id == 'timers'
+                TIMER_KIND_NAMES.map do |k, text|
+                  on = !Array((timers || {})[:hide]).include?(k)
+                  [k, text, on, @style_procs[[id, :kind, k, on]] ||= proc { @style_queue << [:dialog, :timers_show, k, !on] }]
+                end
+              end
+      # QUICK LINKS: add a link of your own, or take one away.
+      links = if id == 'quick'
+                { add: @style_procs[[id, :ql_add]] ||= proc { @style_queue << [:quick, :open] },
+                  own: Array(quick).select { |k| k.is_a?(Array) }.map do |key, text, *|
+                    [key, text, @style_procs[[id, :ql_rm, key, text]] ||= proc { @style_queue << [:quick, :remove, key, text] }]
+                  end }
+              end
       reset = (@style_procs[[id, :reset]] ||= proc { @style_queue << [:dialog, :part_reset, id] })
+      hide = part_hide_proc(events, id)
       what = ['its text style', status ? 'statuses and icon size' : nil, PART_SWITCH_NAMES[id]].compact
       ask = "Put #{l6_name({ names: names }, id)} back to its default settings (#{what.join(', ')})? Where it sits stays."
       can_reset = resets.include?(id)
       b.instance_exec do
-        group(key: "l6cm_#{id}", menu: :context) do
+        # A hotbar's opens from here (its buttons have menus of their own), any other's in the browser.
+        here = opened && opened[:part] == id && !opened[:region]
+        shown = here ? { open: !opened[:shut], popup_position: opened[:pos], on: { dismiss: proc { events << [:quick, :hot_closed, opened[:rev]] } } } : {}
+        # A key of its own each time: the page remembers an opened menu by its key, so the same one opens once.
+        group(key: "l6cm_#{id}#{"_#{opened[:rev]}" if here}", menu: :context, **shown) do
           button(key: 'style', label: 'Text style...', on: { activate: open })
           button(key: 'plain', label: 'Usual text style', disabled: !styled, on: { activate: clear })
           if status
             divider(key: 'd_status')
-            { 'icons' => 'Status as icons', 'emoji' => 'Status as emoji', 'text' => 'Status as text only' }.each do |mo, text|
+            what = HOT_PARTS.include?(id) ? 'Buttons' : 'Status'
+            { 'text' => "#{what} as text only", 'line' => "#{what} as line art", 'icons' => "#{what} as icon art" }.each do |mo, text|
               button(key: "st_#{mo}", label: text, indicator: :radio, checked: status[:mode] == mo, on: { activate: status[:picks][mo] })
             end
+            if status[:ink]
+              divider(key: 'd_ink')
+              STATUS_INKS.each do |k|
+                button(key: "ink_#{k}", label: "In #{STATUS_INK_NAMES[k]}", indicator: :radio, checked: status[:ink] == k, on: { activate: status[:inks][k] })
+              end
+            end
+            divider(key: 'd_size')
             button(key: 'st_up', label: "Larger icons (now #{status[:px]} px)", disabled: status[:max], on: { activate: status[:up] })
             button(key: 'st_down', label: 'Smaller icons', disabled: status[:min], on: { activate: status[:down] })
             button(key: 'st_size', label: 'Icon size (2-72)...', on: { activate: open })
@@ -222,6 +257,10 @@ module Lode
                      disabled: combat[:show] != 'both', on: { activate: combat[:orders][k] })
             end
           end
+          if kinds
+            divider(key: 'd_kinds')
+            kinds.each { |k, text, on, flip| button(key: "tk_#{k}", label: text, indicator: :check, checked: on, on: { activate: flip }) }
+          end
           if doll
             divider(key: 'd_doll')
             DOLL_CHOICES.each do |kind|
@@ -231,6 +270,25 @@ module Lode
                      checked: doll[:now] == kind, disabled: !have, on: { activate: doll[:picks][kind] })
             end
             button(key: 'doll_file', label: 'Pick my doll image...', on: { activate: doll[:file] })
+            if doll[:looks]
+              button(key: 'doll_looks', label: 'My hair and skin (from PROFILE)', indicator: :check, checked: doll[:looks][:on],
+                     on: { activate: doll[:looks][:flip] })
+              button(key: 'doll_looks_again', label: 'Read my PROFILE again', disabled: !doll[:looks][:on], on: { activate: doll[:looks][:again] })
+            end
+          end
+          if HOT_PARTS.include?(id)
+            button(key: 'tile', label: 'Button color...', on: { activate: proc { events << [:dialog, :tile_open, id] } })
+          end
+          if here
+            go = ->(w) { proc { events << [:quick, *w] } }
+            Lode.hot_look_menu(self, opened[:shows], go)
+            Lode.hot_add_menu(self, opened[:bars], opened[:pos], go)
+            Lode.hot_removed_menu(self, opened[:removed], go)
+          end
+          if links
+            divider(key: 'd_links')
+            button(key: 'ql_add', label: 'Add your own link...', on: { activate: links[:add] })
+            links[:own].each { |key, text, rm| button(key: "ql_rm_#{key}", label: "Remove my link: #{text}", on: { activate: rm }) }
           end
           if edit
             divider(key: 'd_win')
@@ -238,14 +296,48 @@ module Lode
           end
           divider(key: 'd_reset')
           button(key: 'reset', label: 'Reset to default settings', disabled: !can_reset, confirm: ask, on: { activate: reset })
+          button(key: 'hide', label: HIDE_PART, on: { activate: hide })
         end
       end
+    end
+  end
+
+  # Every part's right-click menu ends with it, the map's and the command line's too.
+  HIDE_PART = 'Hide this module'.freeze
+
+  def self.part_hide_proc(events, id)
+    @hide_procs = { queue: events } unless @hide_procs && @hide_procs[:queue].equal?(events)
+    @hide_procs[id] ||= proc { events << [:dialog, :part_hide, id] }
+  end
+
+  # The command line's right-click menu (its frame's: the box you type in has the browser's own).
+  def self.prompt_menu(b, events)
+    hide = part_hide_proc(events, 'prompt')
+    b.group(key: 'l6cm_prompt', menu: :context) do
+      button(key: 'hide', label: HIDE_PART, on: { activate: hide },
+             confirm: 'Hide the command line? You could not type until you bring it back: CUSTOMIZE LAYOUT, HIDDEN, Command line.')
     end
   end
 
   # Where the board starts in this render: under the toolbar's strip, or at
   # the top once the toolbar is moved onto the board (render_l6 sets it).
   def self.l6_top = Thread.current[:lode_top] || L6_TOP
+
+  # How large the toolbar is drawn: the same at every text size, so the board
+  # under it never moves (its open menus grow with A+, see l6_grow_menu).
+  def self.l6_bar_zoom = L6_BAR_ZOOM
+
+  # The toolbar's height on the board: one row, or two when it does not fit
+  # across (rows as it was last laid out).
+  def self.l6_bar_h(rows = nil) = (TOOLBAR_H * (rows || @l6_bar_rows || 1) * l6_bar_zoom).ceil
+
+  # How many rows the toolbar takes at a width (board pixels), as it is drawn.
+  def self.l6_bar_rows(m, board_w)
+    _, _, rows = l6_toolbar(m, {}, (board_w / l6_bar_zoom).floor)
+    @l6_bar_rows = rows
+  rescue StandardError
+    @l6_bar_rows = 1
+  end
   L6_COL = 170 # hazards, creatures and treasure: one column per 170 pixels
   L6_STORY_H = 300 # the story's height to start with, under everything L5 has
   L6_STREAM_H = 150 # a custom stream's, under the command line
@@ -266,7 +358,10 @@ module Lode
     %w[directions directions directions] + ['DIRECTIONS to the places in town'],
     ['assist', 'get assistance', 'assist', 'ASSIST: advice, help, bugs, policy and the assist queue'],
     %w[society society society] + ['SOCIETY: your rank and its abilities'],
-    %w[simucoins SimuCoins simucoin] + ['SIMUCOIN: your balance and pending deliveries']
+    %w[simucoins SimuCoins simucoin] + ['SIMUCOIN: your balance and pending deliveries'],
+    ['disarms', 'last disarm', :disarms, 'The rooms you were last disarmed or lost an item in, and a way back (*disarms)'],
+    ['gone', 'where did it go', :gone, 'The items that left you, where and how (*gone)'],
+    ['finditems', 'find items', :find_items, 'Search everything you wear, hold and carry (*inventory)']
   ].freeze
   QUICK_H = 22 # the part's height: one row of links
   QUICK_ROW = 18
@@ -285,7 +380,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot].freeze
+  L6_PANES = %w[gems room hands quick bigshot inventory hotbar hotmagic].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

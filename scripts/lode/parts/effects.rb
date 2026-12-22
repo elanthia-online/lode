@@ -18,8 +18,8 @@ module Lode
     end
   end
 
-  # An effect's color, lightened for drawing on the dark background.
-  def self.fx_tint(fx) = rgb(*Icons::COLORS.fetch(fx[:color], [150, 158, 172]).map { |c| (c + (255 - c) * 0.45).round })
+  # An effect's color, lightened for drawing on the dark background; white in black and white.
+  def self.fx_tint(fx) = mono? ? MONO_INK : rgb(*Icons::COLORS.fetch(fx[:color], [150, 158, 172]).map { |c| (c + (255 - c) * 0.45).round })
 
   # Text only: each effect's name and time on a line, in columns of at
   # least FX_TEXT_COL pixels when the window is wide.
@@ -58,13 +58,12 @@ module Lode
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if list.empty?
   end
 
-  # Icons (or emoji): rings of icons with their times under them.
+  # Rings of icons with their times under them.
   def self.effects_icons(l, src, y0, rows, list, key, none, w, scroll, scroll_id, win)
     px = fx_px(win)
     ring = fx_ring(win)
     pitch = fx_pitch(win)
     row = fx_row(win)
-    big = large_icons?(win)
     per = [(w - 6) / pitch, 1].max
     slots = rows * per
     first = 0
@@ -88,8 +87,9 @@ module Lode
       elsif fx[:ring] && src[:prefix]
         l << { kind: :image, src: src[:prefix] + Icons.ring_name(fx[:ring]), x: x, y: y, w: ring, h: ring, tint: tint }
       end
-      icon(l, src, fx[:icon], x + 3, y + 3, px, emoji: fx[:emoji], lich: fx[:lich], large: big)
-      label(l, x - 3, y + ring + 1, ring + 6, row - ring - 1, fx[:time].to_s, VALUE, align: :center, size: CAP_SIZE, strong: true)
+      icon(l, src, fx[:icon], x + 3, y + 3, px, lich: fx[:lich], name: fx[:name])
+      tw = [ring + 6, pitch - 2].max
+      label(l, [x + (ring - tw) / 2, 0].max, y + ring + 1, tw, row - ring - 1, fx[:time].to_s, VALUE, align: :center, size: CAP_SIZE, strong: true)
       l.last[:countdown] = { end: clock[:end_ms], format: 'compact' } if clock
       l << { kind: :region, key: "#{key}_#{first * per + i}", x1: x, y1: y, x2: x + ring, y2: y + row - 1, label: fx[:tip] }
     end

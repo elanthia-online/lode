@@ -50,6 +50,19 @@ module Lode
     @bonus_back = notches.nil? ? 0 : (bonus_back + notches * TIMER_STEP).clamp(0, [@bonus_rows.to_i - 1, 0].max)
   end
 
+  # The kinds the Timers part leaves out.
+  def self.timers_hidden = settings['timers-hide'].to_s.split(',').map(&:to_sym) & TIMER_SECTIONS.map(&:first)
+
+  # The Timers right-click menu: one kind shown or not, from the top of the list.
+  def self.timers_show(kind, shown)
+    kind = kind.to_s.to_sym
+    return unless TIMER_KIND_NAMES.key?(kind)
+
+    settings['timers-hide'] = (shown ? timers_hidden - [kind] : timers_hidden | [kind]).join(',')
+    timers_scroll(nil)
+    save_settings
+  end
+
   def self.timers_scroll(notches)
     # Wheel down (positive) moves down the list; nil goes back to the top.
     @timers_back = notches.nil? ? 0 : (timers_back + notches * TIMER_STEP).clamp(0, [@timer_rows.to_i - 1, 0].max)
@@ -131,7 +144,7 @@ module Lode
     rows = []
     t.in_pass do
       if t.invoker_enabled
-        rows << { kind: :row, icon: unentity(t::INVOKER_ICON), name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
+        rows << { kind: :row, name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
                   cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*tm invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
                   sec: :spells }
       end
@@ -139,9 +152,9 @@ module Lode
         list = t.missing_entries
         next if list.empty?
 
-        rows << { kind: :head, text: "#{unentity(t::MISSING_ICON)} Missing Spells", sec: :missing }
+        rows << { kind: :head, text: 'Missing Spells', sec: :missing }
         list.each do |num, name|
-          rows << { kind: :row, icon: unentity(t::MISSING_ICON), name: unentity(timer_name(t, name, nil)), time: '', missing: true,
+          rows << { kind: :row, name: unentity(timer_name(t, name, nil)), time: '', missing: true,
                     cmd: cmd.(t.missing_spell_command(num)), x: (cmd.("*tm untrack #{num}") unless t.hide_arrows),
                     tip: "#{name} (#{num}) is not up: click to cast", sec: :missing }
         end
@@ -161,13 +174,8 @@ module Lode
           rows << { kind: :sub, text: unentity(label), sec: sec } if label
           list.each do |name, duration, secs|
             spell = t.spell_lookup(name)
-            icon = if category == :society
-                     (spell && t::SOCIETY_ICONS[t.circle_num(spell.num)]) || t::SOCIETY_HEADER_ICON
-                   else
-                     t::CATEGORY_ICONS[category]
-                   end
             run = spell && (t.macros.key?(spell.num.to_i) || t.default_action_spell?(spell.num))
-            rows << { kind: :row, icon: unentity(icon), name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
+            rows << { kind: :row, name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
                       bar: t.show_bars ? true : false, cmd: cmd.(run ? "*tm run #{spell.num}" : "*tm track #{name}"),
                       x: (cmd.("*tm ignore #{t.key(name)}") unless t.hide_arrows),
                       tip: "#{name}: #{duration}#{run ? ' - click to recast' : ' - click to track'}", sec: sec }
@@ -189,10 +197,12 @@ module Lode
     end
     # The columns' headers track all of a kind.
     track_all = %i[spells buffs cooldowns debuffs].to_h { |c| [c, cmd.("*tm trackall #{c}")] }
+    hide = timers_hidden
+    rows.reject! { |r| hide.include?(r[:sec]) }
     @timer_cmds = cmds
     @timer_rows = rows.size
     { live: true, rows: rows, back: [timers_back, [rows.size - 1, 0].max].min, left: t.duration_position == 'left',
-      track_all: track_all }
+      track_all: track_all, hide: hide }
   end
 
   # A timer row clicked: *tm commands run here; anything else (incant, ;go2)

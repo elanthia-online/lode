@@ -29,7 +29,7 @@ module Lode
   end
 
   # Whether the part is drawn as a story window (it has a fixed-width font then).
-  def self.style_window?(id) = story_native? && (l6_story_id?(id) || L6_FEEDS.include?(id))
+  def self.style_window?(id) = story_native? && (l6_story_id?(id) || (L6_FEEDS.include?(id) && !feed_pictures?))
 
   # Text Style for a part (its right-click menu, OPTIONS, or the dialog's own
   # Panel list): opened, or switched to that part.
@@ -65,7 +65,7 @@ module Lode
   # or icon size (settings['styles'][id]), or a NAME / NOUN switched.
   def self.part_resets(styles = style_saved)
     ids = styles.reject { |_, h| h.empty? }.keys
-    ids + PART_SWITCHES.select { |_, sw| sw.any? { |k, v| settings[k].to_s != v } }.keys
+    ids + PART_SWITCHES.select { |_, sw| sw.any? { |k, v| settings[k].to_s != v } }.keys + hot_keys.values.map { |r| hot_bar_of(r) }.uniq
   end
 
   # The right-click menu's Reset to default settings: the part's text style,
@@ -78,6 +78,7 @@ module Lode
 
     styles.delete(id)
     settings['styles'] = styles.empty? ? nil : styles
+    hot_key_drop(*hot_keys.values.select { |r| hot_bar_of(r) == id }) if HOT_BARS.include?(id)
     PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v, v) }
     # Text style open: its draft forgets the part too, so Okay keeps the reset.
     if @dialog && @dialog[:kind] == 'style'
@@ -86,6 +87,15 @@ module Lode
     end
     save_settings
     msg "#{l6_name({ names: custom_names }, id)} is back to its default settings."
+  end
+
+  # Right-click, Hide this module: as the x does under CUSTOMIZE LAYOUT.
+  def self.part_hide(id)
+    id = id.to_s
+    return unless l6_ids.include?(id)
+
+    l6_save(id, on: false)
+    msg "#{l6_name({ names: custom_names }, id)} is hidden. To bring it back: CUSTOMIZE LAYOUT, then HIDDEN."
   end
 
   # The draft style of the part in the dialog.
@@ -111,6 +121,8 @@ module Lode
       n == 100 || !n.positive? ? st.delete('size') : st['size'] = n.clamp(*STYLE_SIZES)
     when 'status' # '' follows the toolbar
       (mode = status_mode(value)) ? st['status'] = mode : st.delete('status')
+    when 'ink'
+      (ink = status_ink(value)) ? st['ink'] = ink : st.delete('ink')
     when 'icons'
       (px = icon_px(value.to_f.round.to_s)) ? st['icons'] = px : st.delete('icons')
     end
@@ -121,7 +133,7 @@ module Lode
     st = style_draft
     return unless st
 
-    key = @dialog[:target] == 'link' ? 'link' : 'color'
+    key = %w[link tile].include?(@dialog[:target]) ? @dialog[:target] : 'color'
     if hex.nil? || hex == :default
       st.delete(key)
       return
@@ -162,11 +174,11 @@ module Lode
     dialog_note('Every panel has this style now. Okay keeps it; Cancel undoes it.')
   end
 
-  # --- status windows: icons, emoji or text, and the icon size -------------
+  # --- status windows: text, line art or icon art, the ink, and the icon size ------
 
   # The settings key of a status window's usual icon size.
   ICON_SIZE_KEYS = { 'buffs' => 'effect-icons', 'debuffs' => 'effect-icons', 'players' => 'player-icons',
-                     'creatures' => 'creature-icons' }.freeze
+                     'creatures' => 'creature-icons', 'gems' => 'gem-icons' }.freeze
   ICON_PX_STEP = 2 # the right-click menu's Larger / Smaller
 
   # Changes a status window's own keys: in the open Text style's draft (its
@@ -191,7 +203,18 @@ module Lode
   # The toolbar's button: one mode for every window (their own choices go).
   def self.status_mode_all(mode)
     settings['icons'] = mode
-    strip = ->(styles) { styles.each_value { |h| h.delete('status') }.reject! { |_, h| h.empty? } }
+    status_own_gone('status')
+  end
+
+  # The toolbar's second button: color, full color or black and white, every window.
+  def self.status_ink_all(ink)
+    settings['icon-color'] = ink
+    status_own_gone('ink')
+  end
+
+  # Takes one key out of every window's own style, and saves.
+  def self.status_own_gone(key)
+    strip = ->(styles) { styles.each_value { |h| h.delete(key) }.reject! { |_, h| h.empty? } }
     saved = style_saved.transform_values(&:dup)
     strip.(saved)
     settings['styles'] = saved.empty? ? nil : saved
@@ -269,7 +292,23 @@ module Lode
     save_settings
   end
 
-  # A window's right-click menu: its statuses as icons, emoji or text.
+  # The doll's right-click menu: your own hair and skin on the doll, or the plain race doll.
+  def self.doll_looks_set(on)
+    settings['doll-looks'] = on ? true : false
+    save_settings
+    @looks_wanted = true if on
+  end
+
+  # A window's right-click menu: its statuses in color, full color or black and white.
+  def self.status_window_ink(id, ink)
+    id = id.to_s
+    ink = status_ink(ink)
+    return unless STATUS_WINDOWS.include?(id) && ink
+
+    status_style_edit(id) { |st| st['ink'] = ink }
+  end
+
+  # A window's right-click menu: its statuses as text, line art or icon art.
   def self.status_window_mode(id, mode)
     id = id.to_s
     mode = status_mode(mode)

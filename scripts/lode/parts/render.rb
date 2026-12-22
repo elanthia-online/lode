@@ -29,8 +29,8 @@ module Lode
     rows << [1, :note, 'Macro keys need a newer Lich: see MACROS'] unless o[:keys]
     tall = [0, 1].map { |c| rows.count { |r| r[0] == c } }.max
     ph = pad + rh * tall + pad
-    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: pw, h: ph, color: rgb(12, 14, 18, 0.96) }
-    l << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: y + 0.5, w: pw - 1, h: ph - 1, color: rgb(150, 158, 172, 0.6), line_width: 1 }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: pw, h: ph, color: PANEL_BG }
+    l << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: y + 0.5, w: pw - 1, h: ph - 1, color: PANEL_EDGE, line_width: 1 }
     at = [0, 0]
     rows.each do |col, kind, *rest|
       cx = x + pad + col * (L6_OPT_COL + pad)
@@ -47,7 +47,7 @@ module Lode
         l << { kind: :region, key: "l6_optdo_#{rest[0]}", x1: cx, y1: cy, x2: cx + L6_OPT_COL, y2: cy + rh, label: rest[2], activates: true }
       else
         on = kind == :switch ? (o[:on] || {})[rest[0]] : rest[0] == o[:set]
-        box = rgb(150, 158, 172, 0.8)
+        box = PANEL_EDGE
         l << { kind: :rectangle, mode: :stroke, x: cx + 1.5, y: cy + 2.5, w: 8, h: 8, color: box, line_width: 1 }
         l << { kind: :rectangle, mode: :fill, x: cx + 3, y: cy + 4, w: 5, h: 5, color: GOLD } if on
         text = kind == :switch && rest[0] == 'triggers-on' ? "#{rest[1]} (#{o[:triggers].to_i} set)" : rest[1]
@@ -68,14 +68,39 @@ module Lode
     m[:bg_menu] || m[:design_menu] || v[:dlg_menu] || v[:menu] || v[:options] || m[:dialog] ? true : false
   end
 
-  def self.l6_toolbar(m, src, cw)
+  # An open menu of the toolbar's, drawn as much larger as the text (A+): from
+  # its own corner, kept inside the width, and no larger than the room for it.
+  def self.l6_grow_menu(layers, cw, room)
+    box = layers.find { |ly| ly[:kind] == :rectangle }
+    x, y, w, h = box.values_at(:x, :y, :w, :h)
+    k = [[font_scale, 1.0].max, (cw - 4) / w.to_f, room ? (room - y - 2) / h.to_f : FONT_RANGE.last].min
+    k = [k, 1.0].max
+    x0 = [x, cw - 2 - w * k].min.clamp(0, nil)
+    # Whole pixels (a picture takes no less), but for an outline's half.
+    at = ->(v, from, to) { (to + (v.floor - from) * k).round + (v % 1) }
+    return layers if k <= 1 && x0 == x
+
+    layers.map do |ly|
+      if ly[:kind] == :region
+        next ly.merge(x1: at.(ly[:x1], x, x0), x2: at.(ly[:x2], x, x0), y1: at.(ly[:y1], y, y), y2: at.(ly[:y2], y, y))
+      end
+
+      nx = at.(ly[:x], x, x0)
+      ny = at.(ly[:y], y, y)
+      ly = ly.merge(x: nx, y: ny, w: at.(ly[:x] + ly[:w], x, x0) - nx, h: at.(ly[:y] + ly[:h], y, y) - ny)
+      ly[:font_size] ? ly.merge(font_size: (ly[:font_size] * k).round(2)) : ly
+    end
+  end
+
+  # room: how far down its open menus may reach (the toolbar's own pixels), nil for no limit.
+  def self.l6_toolbar(m, src, cw, room: nil)
     v = m[:l6] || {}
-    l, x = board_buttons(m, src)
-    # The bar itself, under its buttons: a click there closes an open menu or dialog.
-    l.unshift({ kind: :region, key: 'menu_off', x1: 0, y1: 0, x2: cw, y2: TOOLBAR_H, label: QUIET_TIP, activates: true }) if l6_menu_open?(m)
+    l, x, menus = board_buttons(m, src)
+    tool_menus = [] # those that open from the tools: they move with them
+    left_end = x
+    mark = l.size
     x = toolbar_filters(l, src, m[:suite] || {}, x + 9) + 8
-    h = TOOLBAR_H
-    h = [h, design_menu_h(m[:layouts])].max if m[:design_menu]
+    tools_at = [l.size, x]
     tool = lambda do |text, lit, key, tip|
       w = fixed_chip_width(text)
       chip(l, src, x, 2, w, text, lit, key: key, tip: tip, fixed: true)
@@ -94,8 +119,7 @@ module Lode
       ox = x
       tool.('OPTIONS', v[:options] ? true : false, 'l6_options', 'Quick switches: parts, story windows, links, triggers and macros')
       if v[:options]
-        _pw, ph = l6_options_panel(l, src, v[:options], [ox, [cw - 2 * L6_OPT_COL - 18, 0].max].min, 14)
-        h = [h, 15 + ph].max
+        with_font(1.0) { l6_options_panel(tool_menus.push([]).last, src, v[:options], ox, 14) } # l6_grow_menu enlarges it
       end
       hidden = v[:hidden] || []
       unless hidden.empty?
@@ -104,14 +128,14 @@ module Lode
         if v[:menu]
           mw = hidden.map { |id| (text_w(l6_name(v, id), CHIP_SIZE, strong: true) / font_scale).ceil + 12 }.max
           lh = 4 + 13 * hidden.size
-          l << { kind: :rectangle, mode: :fill, x: mx, y: 14, w: mw, h: lh, color: rgb(12, 14, 18, 0.94) }
-          l << { kind: :rectangle, mode: :stroke, x: mx + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: rgb(150, 158, 172, 0.6),
-                 line_width: 1 }
+          list = tool_menus.push([]).last
+          list << { kind: :rectangle, mode: :fill, x: mx, y: 14, w: mw, h: lh, color: PANEL_BG }
+          list << { kind: :rectangle, mode: :stroke, x: mx + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: PANEL_EDGE,
+                    line_width: 1 }
           hidden.each_with_index do |id, i|
-            chip(l, src, mx + 3, 17 + 13 * i, mw - 6, l6_name(v, id), false, key: "l6_show_#{id}", tip: "Show #{l6_name(v, id)} again",
-                                                                          fixed: true)
+            chip(list, src, mx + 3, 17 + 13 * i, mw - 6, l6_name(v, id), false, key: "l6_show_#{id}", tip: "Show #{l6_name(v, id)} again",
+                                                                                fixed: true)
           end
-          h = [h, 15 + lh].max
         end
       end
     else
@@ -119,37 +143,66 @@ module Lode
       map_on = (v[:rects] || {}).key?('map')
       tool.('MAP', map_on, 'map_toggle', map_on ? 'Hide the map' : 'Show the map (as ;map does)')
     end
+    # Too wide for one row: the filters go under MENUS. Too wide without them
+    # as well (a very narrow window or toolbar): they stay, and the filters and
+    # the tools go to a second row, under the first, which keeps the layout
+    # buttons and the dialogs.
+    right = cw - 4
+    menus_w = fixed_chip_width('MENUS')
+    over = x + 8 + menus_w > right
+    spare = tools_at[1] - (left_end + 9)
+    filters_in = over && x - spare + 8 + menus_w <= right
+    rows = over && !filters_in ? 2 : 1
+    dx, dy = rows == 2 ? [4 - (left_end + 9), TOOLBAR_H] : [filters_in ? -spare : 0, 0]
+    if over
+      seg = l.slice!(mark..)
+      seg = seg.drop(tools_at[0] - mark) if filters_in
+      l.concat(shift(seg, dx, dy))
+      menus.concat(tool_menus.map { |menu| shift(menu, dx, dy) })
+      x = rows == 2 ? left_end : x - spare
+    else
+      menus.concat(tool_menus)
+    end
+    l.unshift({ kind: :region, key: 'menu_off', x1: 0, y1: 0, x2: cw, y2: TOOLBAR_H * rows, label: QUIET_TIP, activates: true }) if l6_menu_open?(m)
     # Wrayth's Options, along the right: each opens its dialog in this window.
     open = (m[:dialog] || {})[:kind]
-    right = cw - 4
     rx = right - DIALOG_TOOLS.sum { |_, text, _| fixed_chip_width(text) + 3 }
-    if rx >= x + 8
+    if rx >= x + 8 && !filters_in
       DIALOG_TOOLS.each do |kind, text, tip|
         w = fixed_chip_width(text)
         chip(l, src, rx, 2, w, text, open == kind, key: "dlg_#{kind}", tip: tip, fixed: true)
         rx += w + 3
       end
     else
-      # Too narrow for all four: one chip that drops them down.
-      w = fixed_chip_width('MENUS')
+      # Too narrow for them all: one chip that drops them down.
+      w = menus_w
       mx = [right - w, x + 3].max
       chip(l, src, mx, 2, w, 'MENUS', v[:dlg_menu] || open ? true : false, key: 'dlg_menu',
                                                                            tip: 'Highlights, triggers, macros and settings', fixed: true)
       if v[:dlg_menu]
-        mw = DIALOG_TOOLS.map { |_, text, _| fixed_chip_width(text) }.max + 6
+        chips, dim = filters_in ? filter_chips(m[:suite] || {}, long: true) : [[], false]
+        items = chips.map { |key, text, lit, tip| ["pf_#{key}", "FILTER #{text}", lit && !dim, tip, dim] } +
+                DIALOG_TOOLS.map { |kind, text, tip| ["dlg_#{kind}", text, open == kind, tip, false] }
+        mw = items.map { |_, text, *| fixed_chip_width(text) }.max + 6
         mx = [mx + w - mw, 0].max
-        lh = 4 + 13 * DIALOG_TOOLS.size
-        l << { kind: :rectangle, mode: :fill, x: mx, y: 14, w: mw, h: lh, color: rgb(12, 14, 18, 0.94) }
-        l << { kind: :rectangle, mode: :stroke, x: mx + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: rgb(150, 158, 172, 0.6),
-               line_width: 1 }
-        DIALOG_TOOLS.each_with_index do |(kind, text, tip), i|
-          chip(l, src, mx + 3, 17 + 13 * i, mw - 6, text, open == kind, key: "dlg_#{kind}", tip: tip, fixed: true)
+        lh = 4 + 13 * items.size
+        list = menus.push([]).last
+        list << { kind: :rectangle, mode: :fill, x: mx, y: 14, w: mw, h: lh, color: PANEL_BG }
+        list << { kind: :rectangle, mode: :stroke, x: mx + 0.5, y: 14.5, w: mw - 1, h: lh - 1, color: PANEL_EDGE,
+                  line_width: 1 }
+        items.each_with_index do |(key, text, lit, tip, off), i|
+          chip(list, src, mx + 3, 17 + 13 * i, mw - 6, text, lit, key: key, tip: tip, dim: off, fixed: true)
         end
-        h = [h, 15 + lh].max
       end
     end
-    h = [h, 48].max if m[:bg_menu] # room for the open BG palette
-    [l, h]
+    if mono?
+      l = to_mono(l)
+      menus.map! { |menu| menu.any? { |ly| ly[:key].to_s.start_with?('bg_') } ? menu : to_mono(menu) }
+    end
+    # Drawn last, so they open over the buttons.
+    menus.each { |menu| l.concat(l6_grow_menu(menu, cw, room)) }
+    foot = menus.flatten.empty? ? 0 : l.filter_map { |ly| (ly[:y].to_f + ly[:h].to_f if ly[:kind] == :rectangle) }.max.to_f.ceil
+    [l, [TOOLBAR_H * rows, foot].max, rows]
   end
 
   # The scale and canvas size of the last L6 render, for the drag handlers.
@@ -178,7 +231,20 @@ module Lode
     arrange = v[:arrange] ? true : false
     drag = v[:drag]
     rects = l6_live_rects(v)
-    top = v[:bar] ? 0 : L6_TOP
+    # The toolbar: across the top, or where it was put; while customizing a
+    # grip to drag it by (and, put on the board, one to size it). Laid out
+    # first: its rows (one, or two when it does not fit) set where the board starts.
+    bar_zoom = l6_bar_zoom
+    bar_at = l6_bar_live(v)
+    grip = arrange ? L6_BAR_GRIP : 0
+    tail = arrange && bar_at ? L6_BAR_END : 0
+    bar_w = (((bar_at ? bar_at[2] : cw) - grip - tail) / bar_zoom).floor
+    # Its open menus may reach the foot of the board, or its top when it sits low (l6_bar_flip).
+    room = bar_at ? [ch - bar_at[1], bar_at[1] + l6_bar_h].max : ch
+    bar, bar_h, rows = l6_toolbar(m, src, bar_w, room: (room / bar_zoom).floor)
+    @l6_bar_rows = rows
+    bar_top = l6_bar_h(rows)
+    top = v[:bar] ? 0 : bar_top
     top_was = Thread.current[:lode_top]
     Thread.current[:lode_top] = top
     # In the saved order (the last moved on top), the one being dragged over all.
@@ -191,24 +257,17 @@ module Lode
       (L6_GRID..ch).step(L6_GRID) { |gy| back << { kind: :rectangle, mode: :fill, x: 0, y: top + gy, w: cw, h: 1, color: grid } }
     end
     at = ->(bx, by) { { x: (bx * scale).round, y: ((top + by) * scale).round } }
-    # The toolbar: across the top, or where it was put; while customizing a
-    # grip to drag it by (and, put on the board, one to size it).
-    bar_at = l6_bar_live(v)
-    grip = arrange ? L6_BAR_GRIP : 0
-    tail = arrange && bar_at ? L6_BAR_END : 0
     bx, by, bfull = bar_at || [0, -top, cw]
-    bar_w = ((bfull - grip - tail) / L6_BAR_ZOOM).floor
-    bar, bar_h = l6_toolbar(m, src, bar_w)
     # Put on the board it has a strip of its own, so what is under it does not show through.
     if bar_at
-      bar.unshift({ kind: :rectangle, mode: :fill, x: 0, y: 0, w: bar_w, h: TOOLBAR_H, color: bg },
-                  { kind: :rectangle, mode: :stroke, x: 0.5, y: 0.5, w: bar_w - 1, h: TOOLBAR_H - 1, color: rgb(150, 158, 172, 0.45),
+      bar.unshift({ kind: :rectangle, mode: :fill, x: 0, y: 0, w: bar_w, h: TOOLBAR_H * rows, color: bg },
+                  { kind: :rectangle, mode: :stroke, x: 0.5, y: 0.5, w: bar_w - 1, h: TOOLBAR_H * rows - 1, color: rgb(150, 158, 172, 0.45),
                     line_width: 1 })
     end
-    bar_px = bar_h * L6_BAR_ZOOM
-    flip = bar_at && bar_h > TOOLBAR_H && top + by + bar_px > ch
-    bar = l6_bar_flip(bar, bar_h) if flip
-    bar_place = at.(bx + grip, flip ? by + L6_TOP - bar_px : by)
+    bar_px = bar_h * bar_zoom
+    flip = bar_at && bar_h > TOOLBAR_H * rows && top + by + bar_px > ch
+    bar = l6_bar_flip(bar, bar_h, rows) if flip
+    bar_place = at.(bx + grip, flip ? by + bar_top - bar_px : by)
     # A story window scrolls by the wheel's pixels (a touchpad's small moves
     # add up) and splits where the pointer is (tall: its height on the page);
     # the feeds and timers move a notch at a time.
@@ -242,7 +301,7 @@ module Lode
     @l6_geometry = [scale, cw, ch]
     pointer = ->(id, kind) { l6_pointer(events, id, kind) }
     native = !arrange && m[:story_native] == true # from the model: the render never reads settings
-    window = ->(id) { native && (id == 'story' || id.start_with?('cs_') || L6_FEEDS.include?(id)) }
+    window = ->(id) { native && (id == 'story' || id.start_with?('cs_') || (L6_FEEDS.include?(id) && !m[:feed_pictures])) }
     # Titles off, divider lines off (while arranging too, so OPTIONS shows them
     # at once), an outline round each part (not while arranging: the frames are).
     bare = v[:titles] == false
@@ -292,11 +351,14 @@ module Lode
                  panel_slots[id] = l6_panel_slots(id, m, pw, ph)
                  l6_panel_layers(id, m, src, pw, ph, bare: bare, still: arrange)
                elsif bare && !zoom && !%w[bars map quick].include?(id)
-                 l6_bare_layers(id, m, src, pw, ph)
+                 with_font(l6_part_font(id, pw, ph)) { l6_bare_layers(id, m, src, pw, ph) }
                else
-                 l6_part_layers(id, m, src, pw, ph, bar_rows: id == 'bars' ? bar_rows : nil)
+                 with_font(l6_part_font(id, pw, ph)) { l6_part_layers(id, m, src, pw, ph, bar_rows: id == 'bars' ? bar_rows : nil) }
                end
         part = l6_pane(id, part, pw, ph, (m[:lists] || {})[id].to_i) if L6_PANES.include?(id) && !arrange
+        if id == 'inventory'
+          part += with_font(l6_part_font(id, pw, ph)) { inv_count_layers(m[:inventory], pw, !arrange && (m[:lists] || {})[id].to_i.positive?) }
+        end
         layers += part
       end
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
@@ -336,6 +398,7 @@ module Lode
     page_h = ch * scale
     views = m[:story] || {}
     size_focus = nil
+    quick_focus = nil
     dialog_focus = nil
     sizing = arrange ? v[:size] : nil
     arrange_drag = drag ? true : false
@@ -346,7 +409,19 @@ module Lode
           canvas = { key: "l6p_#{id}", width: pw, height: ph, scale: (scale * z).round(4), clip_layers: true, layers: layers,
                      on: handler }
           # A right-click opens the part's menu (a left click's surface event goes nowhere: none is bound).
-          canvas.merge!(surface_events: true, context_menu: "l6cm_#{id}") if menus.include?(id)
+          if menus.include?(id) && HOT_PARTS.intersect?([id, *Array((v[:panels] || {}).dig(id, :parts))])
+            # The hotbars: the button under the pointer has a menu of its own.
+            spot = at.(x, y)
+            grow = scale * z
+            canvas.merge!(surface_events: true,
+                          on: handler.merge(surface_activate: proc do |ev|
+                            p = ev.payload
+                            if p[:button].to_s == 'secondary'
+                              events << [:quick, :hot_menu, id, p[:region]&.to_s, spot[:x] + (p[:x].to_f * grow).round, spot[:y] + (p[:y].to_f * grow).round]
+                            end
+                          end))
+          elsif menus.include?(id) || (id == 'prompt' && !arrange) then canvas.merge!(surface_events: true, context_menu: "l6cm_#{id}")
+          end
           if arrange
             overlay(key: "l6m_#{id}", placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: pointer.(id, :move)) do
               composite(**canvas)
@@ -364,9 +439,15 @@ module Lode
             Lode.story_window(self, events, id, views[id], *inset.(x, y, w, h), scale, bg, top: bare ? 0 : nil,
                                         style: styles[id], menu: menus.include?(id) ? "l6cm_#{id}" : nil)
           elsif id == 'map'
-            composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y)))
-            map_focus = Lode.map_window(self, events, m[:map], *inset.(x, y, w, h), scale, bg, pointer.(id, :size))
-            map_at = [((x + w - 180) * scale).round.clamp(0, 65_536), ((top + y + Lode.title_px) * scale).round]
+            Lode.with_font(Lode.l6_part_font(id, w, h)) do
+              composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y)))
+              map_focus = Lode.map_window(self, events, m[:map], *inset.(x, y, w, h), scale, bg, pointer.(id, :size))
+              map_at = [((x + w - 180) * scale).round.clamp(0, 65_536), ((top + y + Lode.title_px) * scale).round]
+            end
+          elsif id == 'inventory'
+            Lode.inv_geometry(at.(x, y), scale * z, pw, ph)
+            overlay(key: 'l6i_inventory', placement: at.(x, y), pointer_events: true, pointer_tracking: true,
+                    on: Lode.inv_pointer(events, m[:wheel] != false)) { composite(**canvas) }
           elsif id.start_with?('cp_') && m[:wheel] != false
             overlay(key: "l6w_#{id}", placement: at.(x, y), on: { scroll: panel_wheel.(panel_slots[id] || [], scale * z) }) { composite(**canvas) }
           elsif Lode.l6_wheel?(id) && (m[:wheel] != false || Lode.l6_story_id?(id))
@@ -383,19 +464,30 @@ module Lode
           end
         end
         # A part's size, typed (a corner double-clicked).
-        size_focus = Lode.l6_size_box(self, events, sizing, scale, page_w, page_h) if sizing
+        if sizing
+          sid = sizing[:id]
+          # While arranging a canvas stands in for a story window; the lines are the window's.
+          own = m[:story_native] && (Lode.l6_story_id?(sid) || (L6_FEEDS.include?(sid) && !m[:feed_pictures])) ? true : false
+          fk = own ? Lode.font_scale : Lode.l6_part_font(sid, *sizing[:rect][2, 2])
+          fit = Lode.with_font(fk) { Lode.l6_line_fit(sid, styles[sid], own, bare, v[:outlines] == true, scale) }
+          size_focus = Lode.l6_size_box(self, events, sizing, scale, page_w, page_h, fit)
+        end
+        Lode.disarm_box(self, events, m[:disarm_box], scale, page_w) if m[:disarm_box] && !arrange && !m[:dialog]
+        Lode.gone_draw(self, events, m[:gone_box], scale, page_w) if m[:gone_box] && !arrange && !m[:dialog]
+        quick_focus = Lode.quick_box(self, events, m[:quick_box], scale, page_w, page_h, src: src) if m[:quick_box] && !arrange && !m[:dialog]
         Lode.l6_backdrop(self, m, scale, cw, ch, handler) if Lode.l6_menu_open?(m) && !arrange_drag
-        composite(key: 'l6_bar', placement: bar_place, width: bar_w, height: bar_h, scale: (scale * L6_BAR_ZOOM).round(4),
+        composite(key: 'l6_bar', placement: bar_place, width: bar_w, height: bar_h, scale: (scale * bar_zoom).round(4),
                   clip_layers: true,
                   layers: bar, on: handler)
         if arrange
           overlay(key: 'l6m_toolbar', placement: at.(bx, by), pointer_events: true, pointer_tracking: true, on: pointer.('toolbar', :move)) do
-            composite(key: 'l6g_toolbar', width: L6_BAR_GRIP, height: L6_TOP, scale: scale, layers: Lode.l6_bar_grip(bar_at ? true : false))
+            composite(key: 'l6g_toolbar', width: L6_BAR_GRIP, height: bar_top, scale: scale,
+                      layers: Lode.l6_bar_grip(bar_at ? true : false, bar_top))
           end
           if bar_at
             overlay(key: 'l6s_toolbar', placement: at.(bx + bfull - L6_BAR_END, by), pointer_events: true, pointer_tracking: true,
                     on: pointer.('toolbar', :size)) do
-              composite(key: 'l6e_toolbar', width: L6_BAR_END, height: L6_TOP, scale: scale, layers: Lode.l6_bar_end)
+              composite(key: 'l6e_toolbar', width: L6_BAR_END, height: bar_top, scale: scale, layers: Lode.l6_bar_end(bar_top))
             end
           end
         end
@@ -405,7 +497,10 @@ module Lode
       # The map's menu sits outside the board: a menu places itself.
       Lode.map_menu(self, events, m[:map], map_at) if map_at && !arrange && m[:map]
       # Each part's right-click menu (Text style...).
-      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat]) unless menus.empty?
+      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers]) unless menus.empty?
+      Lode.prompt_menu(self, events) if !arrange && order.include?('prompt')
+      Lode.hot_button_menu(self, events, m[:hot_menu]) if m[:hot_menu] && m[:hot_menu][:region] && !arrange
+      Lode.hot_button_menu(self, events, m[:hot_menu][:from]) if m[:hot_menu] && m[:hot_menu][:from] && !arrange
       # An object's verbs, where it was clicked in the story.
       Lode.story_menu(self, events, m[:story_menu]) if m[:story_menu] && !arrange
       # The macro sets, from the command line's set button.
@@ -427,28 +522,31 @@ module Lode
     # the map's Find room or note box while it is open; a part's width box
     # when its size box opens (its own revisions, far above the command line's).
     # While a dialog is open only its own boxes take the focus (each new one once).
-    target = m[:dialog] ? dialog_focus : (map_focus || cmd || size_focus)
+    target = m[:dialog] ? dialog_focus : (quick_focus || map_focus || cmd || size_focus)
     # A click that focuses nothing you can type in (the story, a part, empty
     # space, coming back to the window) puts the caret back in the command line,
     # or the map's Find box while it is open. Not while a dialog is open.
     home = map_focus || cmd
-    ui.facility(:focus_home, home) if home && !m[:dialog] && Lode.focus_home?
+    ui.facility(:focus_home, home) if home && !m[:dialog] && !quick_focus && Lode.focus_home?
     # A dialog has the keys to itself (no macros fire into its boxes) but Esc, which closes it.
     ui.facility(:keymap, [{ code: 'Escape', state: 0, in_text: true }]) if m[:dialog] && macro_keys?
     return unless target
 
     ui.facility(:focus, target)
     rev = if target == dialog_focus then 1_500_000_000 + m[:dialog][:rev].to_i * 1000 + m[:dialog][:ed].to_i
+          elsif target == quick_focus then 1_200_000_000 + m[:quick_box][:rev].to_i
           elsif target == size_focus then 1_000_000_000 + sizing[:rev].to_i
           else (m[:prompt] || {})[:focus].to_i
           end
     ui.facility(:focus_revision, rev.clamp(1, 2_147_483_647))
+    # Set a key... waits for one.
+    ui.facility(:keymap, hot_key_capture) if macro_keys? && !m[:dialog] && quick_focus && m[:quick_box][:key_for]
     caret = (m[:prompt] || {})[:caret]
     ui.facility(:focus_caret, caret.clamp(0, 65_536)) if caret && target == cmd && macro_keys?
     return unless cmd
 
     # The macros' keys: the browser hands these to the page (when Lich provides the keymap facility).
-    ui.facility(:keymap, macro_keymap(recall: target == cmd)) if macro_keys? && !m[:dialog]
+    ui.facility(:keymap, macro_keymap(recall: target == cmd)) if macro_keys? && !m[:dialog] && !quick_focus
 
     up, down, links = @prompt_buttons
     keys = [{ keys: 'ctrl+arrowup', target: up, event: 'activate' }, { keys: 'ctrl+arrowdown', target: down, event: 'activate' }]
@@ -461,29 +559,62 @@ module Lode
     Thread.current[:lode_nolines] = lines_was
   end
 
+  # How a part made of lines of text takes its height: [what is not lines,
+  # one line], board pixels, at the font size, style and titles it has now;
+  # nil for a part that is not (the doll, the hotbars...). window: it is one
+  # of Lich's story windows, whose lines the browser draws (1.25 of the font).
+  def self.l6_line_fit(id, style, window, bare, outline, scale)
+    k = style_factor(style) || 1
+    if window
+      font = (BODY_SIZE * font_scale * scale * k).round(2).clamp(6, 96)
+      return [(id == 'story' || bare ? 0 : title_px) + (outline ? 2 : 0) + 1 + (4 / scale.to_f), 1.25 * font / scale]
+    end
+    title = bare && !L6_ROW_KEPT.include?(id) ? 2 : title_px # l6_bare_layers draws the part this much taller
+    fit = case id
+          when 'story' then [4, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
+          when /\Acs_/ then [title + 2, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
+          when 'speech', 'thoughts', 'announcements', 'hazards', 'treasure' then [title + 1, row_px]
+          when 'room' then [title, row_px]
+          when 'players' then [title + 2, pc_row]
+          when 'buffs', 'debuffs' then [title, text_window?(id) ? row_px : fx_row(id)]
+          when 'creatures' then [2 + creatures_top(0), cr_h(L3_WIDE[:creature_h])]
+          when 'hands' then [2, row_px]
+          when 'timers' then [4, row_px]
+          when 'bonuses' then [6 + chip_h(fixed: true), row_px]
+          when 'inventory' then [(bare ? 2 : title_px + 2) + chip_h + 4, row_px]
+          end
+    fit&.map { |px| px * k }
+  end
+
   # The size box: a part's width and height in pixels, Enter or Set to
   # apply. s is l6_view's :size. @return [String] the width box's cid
-  def self.l6_size_box(b, events, s, scale, page_w, page_h)
+  def self.l6_size_box(b, events, s, scale, page_w, page_h, fit = nil)
     x, y, w, h = s[:rect]
-    width = 340
+    width = fit ? 440 : 340
+    fit += [((h - fit[0]) / fit[1] + 0.001).floor.clamp(0, L6_MAX)] if fit # the lines it shows now
     px = ((x + 14) * scale).round.clamp(0, [page_w.floor - width, 0].max)
     py = ((Lode.l6_top + y + 14) * scale).round.clamp(0, [page_h.floor - 84, 0].max)
     shape = L6_NATURAL[s[:id]] ? ' (it keeps its shape: the largest that fits)' : ''
-    title = s[:error] || "#{s[:name]}: width and height in pixels#{shape}"
+    title = s[:error] || "#{s[:name]}: width and height in pixels#{fit ? ', or how many lines to show' : shape}"
     cid = nil
     b.instance_exec do
       group(key: 'l6_size', placement: { x: px, y: py }, width: width, padding: 6, border_width: 1, radius: 4,
-            border_color: Lode.rgb(150, 158, 172, 0.6), background: Lode.rgb(20, 23, 30, 0.97)) do
+            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         text(key: 'l6_size_title', content: title, tone: s[:error] ? :caution : :neutral)
         stack(key: 'l6_size_row', orientation: :horizontal, gap: 4) do
-          wb = hb = nil
-          go = proc { |ev| events << [:l6, :size_set, ev.submission[wb.cid].to_s, ev.submission[hb.cid].to_s] }
+          wb = hb = nb = nil
+          go = proc { |ev| events << [:l6, :size_set, ev.submission[wb.cid].to_s, ev.submission[hb.cid].to_s, *(nb && [ev.submission[nb.cid].to_s, fit])] }
           wb = text_input(key: "l6_size_w#{s[:rev]}", value: w.to_s, max_length: 6, width: 64, placeholder: 'width', on: { submit: go })
           text(key: 'l6_size_by', content: 'x')
           hb = text_input(key: "l6_size_h#{s[:rev]}", value: h.to_s, max_length: 6, width: 64, placeholder: 'height', on: { submit: go })
-          submit(wb, [wb, hb])
-          submit(hb, [wb, hb])
-          button(key: 'l6_size_set', label: 'Set', variant: :primary, submit: [wb, hb], on: { activate: go })
+          if fit
+            text(key: 'l6_size_or', content: 'or')
+            nb = text_input(key: "l6_size_n#{s[:rev]}", value: fit[2].to_s, max_length: 4, width: 48, placeholder: 'lines', on: { submit: go })
+            text(key: 'l6_size_lines', content: 'lines')
+          end
+          all = [wb, hb, nb].compact
+          all.each { |t| submit(t, all) }
+          button(key: 'l6_size_set', label: 'Set', variant: :primary, submit: all, on: { activate: go })
           button(key: 'l6_size_cancel', label: 'Cancel', on: { activate: proc { events << [:l6, :size_cancel] } })
           cid = wb.cid
         end

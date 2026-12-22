@@ -161,14 +161,14 @@ module LodeTimers
   # header attempts to Spell[] every name currently in that category and
   # adds whichever resolve to real spells to the watch list in one go.
   CATEGORY_LABELS = {
-    spells: "#{CATEGORY_ICONS[:spells]} Active Spells - Click to Track All",
-    offense: "#{CATEGORY_ICONS[:offense]} Offense - Click to Track All",
-    defense: "#{CATEGORY_ICONS[:defense]} Defense - Click to Track All",
-    both: "#{CATEGORY_ICONS[:both]} Both - Click to Track All",
-    society: "#{SOCIETY_HEADER_ICON} Society - Click to Track All",
-    buffs: "#{CATEGORY_ICONS[:buffs]} Buffs - Click to Track All",
-    debuffs: "#{CATEGORY_ICONS[:debuffs]} Debuffs - Click to Track All",
-    cooldowns: "#{CATEGORY_ICONS[:cooldowns]} Cooldown - Click to Track All"
+    spells: 'Active Spells - Click to Track All',
+    offense: 'Offense - Click to Track All',
+    defense: 'Defense - Click to Track All',
+    both: 'Both - Click to Track All',
+    society: 'Society - Click to Track All',
+    buffs: 'Buffs - Click to Track All',
+    debuffs: 'Debuffs - Click to Track All',
+    cooldowns: 'Cooldown - Click to Track All'
   }.freeze
   # The 4 that read straight from Effects::*/Spell.active. :offense/
   # :defense/:both/:society don't have a source of their own -- they're

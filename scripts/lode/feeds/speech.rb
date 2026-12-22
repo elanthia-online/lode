@@ -27,9 +27,6 @@ module Lode
                .gsub(/&#(\d+);/) { [Regexp.last_match(1).to_i].pack('U') }
                .gsub(/&(lt|gt|amp|quot|apos);/) { ENTITIES[Regexp.last_match(1)] }
     text = text.gsub(/[\x00-\x1f]/, ' ')
-    if @messaging_on && defined?(LodeMessaging) && text.include?('[')
-      LodeMessaging::CHANNEL_ICONS_UTF8.each { |channel, mark| text = text.gsub("[#{channel}]", mark) }
-    end
     text
   end
 
@@ -56,6 +53,7 @@ module Lode
     text = segs.map(&:first).join
     return if text.empty?
 
+    alert_feed(kind, text)
     feed_mutex.synchronize do
       list = feed_lines[kind]
       list << text
@@ -173,7 +171,11 @@ module Lode
   def self.watch_feed
     hook = proc do |chunk|
       begin
-        feed_scan(chunk) if chunk.is_a?(String)
+        if chunk.is_a?(String)
+          feed_scan(chunk)
+          alert_scan(chunk)
+          reconnect_hear(chunk)
+        end
       rescue StandardError
         nil
       end

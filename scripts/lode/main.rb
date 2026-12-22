@@ -56,6 +56,8 @@ module Lode
       Traced.ensure_looks(dir)
       Traced.ensure_msg(dir)
     end
+    safely('app icon', nil) { AppIcon.ensure(dir) }
+    safely('frontends entry', nil) { frontend_first_start }
     prefix = Lich::WebUI.service.register_files("lode_#{Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')}",
                                                 dir, owner: owner)
     self.art = names.transform_values { |n| prefix + n }
@@ -85,6 +87,7 @@ module Lode
     self.model = snapshot
     props = { bare: true, theme: :dark, size: @window || page_size(model) }
     props[:position] = saved['position'] if saved && saved['position']
+    props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(dir, AppIcon::FILE))
     handlers = { close: proc { events << [:close] } }
     # Macro keys come from the page (the keymap facility); a macro's later steps
     # (after \p) come back through the queue.

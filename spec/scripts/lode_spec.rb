@@ -1104,6 +1104,36 @@ RSpec.describe 'lode.lic' do
       expect(suite.frontend_command(bindir)).to eq(File.join(root, 'current', 'bin', 'rubyw.exe'))
     end
 
+    it 'adds itself once on the first start, and a removed entry stays removed' do
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(File.binread(path)).to eq(suite::CONNECTOR_SOURCE)
+      expect(suite).to have_received(:msg).with(/Frontends tab now: pick it/)
+      suite.frontend('remove')
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(settings.conf['custom'].keys).to eq(['mine'])
+    end
+
+    it "takes the old UberSuite entry's place, and leaves another entry of that name" do
+      old = other.merge('label' => 'UberSuite', 'arguments' => ['C:\\Lich5\\data\\ubersuite_webui\\connector.rb', '%host%'])
+      settings.replace!(builtins: {}, custom: { 'mine' => other, 'ubersuite' => old })
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(suite).to have_received(:msg).with(/in place of UberSuite/)
+      FileUtils.rm_rf(File.join(dir, 'lode'))
+      settings.replace!(builtins: {}, custom: { 'ubersuite' => other })
+      suite.frontend_first_start(File.join(dir, 'lode'))
+      expect(settings.conf['custom'].keys).to contain_exactly('ubersuite', 'lode')
+    end
+
+    it 'leaves the tab as it is when frontends.yml holds an entry Lich did not load' do
+      File.write(File.join(dir, 'frontends.yml'), { 'version' => 1, 'custom' => { 'mine' => other, 'broken' => other } }.to_yaml)
+      before = Marshal.load(Marshal.dump(settings.conf))
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(settings.conf).to eq(before)
+      expect(File.exist?(File.join(dir, 'lode', suite::FRONTEND_MARK))).to be(false)
+    end
+
     it 'carries a connector that parses' do
       expect { RubyVM::InstructionSequence.compile(suite::CONNECTOR_SOURCE) }.not_to raise_error
       expect(suite::CONNECTOR_SOURCE).to include('module LodeConnector')
@@ -1774,6 +1804,25 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
       expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
       expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
+    end
+  end
+
+  describe 'the icon' do
+    let(:dir) { Dir.mktmpdir('lode_icon_spec') }
+
+    after { FileUtils.rm_rf(dir) }
+
+    it 'writes the PNG once' do
+      expect(suite::AppIcon.ensure(dir)).to be(true)
+      expect(File.binread(File.join(dir, suite::AppIcon::FILE))[0, 8]).to eq("\x89PNG\r\n\x1a\n".b)
+      expect(suite::AppIcon.ensure(dir)).to be(false)
+    end
+
+    it 'is asked for only where the WebUI lets a page name its icon' do
+      stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {} } }))
+      expect(suite::AppIcon.page_icon?).to be(false)
+      stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {}, icon: {} } }))
+      expect(suite::AppIcon.page_icon?).to be(true)
     end
   end
 end

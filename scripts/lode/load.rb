@@ -11,6 +11,7 @@ module LodeFiles
     art/drawn
     art/line
     art/traced
+    art/app_icon
     parts/layers
     parts/status
     parts/people

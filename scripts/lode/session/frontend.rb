@@ -861,6 +861,43 @@ module Lode
     false
   end
 
+  # Before its release LODE was UberSuite, and players who tried it then may
+  # have its entry on the Frontends tab; LODE's own takes its place.
+  OLD_FRONTEND_ENTRY = 'ubersuite'
+  # Marks that the first start has put LODE on the Frontends tab, so a player
+  # who takes it off keeps it off.
+  FRONTEND_MARK = '.frontend-added'
+
+  def self.old_frontend?(entry)
+    entry.is_a?(Hash) && Array(entry['arguments']).any? { |a| a.to_s.tr('\\', '/').end_with?('ubersuite_webui/connector.rb') }
+  end
+
+  # The first start puts LODE on the launcher's Frontends tab, once, in place
+  # of an old UberSuite entry, and says so.
+  # @return [Boolean] true when it changed the tab
+  def self.frontend_first_start(dir = File.join(DATA_DIR, 'lode'))
+    mark = File.join(dir, FRONTEND_MARK)
+    return false if File.file?(mark)
+
+    fs = frontend_settings
+    return false unless fs
+
+    now = fs.load!
+    return false unless frontends_file_read?(now)
+
+    custom = (now['custom'] || {}).dup
+    old = old_frontend?(custom[OLD_FRONTEND_ENTRY]) && custom.delete(OLD_FRONTEND_ENTRY)
+    FileUtils.mkdir_p(dir)
+    File.write(mark, "#{Time.now.utc.strftime('%FT%TZ')}\n")
+    return false if custom.key?(FRONTEND_ENTRY) && !old
+
+    write_connector
+    fs.replace!(builtins: now['builtins'] || {}, custom: custom.merge(FRONTEND_ENTRY => frontend_definition))
+    msg("LODE is on the launcher's Frontends tab now#{old ? ', in place of UberSuite' : ''}: pick it there to play in LODE's " \
+        'window alone. ;lode frontend remove takes it off.')
+    true
+  end
+
   # ;lode frontend [install|remove]
   def self.frontend(action)
     fs = frontend_settings
@@ -888,6 +925,8 @@ module Lode
         msg 'LODE is not on the Frontends tab.'
       end
       File.delete(connector_path) if File.file?(connector_path)
+      mark = File.join(File.dirname(connector_path), FRONTEND_MARK)
+      File.write(mark, "removed\n") unless File.file?(mark)
     else
       on = custom.key?(FRONTEND_ENTRY)
       msg "LODE is #{on ? '' : 'not '}on the launcher's Frontends tab. " \

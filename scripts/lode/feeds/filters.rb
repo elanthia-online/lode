@@ -251,7 +251,7 @@ module LodeFilters
 
   # One profession roster shared by every character on this game instance
   # (data/<game>/playerwindow_professions.yaml), instead of each character's
-  # own lichwindows.yaml -- a *pwparse on any character now shows up on all
+  # own lichwindows.yaml -- a *lode roster on any character now shows up on all
   # of them.
   def shared_profession_map_path
     File.join("#{$data_dir}#{XMLData.game}", "playerwindow_professions.yaml")
@@ -520,7 +520,7 @@ module LodeFilters
     link[2].match?(COMBAT_PRONOUNS) ? link[1] : link[2]
   end
 
-  # Four-state Combat Filter, cycled in this order by *pwcombat/*filtercombat:
+  # Four-state Combat Filter, cycled in this order by *lode filter combat:
   #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
   #               resolution rolls and damage numbers.
   #   "numbers" - keeps attack/resolution lines and every damage line as-is
@@ -540,7 +540,7 @@ module LodeFilters
     pw["filter_combat_math"] ? "numbers" : "off"
   end
 
-  # Three-state Flare Filter, cycled in this order by *pwflare/*filterflares:
+  # Three-state Flare Filter, cycled in this order by *lode filter flares:
   #   "all" - hides every flare, yours and other players'.
   #   "3p"  - hides only flares that name another player (any PC name in
   #           the line that isn't Char.name); yours still show.

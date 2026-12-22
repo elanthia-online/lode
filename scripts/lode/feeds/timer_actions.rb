@@ -32,7 +32,7 @@ module LodeTimers
   end
 
   # Which BUCKET_CATEGORIES entry (if any) a name should be pulled into,
-  # given the current *tm cat toggles -- nil means "stays in its normal
+  # given the current *lode cat toggles -- nil means "stays in its normal
   # category," the common case (most buffs/debuffs/cooldowns aren't spells
   # at all, and most spells aren't a society sign or don't grant a combat
   # bonus either way).
@@ -59,7 +59,7 @@ module LodeTimers
     nil
   end
 
-  # *tm <#> <command chain> -- registers a ">"-separated command chain
+  # *lode <#> <command chain> -- registers a ">"-separated command chain
   # against a spell number. When that spell is in Missing Spells, its name
   # becomes clickable (instead of plain text) and runs this chain, one
   # command per ">"-delimited step. Intended for "recast + prep" macros
@@ -222,7 +222,7 @@ module LodeTimers
     save_window_settings(settings)
   end
 
-  # *tm stop -- bulk-cancels every currently active spell whose number
+  # *lode stop -- bulk-cancels every currently active spell whose number
   # isn't on the tracked (watch) list, via the same "stop <#>" command
   # every other script in this codebase already uses to cancel a spell
   # (disarmed.lic/bigshot.lic/tpick.lic/1status.lic). Reads Spell.active
@@ -317,10 +317,10 @@ module LodeTimers
     []
   end
 
-  # *tm track all -- everything currently active across all 4 categories
+  # *lode track all -- everything currently active across all 4 categories
   # (the same set "spell active" reports as Spells/Cooldowns/Buffs/
   # Debuffs), not just Active Spells. Same Spell[] resolution as
-  # *tm trackall <category>/clicking a header, just for every category at
+  # *lode trackall <category>/clicking a header, just for every category at
   # once. Returns how many were actually added.
   def self.track_all!
     added = 0
@@ -350,7 +350,7 @@ module LodeTimers
 
   # [name, duration] pairs for everything currently active in the given
   # category, minus anything on the ignored list. Order follows
-  # LodeTimers.sort_mode (*tm sort az/za/dhigh/dlow) -- these can hold a couple
+  # LodeTimers.sort_mode (*lode sort az/za/dhigh/dlow) -- these can hold a couple
   # dozen entries at once (see the screenshot this panel was built from),
   # so a stable, scannable order matters more than "order applied."
   #
@@ -360,7 +360,7 @@ module LodeTimers
   # integer-keyed entries only, depending on the player's spell-name
   # display preference -- those got silently dropped by the
   # name.is_a?(String) filter every other category still needs, so
-  # "Active Spells" (and *tm track all/trackall spells, which reads this
+  # "Active Spells" (and *lode track all/trackall spells, which reads this
   # same method) under-counted against what "spell active" or
   # Spell.active actually report. Spell.active doesn't have that gap.
   # [name, duration, duration_secs] triples for a NORMAL_CATEGORIES member,
@@ -542,8 +542,8 @@ module LodeTimers
   end
 
   def self.missing_spell_command(num)
-    return "*tm run #{num}" if macros.key?(num)
-    return "*tm run #{num}" if default_action_spell?(num)
+    return "*lode run #{num}" if macros.key?(num)
+    return "*lode run #{num}" if default_action_spell?(num)
 
     "incant #{num}"
   end

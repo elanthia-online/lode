@@ -447,7 +447,7 @@ BEGIN LOGIN/LOGOUT MESSAGING
   end
 
   HOOK = 'lode_messaging'.freeze
-  COMMAND = /\A\*messaging\s+(anntest|help|test)\z/i.freeze
+  COMMAND = /\A\*lode\s+messaging\s+(anntest|help|test)\z/i.freeze
 
   # The panel's hook: familiar speech copied to Speech, then the markers.
   def start(mark_messages: true, familiar_speech: true)
@@ -475,7 +475,7 @@ BEGIN LOGIN/LOGOUT MESSAGING
     DownstreamHook.remove(HOOK) rescue nil
   end
 
-  # *messaging help / test / anntest, as the panel answers them.
+  # *lode messaging help / test / anntest, as the panel answers them.
   def command(text)
     case text[COMMAND, 1].to_s.downcase
     when 'test' then messaging_self_test

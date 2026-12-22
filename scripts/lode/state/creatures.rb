@@ -16,7 +16,7 @@ module Lode
       if act
         busy = act.start_with?('In progress')
         action = [act, busy ? 'The turn-in is running' : 'Runs the bounty turn-in for this step',
-                  !busy && cmd.to_s =~ /\A\*cw\w+\z/ ? true : false]
+                  !busy && cmd.to_s =~ /\Abounty:\w+\z/ ? true : false]
       end
     else
       task = XMLData.bounty_task.to_s.strip

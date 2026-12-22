@@ -1,12 +1,16 @@
 # Commands typed for the built-in parts.
 
 module Lode
-  # --- typed commands for the built-in copies ---------------------------------
-  # *filter..., *tm, *pwparse and *messaging work as they do with the panels.
-  # They run on a thread of their own, not in the hook (macros and the
-  # roster lookups wait on the game).
+  # --- typed commands: every one starts with *lode ----------------------------
+  # *lode filter ..., *lode roster, *lode messaging, *lode read, and the
+  # timers' words straight after *lode (*lode track 101, *lode macros).
+  # A *lode line never goes to the game; one no part knows says to try
+  # *lode help. They run on a thread of their own, not in the hook (macros
+  # and the roster lookups wait on the game); *lode read answers at once.
   COMMAND_HOOK = 'lode_commands'.freeze
-  PWPARSE_CMD = /\A\*pwparse(?:\s+(\S+))?\s*\z/i.freeze
+  LODE_CMD = /\A\*lode(?:\s|\z)/i.freeze
+  LODE_HELP_CMD = /\A\*lode(?:\s+(?:help|\?))?\s*\z/i.freeze
+  PWPARSE_CMD = /\A\*lode\s+roster(?:\s+(\S+))?\s*\z/i.freeze
 
   def self.command_queue
     @command_queue ||= Queue.new.tap do |q|
@@ -18,6 +22,7 @@ module Lode
             when :filter then filter_command(text)
             when :pwparse then pwparse(text)
             when :messaging then LodeMessaging.command(text)
+            when :help then lode_help
             else run_timer_command(text)
             end
           rescue StandardError => e
@@ -38,29 +43,8 @@ module Lode
       friends_fetch(delay: 3) if @friends_asked && text.match?(/\Abefriend\s+(?!list\b|find\b)\S/i) # a friend added or cleared
       if LodeMap.take(text)
         nil # ;map, while L6 shows the map part
-      elsif @own_filters && text.match?(FILTER_CMD)
-        command_queue << [:filter, text]
-        nil
-      elsif @own_timers && text.match?(TIMER_CMD)
-        command_queue << [:timers, text]
-        nil
-      elsif defined?(LodeFilters) && text.match?(PWPARSE_CMD)
-        command_queue << [:pwparse, text]
-        nil
-      elsif defined?(LodeMessaging) && text.match?(LodeMessaging::COMMAND)
-        command_queue << [:messaging, text]
-        nil
-      elsif (rm = text.match(READ_CMD))
-        reader_command(rm[1])
-        nil
-      elsif @disarm_events && (im = text.match(INV_CMD))
-        @disarm_events << [:dialog, :inv_open, im[1]]
-        nil
-      elsif @disarm_events && (gm = text.match(GONE_CMD))
-        @disarm_events << [:disarm, :gone, gm[1]]
-        nil
-      elsif @disarm_events && text.match?(DISARM_CMD)
-        @disarm_events << %i[disarm open]
+      elsif text.match?(LODE_CMD)
+        lode_command(text)
         nil
       elsif text.match?(TRAIN_CMD)
         training_request(text)
@@ -71,6 +55,54 @@ module Lode
     rescue StandardError
       input
     end, **command_hook_scope)
+  end
+
+  # One *lode line, to the part that knows its word.
+  def self.lode_command(text)
+    if text.match?(LODE_HELP_CMD)
+      command_queue << [:help, text]
+    elsif text.match?(FILTER_CMD)
+      @own_filters ? command_queue << [:filter, text] : msg('The story filters are not running.')
+    elsif text.match?(PWPARSE_CMD)
+      defined?(LodeFilters) ? command_queue << [:pwparse, text] : msg('The player roster is not loaded.')
+    elsif defined?(LodeMessaging) && text.match?(LodeMessaging::COMMAND)
+      command_queue << [:messaging, text]
+    elsif (rm = text.match(READ_CMD))
+      reader_command(rm[1])
+    elsif (im = text.match(INV_CMD))
+      lode_event([:dialog, :inv_open, im[1]])
+    elsif (gm = text.match(GONE_CMD))
+      lode_event([:disarm, :gone, gm[1]])
+    elsif text.match?(DISARM_CMD)
+      lode_event(%i[disarm open])
+    elsif @own_timers
+      command_queue << [:timers, text] # unknown words are answered there
+    else
+      msg("#{text.strip}: no such command (*lode help lists them).")
+    end
+  end
+
+  # The inventory and disarm windows open on the page's own thread.
+  def self.lode_event(event)
+    @disarm_events ? @disarm_events << event : msg('That opens in the window, which is not up yet.')
+  end
+
+  # *lode help: every *lode command, the timers' own list after it.
+  def self.lode_help
+    respond 'LODE commands:'
+    respond '  *lode help                                   this list'
+    respond '  *lode filter spam [on|off]                   the spam filter (no word: switch it)'
+    respond '  *lode filter animals [on|off]                the animal filter'
+    respond '  *lode filter flares [all|3p|off]             the flare filter (no word: next mode)'
+    respond '  *lode filter combat [all|numbers|damage|off] the combat filter (no word: next mode)'
+    respond '  *lode roster <profession|all>                look up players\' professions'
+    respond '  *lode messaging test|esptest|anntest|help    try the story markers'
+    respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'
+    respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
+    respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'
+    respond '  *lode disarms                                the rooms you were disarmed or lost an item in'
+    respond '  The timers\' words follow *lode directly:'
+    @own_timers ? run_timer_command('*lode help') : respond('  (the timers are not running)')
   end
 
   # Declared to end with the script, so Lich removes the hook itself however

@@ -360,13 +360,13 @@ def LodeCreatures.bounty_action_line
 end
 
 def LodeCreatures.bounty_action_cmd
-  return "*cwguild" if @cw_bounty_task_type == :none
-  return "*cwherb" if [:herb, :herbspecifics].include?(@cw_bounty_task_type)
-  return "*cwgem" if [:gem, :gemspecifics].include?(@cw_bounty_task_type)
-  return "*cwguild" if [:guildvisit, :completeguild, :rescuefailed].include?(@cw_bounty_task_type)
-  return "*cwfurrier" if @cw_bounty_task_type == :skin
-  return "*cwskin" if @cw_bounty_task_type == :skinspecifics
-  return "*cwguard" if [:bandit, :creature, :resident, :heirloom, :completeguard, :completeheirloom, :completerescue].include?(@cw_bounty_task_type)
+  return "bounty:guild" if @cw_bounty_task_type == :none
+  return "bounty:herb" if [:herb, :herbspecifics].include?(@cw_bounty_task_type)
+  return "bounty:gem" if [:gem, :gemspecifics].include?(@cw_bounty_task_type)
+  return "bounty:guild" if [:guildvisit, :completeguild, :rescuefailed].include?(@cw_bounty_task_type)
+  return "bounty:furrier" if @cw_bounty_task_type == :skin
+  return "bounty:skin" if @cw_bounty_task_type == :skinspecifics
+  return "bounty:guard" if [:bandit, :creature, :resident, :heirloom, :completeguard, :completeheirloom, :completerescue].include?(@cw_bounty_task_type)
 
   nil
 end

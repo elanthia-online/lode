@@ -66,15 +66,15 @@ module Lode
   def self.race_key(race) = RACES.find { |rx, _| race.to_s.downcase.match?(rx) }&.last || 'human'
 
   # True when every race's dolls are in dir (data/lode).
-def self.race_dolls?(dir) = RACE_DOLLS.values.all? { |d| File.file?(File.join(dir, d[:file])) }
-  
+  def self.race_dolls?(dir) = RACE_DOLLS.values.all? { |d| File.file?(File.join(dir, d[:file])) }
+
   # Your own doll: the bald race doll with your hair, beard and skin from PROFILE FULL
   # (LodeLookDoll), made once into LOOKS_DIR/made and drawn in place of the race doll.
   # Its kinds are 'look:<file name>'; each has the race doll's points, moved onto its picture.
   LOOKS_DIR = 'looks1'
   def self.looks?(dir) = File.file?(File.join(dir, LOOKS_DIR, 'looks.json'))
   def self.doll_def(kind) = kind.to_s.start_with?('look:') ? (@look_defs || {}).fetch(kind) : DOLLS_ALL.fetch(kind)
-  
+
   # info: 'size' and 'box' (where the doll itself is in the picture, hair around it).
   def self.look_def(doll, file, info)
     race = RACE_DOLLS.fetch(doll)
@@ -83,20 +83,20 @@ def self.race_dolls?(dir) = RACE_DOLLS.values.all? { |d| File.file?(File.join(di
     pts = race[:points].transform_values { |px, py| [(x1 + px * (x2 - x1).to_f / rw).round, (y1 + py * (y2 - y1).to_f / rh).round] }
     { file: file, size: info['size'], box: info['box'], race: true, points: pts }
   end
-  
+
   # Reads PROFILE FULL quietly and makes your doll in color and in black and white, unless the
   # same look was made before. Runs as a quiet job; nothing changes when the profile says nothing.
   def self.load_looks
     dir = @looks_dir
     return unless dir && settings['doll-looks'] != false && looks?(dir)
-  
+
     race = character_race
     return unless race
-  
+
     lines = Lich::Util.quiet_command_xml('profile full', %r{<output class="mono"/>}, /<prompt/)
     look = LodeLookDoll::Looks.read(lines)
     return debug('your doll: no looks in PROFILE FULL') if look.empty?
-  
+
     doll = "#{race_key(race)}_#{character_gender[0]}"
     art = File.join(dir, LOOKS_DIR)
     made = File.join(art, 'made')
@@ -259,7 +259,7 @@ def self.race_dolls?(dir) = RACE_DOLLS.values.all? { |d| File.file?(File.join(di
     # Matching: the silhouette for the character's gender, the lich outline
     # where the silhouettes are not installed.
     want = (m[:gender].to_s == 'female' ? 'female' : 'male') if want == 'auto' || want.empty?
-if src[:race_dolls] && src[:prefix] && %w[male female].include?(want)
+    if src[:race_dolls] && src[:prefix] && %w[male female].include?(want)
       race = "#{race_key(m[:race])}_#{want[0]}"
       look = m[:look] && m[:look][:doll] == race ? m[:look][m[:icon_color].to_s == 'bw' ? :bw : :color] : nil
       return look && (@look_defs || {}).key?(look) ? look : race

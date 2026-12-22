@@ -43,7 +43,7 @@ def LodeFilters.load_settings!
   end
   LodeFilters.profession_map = LodeFilters.load_shared_profession_map
   LodeFilters.pending_parse_queue = []
-  LodeFilters.debug_filter_enabled = false # Toggle with *pwdebug
+  LodeFilters.debug_filter_enabled = false # no command toggles it
   LodeFilters.flare_patterns = LodeFilters.load_flare_filter_patterns
   LodeFilters.hidden_player_detected = false
 end
@@ -113,7 +113,7 @@ def LodeFilters.downstream_proc
     # definitions (LodeFilters::CombatClassifier, built the same way
     # combatstream.lic builds its own), not the hand-rolled "You swing/
     # slash/..." + AS:/CS:/SSR/SMR regex this used before. Four modes,
-    # cycled by *pwcombat/*filtercombat:
+    # cycled by *lode filter combat:
     #   "off"     - no combat filtering at all.
     #   "numbers" - an attack (self or otherwise) or an AS/DS/CS/TD/SMR
     #               resolution roll stays visible and opens a block; damage

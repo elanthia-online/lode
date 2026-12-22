@@ -1,4 +1,4 @@
-# Timers: the window's contents and the *tm command.
+# Timers: the window's contents and the *lode command.
 
 module LodeTimers
   def self.snapshot
@@ -49,7 +49,7 @@ module LodeTimers
         top += LodeTimers::ROW_HEIGHT
       end
       rows.each_with_index do |(name, value), idx|
-        ignore_cmd = "*tm ignore #{LodeTimers.sanitize_xml(LodeTimers.key(name))}"
+        ignore_cmd = "*lode ignore #{LodeTimers.sanitize_xml(LodeTimers.key(name))}"
         out << "<link id='tm_#{prefix}_icon_#{idx}' value='#{LodeTimers::TOTALS_ICON}' cmd='' justify='left' left='#{LodeTimers.icon_left}' top='#{top}' width='#{LodeTimers::ICON_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />"
         out << "<label id='tm_#{prefix}_name_#{idx}' value='#{LodeTimers.sanitize_xml(LodeTimers.abbreviate_name(name))}' justify='left' left='#{LodeTimers.name_left}' top='#{top}' width='#{LodeTimers::NAME_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />"
         out << "<label id='tm_#{prefix}_val_#{idx}' value='#{LodeTimers.sanitize_xml(value)}' justify='left' left='#{LodeTimers.duration_left}' top='#{top}' width='#{LodeTimers.duration_width}' height='#{LodeTimers::ROW_HEIGHT}' />"
@@ -58,14 +58,14 @@ module LodeTimers
       end
     end
 
-    # *tm invoker -- on by default, always the first row when enabled.
-    # The hide-arrow and *tm invoker itself both run the same toggle, so
+    # *lode invoker -- on by default, always the first row when enabled.
+    # The hide-arrow and *lode invoker itself both run the same toggle, so
     # either one turns it back on later.
     if LodeTimers.invoker_enabled
       out << "<link id='tm_invoker_icon' value='#{LodeTimers::INVOKER_ICON}' cmd='#{LodeTimers::INVOKER_GO2_CMD}' justify='left' left='#{LodeTimers.icon_left}' top='#{top}' width='#{LodeTimers::ICON_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />"
       out << "<link id='tm_invoker_name' value='Invoker' cmd='#{LodeTimers::INVOKER_GO2_CMD}' justify='left' left='#{LodeTimers.name_left}' top='#{top}' width='#{LodeTimers::NAME_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />"
       out << "<label id='tm_invoker_dur' value='#{LodeTimers.sanitize_xml(LodeTimers.invoker_row_value)}' justify='left' left='#{LodeTimers.duration_left}' top='#{top}' width='#{LodeTimers.duration_width}' height='#{LodeTimers::ROW_HEIGHT}' />"
-      out << "<link id='tm_invoker_x' value='#{LodeTimers::REMOVE_ICON}' cmd='*tm invoker' justify='left' left='#{LodeTimers.remove_left}' top='#{top}' width='#{LodeTimers::REMOVE_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />" unless LodeTimers.hide_arrows
+      out << "<link id='tm_invoker_x' value='#{LodeTimers::REMOVE_ICON}' cmd='*lode invoker' justify='left' left='#{LodeTimers.remove_left}' top='#{top}' width='#{LodeTimers::REMOVE_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />" unless LodeTimers.hide_arrows
       top += LodeTimers::ROW_HEIGHT
     end
 
@@ -81,7 +81,7 @@ module LodeTimers
         display = LodeTimers.sanitize_xml(LodeTimers.display_text(name))
         command = LodeTimers.missing_spell_command(num)
         out << "<link id='tm_missing_name_#{num}' value='#{display}' cmd='#{command}' justify='left' left='#{LodeTimers.name_left}' top='#{top}' width='#{LodeTimers::NAME_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />"
-        out << "<link id='tm_missing_x_#{num}' value='#{LodeTimers::REMOVE_ICON}' cmd='*tm untrack #{num}' justify='left' left='#{LodeTimers.remove_left}' top='#{top}' width='#{LodeTimers::REMOVE_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />" unless LodeTimers.hide_arrows
+        out << "<link id='tm_missing_x_#{num}' value='#{LodeTimers::REMOVE_ICON}' cmd='*lode untrack #{num}' justify='left' left='#{LodeTimers.remove_left}' top='#{top}' width='#{LodeTimers::REMOVE_WIDTH}' height='#{LodeTimers::ROW_HEIGHT}' />" unless LodeTimers.hide_arrows
         top += LodeTimers::ROW_HEIGHT
       end
     end
@@ -91,11 +91,11 @@ module LodeTimers
     render_row = lambda do |category, name, duration, secs, row_id|
       spell = LodeTimers.spell_lookup(name)
       track_cmd = if spell && (LodeTimers.macros.key?(spell.num.to_i) || LodeTimers.default_action_spell?(spell.num))
-                    "*tm run #{spell.num}"
+                    "*lode run #{spell.num}"
                   else
-                    "*tm track #{LodeTimers.sanitize_xml(name)}"
+                    "*lode track #{LodeTimers.sanitize_xml(name)}"
                   end
-      ignore_cmd = "*tm ignore #{LodeTimers.sanitize_xml(LodeTimers.key(name))}"
+      ignore_cmd = "*lode ignore #{LodeTimers.sanitize_xml(LodeTimers.key(name))}"
       # :society has no single fixed icon (CATEGORY_ICONS omits it on
       # purpose) -- each row resolves its own, zombie/troll/vampire
       # depending on which of the 3 societies that spell belongs to.
@@ -112,7 +112,7 @@ module LodeTimers
       top += LodeTimers::ROW_HEIGHT
 
       if LodeTimers.show_bars
-        # *tm bars -- a row of colored square glyphs under the name/
+        # *lode bars -- a row of colored square glyphs under the name/
         # duration. Three tiers, each rescaled to its OWN window rather
         # than one continuous scale, so the bar visibly refills to full
         # at each color change instead of just continuing to shrink:
@@ -153,7 +153,7 @@ module LodeTimers
       next if entries.empty?
 
       if LodeTimers.category_headers
-        header_cmd = "*tm trackall #{category}"
+        header_cmd = "*lode trackall #{category}"
         out << "<link id='tm_header_#{category}' value='#{LodeTimers::CATEGORY_LABELS[category]}' cmd='#{header_cmd}' justify='left' left='0' top='#{top}' height='#{LodeTimers::ROW_HEIGHT}' />"
         top += LodeTimers::ROW_HEIGHT
       end
@@ -177,7 +177,7 @@ module LodeTimers
 
     render_missing.call if LodeTimers.missing_position == "bottom"
 
-    # *tm totals -- always the very last thing rendered, regardless of
+    # *lode totals -- always the very last thing rendered, regardless of
     # missing_position, same red-triangle/ignore mechanism as every other
     # row (see render_row) but without a track link, since a total isn't
     # a single trackable spell.
@@ -207,7 +207,7 @@ module LodeTimers
   # totals re-ran every spell's bonus formulas once per spell circle.
   # Inside LodeTimers.in_pass each of the methods below works out its answer
   # once and hands back the same result for the rest of the pass. Outside
-  # a pass (the *tm commands) they run as before.
+  # a pass (the *lode commands) they run as before.
   def self.in_pass
     return yield if Thread.current[:lode_timers_pass]
 
@@ -246,7 +246,7 @@ module LodeTimers
   # barely change from one snapshot to the next, yet working them out was
   # most of each timers pass (about 25 ms, three times a second). Keep each
   # answer for STEADY_TTL seconds across passes. The key carries every
-  # *tm setting the answer reads, so a setbonus/enchant/tattoo/trandest
+  # *lode setting the answer reads, so a setbonus/enchant/tattoo/trandest
   # change shows at once; game-side changes (training, a level) show
   # within STEADY_TTL. Rage Armor and Brine of the Rusalka count live from
   # combat text, so they are never kept.
@@ -327,24 +327,24 @@ def LodeTimers.load_settings!
   LodeTimers.abbr_mode = @tm_settings["timers"]["abbr_mode"]
 end
 
-# The *tm commands, as etimers_sagapanel handles them. Returns nil when
+# The *lode commands, as etimers_sagapanel handles them. Returns nil when
 # handled, else the command (not one of these).
 def LodeTimers.handle_command(command)
-  if command.strip.match?(/\A\*tm\s+(?:help|\?)\z/i)
-    respond 'Timers: *tm run <spell number> runs a macro. *tm <spell number> <commands separated by > registers one.'
-    respond 'Timers: *tm track <spell>, *tm untrack <spell>, *tm tracked, *tm ignore <entry>, and *tm unignore <entry> manage the display.'
-    respond 'Timers: Use *tm macros to list registered macros, or open the Suite Timers tab for display settings.'
-    respond 'Timers: *tm setbonus Surge of Strength|20 pAS pins an effect bonus. Remove it with *tm clearbonus Surge of Strength.'
-    respond 'Timers: *tm gemstone Star Ruby|10 pAS, 5 pDS sets an always-on bonus. Use *tm gemstones to list them or *tm cleargemstone Star Ruby to remove one.'
-    respond 'Timers: *tm mystictattoo 10 wisdom, 10 blunt weapons sets Mystic Tattoo. Use *tm mystictattoo to show it or *tm mystictattoo clear to remove it.'
-    respond 'Timers: *tm enchant 35, *tm zelnorn 10, and *tm trandest 3 set weapon enchant, Zelnorn set bonus, and Transcend Destiny rank.'
-    respond 'Timers: *tm totalscheck prints the full bonus math in the story: every buff, skill, stat and custom bonus being added up.'
-  elsif command.strip =~ /\*tm\s+track\s+all\b/i
+  if command.strip.match?(/\A\*lode\s+(?:help|\?)\z/i)
+    respond 'Timers: *lode run <spell number> runs a macro. *lode <spell number> <commands separated by > registers one.'
+    respond 'Timers: *lode track <spell>, *lode untrack <spell>, *lode tracked, *lode ignore <entry>, and *lode unignore <entry> manage the display.'
+    respond 'Timers: Use *lode macros to list registered macros, or open the Suite Timers tab for display settings.'
+    respond 'Timers: *lode setbonus Surge of Strength|20 pAS pins an effect bonus. Remove it with *lode clearbonus Surge of Strength.'
+    respond 'Timers: *lode gemstone Star Ruby|10 pAS, 5 pDS sets an always-on bonus. Use *lode gemstones to list them or *lode cleargemstone Star Ruby to remove one.'
+    respond 'Timers: *lode mystictattoo 10 wisdom, 10 blunt weapons sets Mystic Tattoo. Use *lode mystictattoo to show it or *lode mystictattoo clear to remove it.'
+    respond 'Timers: *lode enchant 35, *lode zelnorn 10, and *lode trandest 3 set weapon enchant, Zelnorn set bonus, and Transcend Destiny rank.'
+    respond 'Timers: *lode totalscheck prints the full bonus math in the story: every buff, skill, stat and custom bonus being added up.'
+  elsif command.strip =~ /\*lode\s+track\s+all\b/i
     added = LodeTimers.track_all!
     LodeTimers.push(force: true)
     respond "Timers: added #{added} new spell(s) to the watch list"
     nil
-  elsif command.strip =~ /\*tm\s+track\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+track\s+(.+?)\s*\z/i
     requested = Regexp.last_match(1)
     spell = LodeTimers.spell_lookup(requested)
     if spell
@@ -358,12 +358,12 @@ def LodeTimers.handle_command(command)
       respond "Timers: could not find a spell matching '#{requested}'"
     end
     nil
-  elsif command.strip =~ /\*tm\s+untrack\s+all\b/i
+  elsif command.strip =~ /\*lode\s+untrack\s+all\b/i
     LodeTimers.untrack_all!
     LodeTimers.push(force: true)
     respond "Timers: no longer watching anything"
     nil
-  elsif command.strip =~ /\*tm\s+stop\b/i
+  elsif command.strip =~ /\*lode\s+stop\b/i
     nums = LodeTimers.untracked_active_spell_numbers
     if nums.empty?
       respond "Timers: nothing active to stop (everything active is tracked)"
@@ -372,7 +372,7 @@ def LodeTimers.handle_command(command)
       respond "Timers: sending stop for #{nums.size} spell(s), one at a time: #{nums.join(', ')}"
     end
     nil
-  elsif command.strip =~ /\*tm\s+untrack\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+untrack\s+(.+?)\s*\z/i
     requested = Regexp.last_match(1)
     spell = LodeTimers.spell_lookup(requested)
     num = spell ? spell.num : requested.to_i
@@ -383,7 +383,7 @@ def LodeTimers.handle_command(command)
       respond "Timers: wasn't watching ##{num}"
     end
     nil
-  elsif command.strip =~ /\*tm\s+tracked\s*\z/i
+  elsif command.strip =~ /\*lode\s+tracked\s*\z/i
     if LodeTimers.tracked.empty?
       respond "Timers: not watching any spells"
     else
@@ -398,7 +398,7 @@ def LodeTimers.handle_command(command)
       end
     end
     nil
-  elsif command.strip =~ /\*tm\s+trackall\s+(spells|buffs|debuffs|cooldowns)\b/i
+  elsif command.strip =~ /\*lode\s+trackall\s+(spells|buffs|debuffs|cooldowns)\b/i
     category = Regexp.last_match(1).downcase.to_sym
     added = 0
     LodeTimers.active_names(category).each do |name|
@@ -410,7 +410,7 @@ def LodeTimers.handle_command(command)
     LodeTimers.push(force: true)
     respond "Timers: added #{added} new spell(s) from #{category} to the watch list"
     nil
-  elsif command.strip =~ /\*tm\s+ignore\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+ignore\s+(.+?)\s*\z/i
     requested = Regexp.last_match(1)
     # Resolve a spell number (or fuzzy name) to its real name first --
     # ignoring the literal string "1605" does nothing, since category
@@ -424,12 +424,12 @@ def LodeTimers.handle_command(command)
       respond "Timers: already hiding '#{name}'"
     end
     nil
-  elsif command.strip =~ /\*tm\s+unignore\s+all\b/i
+  elsif command.strip =~ /\*lode\s+unignore\s+all\b/i
     LodeTimers.unignore_all!
     LodeTimers.push(force: true)
     respond "Timers: no longer hiding anything"
     nil
-  elsif command.strip =~ /\*tm\s+unignore\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+unignore\s+(.+?)\s*\z/i
     requested = Regexp.last_match(1)
     spell = LodeTimers.spell_lookup(requested)
     name = spell ? spell.name : requested
@@ -440,7 +440,7 @@ def LodeTimers.handle_command(command)
       respond "Timers: wasn't hiding '#{name}'"
     end
     nil
-  elsif command.strip =~ /\*tm\s+ignored\s*\z/i
+  elsif command.strip =~ /\*lode\s+ignored\s*\z/i
     if LodeTimers.ignored.empty?
       respond "Timers: nothing hidden"
     else
@@ -462,38 +462,38 @@ def LodeTimers.handle_command(command)
       end
     end
     nil
-  elsif command.strip =~ /\*tm\s+missing\s+(top|bottom)\b/i
+  elsif command.strip =~ /\*lode\s+missing\s+(top|bottom)\b/i
     position = Regexp.last_match(1).downcase
     LodeTimers.set_missing_position!(position)
     LodeTimers.push(force: true)
     respond "Timers: Missing Spells now shown at the #{position}"
     nil
-  elsif command.strip =~ /\*tm\s+(left|right)\b/i
+  elsif command.strip =~ /\*lode\s+(left|right)\b/i
     position = Regexp.last_match(1).downcase
     LodeTimers.set_duration_position!(position)
     LodeTimers.push(force: true)
     respond "Timers: duration now shown on the #{position} (#{position == 'left' ? 'in front of the icon' : 'after the name'})"
     nil
-  elsif command.strip =~ /\A\*tm\s+time(?:\s+(native|compact))?\z/i
+  elsif command.strip =~ /\A\*lode\s+time(?:\s+(native|compact))?\z/i
     requested = Regexp.last_match(1)
     format = requested ? LodeTimers.set_duration_format!(requested.downcase) : LodeTimers.cycle_duration_format!
     LodeTimers.push(force: true)
     label = format == "compact" ? "compact (single unit, e.g. 45m/12h)" : "native (h:mm:ss)"
     respond "Timers: duration format is now #{label}"
     nil
-  elsif command.strip =~ /\*tm\s+sort\s+(az|za|dhigh|dlow)\b/i
+  elsif command.strip =~ /\*lode\s+sort\s+(az|za|dhigh|dlow)\b/i
     mode = { "az" => "name_asc", "za" => "name_desc", "dhigh" => "duration_desc", "dlow" => "duration_asc" }[Regexp.last_match(1).downcase]
     LodeTimers.set_sort_mode!(mode)
     LodeTimers.push(force: true)
     respond "Timers: sort order is now #{mode}"
     nil
-  elsif command.strip =~ /\*tm\s+display\s+(name|number|both)\b/i
+  elsif command.strip =~ /\*lode\s+display\s+(name|number|both)\b/i
     mode = Regexp.last_match(1).downcase
     LodeTimers.set_name_display!(mode)
     LodeTimers.push(force: true)
     respond "Timers: name display is now #{mode}"
     nil
-  elsif command.strip =~ /\*tm\s+mystictattoo\s*\z/i
+  elsif command.strip =~ /\*lode\s+mystictattoo\s*\z/i
     stat = LodeTimers.mystic_tattoo_stat
     skill = LodeTimers.mystic_tattoo_skill
     if stat && skill
@@ -505,12 +505,12 @@ def LodeTimers.handle_command(command)
       respond "Enter bonuses such as 10 wisdom, 10 blunt weapons in the Mystic Tattoo field."
     end
     nil
-  elsif command.strip =~ /\*tm\s+mystictattoo\s+clear\s*\z/i
+  elsif command.strip =~ /\*lode\s+mystictattoo\s+clear\s*\z/i
     LodeTimers.clear_mystic_tattoo!
     LodeTimers.push(force: true)
     respond "Timers: cleared Mystic Tattoo stat and skill"
     nil
-  elsif command.strip =~ /\*tm\s+mystictattoo\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+mystictattoo\s+(.+?)\s*\z/i
     rest = Regexp.last_match(1)
     stat_bonus, stat_name, skill_bonus, skill_name =
       if rest =~ /\A([+-]?\d+)\s+(.+?)\s*,\s*([+-]?\d+)\s+(.+?)\s*\z/i
@@ -530,35 +530,35 @@ def LodeTimers.handle_command(command)
       respond "Enter bonuses such as 10 wisdom, 10 blunt weapons in the Mystic Tattoo field."
     end
     nil
-  elsif command.strip =~ /\*tm\s+pheaders\b/i
+  elsif command.strip =~ /\*lode\s+pheaders\b/i
     enabled = LodeTimers.toggle_panel_headers!
     LodeTimers.push(force: true)
     respond "Timers: spell circle headers in panel: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+headers\b/i
+  elsif command.strip =~ /\*lode\s+headers\b/i
     enabled = LodeTimers.toggle_category_headers!
     LodeTimers.push(force: true)
     respond "Timers: category headers in panel: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+bonuses\b/i
+  elsif command.strip =~ /\*lode\s+bonuses\b/i
     enabled = LodeTimers.toggle_bonuses!
     LodeTimers.push(force: true)
     respond "Timers: bonus sub-line under each entry: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+totals\b/i
+  elsif command.strip =~ /\*lode\s+totals\b/i
     enabled = LodeTimers.toggle_totals!
     LodeTimers.push(force: true)
     respond "Timers: totals section at the bottom of the panel: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+bars\b/i
+  elsif command.strip =~ /\*lode\s+bars\b/i
     enabled = LodeTimers.toggle_bars!
     LodeTimers.push(force: true)
     respond "Timers: progress bars in place of name/duration: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+totalscheck\b/i
+  elsif command.strip =~ /\*lode\s+totalscheck\b/i
     LodeTimers.send_to_story(["Timers totals check -- everything currently being added up:"] + LodeTimers.totals_debug_report)
     nil
-  elsif command.strip =~ /\*tm\s+ragecheck\b/i
+  elsif command.strip =~ /\*lode\s+ragecheck\b/i
     respond "Timers ragecheck:"
     respond "  LodeTimers.rage_buffs: #{LodeTimers.rage_buffs.inspect}"
     respond "  LodeTimers.rage_bonus: #{LodeTimers.rage_bonus.inspect}"
@@ -567,7 +567,7 @@ def LodeTimers.handle_command(command)
     respond "  LodeTimers.show_bonuses: #{LodeTimers.show_bonuses.inspect}"
     respond "  LodeTimers.manual_bonuses['rage armor']: #{LodeTimers.manual_bonuses['rage armor'].inspect}"
     nil
-  elsif command.strip =~ /\*tm\s+set\s*bonus\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+set\s*bonus\s+(.+?)\s*\z/i
     rest = Regexp.last_match(1)
     name, text =
       if rest =~ /\A(.+?)\s*\|\s*(.+?)\s*\z/
@@ -582,12 +582,12 @@ def LodeTimers.handle_command(command)
       respond "Timers: bonus for '#{name}' set to: #{text} (stored under key '#{LodeTimers.key(name)}')"
     else
       respond "Timers: could not tell where the name ends and the bonus text begins."
-      respond "Either use a separator (*tm setbonus Soul Crusher|AS +20), or make sure"
+      respond "Either use a separator (*lode setbonus Soul Crusher|AS +20), or make sure"
       respond "the name is currently showing in the panel/tracked, then omit it:"
-      respond "  *tm setbonus Soul Crusher AS +20"
+      respond "  *lode setbonus Soul Crusher AS +20"
     end
     nil
-  elsif command.strip =~ /\*tm\s+clear\s*bonus\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+clear\s*bonus\s+(.+?)\s*\z/i
     name = Regexp.last_match(1)
     if LodeTimers.clear_manual_bonus!(name)
       LodeTimers.push(force: true)
@@ -596,17 +596,17 @@ def LodeTimers.handle_command(command)
       respond "Timers: no pinned bonus was set for '#{name}'"
     end
     nil
-  elsif command.strip =~ /\*tm\s+enchant\s+(\d+)\s*\z/i
+  elsif command.strip =~ /\*lode\s+enchant\s+(\d+)\s*\z/i
     value = LodeTimers.set_weapon_enchant!(Regexp.last_match(1))
     LodeTimers.push(force: true)
     respond "Timers: weapon total enchant set to #{value} (Item Supercharger now shows Phys AS +#{value / 2})"
     nil
-  elsif command.strip =~ /\*tm\s+zelnorn\s+(\d+)\s*\z/i
+  elsif command.strip =~ /\*lode\s+zelnorn\s+(\d+)\s*\z/i
     value = LodeTimers.set_zelnorn_bonus!(Regexp.last_match(1))
     LodeTimers.push(force: true)
     respond "Timers: Zelnorn set bonus set to +#{value} bAS and +#{value} pAS in Grand Totals"
     nil
-  elsif command.strip =~ /\*tm\s+gemstones?\s*\z/i
+  elsif command.strip =~ /\*lode\s+gemstones?\s*\z/i
     if LodeTimers.gemstones.empty?
       respond "Timers: no gemstones set"
     else
@@ -614,7 +614,7 @@ def LodeTimers.handle_command(command)
       LodeTimers.gemstones.each_value { |gem| respond "  #{gem['name']}: #{gem['text']}" }
     end
     nil
-  elsif command.strip =~ /\*tm\s+cleargemstone\s+(.+?)\s*\z/i
+  elsif command.strip =~ /\*lode\s+cleargemstone\s+(.+?)\s*\z/i
     name = Regexp.last_match(1)
     if LodeTimers.clear_gemstone!(name)
       LodeTimers.push(force: true)
@@ -623,17 +623,17 @@ def LodeTimers.handle_command(command)
       respond "Timers: no gemstone named '#{name}' was set"
     end
     nil
-  elsif command.strip =~ /\*tm\s+gemstone\s+([^|]+?)\s*\|\s*([+-]?\d+.*)\z/i ||
-        command.strip =~ /\*tm\s+gemstone\s+(.+?)\s+([+-]?\d+.*)\z/i
+  elsif command.strip =~ /\*lode\s+gemstone\s+([^|]+?)\s*\|\s*([+-]?\d+.*)\z/i ||
+        command.strip =~ /\*lode\s+gemstone\s+(.+?)\s+([+-]?\d+.*)\z/i
     name, text = Regexp.last_match(1).strip, Regexp.last_match(2)
     LodeTimers.set_gemstone!(name, text)
     LodeTimers.push(force: true)
     respond "Timers: gemstone '#{name}' set to: #{text} (added to Grand Totals)"
     nil
-  elsif command.strip =~ /\*tm\s+gemstone\b/i
+  elsif command.strip =~ /\*lode\s+gemstone\b/i
     respond "Timers: Enter a gemstone name and bonuses such as 10 pAS in the Suite Timers tab."
     nil
-  elsif command.strip =~ /\*tm\s+(?:cat|category)\s+(o|offense|d|defense|b|both)\b/i
+  elsif command.strip =~ /\*lode\s+(?:cat|category)\s+(o|offense|d|defense|b|both)\b/i
     key = Regexp.last_match(1).downcase
     case key
     when "o", "offense"
@@ -649,7 +649,7 @@ def LodeTimers.handle_command(command)
     LodeTimers.push(force: true)
     respond "Timers: #{label} category: #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+run\s+(\d+)\b/i
+  elsif command.strip =~ /\*lode\s+run\s+(\d+)\b/i
     num = Regexp.last_match(1).to_i
     if LodeTimers.start_macro(num)
       respond "Timers: running macro for ##{num}"
@@ -657,7 +657,7 @@ def LodeTimers.handle_command(command)
       respond "Timers: no macro registered for ##{num}"
     end
     nil
-  elsif command.strip =~ /\*tm\s+clearmacro\s+(\d+)\b/i
+  elsif command.strip =~ /\*lode\s+clearmacro\s+(\d+)\b/i
     num = Regexp.last_match(1).to_i
     if LodeTimers.remove_macro!(num)
       LodeTimers.push(force: true)
@@ -666,7 +666,7 @@ def LodeTimers.handle_command(command)
       respond "Timers: no macro registered for ##{num}"
     end
     nil
-  elsif command.strip =~ /\*tm\s+macros\s*\z/i
+  elsif command.strip =~ /\*lode\s+macros\s*\z/i
     if LodeTimers.macros.empty?
       respond "Timers: no macros registered"
     else
@@ -677,7 +677,7 @@ def LodeTimers.handle_command(command)
       end
     end
     nil
-  elsif command.strip =~ /\*tm\s+width\s+(\d+)\s*\z/i
+  elsif command.strip =~ /\*lode\s+width\s+(\d+)\s*\z/i
     width = Regexp.last_match(1).to_i
     if LodeTimers.set_duration_width!(width)
       LodeTimers.push(force: true)
@@ -686,22 +686,22 @@ def LodeTimers.handle_command(command)
       respond "Timers: width must be a positive number"
     end
     nil
-  elsif command.strip =~ /\*tm\s+hidearrows\b/i
+  elsif command.strip =~ /\*lode\s+hidearrows\b/i
     hidden = LodeTimers.toggle_hide_arrows!
     LodeTimers.push(force: true)
     respond "Timers: hide arrows #{hidden ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+abbr\b/i
+  elsif command.strip =~ /\*lode\s+abbr\b/i
     abbr = LodeTimers.toggle_abbr!
     LodeTimers.push(force: true)
     respond "Timers: name abbreviation #{abbr ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+invoker\b/i
+  elsif command.strip =~ /\*lode\s+invoker\b/i
     enabled = LodeTimers.toggle_invoker!
     LodeTimers.push(force: true)
     respond "Timers: Invoker row #{enabled ? 'ON' : 'OFF'}"
     nil
-  elsif command.strip =~ /\*tm\s+trandest\s+(\d+)\s*\z/i
+  elsif command.strip =~ /\*lode\s+trandest\s+(\d+)\s*\z/i
     rank = Regexp.last_match(1).to_i
     if LodeTimers.set_trandest_rank!(rank)
       LodeTimers.push(force: true)
@@ -710,11 +710,11 @@ def LodeTimers.handle_command(command)
       respond "Timers: Transcend Destiny rank must be 0-#{LodeTimers::TRANDEST_MAX_RANK}"
     end
     nil
-  elsif command.strip =~ /\*tm\s+save\s*\z/i
+  elsif command.strip =~ /\*lode\s+save\s*\z/i
     LodeTimers.save_all!
     respond "Timers: current settings saved to lichwindows.yaml"
     nil
-  elsif command.strip =~ /\*tm\s+(\d+)\s+(.+)\z/i
+  elsif command.strip =~ /\*lode\s+(\d+)\s+(.+)\z/i
     num = Regexp.last_match(1).to_i
     chain = Regexp.last_match(2).strip
     LodeTimers.set_macro!(num, chain)

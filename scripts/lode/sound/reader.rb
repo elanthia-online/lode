@@ -5,10 +5,10 @@ module Lode
   # New lines of the story windows you pick, read to your screen reader (the
   # page's hidden live region, which Narrator, NVDA and JAWS speak), to the
   # computer's own voice (Windows' speech, say on a Mac, spd-say or espeak
-  # on Linux), or both. READ in the toolbar or *read switches it; SETTINGS,
+  # on Linux), or both. READ in the toolbar or *lode read switches it; SETTINGS,
   # Screen reader picks what is read and the voice. Your own commands are
   # not read, and a line two windows show is read once.
-  READ_CMD = /\A\*read(?:\s+(\w+))?\s*\z/i.freeze
+  READ_CMD = /\A\*lode\s+read(?:\s+(\w+))?\s*\z/i.freeze
   READER_KEEP = 2000 # characters of one batch for the screen reader: the newest
   READER_SAME = 3 # seconds a line just read is not read again (it reached two windows)
   VOICE_BEHIND = 5 # lines the voice may fall behind before it skips to the newest
@@ -164,7 +164,7 @@ module Lode
         save_settings
       end
       if say
-        text = if names.nil? then 'The befriend list did not come back; try *read friends again.'
+        text = if names.nil? then 'The befriend list did not come back; try *lode read friends again.'
                elsif names.empty? then 'Your befriend list is empty: only people on it are read coming and going.'
                else "#{names.size} on your befriend list: #{names.join(', ')}."
                end
@@ -211,7 +211,7 @@ module Lode
         end
         @reader_n = (@reader_n || 0) + 1
         @reader_said = keep.join("\n")
-        @reader_loud = on || @reader_forced # *read test's line is read with reading off
+        @reader_loud = on || @reader_forced # *lode read test's line is read with reading off
         @reader_forced = false
         list.clear
       end
@@ -221,7 +221,7 @@ module Lode
     end
   end
 
-  # *read, and READ in the toolbar (word nil): switches reading on or off.
+  # *lode read, and READ in the toolbar (word nil): switches reading on or off.
   def self.reader_command(word)
     case (w = word.to_s.downcase)
     when '' then settings['reader'] = !reader_on?
@@ -236,8 +236,8 @@ module Lode
     when 'friends'
       return friends_fetch(say: true)
     else
-      return reader_notice('*read switches reading aloud on or off. *read on, *read off; *read auto, *read screen, *read voice or *read both ' \
-                           'for where it goes; *read stop hushes the voice (so does Ctrl); *read test says a line; *read friends ' \
+      return reader_notice('*lode read switches reading aloud on or off. *lode read on, *lode read off; *lode read auto, *lode read screen, *lode read voice or *lode read both ' \
+                           'for where it goes; *lode read stop hushes the voice (so does Ctrl); *lode read test says a line; *lode read friends ' \
                            'asks for your befriend list again. SETTINGS, Screen reader picks what is read.')
     end
     save_settings
@@ -254,12 +254,12 @@ module Lode
     reader_notice("Reading aloud to #{reader_where}.")
     if reader_now != 'voice' && !screen_reader_running? && OS_KIND == :windows
       reader_notice('No screen reader is running, so nothing will be heard: start Narrator (Win+Ctrl+Enter) or NVDA, ' \
-          "or type *read auto (the computer's voice until one runs).")
+          "or type *lode read auto (the computer's voice until one runs).")
     end
   end
 
   # The reader's own answers: shown, and read where reading goes (on or
-  # not), so *read is heard even with Lich's lines left out. The line it
+  # not), so *lode read is heard even with Lich's lines left out. The line it
   # shows is marked as read, so it is not read twice.
   def self.reader_notice(text)
     msg(text)
@@ -290,14 +290,14 @@ module Lode
       end
     end
     voice_say(text, force: true) if reader_now != 'screen'
-    msg(reader_on? ? 'A test line, read now.' : 'A test line, read now (reading aloud itself is off: *read turns it on).')
+    msg(reader_on? ? 'A test line, read now.' : 'A test line, read now (reading aloud itself is off: *lode read turns it on).')
   end
 
   # SETTINGS' Screen reader tab.
   def self.reader_fields
     voices = [{ value: '', label: "The computer's default voice" }] + voice_names.map { |n| { value: n, label: n } }
     to = READER_TO.map { |k, v| { value: k, label: "To #{v}" } }
-    [{ key: 'reader', type: :checkbox, label: 'Read new game text aloud (READ in the toolbar, or type *read)' },
+    [{ key: 'reader', type: :checkbox, label: 'Read new game text aloud (READ in the toolbar, or type *lode read)' },
      { key: 'reader-to', type: :select, label: 'Read it', options: to,
        tooltip: 'A screen reader speaks with its own voice and keys; the computer\'s voice needs no screen reader' },
      { key: 'reader-story', type: :checkbox, label: 'The story (the game\'s main window)' },
@@ -307,9 +307,9 @@ module Lode
      { key: 'reader-moves', type: :select, label: 'People coming and going in the story',
        options: [{ value: 'friends', label: 'Only your befriend list (BEFRIEND)' }, { value: 'all', label: 'Everyone' },
                  { value: 'none', label: 'No one' }],
-       tooltip: 'Bob just arrived, Bob just went north, Bob followed. *read friends asks the game for the list again' },
+       tooltip: 'Bob just arrived, Bob just went north, Bob followed. *lode read friends asks the game for the list again' },
      { key: 'reader-lich', type: :checkbox, label: 'Lich and script messages (echo, respond, --- Lich:)',
-       tooltip: 'Off: only the game is read. The reader\'s own answers to *read are always read' },
+       tooltip: 'Off: only the game is read. The reader\'s own answers to *lode read are always read' },
      { key: 'reader-speech', type: :checkbox, label: 'Speech' },
      { key: 'reader-thoughts', type: :checkbox, label: 'Thoughts' },
      { key: 'reader-announcements', type: :checkbox, label: 'Announcements' },

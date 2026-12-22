@@ -411,7 +411,7 @@ def LodeCreatures.ensure_hp_tracking!
   return if Combat::Tracker.enabled?
 
   Combat::Tracker.enable!
-  respond "Creaturewindow: enabled Combat::Tracker damage/UCS tracking (needed for *cwhp/*cwucs)."
+  respond "LODE: enabled Combat::Tracker damage/UCS tracking (needed for creature HP and UCS)."
 rescue StandardError => e
   respond "Creaturewindow: could not enable Combat::Tracker (#{e.message})."
 end

@@ -209,7 +209,7 @@ module Lode
 
     private
 
-    # The "main" stream is the story itself (*tm totalscheck writes to it).
+    # The "main" stream is the story itself (*lode totalscheck writes to it).
     def visible? = [nil, 'main'].include?(@streams.last) && @elements.all? { |e| STORY_TEXT_TAGS.include?(e) }
 
     # Text and tags, read the way Saga reads them: a "<" that starts no tag

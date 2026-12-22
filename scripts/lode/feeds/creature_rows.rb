@@ -7,6 +7,9 @@
 require 'yaml'
 require 'tempfile'
 
+# The *cw... names in this file's comments are ecreature_sagapanel's
+# commands this code was copied from. LODE has no such commands: the
+# parts' menus and SETTINGS set these.
 module LodeCreatures
   extend self
   SETTINGS_LOCK = Mutex.new

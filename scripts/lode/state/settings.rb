@@ -294,7 +294,7 @@ module Lode
     respond '  --macro-set=<name or number>         the macro set in use (or Alt+0 to Alt+9, or the keyboard button)'
     respond '  --map-command=on|off                 ;map opens the suite\'s map (on) or ;map\'s own window (off); ;map help lists the rest'
     respond '  --font-scale=0.75-3                  text size, in steps of 0.05 (or click A- / A+ at the top)'
-    respond '  *read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *read help)'
+    respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *lode read help)'
     respond '  --import-saga[=file]                 Saga highlights, sounds, toasts, triggers, text presets, ignores and custom streams'
     respond '                                       (Saga: Settings > Export; saga-settings.json in the Lich folder by default)'
     respond '  --background=#rrggbb                 background color (or click BG in the corner)'

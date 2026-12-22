@@ -6,7 +6,7 @@ module Lode
   # (LodeFilters, copied from it) on the same saved settings.
   FILTER_HOOK = 'lode_filters'.freeze
   INV_STREAM_PUSH = /<pushStream id=['"]inv['"]/.freeze
-  FILTER_CMD = /\A\*(?:filter(?:spam|animals?|combat|flares?)|pw(?:combat|flare))(?:\s+(\w+))?\s*\z/i.freeze
+  FILTER_CMD = /\A\*lode\s+filter\s+(spam|animals?|flares?|combat)(?:\s+(\w+))?\s*\z/i.freeze
 
   def self.filter_module = (@own_filters && defined?(LodeFilters) ? LodeFilters : nil)
 
@@ -64,35 +64,41 @@ module Lode
   # A filter chip: the same change its * command makes.
   # FLARES and COMBAT step to the next mode, as eplayer's buttons do.
   def self.filter_click(region)
-    cmd = { 'pf_spam' => '*filterspam', 'pf_animals' => '*filteranimals', 'pf_flare' => '*filterflares',
-            'pf_combat' => '*filtercombat' }[region]
+    cmd = { 'pf_spam' => '*lode filter spam', 'pf_animals' => '*lode filter animals', 'pf_flare' => '*lode filter flares',
+            'pf_combat' => '*lode filter combat' }[region]
     return unless cmd
     return msg('The player filters are not running.') unless @own_filters
 
     filter_command(cmd)
   end
 
-  # The *filter commands, as eplayer_sagapanel handles them (same messages, same saved settings).
+  # *lode filter spam|animals|flares|combat: eplayer_sagapanel's filter commands (same
+  # messages, same saved settings). Spam and animals take on or off; no word switches them.
   def self.filter_command(text)
     f = LodeFilters
-    mode = text.strip[FILTER_CMD, 1]&.downcase
-    case text.strip
-    when /\A\*filterspam/i
-      f.filter_spam = !f.filter_spam
+    which = text.strip[FILTER_CMD, 1].to_s.downcase
+    mode = text.strip[FILTER_CMD, 2]&.downcase
+    case which
+    when 'spam'
+      return respond("Spam filter: on or off.") if mode && !%w[on off].include?(mode)
+
+      f.filter_spam = mode ? mode == "on" : !f.filter_spam
       respond "Spam filtering is now #{f.filter_spam ? 'ENABLED' : 'DISABLED'}."
       f.update_player_setting('filter_spam', f.filter_spam)
-    when /\A\*filteranimal/i
-      f.filter_animals = !f.filter_animals
+    when /\Aanimal/
+      return respond("Animal filter: on or off.") if mode && !%w[on off].include?(mode)
+
+      f.filter_animals = mode ? mode == "on" : !f.filter_animals
       respond "Animal filtering is now #{f.filter_animals ? 'ENABLED' : 'DISABLED'}."
       f.update_player_setting('filter_animals', f.filter_animals)
-    when /\A\*(?:pwflare|filterflares?)/i
+    when /\Aflare/
       return respond('Flare filtering unavailable. flare_patterns.rb not loaded.') if f.flare_patterns.empty?
       return respond('Flare filter modes: all, 3p, off.') if mode && !%w[all 3p off].include?(mode)
 
       mode ? f.flare_filter_mode = mode : f.cycle_flare_filter_mode!
       respond "Flare filtering is now #{f.flare_filter_mode.upcase}."
       f.update_player_setting('flare_filter_mode', f.flare_filter_mode)
-    when /\A\*(?:pwcombat|filtercombat)/i
+    when 'combat'
       return respond('Combat filter modes: all, numbers, damage, off.') if mode && !%w[all numbers damage off].include?(mode)
 
       mode ? f.combat_filter_mode = mode : f.cycle_combat_filter_mode!

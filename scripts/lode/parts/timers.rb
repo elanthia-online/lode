@@ -126,7 +126,7 @@ module Lode
   # --- the timers as tiles (L6) ----------------------------------------------
   # A timers part much wider than tall shows each timer as a tile, the way
   # buffs and debuffs are drawn: the name
-  # (as *tm display and *tm abbr have it: 218, Spirit Servant, 218 S
+  # (as *lode display and *lode abbr have it: 218, Spirit Servant, 218 S
   # Servant...) broken at a space onto two lines at most, the time under it.
   # Headers take a line of their own; a bonus note goes into its spell's tip.
   TILE_MAX_CHARS = 12 # the widest a tile's name line gets, in characters

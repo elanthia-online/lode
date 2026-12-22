@@ -239,7 +239,7 @@ module Lode
     chip(l, src, 4, y, cw, 'REFRESH', false, key: 'inv_refresh', tip: 'Ask the game for your inventory again', activates: false)
     hits << [4, y, 4 + cw, y + chip_h, { kind: :refresh }]
     fw = chip_width('FIND') + 8
-    chip(l, src, 8 + cw, y, fw, 'FIND', false, key: 'inv_find', tip: 'Search everything you wear, hold and carry, and see what an item does (*inventory)', activates: false)
+    chip(l, src, 8 + cw, y, fw, 'FIND', false, key: 'inv_find', tip: 'Search everything you wear, hold and carry, and see what an item does (*lode inventory)', activates: false)
     hits << [8 + cw, y, 8 + cw + fw, y + chip_h, { kind: :find }]
     cw += fw + 4
     sw = w - cw - 14 - (no_titles? && st[:count] ? text_w('99,999+ items', CAP_SIZE, strong: true).ceil + 10 : 0)

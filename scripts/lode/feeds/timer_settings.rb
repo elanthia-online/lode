@@ -2,7 +2,7 @@
 
 # --- etimers_sagapanel's logic, built in (see timers_extract.rb) --------------
 # Copied at build time from etimers_sagapanel.lic v1.1: active spells, effects,
-# cooldowns, missing tracked spells, bonuses, totals and the *tm commands, for
+# cooldowns, missing tracked spells, bonuses, totals and the *lode commands, for
 # L5's timers. While etimers_sagapanel runs, its own copy is used instead.
 # Edit them there and rebuild.
 
@@ -107,7 +107,7 @@ module LodeTimers
   # Tight enough for "h:mm:ss" (7 chars, the longest format this ever
   # shows) plus a hair of padding -- used to be a frozen 80, leaving a wide
   # dead gap before the removal triangle since real duration text rarely
-  # fills that much space. Now user-adjustable (*tm width <N>, mirrors
+  # fills that much space. Now user-adjustable (*lode width <N>, mirrors
   # *exp width in exp_sagapanel.lic -- entering the same N in both gives
   # both panels the same gap-before-the-triangle look), so this is just
   # the default, not a hard limit -- see duration_width/remove_left below.
@@ -125,7 +125,7 @@ module LodeTimers
   }.freeze
   SOCIETY_HEADER_ICON = "&#x1F9DF;&#x1F9CC;&#x1F9DB;".freeze
 
-  # *tm cat o/d/b -- pulls anything that grants a net-positive offense
+  # *lode cat o/d/b -- pulls anything that grants a net-positive offense
   # and/or defense combat bonus out of its normal category and into its
   # own, same idea as Society. Classification comes straight from the
   # spell's own parsed bonus data (Spell#_bonus/lib/common/spell.rb, built
@@ -157,7 +157,7 @@ module LodeTimers
     debuffs: "&#x26A0;&#xFE0F;",
     cooldowns: "&#x23F0;"
   }.freeze
-  # Clickable (see build_dialog/UpstreamHook "*tm trackall") -- clicking a
+  # Clickable (see build_dialog/UpstreamHook "*lode trackall") -- clicking a
   # header attempts to Spell[] every name currently in that category and
   # adds whichever resolve to real spells to the watch list in one go.
   CATEGORY_LABELS = {
@@ -175,7 +175,7 @@ module LodeTimers
   # populated by pulling matching entries out of these 4 (see
   # category_entries/active_names).
   NORMAL_CATEGORIES = [:spells, :buffs, :debuffs, :cooldowns].freeze
-  # :offense/:defense/:both only actually populate when their *tm cat
+  # :offense/:defense/:both only actually populate when their *lode cat
   # toggle is on (see classify_entry); :society always does. Society sorts
   # above Buffs specifically per how this was asked for; offense/defense/
   # both sort right after Active Spells since they're closely related to it.
@@ -195,7 +195,7 @@ module LodeTimers
   # doesn't actually need re-issuing, Spell#secsleft's modeled countdown
   # hits 0 and calls putdown for real, dropping it out of Spell.active
   # entirely (and into Missing Spells) even though it's still genuinely
-  # active. Confirmed via a live *tm panel screenshot: "9070 M Resistance
+  # active. Confirmed via a live *lode panel screenshot: "9070 M Resistance
   # (puncture)" showed under Missing while the player's own status check
   # showed it active as "Indefinite" at that exact moment.
   #
@@ -254,7 +254,7 @@ module LodeTimers
     false
   end
 
-  # *tm invoker -- ported from invoker-window.lic's own schedule: she
+  # *lode invoker -- ported from invoker-window.lic's own schedule: she
   # appears every 2 Elanthian hours (00:00, 02:00, ... 22:00 Elanthian
   # time, which tracks US Eastern with the same DST rule) for
   # INVOKER_DURATION_MINUTES each time.
@@ -270,9 +270,9 @@ module LodeTimers
   # far right of each row (after the duration) instead of the left, since
   # the left slot now holds the category icon.
   REMOVE_ICON = "&#x1F53B;".freeze
-  # *tm totals section, at the very bottom of the panel (see build_dialog).
+  # *lode totals section, at the very bottom of the panel (see build_dialog).
   TOTALS_ICON = "&#x1F4CA;".freeze
-  # *tm bars -- every row's bar fills relative to this same fixed
+  # *lode bars -- every row's bar fills relative to this same fixed
   # ceiling (4h10m), not its own original duration, so a long buff and
   # a short one read on one consistent scale (see render_row).
   BARS_MAX_SECONDS = (4 * 3600) + (10 * 60)
@@ -299,20 +299,20 @@ module LodeTimers
   # time the script loaded this session. See the identical reasoning in
   # effectsbar_sagapanel.lic.
   SORT_MODES = %w[name_asc name_desc duration_asc duration_desc].freeze
-  # *tm display name/number/both -- how every row's name column renders.
+  # *lode display name/number/both -- how every row's name column renders.
   # "number"/"both" fall back to the plain name for anything Spell[]
   # can't resolve to a real spell number (most buffs/debuffs aren't
   # spells), so nothing ever renders blank.
   NAME_DISPLAYS = %w[name number both].freeze
-  # *tm left/*tm right -- which side of each row the duration column
+  # *lode left/*lode right -- which side of each row the duration column
   # renders on. "left" puts it in front of the row icon; "right" (default)
   # is the original layout, duration after the name.
   DURATION_POSITIONS = %w[left right].freeze
-  # *tm time -- cycles between the panel's native h:mm:ss/m:ss duration
+  # *lode time -- cycles between the panel's native h:mm:ss/m:ss duration
   # text and effectsbar_sagapanel.lic's single-dominant-unit "compact"
   # style (see format_duration_compact).
   DURATION_FORMATS = %w[native compact].freeze
-  # *tm abbr -- words dropped entirely (case-insensitive) when abbreviating
+  # *lode abbr -- words dropped entirely (case-insensitive) when abbreviating
   # a name, per the user. Only ever checked past the first word -- the
   # first word is always reduced to its initial regardless of whether it's
   # one of these.
@@ -360,11 +360,11 @@ module LodeTimers
 
   # DURATION_ICON_GAP mirrors the existing 2px gap already baked into
   # remove_left below. Derived live (not frozen constants) since
-  # *tm width/*tm left/*tm right can all change these at runtime.
+  # *lode width/*lode left/*lode right can all change these at runtime.
   DURATION_ICON_GAP = 2
 
   # Icon column start -- 0 normally, pushed right past the duration column
-  # when *tm left has moved the duration in front of it.
+  # when *lode left has moved the duration in front of it.
   def self.icon_left
     duration_position == "left" ? (duration_width + DURATION_ICON_GAP) : 0
   end
@@ -484,7 +484,7 @@ module LodeTimers
     true
   end
 
-  # *tm left / *tm right -- direct-set, matching *tm missing top/bottom's
+  # *lode left / *lode right -- direct-set, matching *lode missing top/bottom's
   # style rather than a bare cycle, since the user asked for these as two
   # named commands.
   def self.set_duration_position!(position)
@@ -497,8 +497,8 @@ module LodeTimers
     true
   end
 
-  # *tm time -- bare command cycles native -> compact -> native, matching
-  # *tm invoker/*tm headers' toggle style, extended to a named 2-value list
+  # *lode time -- bare command cycles native -> compact -> native, matching
+  # *lode invoker/*lode headers' toggle style, extended to a named 2-value list
   # (DURATION_FORMATS) instead of a plain boolean so a third style could be
   # added later without changing this method's shape.
   def self.cycle_duration_format!
@@ -513,7 +513,7 @@ module LodeTimers
     self.duration_format = format
   end
 
-  # *tm abbr -- on by default off, toggles abbreviate_name below on/off
+  # *lode abbr -- on by default off, toggles abbreviate_name below on/off
   # for every row/totals name in the panel.
   def self.toggle_abbr!
     settings = load_window_settings
@@ -523,7 +523,7 @@ module LodeTimers
     abbr_mode
   end
 
-  # *tm abbr -- per the user: first word reduced to its initial, any
+  # *lode abbr -- per the user: first word reduced to its initial, any
   # ABBR_STOPWORDS word dropped entirely (wherever it falls, not just
   # adjacent to the first word), every other word (including the last)
   # kept in full. A trailing "(N)" stack-count suffix -- e.g. "Surge of
@@ -581,14 +581,14 @@ module LodeTimers
     name
   end
 
-  # *tm updates -- partial updates (default ON) send only the rows whose
+  # *lode updates -- partial updates (default ON) send only the rows whose
   # text changed, the way the game updates its own vitals bars. OFF goes
   # back to redrawing the whole panel every time.
-  # *tm hidearrows -- mirrors exp_sagapanel.lic's *exp hidearrows exactly:
+  # *lode hidearrows -- mirrors exp_sagapanel.lic's *exp hidearrows exactly:
   # suppresses every red hide-triangle link (missing-spell untrack, row
   # ignore, totals ignore) without touching what those triangles would
   # have hidden -- purely a "declutter the panel" toggle, not the same
-  # thing as *tm ignore hiding individual rows.
+  # thing as *lode ignore hiding individual rows.
   def self.toggle_hide_arrows!
     settings = load_window_settings
     self.hide_arrows = !hide_arrows
@@ -597,7 +597,7 @@ module LodeTimers
     hide_arrows
   end
 
-  # *tm invoker -- on by default; toggles the Invoker countdown row.
+  # *lode invoker -- on by default; toggles the Invoker countdown row.
   # Works both as the typed command and as what the row's own hide-arrow
   # runs, so either one flips the same setting.
   def self.toggle_invoker!
@@ -638,7 +638,7 @@ module LodeTimers
     state == :here ? "Here" : LodeTimers.format_duration(secs)
   end
 
-  # *tm trandest <0-10> -- the Transcend Destiny ascension ability. Each
+  # *lode trandest <0-10> -- the Transcend Destiny ascension ability. Each
   # rank raises your "phantom level" by +1 (rank 1 casts as if level 101,
   # rank 10 as if level 110), per the user -- used ONLY by the Casting
   # Strength calc (cs_effective_level), nowhere else in this script, since
@@ -658,7 +658,7 @@ module LodeTimers
     File.write(LodeTimers.window_settings_path, settings.to_yaml)
   end
 
-  # *tm save -- forces every currently-active in-memory setting back out to
+  # *lode save -- forces every currently-active in-memory setting back out to
   # disk in one shot, same rationale as ExpPanel.save_all! in
   # exp_sagapanel.lic: this panel only loads lichwindows.yaml once at
   # startup, so if the on-disk file gets truncated by another script's
@@ -717,16 +717,16 @@ module LodeTimers
 
   # Pushes plain-text lines into the Story window (streamWindow id='main')
   # rather than wherever a bare respond/echo call from inside the
-  # UpstreamHook proc would otherwise land -- used for *tm totalscheck's
+  # UpstreamHook proc would otherwise land -- used for *lode totalscheck's
   # (potentially long) debug report.
   def self.send_to_story(lines)
     body = Array(lines).map { |line| LodeTimers.sanitize_xml(line) }.join("\r\n")
     _respond("<pushStream id=\"main\"/>#{body}\r\n<popStream/>\r\n")
   end
 
-  # *tm time -- dispatches to whichever style duration_format is currently
+  # *lode time -- dispatches to whichever style duration_format is currently
   # set to. Every existing call site already goes through this one method,
-  # so *tm time needed no other changes to take effect everywhere.
+  # so *lode time needed no other changes to take effect everywhere.
   def self.format_duration(seconds)
     duration_format == "compact" ? format_duration_compact(seconds) : format_duration_native(seconds)
   end
@@ -734,7 +734,7 @@ module LodeTimers
   # Saga's own h:mm:ss / m:ss convention (see the exp/status report style
   # duration formatting already used elsewhere) -- the default. Not
   # effectsbar's single-dominant-unit "3h"/"45m" style; that's
-  # format_duration_compact below, toggled in via *tm time.
+  # format_duration_compact below, toggled in via *lode time.
   def self.format_duration_native(seconds)
     return "" if seconds.nil? || seconds <= 0
 
@@ -746,7 +746,7 @@ module LodeTimers
     hours > 0 ? format("%d:%02d:%02d", hours, minutes, secs) : format("%d:%02d", minutes, secs)
   end
 
-  # *tm time -- ported verbatim from EffectsBar.format_duration
+  # *lode time -- ported verbatim from EffectsBar.format_duration
   # (effectsbar_sagapanel.lic): single dominant unit, switching hours ->
   # minutes -> seconds at 99-minute/99-second thresholds (not the plain
   # 60-based ones), 2-digit zero-padded.
@@ -802,11 +802,11 @@ module LodeTimers
     true
   end
 
-  # What a row actually shows for a given entry name, per *tm display. Falls
+  # What a row actually shows for a given entry name, per *lode display. Falls
   # back to the plain name whenever Spell[] can't resolve it (most buffs/
   # debuffs/cooldowns aren't real spells), so "number"/"both" never render
   # a blank row.
-  # Categories whose rows never show a spell number, whatever *tm display says.
+  # Categories whose rows never show a spell number, whatever *lode display says.
   TEXT_ONLY_CATEGORIES = %i[buffs debuffs cooldowns].freeze
   # Lich numbers item effects and the like from 9000 up (9084 Item
   # Supercharger, 9655 Absorb Magic): not spells, so never shown as numbers.
@@ -853,11 +853,11 @@ module LodeTimers
     panel_headers
   end
 
-  # *tm headers -- the main "<icon> Category - Click to Track All" header
+  # *lode headers -- the main "<icon> Category - Click to Track All" header
   # row per category (default on), and (per the user) the "Totals"/"From
-  # Buffs/Spells"/"Grand Totals" section headers under *tm totals -- same
+  # Buffs/Spells"/"Grand Totals" section headers under *lode totals -- same
   # toggle covers both, since they're the same kind of thing (a label
-  # above a group of rows). Distinct from *tm pheaders, which is the
+  # above a group of rows). Distinct from *lode pheaders, which is the
   # spell-circle sub-headers. Each row's own icon (leftmost column) still
   # identifies its category either way, so turning this off just removes
   # the header text/click-to-track-all row, not the per-row identification.
@@ -917,7 +917,7 @@ module LodeTimers
     show_bars
   end
 
-  # *tm setbonus <name>|<text> -- pins a fixed bonus sub-line for a name
+  # *lode setbonus <name>|<text> -- pins a fixed bonus sub-line for a name
   # that never carries effect-list.xml bonus data (an artifact/vissi
   # effect the game itself doesn't publish a formula for, e.g. Soul
   # Crusher or Lumnis' Enlightenment). Checked before NAME_BONUS_PROCS and
@@ -943,7 +943,7 @@ module LodeTimers
   # Every name currently showing anywhere in the panel (all 4 normal
   # categories -- bucket categories are just a subset of these, so no
   # need to scan them separately), plus anything already tracked or
-  # already manually-bonused. What *tm setbonus matches against to find
+  # already manually-bonused. What *lode setbonus matches against to find
   # where the name ends and the bonus text begins when no "|" is given.
   def self.known_entry_names
     names = NORMAL_CATEGORIES.flat_map { |c| LodeTimers.raw_category_entries(c).map { |name, _d, _s| name } }

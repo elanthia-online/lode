@@ -470,7 +470,7 @@ RSpec.describe 'lode.lic' do
       suite.dialog_open('settings')
       v = suite.dialog_view
       names = v[:sections].map { |s| s[:name] }
-      expect(names.first).to eq('Whole window')
+      expect(names.first).to eq('Frontend')
       expect(names).to include('Story', 'Command line', 'Bars', 'Doll', 'Creatures', 'Roundtime', 'AS/CS/DS/TD', 'Map', 'Screen reader')
       keys = suite.settings_section_fields(v[:sections]).map { |f| f[:key] }
       expect(keys).to eq(keys.uniq)
@@ -483,7 +483,7 @@ RSpec.describe 'lode.lic' do
 
     it 'offers message formatting and the familiar speech copy as two choices' do
       suite.dialog_open('settings')
-      feeds = suite.dialog_view[:sections].find { |s| s[:name] == 'Speech and feeds' }
+      feeds = suite.dialog_view[:sections].find { |s| s[:name] == 'Communication' }
       expect(suite.settings_section_fields([feeds]).map { |f| f[:key] }).to include('messaging', 'familiar-speech')
       expect(suite::SETTINGS_AT_START).to include('messaging', 'familiar-speech')
     end
@@ -581,7 +581,7 @@ RSpec.describe 'lode.lic' do
   end
 
   describe 'the resolution layouts' do
-    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot on the large ones' do
+    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot, the inventory and the hotbars on the large ones' do
       suite::BOARDS.each do |key, _name, _kind, width, height|
         r = suite.board_defaults(key)
         board_h = height - suite::BOARD_CHROME - suite::L6_TOP
@@ -589,7 +589,7 @@ RSpec.describe 'lode.lic' do
         expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
         expect(r['rt'][0]).to eq(r['bars'][0]), key
         expect(r).not_to have_key('bigshot')
-        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot]).sort), key unless suite::BOARDS_SMALL.include?(key)
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
       end
       expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
     end
@@ -625,10 +625,10 @@ RSpec.describe 'lode.lic' do
       allow(creatures).to receive(:ask_bounty_and_sync) { |target| commands << [:ask, target] }
       allow(Script).to receive(:run).with('go2', 'advguild').and_return(nil, double('finished go2'))
 
-      click_bounty_button('*cwguild')
+      click_bounty_button('bounty:guild')
       refused_commands = commands.dup
       commands.clear
-      click_bounty_button('*cwguild')
+      click_bounty_button('bounty:guild')
 
       expect([refused_commands, commands]).to eq([[], ['stow all', [:ask, npc]]])
       expect(messages).to contain_exactly(/go2 did not start.*press the bounty button again/)
@@ -643,7 +643,7 @@ RSpec.describe 'lode.lic' do
       allow(creatures).to receive(:find_origin_gem_npc)
       allow(Script).to receive(:run).with('go2', 'u7503259').and_return(double('finished go2'))
 
-      click_bounty_button('*cwgem')
+      click_bounty_button('bounty:gem')
 
       expect(commands).to be_empty
       expect(creatures).not_to have_received(:find_origin_gem_npc)
@@ -742,7 +742,7 @@ RSpec.describe 'lode.lic' do
       suite.handle_region('bgs_setup')
 
       expect { validate(layers) }.not_to raise_error
-      expect(layers).to include(a_hash_including(text: 'SETUP', foreground: suite.rgb(150, 158, 172, 0.5)))
+      expect(layers).to include(a_hash_including(text: 'SETUP', foreground: suite.rgb(150, 158, 172, 0.6)))
       expect(layers).to include(a_hash_including(key: 'bgs_setup', label: 'Stop hunting first.', activates: true))
       expect(suite).to have_received(:msg).with('Stop hunting first.').once
       expect(suite).not_to have_received(:start_script)
@@ -1379,6 +1379,114 @@ RSpec.describe 'lode.lic' do
       expect(added.reject { |_name, how| how[:persist] == false }).to eq({})
     end
   end
+  describe 'the *lode commands' do
+    let(:queued) { [] }
+    let(:said) { [] }
+    let(:hook) do
+      grabbed = nil
+      stub_const('UpstreamHook', Module.new do
+        define_singleton_method(:add) { |_name, action, **_how| grabbed = action }
+        define_singleton_method(:remove) { |_name| nil }
+      end)
+      suite.watch_commands
+      grabbed
+    end
+    let(:kept) { %i[@own_timers @own_filters @story_events @friends_asked @disarm_events] }
+
+    around do |example|
+      saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
+      example.run
+    ensure
+      saved.each { |name, value| suite.instance_variable_set(name, value) }
+    end
+
+    before do
+      suite.instance_variable_set(:@story_events, nil)
+      suite.instance_variable_set(:@friends_asked, nil)
+      suite.instance_variable_set(:@own_timers, true)
+      suite.instance_variable_set(:@own_filters, true)
+      allow(suite).to receive(:command_queue).and_return(queued)
+      allow(suite).to receive(:msg) { |text| said << text }
+      allow(suite).to receive(:reader_command) { |word| said << "read #{word.inspect}" }
+      allow(::LodeMap).to receive(:take).and_return(false)
+    end
+
+    it 'sends each one to the part that knows its word, and none to the game' do
+      {
+        '*lode track 101' => [:timers, '*lode track 101'], '*lode macros' => [:timers, '*lode macros'],
+        '*lode filter spam on' => [:filter, '*lode filter spam on'], '*LODE Filter Combat damage' => [:filter, '*LODE Filter Combat damage'],
+        '*lode roster wizard' => [:pwparse, '*lode roster wizard'], '*lode messaging test' => [:messaging, '*lode messaging test'],
+        '*lode' => [:help, '*lode'], '*lode help' => [:help, '*lode help']
+      }.each do |typed, entry|
+        queued.clear
+        expect(hook.call(typed)).to be_nil, typed
+        expect(queued).to eq([entry]), typed
+      end
+      expect(hook.call('*lode read on')).to be_nil
+      expect(said).to eq(['read "on"'])
+    end
+
+    it 'hands the inventory, gone and disarms words to the window' do
+      events = []
+      suite.instance_variable_set(:@disarm_events, events)
+      ['*lode inventory ring', '*lode inv', '*lode gone dagger', '*lode lost', '*lode disarms'].each do |typed|
+        expect(hook.call(typed)).to be_nil, typed
+      end
+      expect(events).to eq([[:dialog, :inv_open, 'ring'], [:dialog, :inv_open, nil], [:disarm, :gone, 'dagger'],
+                            [:disarm, :gone, nil], %i[disarm open]])
+      expect(queued).to be_empty
+    end
+
+    it 'lets the old panel names go to the game as typed' do
+      ['*tm track 101', '*tm help', '*filterspam', '*pwcombat damage', '*pwparse wizard', '*messaging test',
+       '*read on', '*inventory ring', '*inv', '*disarms', '*gone', '*lodestar', 'look'].each do |typed|
+        expect(hook.call(typed)).to eq(typed), typed
+      end
+      expect(queued).to be_empty
+    end
+
+    it 'answers a *lode word no part knows, when the timers are not running' do
+      suite.instance_variable_set(:@own_timers, false)
+      expect(hook.call('*lode frobnicate')).to be_nil
+      expect(said.last).to include('no such command').and include('*lode help')
+      expect(queued).to be_empty
+    end
+
+    it 'names no old panel command anywhere in the script' do
+      old = /\*(?:tm|filter(?:spam|animals?|combat|flares?)|pw(?:combat|flare|parse)|messaging|read|inv(?:entory)?|disarms?|gone)\b|\*cw(?:herb|gem|guild|guard|furrier|skin)\b/
+      expect(spec::CODE.scan(old)).to eq([])
+      expect(spec::SOURCE.scan(old)).to eq([])
+    end
+
+    describe 'the spam and animal filters' do
+      let(:filters) { Struct.new(:filter_spam, :filter_animals, :saved).new(false, true, {}) }
+
+      before do
+        stub_const('LodeFilters', filters)
+        filters.define_singleton_method(:update_player_setting) { |key, value| saved[key] = value }
+        allow(suite).to receive(:respond) { |text| said << text }
+      end
+
+      it 'take on or off, and switch with no word' do
+        suite.filter_command('*lode filter spam on')
+        expect(filters.filter_spam).to be true
+        suite.filter_command('*lode filter spam on')
+        expect(filters.filter_spam).to be true
+        suite.filter_command('*lode filter spam')
+        expect(filters.filter_spam).to be false
+        suite.filter_command('*lode filter animals off')
+        expect(filters.filter_animals).to be false
+        expect(filters.saved).to eq('filter_spam' => false, 'filter_animals' => false)
+      end
+
+      it 'refuse any other word and change nothing' do
+        suite.filter_command('*lode filter spam maybe')
+        expect(filters.filter_spam).to be false
+        expect(said.last).to eq('Spam filter: on or off.')
+      end
+    end
+  end
+
   describe 'the map with Keep Centered' do
     let(:map) { ::LodeMap }
     let(:room) { Struct.new(:id) }

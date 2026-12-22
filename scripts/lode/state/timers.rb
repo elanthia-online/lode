@@ -6,7 +6,7 @@ module Lode
   # totals, built in (LodeTimers): it starts the first time L5 or L6 is
   # shown, on the same saved settings.
   TIMER_HOOK = 'lode_timers'.freeze
-  TIMER_CMD = /\A\*tm(?:\s|\z)/i.freeze
+  TIMER_CMD = /\A\*lode(?:\s|\z)/i.freeze
   TIMER_STEP = 3 # rows per wheel notch
 
   def self.timer_module
@@ -145,7 +145,7 @@ module Lode
     t.in_pass do
       if t.invoker_enabled
         rows << { kind: :row, name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
-                  cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*tm invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
+                  cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*lode invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
                   sec: :spells }
       end
       missing = lambda do
@@ -155,7 +155,7 @@ module Lode
         rows << { kind: :head, text: 'Missing Spells', sec: :missing }
         list.each do |num, name|
           rows << { kind: :row, name: unentity(timer_name(t, name, nil)), time: '', missing: true,
-                    cmd: cmd.(t.missing_spell_command(num)), x: (cmd.("*tm untrack #{num}") unless t.hide_arrows),
+                    cmd: cmd.(t.missing_spell_command(num)), x: (cmd.("*lode untrack #{num}") unless t.hide_arrows),
                     tip: "#{name} (#{num}) is not up: click to cast", sec: :missing }
         end
       end
@@ -167,7 +167,7 @@ module Lode
         sec = TIMER_COLUMN_OF.fetch(category, :spells)
         if t.category_headers
           rows << { kind: :head, text: unentity(t::CATEGORY_LABELS[category]).sub(/\s*-\s*Click to Track All\z/, ''),
-                    cmd: cmd.("*tm trackall #{category}"), tip: 'Track every one of these', sec: sec, own: sec == category }
+                    cmd: cmd.("*lode trackall #{category}"), tip: 'Track every one of these', sec: sec, own: sec == category }
         end
         groups = t.panel_headers ? t.group_by_circle(entries) : [[nil, entries]]
         groups.each do |label, list|
@@ -176,8 +176,8 @@ module Lode
             spell = t.spell_lookup(name)
             run = spell && (t.macros.key?(spell.num.to_i) || t.default_action_spell?(spell.num))
             rows << { kind: :row, name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
-                      bar: t.show_bars ? true : false, cmd: cmd.(run ? "*tm run #{spell.num}" : "*tm track #{name}"),
-                      x: (cmd.("*tm ignore #{t.key(name)}") unless t.hide_arrows),
+                      bar: t.show_bars ? true : false, cmd: cmd.(run ? "*lode run #{spell.num}" : "*lode track #{name}"),
+                      x: (cmd.("*lode ignore #{t.key(name)}") unless t.hide_arrows),
                       tip: "#{name}: #{duration}#{run ? ' - click to recast' : ' - click to track'}", sec: sec }
             summary = t.show_bonuses && t.bonus_summary(name)
             rows << { kind: :note, text: unentity(summary), sec: sec } if summary
@@ -190,13 +190,13 @@ module Lode
           rows << { kind: :head, text: head, sec: :totals }
           list.each do |name, short, value|
             rows << { kind: :stat, text: short, value: value.to_s, tip: "#{name.sub(/\AGrand Total /, '')}: #{value}", sec: :totals,
-                      x: (cmd.("*tm ignore #{t.key(name)}") unless t.hide_arrows) }
+                      x: (cmd.("*lode ignore #{t.key(name)}") unless t.hide_arrows) }
           end
         end
       end
     end
     # The columns' headers track all of a kind.
-    track_all = %i[spells buffs cooldowns debuffs].to_h { |c| [c, cmd.("*tm trackall #{c}")] }
+    track_all = %i[spells buffs cooldowns debuffs].to_h { |c| [c, cmd.("*lode trackall #{c}")] }
     hide = timers_hidden
     rows.reject! { |r| hide.include?(r[:sec]) }
     @timer_cmds = cmds
@@ -205,7 +205,7 @@ module Lode
       track_all: track_all, hide: hide }
   end
 
-  # A timer row clicked: *tm commands run here; anything else (incant, ;go2)
+  # A timer row clicked: *lode commands run here; anything else (incant, ;go2)
   # is sent as if typed.
   def self.timer_click(index)
     c = (@timer_cmds || [])[index]
@@ -215,7 +215,7 @@ module Lode
     do_client(c)
   end
 
-  # *pwparse <profession|all>: eplayer_sagapanel's WHO PROFESSION lookup, one
+  # *lode roster <profession|all>: eplayer_sagapanel's WHO PROFESSION lookup, one
   # profession after another, merged into the shared roster (professions never
   # change, so someone offline keeps the one already known).
   def self.pwparse(text)
@@ -228,7 +228,7 @@ module Lode
            else names.select { |p| p.casecmp?(requested) }
            end
     if list.empty?
-      return msg("Choose one of #{names.join(', ')}, or all: *pwparse <profession|all>.") if requested.empty?
+      return msg("Choose one of #{names.join(', ')}, or all: *lode roster <profession|all>.") if requested.empty?
 
       return msg("'#{requested}' isn't a valid profession. Choose one of #{names.join(', ')}, or all.")
     end
@@ -238,7 +238,7 @@ module Lode
       if roster == :invalid
         msg "the game rejected '#{profession}' as a profession."
       elsif roster == :timeout
-        msg "no complete #{profession} roster came back in time. Try *pwparse #{profession.downcase} again."
+        msg "no complete #{profession} roster came back in time. Try *lode roster #{profession.downcase} again."
       else
         roster.each { |name| f.profession_map[name.downcase] = profession }
         f.save_profession_map! unless roster.empty?
@@ -304,6 +304,6 @@ module Lode
 
   def self.run_timer_command(text)
     rest = LodeTimers.handle_command(text)
-    respond "Timers: unknown command #{rest.strip} (*tm help lists them)" if rest
+    respond "#{rest.strip}: no such command (*lode help lists them)" if rest
   end
 end

@@ -215,7 +215,7 @@ module Lode
       pick.('palette', 'Colors to choose from', PALETTE_NAMES),
       yes_no.('stay-open', 'Keep a window open with a Reconnect button when I quit or the game logs me out'),
       yes_no.('disarm-box', 'Show the room in a box when I am disarmed or lose an item'),
-      yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*gone)'),
+      yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*lode gone)'),
       yes_no.('hot-ready-flash', 'Flash a hotbar button when its cooldown ends'),
       *ALERT_KINDS.flat_map do |kind, name|
         [yes_no.("alert-#{kind}", "Play a sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}"),
@@ -307,7 +307,7 @@ module Lode
               'saves one. While that window is open, close it before picking a profile, as it saves its own settings when it closes.' },
       { name: 'Inventory', about: 'The containers you wear and hold, and what is in them.',
         fields: [f.('item-drag')],
-        note: "Type *inventory to search everything you wear, hold and carry, or *inventory and a word (*inventory sapphire). " \
+        note: "Type *lode inventory to search everything you wear, hold and carry, or *lode inventory and a word (*lode inventory sapphire). " \
               "Pick an item there to see what LOOK, ANALYZE and RECALL say about it, or to move it. FIND in the part opens it too, " \
               "and so does the find items quick link.\n" \
               "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Inventory. Click a container to list what is in it.\n" \
@@ -335,9 +335,9 @@ module Lode
               'Dark, with an orange time: on cooldown. Dim: not enough mana.' },
       { name: 'Disarms', about: 'The rooms you were disarmed or lost an item in, newest first, with a way back to each.',
         fields: [f.('disarm-box'), f.('item-log')],
-        note: 'Disarms, itch curse drops, thefts, and anything else the game says RECOVER ITEM can bring back. Type *disarms to open the box at any time, or tick last disarm under Quick links for a link to it. ' \
+        note: 'Disarms, itch curse drops, thefts, and anything else the game says RECOVER ITEM can bring back. Type *lode disarms to open the box at any time, or tick last disarm under Quick links for a link to it. ' \
               "The last #{DISARM_MAX} are kept. Go walks you with go2; nothing else is sent to the game.\n" \
-              "*gone (or *gone and a word, *gone wand) lists the last #{GONE_MAX} items that left you: sold, dropped, given, put in a locker or a bin. " \
+              "*lode gone (or *lode gone and a word, *lode gone wand) lists the last #{GONE_MAX} items that left you: sold, dropped, given, put in a locker or a bin. " \
               'Each has the room, and what the game said when LODE saw it. An item you get back goes off the list. Ammunition, coins, and food and herbs you use up are left out.' },
       { name: 'Quick links', about: 'The row of links to common commands. Tick the ones to show.',
         fields: QUICK_LINKS.map { |key, label, *| f.("quick-#{key}", label) },

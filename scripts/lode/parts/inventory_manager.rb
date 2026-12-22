@@ -2,13 +2,13 @@
 
 module Lode
   # --- the inventory manager ---------------------------------------------------
-  # A window (FIND in the Inventory part, *inventory, or the find items quick
+  # A window (FIND in the Inventory part, *lode inventory, or the find items quick
   # link) that searches everything you wear, hold and carry, and shows what
   # LOOK, ANALYZE and RECALL say about the item picked. The game answers
   # those in one quiet request, as it does for Saga: nothing is typed, and
   # nothing shows in the story. Move uses inv_move, so it has the same rule
   # as a drag: never onto the ground.
-  INV_CMD = /\A\*inv(?:entory)?(?:\s+(\S.*?))?\s*\z/i.freeze
+  INV_CMD = /\A\*lode\s+inv(?:entory)?(?:\s+(\S.*?))?\s*\z/i.freeze
   INV_FIND_SHOWN = 200 # the most rows listed at once
   INV_VIEW_WAIT = 6 # seconds the game is given to answer about an item
   INV_VIEW_MAX = 60_000 # the longest answer kept

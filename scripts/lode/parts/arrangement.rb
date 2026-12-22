@@ -359,9 +359,9 @@ module Lode
     ['assist', 'get assistance', 'assist', 'ASSIST: advice, help, bugs, policy and the assist queue'],
     %w[society society society] + ['SOCIETY: your rank and its abilities'],
     %w[simucoins SimuCoins simucoin] + ['SIMUCOIN: your balance and pending deliveries'],
-    ['disarms', 'last disarm', :disarms, 'The rooms you were last disarmed or lost an item in, and a way back (*disarms)'],
-    ['gone', 'where did it go', :gone, 'The items that left you, where and how (*gone)'],
-    ['finditems', 'find items', :find_items, 'Search everything you wear, hold and carry (*inventory)']
+    ['disarms', 'last disarm', :disarms, 'The rooms you were last disarmed or lost an item in, and a way back (*lode disarms)'],
+    ['gone', 'where did it go', :gone, 'The items that left you, where and how (*lode gone)'],
+    ['finditems', 'find items', :find_items, 'Search everything you wear, hold and carry (*lode inventory)']
   ].freeze
   QUICK_H = 22 # the part's height: one row of links
   QUICK_ROW = 18

@@ -672,7 +672,7 @@ module Lode
     when /\Apfm?_/ then filter_click(region)
     when 'cw_action'
       cmd = creature_window&.bounty_action_cmd.to_s
-      cmd =~ /\A\*cw\w+\z/ ? bounty_action(cmd) : msg('No bounty turn-in for this step.')
+      cmd =~ /\Abounty:\w+\z/ ? bounty_action(cmd) : msg('No bounty turn-in for this step.')
     else
       name = BODY.dig(region, 0)
       put "cure #{name}" if name

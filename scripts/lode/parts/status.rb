@@ -305,7 +305,7 @@ module Lode
     if rd[:on]
       "Reading aloud to #{to}. Click to stop reading. Ctrl hushes the voice; SETTINGS, Screen reader picks what is read"
     else
-      "Read new game text aloud to #{to}. Type *read to switch it from the command line; SETTINGS, Screen reader picks what is read"
+      "Read new game text aloud to #{to}. Type *lode read to switch it from the command line; SETTINGS, Screen reader picks what is read"
     end
   end
 

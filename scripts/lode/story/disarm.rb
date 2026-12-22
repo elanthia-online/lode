@@ -5,11 +5,11 @@ module Lode
   # Disarms, itch curse drops, thefts and whatever else the game says RECOVER
   # can bring back, kept with the room they came in (the newest 20,
   # in settings['disarms'], so they outlast a restart). A small box shows
-  # them: *disarms or the last disarm quick link opens it, and a new disarm
+  # them: *lode disarms or the last disarm quick link opens it, and a new disarm
   # does too when settings['disarm-box'] is on. Nothing is sent to the game
   # but the walk (go2) when you press Go.
   DISARM_HOOK = 'lode_disarms'.freeze
-  DISARM_CMD = /\A\*disarms?\s*\z/i.freeze
+  DISARM_CMD = /\A\*lode\s+disarms?\s*\z/i.freeze
   DISARM_MAX = 20
   DISARM_SHOWN = 6
   DISARM_W = 600
@@ -240,12 +240,12 @@ module Lode
   end
 
   # --- where things went --------------------------------------------------------
-  # *gone: the items that left you, newest first, with the room and what the
+  # *lode gone: the items that left you, newest first, with the room and what the
   # game said. Each inventory the game sends is compared with the one before; an
   # item that was in a hand has the room and the line from the moment it left
   # it. Kept in settings['gone'] (the newest GONE_MAX); one you get back in the
   # same session goes off the list.
-  GONE_CMD = /\A\*(?:gone|lost)(?:\s+(\S.*?))?\s*\z/i.freeze
+  GONE_CMD = /\A\*lode\s+(?:gone|lost)(?:\s+(\S.*?))?\s*\z/i.freeze
   GONE_MAX = 150
   GONE_SHOWN = 8
   GONE_GAP = 10 # seconds between inventory requests while the Inventory part is hidden
@@ -436,7 +436,7 @@ module Lode
     page = box[:page].clamp(0, last)
     first = page * GONE_SHOWN
     rows = list[first, GONE_SHOWN].to_a.map { |g| gone_row(g, now) }
-    title = if rows.any? then "Where it went#{": #{box[:query]}" if words.any?} (#{first + 1} to #{first + rows.size} of #{list.size}). *gone and a word searches"
+    title = if rows.any? then "Where it went#{": #{box[:query]}" if words.any?} (#{first + 1} to #{first + rows.size} of #{list.size}). *lode gone and a word searches"
             elsif settings['item-log'] == false then 'This list is off: SETTINGS, Disarms'
             else words.any? ? "Nothing on the list with #{box[:query].inspect}" : 'Nothing has left you since this list began'
             end

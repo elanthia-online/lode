@@ -3,7 +3,7 @@
 module LodeTimers
   # Splits "<name> <text>" (no separator) into [name, text] by matching
   # the longest known/currently-active name that prefixes rest, so
-  # *tm setbonus doesn't need an explicit "|" as long as the buff is
+  # *lode setbonus doesn't need an explicit "|" as long as the buff is
   # currently showing in the panel (or was tracked/set before). Requires
   # a word boundary right after the matched name (whitespace, comma, or
   # end of string) so "Bulwark" can't wrongly match inside "Bulwark of
@@ -22,7 +22,7 @@ module LodeTimers
     nil
   end
 
-  # *tm enchant <N> -- the wielded weapon's total enchant bonus. Lich has
+  # *lode enchant <N> -- the wielded weapon's total enchant bonus. Lich has
   # no way to read this off the item itself, so it's set once by hand and
   # reused by Item Supercharger's own formula below (half of it, as Phys
   # AS) until changed again (e.g. after swapping weapons).
@@ -34,7 +34,7 @@ module LodeTimers
     weapon_enchant
   end
 
-  # *tm zelnorn <N> -- a Zelnorn (or similar) set bonus with no formula
+  # *lode zelnorn <N> -- a Zelnorn (or similar) set bonus with no formula
   # Lich can compute on its own, added flat and equally to BOTH bAS and
   # pAS in Grand Totals until changed again.
   def self.set_zelnorn_bonus!(value)
@@ -45,10 +45,10 @@ module LodeTimers
     zelnorn_bonus
   end
 
-  # *tm gemstone <name> <text> -- a named, always-on character-level
+  # *lode gemstone <name> <text> -- a named, always-on character-level
   # bonus (gemstones, set bonuses, anything else with no formula Lich can
   # compute) added to Grand Totals unconditionally, same idea as
-  # *tm zelnorn but multiple can coexist since each is keyed by its own
+  # *lode zelnorn but multiple can coexist since each is keyed by its own
   # name. <text> is parsed the same "N label[, N label...]" way as
   # bonus_summary's own output (see BONUS_LINE_RE) when folding it into
   # Grand Totals.
@@ -70,7 +70,7 @@ module LodeTimers
     true
   end
 
-  # Abbreviation shown for each effect-list.xml bonus type in the *tm
+  # Abbreviation shown for each effect-list.xml bonus type in the *lode
   # bonuses sub-line -- lifted directly from bonuses.lic's own labels
   # (";bonuses"), so the codes read the same in both places: bAS/pAS,
   # bDS/pDS, elemCS/mentCS/spirCS/sorcCS, elemTD/mentTD/spirTD/sorcTD,
@@ -176,7 +176,7 @@ module LodeTimers
   #
   # RUSALKA_KNOCKDOWN_RE is a best-effort guess at the per-target knockdown
   # line's wording (exact text not confirmed against a live multi-target
-  # proc) -- if it undercounts in practice, *tm setbonus Brine of the
+  # proc) -- if it undercounts in practice, *lode setbonus Brine of the
   # Rusalka|... overrides it entirely.
   #
   # Confirmed against a live multi-target proc transcript:
@@ -295,7 +295,7 @@ module LodeTimers
     # wielded weapon's total enchant bonus, rounded DOWN (player-
     # confirmed against live numbers -- an odd enchant does not round up)
     # per the item's own loresong text. That enchant value isn't readable
-    # from game data, so it's set once with *tm enchant <N> and reused
+    # from game data, so it's set once with *lode enchant <N> and reused
     # here.
     /\A(?:9084\s+)?Item Supercharger\z/i       => lambda do |_m|
       enchant = LodeTimers.weapon_enchant
@@ -375,7 +375,7 @@ module LodeTimers
   # has no bonus right now (a formula-based bonus can evaluate to 0
   # depending on current ranks/gear, same as combat_classification's own
   # "net positive" check).
-  # Checks, in order: a user-pinned *tm setbonus override, the known
+  # Checks, in order: a user-pinned *lode setbonus override, the known
   # item-proc table above, the synthetic Rage Armor row, then falls back
   # to the normal spell-bonus lookup.
   def self.bonus_summary(name)
@@ -417,17 +417,17 @@ module LodeTimers
     nil
   end
 
-  # -- *tm totals -----------------------------------------------------------
+  # -- *lode totals -----------------------------------------------------------
   #
   # Two sections, both rendered at the very bottom of the panel (see
   # build_dialog), each row individually hideable with the same red
-  # triangle/*tm ignore mechanism as every other row:
+  # triangle/*lode ignore mechanism as every other row:
   #
   #   1. "Total <label>" -- every "N label" pair bonus_summary would show
   #      for every currently active, non-ignored Spell/Buff/Debuff, summed
-  #      by label. This is the same data *tm bonuses already displays per
+  #      by label. This is the same data *lode bonuses already displays per
   #      row -- these totals just add it up across everything at once,
-  #      including manual *tm setbonus text (best-effort parse; freeform
+  #      including manual *lode setbonus text (best-effort parse; freeform
   #      text that doesn't read as "<number> <label>" won't be picked up).
   #   2. "Grand Total <label>" -- the same totals from (1), PLUS current
   #      stat and weapon-skill bonuses straight from Lich::Gemstone::
@@ -606,11 +606,11 @@ module LodeTimers
 
   # {"pAS" => N, "bAS" => N} -- STR's live stat bonus, every weapon
   # skill's live bonus, Combat Maneuvers' half-ranks contribution, and
-  # your *tm enchant weapon-enchant contribution. Used only to build the
+  # your *lode enchant weapon-enchant contribution. Used only to build the
   # Grand Total section in totals_entries -- never displayed as its own
   # rows.
   #
-  # IMPORTANT (confirmed against a live *tm totalscheck vs the game's own
+  # IMPORTANT (confirmed against a live *lode totalscheck vs the game's own
   # numbers): Infomon's trained values -- Skills.<skill> and
   # Stats.<stat>.enhanced.bonus -- already reflect enhancive items AND
   # ascension ranks baked in by the game itself (the "skill"/"info"
@@ -646,7 +646,7 @@ module LodeTimers
       totals["pAS"] += (cman_ranks / 2.0).round unless cman_ranks.zero?
     end
 
-    # *tm enchant -- your weapon's own enchant bonus adds its FULL value
+    # *lode enchant -- your weapon's own enchant bonus adds its FULL value
     # to pAS unconditionally (a weapon's enchant level is a standing
     # property of the weapon, not something tied to a buff). Item
     # Supercharger is a separate, conditional +half-of-that on top, ONLY
@@ -657,13 +657,13 @@ module LodeTimers
     # wrongly grant it while inactive).
     totals["pAS"] += LodeTimers.weapon_enchant if LodeTimers.weapon_enchant.positive?
 
-    # *tm zelnorn -- flat set bonus, equally to both bAS and pAS.
+    # *lode zelnorn -- flat set bonus, equally to both bAS and pAS.
     if LodeTimers.zelnorn_bonus.positive?
       totals["bAS"] += LodeTimers.zelnorn_bonus
       totals["pAS"] += LodeTimers.zelnorn_bonus
     end
 
-    # *tm gemstone -- every named always-on bonus, parsed the same way
+    # *lode gemstone -- every named always-on bonus, parsed the same way
     # bonus_totals parses bonus_summary text.
     LodeTimers.gemstones.each_value do |gem|
       gem["text"].to_s.scan(BONUS_LINE_RE) { |value, label| totals[label] += value.to_i }
@@ -720,7 +720,7 @@ module LodeTimers
   # The wiki's Stat-bonus table is written in terms of the CS "flavor"
   # each circle uses (elemental/spiritual/mental/sorcerer), which is
   # exactly what bonus_totals' own labels (elemCS/spirCS/mentCS/sorcCS --
-  # same BONUS_LINE_RE-parsed totals feeding *tm totals) already track
+  # same BONUS_LINE_RE-parsed totals feeding *lode totals) already track
   # from active buffs/spells (Elemental Targeting, etc.) -- reused
   # directly here as the formula's "Spell effects" term instead of
   # re-deriving it.
@@ -735,7 +735,7 @@ module LodeTimers
     0
   end
 
-  # Real level + *tm trandest's phantom-level bonus (+1 per rank, 0-10).
+  # Real level + *lode trandest's phantom-level bonus (+1 per rank, 0-10).
   # Used for every level-dependent piece of the CS formula (base, and the
   # primary/secondary tier boundaries), matching the user: a character
   # with trandest rank 1 is treated as level 101 throughout, not just for
@@ -875,7 +875,7 @@ module LodeTimers
   end
 
   # Full plain-text report of literally everything totals_entries adds
-  # up, one line per contributor, for *tm totalscheck. Not grouped by
+  # up, one line per contributor, for *lode totalscheck. Not grouped by
   # label/bucketed like the panel itself -- this is meant for lining up
   # against the game's own numbers (;bonuses, AS on a swing, etc) to find
   # exactly which piece a mismatch is coming from.
@@ -929,11 +929,11 @@ module LodeTimers
     end
 
     supercharger_active = totals_source_entries.any? { |name, _d, _s| LodeTimers.key(name) == "item supercharger" }
-    lines << "  *tm enchant -> pAS: #{LodeTimers.weapon_enchant} (full weapon enchant, always counted)"
+    lines << "  *lode enchant -> pAS: #{LodeTimers.weapon_enchant} (full weapon enchant, always counted)"
     if LodeTimers.weapon_enchant.positive?
       lines << "  Item Supercharger -> pAS: #{supercharger_active ? LodeTimers.weapon_enchant / 2 : 0} (half of enchant, rounded down, only while that buff is active -- currently #{supercharger_active ? 'ACTIVE' : 'not active'}; counted via 'From Buffs/Spells' above, not here)"
     end
-    lines << "  *tm zelnorn -> bAS and pAS: #{LodeTimers.zelnorn_bonus} each" if LodeTimers.zelnorn_bonus.positive?
+    lines << "  *lode zelnorn -> bAS and pAS: #{LodeTimers.zelnorn_bonus} each" if LodeTimers.zelnorn_bonus.positive?
     LodeTimers.gemstones.each_value { |gem| lines << "  #{gem['name']}: #{gem['text']}" }
 
     lines << ""
@@ -971,7 +971,7 @@ module LodeTimers
   end
 
   # { buffs: [[name, value_string], ...], grand: [...] } for the whole
-  # *tm totals section, ignored rows already excluded -- build_dialog just
+  # *lode totals section, ignored rows already excluded -- build_dialog just
   # renders each list under its own header.
   def self.totals_entries
     bonus = bonus_totals

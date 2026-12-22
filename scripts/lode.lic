@@ -92,14 +92,15 @@
     ;lode help                  - list the options
     ;lode list                  - show the saved settings
     ;lode setup [macros|story|text] - settings in a window
-    *disarms                               - the rooms you lost an item in
-    *gone [words]                          - the items that left you, and where
-    *filteranimals|*filtercombat|*filterflares|*filterspam [on|off|...]
-    *inventory [words]                     - search what you wear and carry
-    *messaging help                        - messaging markers
-    *pwparse                               - refresh player professions
-    *read [on|off|screen|voice|both|stop|test|help] - read text aloud
-    *tm help                               - timers
+    *lode help                  - every *lode command
+    *lode disarms               - the rooms you lost an item in
+    *lode filter spam|animals|flares|combat [mode] - story filters
+    *lode gone [words]          - the items that left you, and where
+    *lode inventory [words]     - search what you wear and carry
+    *lode messaging help        - messaging markers
+    *lode roster <profession|all> - refresh player professions
+    *lode read [on|off|screen|voice|both|stop|test|help] - read text aloud
+    *lode track|untrack|macros|run ... - timers (*lode help lists them)
 
   Author: Claude Code(Creator and Feature Additions), Codex(Bug Fixes and Review), RuseofFools (Very Little)
   game: Gemstone

@@ -103,6 +103,7 @@ module Lode
 
   # GEMSTONES' cell pictures: their size, nil while it shows text or without the art.
   def self.gem_px(src = art) = src && src[:msg] && !text_window?('gems') ? window_px('gems') : nil
+
   # A GEMSTONES row: tall enough for its pictures, at least a text row.
   def self.gem_row(src = art, h = nil)
     rh = (px = gem_px(src)) ? [row_px, px + 4].max : row_px

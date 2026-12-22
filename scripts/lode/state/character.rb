@@ -141,9 +141,9 @@ module Lode
 
   CREATURE_HOOK = 'lode_creatures'.freeze
   # The turn-ins the bounty button starts, by ecreature's command for them.
-  BOUNTY_WORKFLOWS = { '*cwherb' => 'run_herb_bounty_workflow', '*cwgem' => 'run_gem_bounty_workflow',
-                       '*cwguild' => 'run_guild_bounty_workflow', '*cwguard' => 'run_guard_bounty_workflow',
-                       '*cwfurrier' => 'run_furrier_bounty_workflow', '*cwskin' => 'run_skin_bounty_workflow' }.freeze
+  BOUNTY_WORKFLOWS = { 'bounty:herb' => 'run_herb_bounty_workflow', 'bounty:gem' => 'run_gem_bounty_workflow',
+                       'bounty:guild' => 'run_guild_bounty_workflow', 'bounty:guard' => 'run_guard_bounty_workflow',
+                       'bounty:furrier' => 'run_furrier_bounty_workflow', 'bounty:skin' => 'run_skin_bounty_workflow' }.freeze
 
   # Starts the built-in creature logic: ecreature's saved settings (the
   # onslaught timer follows --onslaught), the bounty as it stands, and a
@@ -233,7 +233,7 @@ module Lode
     end
   end
 
-  # The shared WHO PROFESSION roster (*pwparse fills it): lowercased name => profession.
+  # The shared WHO PROFESSION roster (*lode roster fills it): lowercased name => profession.
   def self.profession_map
     yaml_file(File.join(DATA_DIR, XMLData.game.to_s, 'playerwindow_professions.yaml'))
   end
@@ -254,7 +254,7 @@ module Lode
       status = pc.status.to_s
       badge = status_icon(status)
       member = group.include?(pc.noun.to_s)
-      tip = [pc.name.to_s, prof || 'profession not known (*pwparse <profession>)',
+      tip = [pc.name.to_s, prof || 'profession not known (*lode roster <profession>)',
              (status.empty? ? nil : status), (member ? 'in your group' : nil)].compact.join(' - ')
       { name: pc.noun.to_s, icon: PROF_ICONS[prof] || 'person.unknown', prof: ProfArt.slug(prof),
         badges: badge ? [badge] : [], group: member,

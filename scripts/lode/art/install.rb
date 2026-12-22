@@ -130,7 +130,12 @@ module Lode
       place = File.join(dir, d)
       old = "#{place}.old.#{Process.pid}"
       File.rename(place, old) if File.directory?(place)
-      File.rename(File.join(stage, d), place)
+      begin
+        File.rename(File.join(stage, d), place)
+      rescue SystemCallError
+        File.rename(old, place) if File.directory?(old) && !File.exist?(place)
+        raise
+      end
       FileUtils.rm_rf(old)
     end
     count

@@ -1691,4 +1691,61 @@ RSpec.describe 'lode.lic' do
       end
     end
   end
+
+  describe 'the traced art' do
+    let(:dir) { Dir.mktmpdir('lode-traced') }
+    let(:traced) { Lode::Traced }
+
+    after { FileUtils.rm_rf(dir) }
+
+    def png_size(path) = File.binread(path)[16, 8].unpack('NN')
+
+    it 'has a traced doll for every race, the size the doll part expects' do
+      expect(traced::DOLLS.keys.sort).to eq(suite::RACE_BOXES.keys.sort)
+      suite::RACE_BOXES.each { |key, (w, h)| expect(traced::DOLLS.fetch(key).first(2)).to eq([w, h]), key }
+    end
+
+    it 'draws a race doll once, white where it is drawn and clear around it' do
+      expect(traced.ensure_doll(dir, 'elf_f')).to be(true)
+      path = File.join(dir, 'dolls1', 'elf_f.png')
+      expect(png_size(path)).to eq([180, 462])
+      ink = traced.bytes(traced::DOLLS['elf_f'][2], 180, 462)
+      expect(ink.count(255)).to be > 10_000
+      expect(ink.first).to eq(0)
+      before = File.mtime(path)
+      traced.ensure_doll(dir, 'elf_f')
+      expect(File.mtime(path)).to eq(before)
+      expect(traced.ensure_doll(dir, 'no_such_race')).to be(false)
+    end
+
+    it 'makes the hair and body pieces your own doll is drawn from, when it wants them' do
+      traced.ensure_looks(dir)
+      looks = File.join(dir, 'looks1')
+      expect(JSON.parse(File.read(File.join(looks, 'looks.json')))['dolls']).to have_key('human_m')
+      piece = LodeLookDoll.load(File.join(looks, 'hair_long.bin'))
+      w, h, = traced::LOOKS['hair_long:a']
+      expect([piece.w, piece.h]).to eq([w, h])
+      expect(piece.a.bytesize).to eq(w * h)
+      expect(piece.b.bytes.max).to eq(255)
+      expect(File.file?(File.join(looks, 'hair_long.bin'))).to be(true)
+      pic = LodeLookDoll.draw(looks, 'human_m', { hair: 'long' })
+      expect(pic[:png]).to start_with("\x89PNG".b)
+    end
+
+    it 'draws every feed picture at the width the feeds show it' do
+      traced.ensure_msg(dir)
+      traced::MSG.each_key do |name|
+        w, h = png_size(File.join(dir, 'msg1', 'line', "#{name}.png"))
+        expect(h).to eq(96)
+        expect(w).to be_within(1).of(suite.msg_w(name, 96)), name
+      end
+    end
+
+    it 'shows the line feed pictures when the icon art is not installed' do
+      src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
+      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
+      expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
+      expect(suite.msg_image(src.merge(msg_icons: true), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/death.png')
+    end
+  end
 end

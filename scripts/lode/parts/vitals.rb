@@ -246,6 +246,8 @@ module Lode
   def self.msg_image(src, name, x, y, sz)
     set = (full? ? 'full' : '') + (line_mode? ? 'line' : '')
     set = '' unless Array(src[:msg_sets]).include?(set)
+    # Without the icon art, the drawn line art stands in for it.
+    set = 'line' if set.empty? && !src[:msg_icons] && Array(src[:msg_sets]).include?('line')
     l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set.empty? ? '' : "#{set}/"}#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
     return l if set.start_with?('full')
 

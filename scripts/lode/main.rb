@@ -44,18 +44,25 @@ module Lode
     @doll_src = custom_doll_path
     names = Art.ensure(dir, doll: @doll_src)
     lines = hot_lines + Line::STATUS.keys.map { |n| "bw_#{n}" }
-    unless lines.map { |n| Line.file_name(n) }.all? { |n| File.exist?(File.join(dir, n)) } && RtArt.names.all? { |n| File.exist?(File.join(dir, n)) }
+    traced = Traced::DOLLS.keys.map { |k| File.join(RACE_DIR, "#{k}.png") } + Traced::MSG.keys.map { |k| File.join(MSG_DIR, 'line', "#{k}.png") }
+    unless (lines.map { |n| Line.file_name(n) } + RtArt.names + traced).all? { |n| File.exist?(File.join(dir, n)) }
       msg 'Drawing the icons (first run only, a few seconds)...'
     end
     lines.each { |n| Line.ensure(dir, n) }
     (0..Icons::RING_STEPS).each { |k| Icons.ensure_ring(dir, k) }
     RtArt.ensure(dir)
+    safely('traced art', nil) do
+      Traced::DOLLS.each_key { |k| Traced.ensure_doll(dir, k) }
+      Traced.ensure_looks(dir)
+      Traced.ensure_msg(dir)
+    end
     prefix = Lich::WebUI.service.register_files("lode_#{Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')}",
                                                 dir, owner: owner)
     self.art = names.transform_values { |n| prefix + n }
                     .merge(prefix: prefix, lich: LichArt.installed?(dir), hot: HotArt.found(dir), bw: BwArt.found(dir), full: BwArt.found_full(dir),
                            hot_full: HotArt.found_full(dir),
-                           dolls: silhouettes?(dir), race_dolls: race_dolls?(dir), looks: looks?(dir), msg: File.file?(File.join(dir, MSG_DIR, 'death.png')),
+                           dolls: silhouettes?(dir), race_dolls: race_dolls?(dir), looks: looks?(dir), msg: File.file?(File.join(dir, MSG_DIR, 'death.png')) || File.file?(File.join(dir, MSG_DIR, 'line', 'death.png')),
+                           msg_icons: File.file?(File.join(dir, MSG_DIR, 'death.png')),
                            msg_sets: MSG_SETS.select { |set| File.file?(File.join(dir, MSG_DIR, set, 'death.png')) })
     @looks_dir = dir
     @looks_wanted = true

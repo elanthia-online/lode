@@ -10,6 +10,7 @@ module LodeFiles
     art/doll
     art/drawn
     art/line
+    art/traced
     parts/layers
     parts/status
     parts/people

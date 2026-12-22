@@ -109,6 +109,7 @@ module LodeLookDoll
   Pic = Struct.new(:w, :h, :a, :b)
 
   def self.load(path)
+    Lode::Traced.ensure_piece(path) if defined?(Lode::Traced) # drawn the first time it is wanted
     raw = Zlib::Inflate.inflate(File.binread(path))
     raise "#{path}: not packed art" unless raw.start_with?('LK1')
 

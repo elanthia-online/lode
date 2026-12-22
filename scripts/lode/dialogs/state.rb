@@ -160,7 +160,9 @@ module Lode
       { 'list' => list, 'use' => settings['design'].to_s, 'n' => 0, 'shown' => list.to_h { |r| [r['key'], layout_shown(r['key'])] } }
     else
       sections = settings_sections
-      { 'sections' => sections, 'values' => settings_section_fields(sections).to_h { |f| [f[:key], settings_value(f[:key])] } }
+      values = settings_section_fields(sections).to_h { |f| [f[:key], settings_value(f[:key])] }
+      # What the box showed, so Okay acts only on a box the player changed.
+      { 'sections' => sections, 'values' => values, 'full-art-shown' => values['full-art'] }
     end
   end
 
@@ -382,7 +384,7 @@ module Lode
       k = k.to_s
       f = by_key[k]
       next if f.nil? || v.nil? || k == 'saga-import-now'
-      next full_art_want(v ? true : false) if k == 'full-art'
+      next if k == 'full-art' # dialog_ok downloads or removes it
 
       v = case f[:type]
           when :checkbox then v ? true : false

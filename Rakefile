@@ -30,6 +30,9 @@ task :art do
   require 'rubygems/package'
   require 'stringio'
   require 'zlib'
+  # The time RubyGems stamps on each entry: its own fixed one (1980-01-02),
+  # set here for an older RubyGems that would use the current time.
+  ENV['SOURCE_DATE_EPOCH'] = '315619200'
   dir = ENV.fetch('ART_DIR') { abort 'Set ART_DIR to the folder that holds full1line and hotfull1line.' }
   names = %w[full1line hotfull1line].flat_map do |d|
     found = Dir.children(File.join(dir, d)).grep(/\A[a-z0-9_-]+\.png\z/).sort

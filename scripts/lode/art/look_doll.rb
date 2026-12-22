@@ -1,7 +1,5 @@
-# Your own doll: hair, beard and skin from PROFILE FULL, drawn on the race doll.
-
 # Your own doll: hair, beard and skin from PROFILE FULL drawn on the bald race doll
-# (data/lode/looks1, made by temp/hairplan/pack.rb). Plain Ruby, zlib only.
+# (data/lode/looks1, the optional looks art pack). Plain Ruby, zlib only.
 module LodeLookDoll
   VERSION = 1 # bump when the drawing changes: made dolls are cached by it
   HAIR_W = 1.12   # face opening = head width * HAIR_W * tune

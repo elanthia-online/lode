@@ -35,13 +35,16 @@ module Lode
     when 'remove' then full_art_remove
     else
       msg(full_art_installed? ? 'The full color line art is installed. ;lode art remove takes it away.' :
-          "The full color line art is not installed. ;lode art install downloads it (about #{full_art_size}).")
+          "The full color line art is not installed. ;lode art install downloads it (about #{full_art_size}); " \
+          'with the window open, use the box in SETTINGS or type ;force lode art install.')
     end
   end
 
   # SETTINGS' box: the download runs beside the window, which carries on.
-  def self.full_art_want(on)
-    return if on == full_art_installed? || full_art_busy?
+  # shown is what the box showed when SETTINGS opened: a box left as it was
+  # does nothing, even if the art came or went in the meantime.
+  def self.full_art_want(on, shown: nil)
+    return if on == shown || on == full_art_installed? || full_art_busy?
 
     @full_art_job = Thread.new { on ? full_art_install : full_art_remove }
   end
@@ -49,7 +52,7 @@ module Lode
   def self.full_art_size = FULL_ART[:bytes].positive? ? "#{(FULL_ART[:bytes] / 1024.0 / 1024).round(1)} MB" : '6 MB'
 
   # Downloads the pack, checks it against its checksum, and puts its two
-  # folders in data/lode. What was there stays until the new folders are whole.
+  # folders in data/lode. Both folders change or neither does.
   # @return [Boolean] true when it was installed
   def self.full_art_install(dir = full_art_dir, fetch: method(:full_art_fetch))
     msg "Downloading the full color line art (#{full_art_size})..."
@@ -107,12 +110,13 @@ module Lode
     end
   end
 
-  # Unpacks into folders beside the old ones, then swaps them in.
+  # Unpacks into folders beside the old ones, then swaps both in. A swap cut
+  # short puts every old folder back.
   def self.full_art_unpack(body, dir)
+    full_art_sweep(dir)
     stage = File.join(dir, ".full-art.#{Process.pid}.part")
-    FileUtils.rm_rf(stage)
     FULL_ART_DIRS.each { |d| FileUtils.mkdir_p(File.join(stage, d)) }
-    count = 0
+    count = Hash.new(0)
     Zlib::GzipReader.wrap(StringIO.new(body)) do |gz|
       Gem::Package::TarReader.new(gz).each do |entry|
         next if entry.directory? && FULL_ART_DIRS.include?(entry.full_name.chomp('/'))
@@ -120,27 +124,48 @@ module Lode
         raise "#{entry.full_name} is too large" if entry.header.size > FULL_ART_MAX_FILE
 
         File.binwrite(File.join(stage, entry.full_name), entry.read || '')
-        count += 1
+        count[entry.full_name[%r{\A[^/]+}]] += 1
       end
     end
-    raise 'the pack held no pictures' if count.zero?
+    empty = FULL_ART_DIRS.reject { |d| count[d].positive? }
+    raise "the pack has no pictures for #{empty.join(' or ')}" unless empty.empty?
 
-    FileUtils.mkdir_p(dir)
+    full_art_swap(stage, dir)
+    count.values.sum
+  ensure
+    FileUtils.rm_rf(stage) if stage
+  end
+
+  def self.full_art_swap(stage, dir)
+    moved = []
     FULL_ART_DIRS.each do |d|
       place = File.join(dir, d)
       old = "#{place}.old.#{Process.pid}"
       File.rename(place, old) if File.directory?(place)
-      begin
-        File.rename(File.join(stage, d), place)
-      rescue SystemCallError
-        File.rename(old, place) if File.directory?(old) && !File.exist?(place)
-        raise
-      end
-      FileUtils.rm_rf(old)
+      moved << [place, old]
+      File.rename(File.join(stage, d), place)
     end
-    count
-  ensure
-    FileUtils.rm_rf(stage) if stage
+    moved.each { |_place, old| FileUtils.rm_rf(old) }
+  rescue SystemCallError
+    moved.each do |place, old|
+      next unless File.directory?(old)
+
+      FileUtils.rm_rf(place)
+      File.rename(old, place)
+    end
+    raise
+  end
+
+  # What a run stopped part way left: its unpacked pictures, and any old
+  # folder it had set aside, which goes back if its place is empty.
+  def self.full_art_sweep(dir)
+    Dir.glob(File.join(dir, '.full-art.*.part')).each { |p| FileUtils.rm_rf(p) }
+    FULL_ART_DIRS.each do |d|
+      place = File.join(dir, d)
+      Dir.glob("#{place}.old.*").sort.each do |old|
+        File.directory?(place) ? FileUtils.rm_rf(old) : File.rename(old, place)
+      end
+    end
   end
 
   # An open window shows the new pictures from its next draw.

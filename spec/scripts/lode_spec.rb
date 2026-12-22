@@ -1587,12 +1587,108 @@ RSpec.describe 'lode.lic' do
 
     it 'shows in SETTINGS as a box and is never saved as a setting' do
       allow(suite).to receive(:full_art_installed?).and_return(false)
-      allow(suite).to receive(:full_art_want)
       field = suite.settings_catalog.fetch('full-art')
       expect(suite.settings_value('full-art')).to be(false)
       suite.settings_save({ 'full-art' => true }, [field])
-      expect(suite).to have_received(:full_art_want).with(true)
       expect(suite.settings).not_to have_key('full-art')
+    end
+
+    it 'acts on the SETTINGS box only when the player changed it' do
+      installed = false
+      allow(suite).to receive(:full_art_installed?) { installed }
+      allow(Thread).to receive(:new)
+      suite.full_art_want(false, shown: false)
+      installed = true # an install finished while SETTINGS was open
+      suite.full_art_want(false, shown: false)
+      suite.full_art_want(true, shown: false) # ticked, but already there
+      expect(Thread).not_to have_received(:new)
+      suite.full_art_want(false, shown: true)
+      expect(Thread).to have_received(:new).once
+    end
+
+    it 'waits for a download already running' do
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      suite.instance_variable_set(:@full_art_job, Thread.new { sleep 5 })
+      allow(Thread).to receive(:new)
+      suite.full_art_want(true, shown: false)
+      expect(Thread).not_to have_received(:new)
+    ensure
+      suite.instance_variable_get(:@full_art_job)&.kill
+      suite.instance_variable_set(:@full_art_job, nil)
+    end
+
+    it 'refuses a picture over the size cap and a pack missing one folder' do
+      big = pack('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1), 'hotfull1line/fire.png' => 'b')
+      half = pack('full1line/stun.png' => 'a')
+      [big, half].each do |body|
+        pinned(body)
+        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+        expect(Dir.children(dir)).to be_empty
+      end
+      expect(said.last).to include('no pictures for hotfull1line')
+    end
+
+    it 'puts both old folders back when the second cannot be swapped in' do
+      %w[full1line hotfull1line].each do |d|
+        FileUtils.mkdir_p(File.join(dir, d))
+        File.binwrite(File.join(dir, d, 'old.png'), d)
+      end
+      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      pinned(body)
+      real = File.method(:rename)
+      allow(File).to receive(:rename) do |from, to|
+        raise Errno::EACCES, to if to == File.join(dir, 'hotfull1line') && from.include?('.part')
+
+        real.call(from, to)
+      end
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      %w[full1line hotfull1line].each { |d| expect(Dir.children(File.join(dir, d))).to eq(%w[old.png]), d }
+      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+    end
+
+    it 'clears what a stopped run left, and puts a set-aside folder back' do
+      FileUtils.mkdir_p(File.join(dir, '.full-art.99.part', 'full1line'))
+      FileUtils.mkdir_p(File.join(dir, 'hotfull1line.old.99'))
+      File.binwrite(File.join(dir, 'hotfull1line.old.99', 'old.png'), 'x')
+      suite.full_art_sweep(dir)
+      expect(Dir.children(dir)).to eq(%w[hotfull1line])
+      expect(Dir.children(File.join(dir, 'hotfull1line'))).to eq(%w[old.png])
+    end
+
+    it 'gives an open window the new pictures' do
+      body = pack('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b')
+      pinned(body)
+      saved = suite.art
+      suite.art = { prefix: '/x/' }
+      suite.full_art_install(dir, fetch: ->(_url) { body })
+      expect(suite.art[:full]).to eq('full1line/stun.png' => true)
+      expect(suite.art[:hot_full]).to eq('hotfull1line/fire.png' => true)
+    ensure
+      suite.art = saved
+    end
+
+    describe 'the download' do
+      let(:http) { double('http') }
+
+      def answer(res) = allow(http).to receive(:request) { |_req, &blk| blk.call(res) }
+
+      before { allow(Net::HTTP).to receive(:start) { |*_a, **_k, &blk| blk.call(http) } }
+
+      it 'follows a few redirects and no more' do
+        hop = Net::HTTPFound.new('1.1', '302', 'Found')
+        hop['location'] = 'https://objects.example.com/next'
+        answer(hop)
+        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/too many redirects/)
+        expect(Net::HTTP).to have_received(:start).exactly(suite::FULL_ART_REDIRECTS + 1).times
+      end
+
+      it 'stops a download larger than the pack can be' do
+        ok = Net::HTTPOK.new('1.1', '200', 'OK')
+        chunk = 'x' * (1024 * 1024)
+        allow(ok).to receive(:read_body) { |&blk| 30.times { blk.call(chunk) } }
+        answer(ok)
+        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/larger than the art can be/)
+      end
     end
   end
 end

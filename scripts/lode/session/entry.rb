@@ -215,7 +215,7 @@ module Lode
     'rightLeg' => [427, 951], 'leftLeg' => [615, 951], 'rightFoot' => [424, 1406], 'leftFoot' => [619, 1406]
   }.freeze
   # The two base silhouettes (data/lode/doll/), cut from the
-  # sheet by temp/neon_icons/extract_dolls.rb: where each body part sits,
+  # doll art sheet: where each body part sits,
   # as a fraction of the box the figure fills, measured off the art.
   SILHOUETTE_POINTS = {
     'head' => [0.50, 0.07], 'neck' => [0.50, 0.135], 'chest' => [0.50, 0.25], 'abdomen' => [0.50, 0.37],

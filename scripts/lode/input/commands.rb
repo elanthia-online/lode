@@ -96,7 +96,7 @@ module Lode
     respond '  *lode filter flares [all|3p|off]             the flare filter (no word: next mode)'
     respond '  *lode filter combat [all|numbers|damage|off] the combat filter (no word: next mode)'
     respond '  *lode roster <profession|all>                look up players\' professions'
-    respond '  *lode messaging test|esptest|anntest|help    try the story markers'
+    respond '  *lode messaging test|anntest|help            try the story markers'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'
     respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
     respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'

@@ -230,8 +230,9 @@ module Lode
   # its tag: a death, an announcement, a thought channel. None while statuses show as text
   # or without the art: the line keeps its tag.
   MSG_DIR = 'msg1'
-  # The sets beside the white icon art, as the folders under msg1 hold them.
-  MSG_SETS = %w[line full fullline].freeze
+  # The sets, as the folders under msg1 hold them: the white icon art, the
+  # drawn line art and both colored in.
+  MSG_SETS = %w[icons line full fullline].freeze
   # COLOR's ink for each picture: what it is drawn of.
   MSG_TINTS = { 'death' => [174, 180, 189], 'announcement' => [234, 185, 60], 'thoughts' => [159, 211, 247], 'weekly' => [143, 220, 245],
                 'monthly' => [176, 108, 240], 'codex' => [214, 165, 102], 'dust' => [243, 212, 137], 'searches' => [234, 185, 60],
@@ -244,11 +245,12 @@ module Lode
 
   # A picture's image layer in the look drawn just now: line or icon art, full color, tinted or white.
   def self.msg_image(src, name, x, y, sz)
+    sets = Array(src[:msg_sets])
     set = (full? ? 'full' : '') + (line_mode? ? 'line' : '')
-    set = '' unless Array(src[:msg_sets]).include?(set)
+    set = 'icons' if set.empty? || !sets.include?(set)
     # Without the icon art, the drawn line art stands in for it.
-    set = 'line' if set.empty? && !src[:msg_icons] && Array(src[:msg_sets]).include?('line')
-    l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set.empty? ? '' : "#{set}/"}#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
+    set = 'line' if set == 'icons' && !sets.include?('icons') && sets.include?('line')
+    l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set}/#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
     return l if set.start_with?('full')
 
     l.merge(tint: mono? || full? ? MONO_INK : rgb(*MSG_TINTS.fetch(name, [240, 243, 248])))

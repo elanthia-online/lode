@@ -23,7 +23,7 @@ end
 # The same pictures always make the same bytes: names in order, one fixed
 # time, so the checksum in scripts/lode/art/install.rb can be checked by
 # anyone who builds the pack again.
-desc 'Build the optional art pack into dist/ (ART_DIR=a folder holding full1line, hotfull1line, msg1/fullline and doll)'
+desc 'Build the optional art pack into dist/ (ART_DIR=a folder holding the folders of Lode::FULL_ART_DIRS)'
 task :art do
   require 'digest'
   require 'fileutils'
@@ -33,8 +33,9 @@ task :art do
   # The time RubyGems stamps on each entry: its own fixed one (1980-01-02),
   # set here for an older RubyGems that would use the current time.
   ENV['SOURCE_DATE_EPOCH'] = '315619200'
-  dir = ENV.fetch('ART_DIR') { abort 'Set ART_DIR to the folder that holds full1line, hotfull1line, msg1/fullline and doll.' }
-  names = %w[full1line hotfull1line msg1/fullline doll].flat_map do |d|
+  folders = File.read(File.join(__dir__, 'scripts/lode/art/install.rb'))[/FULL_ART_DIRS = %w\[([^\]]+)\]/, 1].split
+  dir = ENV.fetch('ART_DIR') { abort "Set ART_DIR to the folder that holds #{folders.join(', ')}." }
+  names = folders.flat_map do |d|
     found = Dir.children(File.join(dir, d)).grep(/\A[a-z0-9_-]+\.png\z/).sort
     abort "#{d} has no pictures" if found.empty?
     found.map { |n| "#{d}/#{n}" }

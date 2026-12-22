@@ -219,7 +219,7 @@ module Lode
       yes_no.('disarm-box', 'Show the room in a box when I am disarmed or lose an item'),
       yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*lode gone)'),
       yes_no.('hot-ready-flash', 'Flash a hotbar button when its cooldown ends'),
-      yes_no.('full-art', "Full color line art and the plain dolls (downloaded from LODE's GitHub release when I press Okay, about #{full_art_size})"),
+      yes_no.('full-art', "Icon art, full color line art and the plain dolls (downloaded from LODE's GitHub release when I press Okay, about #{full_art_size})"),
       *ALERT_KINDS.flat_map do |kind, name|
         [yes_no.("alert-#{kind}", "Play a sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}"),
          { key: "alert-#{kind}-sound", type: :select, label: "Sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}", options: alert_options(kind), play: kind }]

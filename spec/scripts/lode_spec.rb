@@ -1545,7 +1545,11 @@ RSpec.describe 'lode.lic' do
       gz.string
     end
 
-    let(:whole) { { 'full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd' } }
+    # A picture in every folder, and those the tests below read back.
+    let(:whole) do
+      suite::FULL_ART_DIRS.to_h { |d| ["#{d}/x.png", d] }
+                          .merge('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd', 'msg1/icons/death.png' => 'e')
+    end
 
     def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
 
@@ -1558,7 +1562,8 @@ RSpec.describe 'lode.lic' do
       expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
       expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
       expect(suite.full_art_installed?(dir)).to be(true)
-      expect(Dir.children(dir).sort).to eq(%w[doll full1line hotfull1line msg1])
+      expect(Dir.children(dir).sort).to eq(%w[bw1 doll full1 full1line hotbar1 hotfull1 hotfull1line lich msg1])
+      expect(Dir.children(File.join(dir, 'msg1')).sort).to eq(%w[full fullline icons])
       expect(File.binread(File.join(dir, 'msg1', 'fullline', 'death.png'))).to eq('c')
       expect(suite.full_art_remove(dir)).to be(true)
       expect(suite.full_art_installed?(dir)).to be(false)
@@ -1622,7 +1627,7 @@ RSpec.describe 'lode.lic' do
 
     it 'refuses a picture over the size cap and a pack missing one folder' do
       big = pack(whole.merge('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1)))
-      half = pack('full1line/stun.png' => 'a')
+      half = pack(whole.reject { |name, _| name.start_with?('hotfull1line/') })
       [big, half].each do |body|
         pinned(body)
         expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
@@ -1681,8 +1686,11 @@ RSpec.describe 'lode.lic' do
       saved = suite.art
       suite.art = { prefix: '/x/' }
       suite.full_art_install(dir, fetch: ->(_url) { body })
-      expect(suite.art[:full]).to eq('full1line/stun.png' => true)
-      expect(suite.art[:hot_full]).to eq('hotfull1line/fire.png' => true)
+      expect(suite.art[:full]).to include('full1line/stun.png' => true, 'full1/x.png' => true)
+      expect(suite.art[:hot_full]).to include('hotfull1line/fire.png' => true)
+      expect(suite.art[:hot]).to eq('x' => true)
+      expect(suite.art[:bw]).to eq('x' => true)
+      expect(suite.art).to include(dolls: false, msg: true, msg_icons: true, msg_sets: %w[icons fullline])
     ensure
       suite.art = saved
     end
@@ -1705,7 +1713,7 @@ RSpec.describe 'lode.lic' do
       it 'stops a download larger than the pack can be' do
         ok = Net::HTTPOK.new('1.1', '200', 'OK')
         chunk = 'x' * (1024 * 1024)
-        allow(ok).to receive(:read_body) { |&blk| 30.times { blk.call(chunk) } }
+        allow(ok).to receive(:read_body) { |&blk| ((suite::FULL_ART[:bytes] * 2 / chunk.bytesize) + 2).times { blk.call(chunk) } }
         answer(ok)
         expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/larger than the art can be/)
       end
@@ -1765,7 +1773,7 @@ RSpec.describe 'lode.lic' do
       src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
       allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
       expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
-      expect(suite.msg_image(src.merge(msg_icons: true), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/death.png')
+      expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
     end
   end
 end

@@ -1,7 +1,8 @@
-# The optional art: the full color line art (statuses, hotbars and the feed
-# pictures) and the two plain dolls, about 6 MB from LODE's GitHub release
-# (;lode art install, or SETTINGS). The black and white and color line art,
-# the race dolls and the hair are drawn on first run and need none of this.
+# The optional art: the icon art (statuses, hotbars, the feed pictures and
+# the lich dolls), the full color line art and the two plain dolls, from
+# LODE's GitHub release (;lode art install, or SETTINGS). The black and
+# white and color line art, the race dolls and the hair are drawn on first
+# run and need none of this.
 
 require 'digest'
 require 'net/http'
@@ -13,12 +14,12 @@ module Lode
   # The pack on the release page. A new pack gets a new tag, so a file once
   # published never changes under its checksum.
   FULL_ART = { tag: 'art-2', file: 'lode-optional-art.tar.gz',
-               sha256: '1c699d4e59b0f9989f85fd25b5d1e7c5497db9c2192ceaef49b87d9e737645d8', bytes: 6_869_510 }.freeze
+               sha256: '3dad9e0cf426c45209f3388bab92fae944f3bc3dd2bb3a274e162fd5243ba76f', bytes: 20_876_416 }.freeze
   FULL_ART_URL = "https://github.com/elanthia-online/lode/releases/download/#{FULL_ART[:tag]}/#{FULL_ART[:file]}".freeze
-  FULL_ART_DIRS = %w[full1line hotfull1line msg1/fullline doll].freeze
+  FULL_ART_DIRS = %w[lich bw1 hotbar1 full1 hotfull1 msg1/icons msg1/full full1line hotfull1line msg1/fullline doll].freeze
   # The only names the pack may hold: a picture in one of its folders.
-  FULL_ART_ENTRY = %r{\A(?:full1line|hotfull1line|msg1/fullline|doll)/[a-z0-9_-]+\.png\z}
-  FULL_ART_MAX_FILE = 512 * 1024
+  FULL_ART_ENTRY = %r{\A(?:#{FULL_ART_DIRS.map { |d| Regexp.escape(d) }.join('|')})/[a-z0-9_-]+\.png\z}
+  FULL_ART_MAX_FILE = 2 * 1024 * 1024
   FULL_ART_REDIRECTS = 5
 
   def self.full_art_dir = File.join(DATA_DIR, 'lode')
@@ -35,8 +36,8 @@ module Lode
     when 'install' then full_art_install
     when 'remove' then full_art_remove
     else
-      msg(full_art_installed? ? 'The optional art (full color line art and the plain dolls) is installed. ;lode art remove takes it away.' :
-          "The optional art (full color line art and the plain dolls) is not installed. ;lode art install downloads it (about #{full_art_size}); " \
+      msg(full_art_installed? ? 'The optional art (icon art, full color line art and the plain dolls) is installed. ;lode art remove takes it away.' :
+          "The optional art (icon art, full color line art and the plain dolls) is not installed. ;lode art install downloads it (about #{full_art_size}); " \
           'with the window open, use the box in SETTINGS or type ;force lode art install.')
     end
   end
@@ -50,7 +51,7 @@ module Lode
     @full_art_job = Thread.new { on ? full_art_install : full_art_remove }
   end
 
-  def self.full_art_size = FULL_ART[:bytes].positive? ? "#{(FULL_ART[:bytes] / 1024.0 / 1024).round(1)} MB" : '6 MB'
+  def self.full_art_size = FULL_ART[:bytes].positive? ? "#{(FULL_ART[:bytes] / 1024.0 / 1024).round(1)} MB" : '20 MB'
 
   # Downloads the pack, checks it against its checksum, and puts its
   # folders in data/lode. Every folder changes or none does.
@@ -66,7 +67,8 @@ module Lode
 
     full_art_unpack(body, dir)
     full_art_refresh(dir)
-    msg 'The optional art is installed: the plain dolls are in the doll menu. For the full color line art, pick Full color under Color of the icons (SETTINGS, or right-click a part).'
+    msg 'The optional art is installed: the plain and lich dolls are in the doll menu. The toolbar button that reads LINE ART ' \
+        'turns to ICON ART, and the one that reads COLOR to FULL COLOR (or for one part: right-click it, Text style...).'
     true
   rescue StandardError => e
     msg "The optional art was not installed: #{e.message}"
@@ -78,7 +80,7 @@ module Lode
     had = FULL_ART_DIRS.select { |d| File.directory?(File.join(dir, d)) }
     had.each { |d| FileUtils.rm_rf(File.join(dir, d)) }
     full_art_refresh(dir)
-    msg(had.empty? ? 'The optional art was not installed.' : 'The optional art is removed. Full color shows the color line art.')
+    msg(had.empty? ? 'The optional art was not installed.' : 'The optional art is removed. Icon art shows the line art, and full color the color line art.')
     !had.empty?
   rescue SystemCallError => e
     msg "The optional art could not all be removed: #{e.message}"
@@ -139,12 +141,17 @@ module Lode
 
   def self.full_art_swap(stage, dir)
     moved = []
+    made = [] # the folders (msg1) made to hold one
     FULL_ART_DIRS.each do |d|
       place = File.join(dir, d)
       old = "#{place}.old.#{Process.pid}"
       File.rename(place, old) if File.directory?(place)
       moved << [place, old]
-      FileUtils.mkdir_p(File.dirname(place))
+      parent = File.dirname(place)
+      unless File.directory?(parent)
+        FileUtils.mkdir_p(parent)
+        made << parent
+      end
       File.rename(File.join(stage, d), place)
     end
     moved.each { |_place, old| FileUtils.rm_rf(old) }
@@ -153,6 +160,7 @@ module Lode
       FileUtils.rm_rf(place) # the new folder, where it got that far
       File.rename(old, place) if File.directory?(old)
     end
+    made.reverse_each { |parent| Dir.rmdir(parent) if Dir.empty?(parent) }
     raise
   end
 
@@ -168,11 +176,19 @@ module Lode
     end
   end
 
+  # What the window draws with that the optional art can change.
+  # @return [Hash] art's keys for it
+  def self.pack_art(dir)
+    sets = MSG_SETS.select { |set| File.file?(File.join(dir, MSG_DIR, set, 'death.png')) }
+    { lich: LichArt.installed?(dir), hot: HotArt.found(dir), bw: BwArt.found(dir), full: BwArt.found_full(dir),
+      hot_full: HotArt.found_full(dir), dolls: silhouettes?(dir), msg: !(sets & %w[icons line]).empty?,
+      msg_icons: sets.include?('icons'), msg_sets: sets }
+  end
+
   # An open window shows the new pictures from its next draw.
   def self.full_art_refresh(dir)
     return unless art.is_a?(Hash)
 
-    self.art = art.merge(full: BwArt.found_full(dir), hot_full: HotArt.found_full(dir), dolls: silhouettes?(dir),
-                         msg_sets: MSG_SETS.select { |set| File.file?(File.join(dir, MSG_DIR, set, 'death.png')) })
+    self.art = art.merge(pack_art(dir))
   end
 end

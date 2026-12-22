@@ -59,11 +59,7 @@ module Lode
     prefix = Lich::WebUI.service.register_files("lode_#{Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')}",
                                                 dir, owner: owner)
     self.art = names.transform_values { |n| prefix + n }
-                    .merge(prefix: prefix, lich: LichArt.installed?(dir), hot: HotArt.found(dir), bw: BwArt.found(dir), full: BwArt.found_full(dir),
-                           hot_full: HotArt.found_full(dir),
-                           dolls: silhouettes?(dir), race_dolls: race_dolls?(dir), looks: looks?(dir), msg: File.file?(File.join(dir, MSG_DIR, 'death.png')) || File.file?(File.join(dir, MSG_DIR, 'line', 'death.png')),
-                           msg_icons: File.file?(File.join(dir, MSG_DIR, 'death.png')),
-                           msg_sets: MSG_SETS.select { |set| File.file?(File.join(dir, MSG_DIR, set, 'death.png')) })
+                    .merge(prefix: prefix, race_dolls: race_dolls?(dir), looks: looks?(dir), **pack_art(dir))
     @looks_dir = dir
     @looks_wanted = true
 

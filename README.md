@@ -51,7 +51,7 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   filters, the screen reader, inventory search and more.
 - The line art, race dolls, hair and feed pictures are drawn on first run.
   `;lode art install`, or the box in SETTINGS, downloads the optional art
-  (the full color line art and two plain dolls, about 7 MB) from this
+  (the icon art, full color line art and two plain dolls, about 20 MB) from this
   repository's releases; `;lode art remove` takes it away.
 
 ## Coming from UberSuite

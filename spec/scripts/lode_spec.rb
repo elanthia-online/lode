@@ -1305,6 +1305,42 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'an alarm on an event whose repeat rule cannot be followed' do
+      let(:engine) { ::LodeCalendarEngine }
+      let(:weekly) { ics.sub("UID:night@x\n", "UID:night@x\nRRULE:FREQ=WEEKLY\n") }
+      let(:read) { ->(text) { engine.parse_ics(text, 'general') } }
+      let(:good) { read.(weekly) }
+
+      before do
+        occ = engine.occurrences(good, Time.now, Time.now + 3 * 86_400).find { |o| o.event.uid == 'night@x' }
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ)]
+      end
+
+      after { engine.unreadable.clear }
+
+      %w[UNTIL=zz WKST=XX].each do |fault|
+        it "stays when the calendar comes back with #{fault}, and when the rule is put right" do
+          bad = read.(weekly.sub('FREQ=WEEKLY', "FREQ=WEEKLY;#{fault}"))
+          expect { engine.expand(bad.find(&:rrule), Time.now, Time.now + 86_400, {}) }.to raise_error(StandardError)
+          before_read = suite.cal_alarms.dup
+          suite.cal_reconcile_alarms!('general', good, bad)
+          expect(suite.cal_alarms).to eq(before_read)
+          suite.cal_reconcile_alarms!('general', bad, good)
+          expect(suite.cal_alarms).to eq(before_read)
+          expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+        end
+      end
+
+      it 'still goes when the event is taken off the calendar, also after a read that failed' do
+        bad = read.(weekly.sub('FREQ=WEEKLY', 'FREQ=WEEKLY;UNTIL=zz'))
+        suite.cal_reconcile_alarms!('general', good, bad)
+        suite.cal_reconcile_alarms!('general', bad, good)
+        suite.cal_reconcile_alarms!('general', good, good.reject { |e| e.uid == 'night@x' })
+        expect(suite.cal_alarms).to be_empty
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night is no longer in the schedule\. Its alarm is off\./).once
+      end
+    end
+
     describe 'alarms and the time zone gems' do
       let(:engine) { ::LodeCalendarEngine }
       let(:general) { suite.instance_variable_get(:@cal_events)['general'] }
@@ -1333,6 +1369,32 @@ RSpec.describe 'lode.lic' do
         expect(suite.cal_alarms.first).to include('start' => soon.to_i, 'title' => '[General] Rogue Guild Night')
         expect(suite.cal_alarms.first).not_to have_key('utc')
         expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+      end
+
+      it 'warns again at the real time when the warnings were given at the UTC time' do
+        real = soon
+        engine.instance_variable_set(:@zoneless, true)
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ_of.(as_utc))]
+        allow(Time).to receive(:now).and_return(real - 5 * 3600 - 20 * 60)
+        suite.cal_check_alarms!
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night/).once
+        expect(suite.cal_alarms.first['fired']).to eq([60, 45, 30])
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, general)
+        expect(suite.cal_alarms.first).to include('start' => real.to_i, 'fired' => [])
+        allow(Time).to receive(:now).and_return(real - 20 * 60)
+        suite.cal_check_alarms!
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night/).twice
+      end
+
+      it 'keeps the warnings given for an event that really is at the time it was read at' do
+        engine.instance_variable_set(:@zoneless, true)
+        record = suite.cal_alarm_record(occ_of.(as_utc)).merge('fired' => [60, 45])
+        suite.settings['cal-alarms'] = [record]
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, as_utc)
+        expect(suite.cal_alarms.first).to include('start' => soon.to_i - 5 * 3600, 'fired' => [60, 45])
+        expect(suite.cal_alarms.first).not_to have_key('utc')
       end
 
       it 'looks for the time zones before it matches alarms to the saved calendars' do

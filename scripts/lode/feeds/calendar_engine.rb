@@ -313,6 +313,15 @@ module LodeCalendarEngine
     end.sort_by { |o| [o.start, o.all_day ? 0 : 1, o.event.summary] }
   end
 
+  # Whether every one of these events can be read as far as this time. Asked
+  # afresh each time: an event that was unreadable once may have been put right.
+  def self.followable?(events, upto)
+    events.each { |e| expand(e, upto - 1, upto, {}) }
+    true
+  rescue StandardError
+    false
+  end
+
   # The events left out so far, in the order they were met: { [calendar, uid] => title }.
   def self.unreadable = (@unreadable ||= {})
 

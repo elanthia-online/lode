@@ -684,9 +684,16 @@ module Lode
         next alarm if cal_events_by.any? { |key, entries| key != calendar && entries.any? { |event| event.uid == uid } }
       end
       series = new_series.fetch(uid, [])
+      # An event that could not be read this time is not one that went: its
+      # alarm stays as it is until the event can be read again, or is gone.
+      next alarm unless LodeCalendarEngine.followable?(series, Time.at([alarm['start'], Time.now.to_i].max) + CAL_ZONE_REACH)
+
       if alarm['utc']
         occ = cal_utc_occurrence(series, alarm['start'])
-        next (occ && occ.start > Time.now ? cal_alarm_record(occ, alarm['fired']) : nil)
+        next unless occ && occ.start > Time.now
+
+        # Warnings given for the wrong time say nothing about the right one.
+        next cal_alarm_record(occ, occ.start.to_i == alarm['start'] ? alarm['fired'] : [])
       end
       occ = cal_find_occurrence(series, alarm['start'], cal_alarm_anchor(alarm, old_series.fetch(uid, []) + series))
       unless occ && !occ.all_day

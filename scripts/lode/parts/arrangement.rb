@@ -161,6 +161,16 @@ module Lode
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
+      # The parts that fill rows of items: left to right, or top to bottom,
+      # and the lists that can start from the bottom.
+      fill = if FILL_PARTS.key?(id)
+               { now: fill_of(id),
+                 picks: fill_choices(id).to_h { |k| [k, @style_procs[[id, :fill, k]] ||= proc { @style_queue << [:dialog, :fill_set, id, k] }] } }
+             end
+      if fill && BOTTOM_PARTS.include?(id)
+        low = fill_bottom?(id)
+        fill.merge!(low: low, flip_low: @style_procs[[id, :bottom, low]] ||= proc { @style_queue << [:dialog, :bottom_set, id, !low] })
+      end
       # ROUNDTIME: its look, its gauges side by side or not, and the cast gauge.
       rtm = if id == 'rt'
               rt ||= {}
@@ -255,6 +265,15 @@ module Lode
             COMBAT_ORDERS.each do |k|
               button(key: "corder_#{k}", label: COMBAT_ORDER_NAMES[k], indicator: :radio, checked: combat[:order] == k,
                      disabled: combat[:show] != 'both', on: { activate: combat[:orders][k] })
+            end
+          end
+          if fill
+            divider(key: 'd_fill')
+            fill[:picks].each do |k, pick|
+              button(key: "fill_#{k}", label: FILL_MENU[k], indicator: :radio, checked: fill[:now] == k, on: { activate: pick })
+            end
+            if fill.key?(:low)
+              button(key: 'fill_bottom', label: 'Start from the bottom', indicator: :check, checked: fill[:low], on: { activate: fill[:flip_low] })
             end
           end
           if kinds

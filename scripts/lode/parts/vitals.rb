@@ -83,6 +83,28 @@ module Lode
   # The largest first row each list may take, as its last drawing found.
   def self.list_max = (@list_max ||= {})
 
+  # Where a list's items go in cols columns, rows of them in view: row by row
+  # (across), or down each column in turn (down: a column is as long as the
+  # view, or longer when the list is). The wheel (scroll, kept as scroll_id)
+  # moves a row at a time; without it, a list too long leaves its last place
+  # for "+N more".
+  # @return [Array] [[item, its index in list, column, row in view], ...], the first row in view, the rows in all
+  def self.grid_place(list, cols, rows, down, scroll_id: nil, scroll: nil)
+    cols = [cols, 1].max
+    rows = [rows, 1].max
+    list = list.first(rows * cols - 1) if !scroll && list.size > rows * cols
+    total = down ? [rows, (list.size + cols - 1) / cols].max : (list.size + cols - 1) / cols
+    first = scroll ? list_clamp(scroll_id, scroll, total - rows) : 0
+    placed = []
+    (first...[first + rows, total].min).each do |r|
+      cols.times do |c|
+        i = down ? c * total + r : r * cols + c
+        placed << [list[i], i, c, r - first] if i < list.size
+      end
+    end
+    [placed, first, total]
+  end
+
   # The row a list starts at, kept in 0..max, and max kept for list_scroll.
   def self.list_clamp(id, top, max)
     max = [max.to_i, 0].max

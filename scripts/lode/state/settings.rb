@@ -231,9 +231,21 @@ module Lode
 
         settings['combat-order'] = want
         msg "AS/CS/DS/TD: #{COMBAT_ORDER_NAMES[want].downcase}"
+      when *FILL_PARTS.keys.map { |id| "#{id}-fill" }
+        id = name.delete_suffix('-fill')
+        want = value.to_s.downcase
+        raise "--#{name} takes #{fill_choices(id).join(', ')}" unless fill_choices(id).include?(want)
+
+        settings[name] = want
+        msg "#{L6_NAMES[id] || id}: #{FILL_MENU[want].downcase}"
+      when *BOTTOM_PARTS.map { |id| "#{id}-bottom" }
+        id = name.delete_suffix('-bottom')
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        list_tops[id] = 0
+        msg "#{L6_NAMES[id] || id} #{settings[name] ? 'starts from the bottom and fills upward' : 'starts from the top'}"
       when 'target-row'
         settings['target-row'] = BOOLEAN.fetch(value.to_s.downcase, true)
-        msg(settings['target-row'] ? 'your target is on a row of its own at the top of CREATURES' : 'your target is listed with the rest')
+        msg(settings['target-row'] ? "your target is on a row of its own at the #{settings['creatures-bottom'] == true ? 'bottom' : 'top'} of CREATURES" : 'your target is listed with the rest')
       when 'map-command'
         settings['map-command'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['map-command'] ? ';map now opens the suite\'s map while the suite is open' : ";map now starts ;map's own window again")
@@ -275,7 +287,12 @@ module Lode
     respond '  --gem-icons=<2-72>                   GEMSTONES icon size in pixels'
     respond '  --doll=auto|male|female|outline|robed|custom|figure'
     respond '                                       which paper doll; auto (the default) matches the race and gender of your character'
-    respond '  --target-row=on|off                  your target on a row of its own at the top of CREATURES (on)'
+    respond '  --creatures-fill=across|down         a part filled left to right or top to bottom; also players-fill,'
+    respond '                                       buffs-fill, debuffs-fill, hotbar-fill, hotmagic-fill, hotfav-fill,'
+    respond '                                       and timers-fill (auto, across or down; auto: columns down, tiles across)'
+    respond '  --creatures-bottom=on|off            start from the bottom and fill upward; also players-bottom,'
+    respond '                                       buffs-bottom, debuffs-bottom (off)'
+    respond '  --target-row=on|off                  your target on a row of its own in CREATURES, at the top (at the bottom with --creatures-bottom) (on)'
     respond '  --doll-file=<path>                   your own doll image (empty: scripts/customuberbarwebuidoll.png)'
     respond '  --creature-names=full|noun           full creature names or nouns only (or click NAME/NOUN)'
     respond '  --treasure-names=full|noun           full treasure names or nouns only (or click NAME/NOUN by TREASURE)'

@@ -377,7 +377,7 @@ module Lode
     ([k] + FONT_STEPS.reverse.select { |f| f > 1 && f < k }).find { |f| under.(f) >= want } || 1.0
   end
 
-  def self.l6_creature_rows(h) = [(h - 2 - creatures_top(0)) / cr_h(L3_WIDE[:creature_h]), 1].max
+  def self.l6_creature_rows(h, extra = 0) = [(h - 2 - creatures_top(0, extra)) / cr_h(L3_WIDE[:creature_h]), 1].max
 
   # One part's layers from 0, 0: w by h, or a zoomed part at its own size.
   # The bars take their rows from bar_rows (l6_bars_fit's), else work it out.
@@ -428,10 +428,11 @@ module Lode
     when 'hands' then l6_hands(l, src, s, w, h)
     when 'timers'
       tm = s[:timers] || {}
+      fill = fill_of('timers')
       if (n = timer_cols(w, h - 4, tm[:hide])).positive? && tm[:live] && !(tm[:rows] || []).empty?
-        timer_columns(l, tm, 2, w, h - 4, n)
+        fill == 'across' ? timer_columns_across(l, tm, 2, w, h - 4, n) : timer_columns(l, tm, 2, w, h - 4, n)
       elsif timer_tiles?(tm, w, h - 4)
-        timer_tiles(l, tm, 2, w, h - 4)
+        timer_tiles(l, tm, 2, w, h - 4, down: fill == 'down')
       else
         timers_layers(l, src, tm, 2, w, h - 4)
       end
@@ -447,11 +448,11 @@ module Lode
       n = cols.(((s[:creatures] || {})[:hazards] || []).size, rows)
       hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i)
     when 'creatures'
-      # As players: a column for every L6_COL pixels (wider for larger text), filled across.
-      rows = l6_creature_rows(h)
+      # As players: a column for every L6_COL pixels (wider for larger text), filled as its fill order says.
+      rows = l6_creature_rows(h, cr_info_extra((s[:creatures] || {})[:lines], w))
       n = [w / wide_px(L6_COL), 1].max
       creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows), w: w, cols: n, scroll: lists['creatures'].to_i,
-                                                                                   across: true)
+                                                                                   across: !fill_down?('creatures'))
     when 'treasure'
       rows = [(h - title_px - 1) / row_px, 1].max
       treasure_layers(l, src, s, 0, rows, w: w, cols: cols.(((s[:treasure] || {})[:loot] || []).size, rows),

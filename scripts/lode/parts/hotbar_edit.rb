@@ -207,12 +207,13 @@ module Lode
   # How tall a button of the bar is, and where the nth goes.
   def self.hot_tall(bar) = text_window?(bar) ? hot_h : hot_tile(bar)[1]
 
-  def self.hot_place(bar, index, w, top, look = nil)
-    return hot_slot(index, w, top) if text_window?(bar)
+  def self.hot_place(bar, index, w, top, look = nil, count = nil)
+    return hot_slot(index, w, top, bar, count) if text_window?(bar)
 
     tw, th = hot_tile(bar, look)
     cols = [(w - 4) / (tw + 4), 1].max
-    [4 + (tw + 4) * (index % cols), top + (th + 4) * (index / cols), tw]
+    c, r = hot_cell(bar, index, cols, count)
+    [4 + (tw + 4) * c, top + (th + 4) * r, tw]
   end
 
   # One button in the bar's mode: hot_button for text, else a tile.

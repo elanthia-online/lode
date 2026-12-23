@@ -29,18 +29,12 @@ module Lode
     lines = [area_h.to_i / row_px, 1].max
     cw = (w - 8) / cols
     slots = lines * cols
-    first = 0
-    if scroll
-      total = (list.size + cols - 1) / cols
-      first = list_clamp(scroll_id, scroll, total - lines)
-      shown = list[first * cols, slots] || []
-      list_bar(l, w - 3, y0 + title_px, lines * row_px, first, lines, total)
-    else
-      shown = list.size > slots ? list.first(slots - 1) : list
-    end
-    shown.each_with_index do |fx, i|
-      x = 4 + cw * (i % cols)
-      y = y0 + title_px + row_px * (i / cols)
+    win = fx_window(scroll_id || (key == 'fxd' ? 'debuffs' : 'buffs'))
+    placed, first, total = grid_place(list, cols, lines, fill_down?(win), scroll_id: scroll_id, scroll: scroll)
+    list_bar_for(win, l, w - 3, y0 + title_px, lines * row_px, first, lines, total) if scroll
+    placed.each do |fx, at, c, r|
+      x = 4 + cw * c
+      y = y0 + title_px + row_px * view_row(win, r, lines)
       time = fx[:time].to_s
       tw = time.empty? ? 0 : text_w(fx[:clock] ? '00m' : time, BODY_SIZE).ceil + 4
       name = (fx[:name] || fx[:tip]).to_s
@@ -49,10 +43,10 @@ module Lode
         label(l, x + cw - 4 - tw, y, tw, row_px, time, VALUE, align: :end, size: BODY_SIZE)
         l.last[:countdown] = { end: fx[:clock][:end_ms], format: 'compact' } if fx[:clock]
       end
-      l << { kind: :region, key: "#{key}_#{first * cols + i}", x1: x, y1: y, x2: x + cw - 4, y2: y + row_px - 1, label: fx[:tip] }
+      l << { kind: :region, key: "#{key}_#{at}", x1: x, y1: y, x2: x + cw - 4, y2: y + row_px - 1, label: fx[:tip] }
     end
     if list.size > slots && !scroll
-      label(l, 4 + cw * (cols - 1), y0 + title_px + row_px * (lines - 1), cw - 4, row_px, "+#{list.size - slots + 1} more", CAPTION,
+      label(l, 4 + cw * (cols - 1), y0 + title_px + row_px * view_row(win, lines - 1, lines), cw - 4, row_px, "+#{list.size - slots + 1} more", CAPTION,
             size: BODY_SIZE)
     end
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if list.empty?
@@ -66,18 +60,11 @@ module Lode
     row = fx_row(win)
     per = [(w - 6) / pitch, 1].max
     slots = rows * per
-    first = 0
-    if scroll
-      total = (list.size + per - 1) / per
-      first = list_clamp(scroll_id, scroll, total - rows)
-      shown = list[first * per, slots] || []
-      list_bar(l, w - 3, y0 + title_px - 1, rows * row, first, rows, total)
-    else
-      shown = list.size > slots ? list.first(slots - 1) : list
-    end
-    shown.each_with_index do |fx, i|
-      x = 4 + pitch * (i % per)
-      y = y0 + title_px - 1 + row * (i / per)
+    placed, first, total = grid_place(list, per, rows, fill_down?(win), scroll_id: scroll_id, scroll: scroll)
+    list_bar_for(win, l, w - 3, y0 + title_px - 1, rows * row, first, rows, total) if scroll
+    placed.each do |fx, at, c, r|
+      x = 4 + pitch * c
+      y = y0 + title_px - 1 + row * view_row(win, r, rows)
       tint = fx_tint(fx)
       clock = fx[:clock]
       if clock && src[:prefix]
@@ -91,10 +78,10 @@ module Lode
       tw = [ring + 6, pitch - 2].max
       label(l, [x + (ring - tw) / 2, 0].max, y + ring + 1, tw, row - ring - 1, fx[:time].to_s, VALUE, align: :center, size: CAP_SIZE, strong: true)
       l.last[:countdown] = { end: clock[:end_ms], format: 'compact' } if clock
-      l << { kind: :region, key: "#{key}_#{first * per + i}", x1: x, y1: y, x2: x + ring, y2: y + row - 1, label: fx[:tip] }
+      l << { kind: :region, key: "#{key}_#{at}", x1: x, y1: y, x2: x + ring, y2: y + row - 1, label: fx[:tip] }
     end
     if list.size > slots && !scroll
-      label(l, 4 + pitch * (per - 1), y0 + title_px - 1 + row * (rows - 1) + (ring - 10) / 2, ring, 10, "+#{list.size - slots + 1}",
+      label(l, 4 + pitch * (per - 1), y0 + title_px - 1 + row * view_row(win, rows - 1, rows) + (ring - 10) / 2, ring, 10, "+#{list.size - slots + 1}",
             CAPTION, align: :center, size: BODY_SIZE)
     end
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if list.empty?

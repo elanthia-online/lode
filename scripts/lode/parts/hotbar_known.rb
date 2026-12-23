@@ -184,16 +184,18 @@ module Lode
     y + row_px
   end
 
-  # Buttons side by side from y down. @return [Numeric] where the next thing goes
+  # Buttons side by side from y down, in the bar's fill order. @return [Numeric] where the next thing goes
   def self.hot_spread(l, src, bar, buttons, st, y, w)
+    foot = y
     buttons.each_with_index do |b, i|
-      x, by, bw = hot_place(bar, i, w, y, st[:look])
+      x, by, bw = hot_place(bar, i, w, y, st[:look], buttons.size)
       hot_draw(l, src, bar, b, x, by, bw)
       key = (st[:keys] || {})[b[:key]]
       l.last[:label] = clip("Key: #{key}. #{b[:tip]}", 120) if key
       hot_marks(l, bar, b, key, x, by, bw)
+      foot = [foot, by + hot_tall(bar) + 4].max
     end
-    buttons.empty? ? y : hot_place(bar, buttons.size - 1, w, y, st[:look])[1] + hot_tall(bar) + 4
+    foot
   end
 
   # Near the most a canvas takes (everything known and running, as text): the

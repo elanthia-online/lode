@@ -59,6 +59,24 @@ module Lode
   # Running with a good while to go: no time under it, and off a bar that hides those.
   def self.hot_settled?(spell) = spell[:on] && !spell[:cooling] && spell[:long]
 
+  HOT_GROUPS_FOR = 1.0 # seconds the magic bar's buttons are kept while nothing they show changed
+
+  # hot_magic_groups, kept for up to HOT_GROUPS_FOR while what the buttons
+  # show is unchanged: your mana, spells known, active spells and cooldowns
+  # and the bars' settings. Not kept while a button flashes ready.
+  def self.hot_magic_groups_held(known, own)
+    flashing = (@hot_cools || {}).any? { |_, c| c[:gone] || c[:ready] }
+    sig = [known.object_id, own, Char.mana.to_i, Effects::Spells.to_h, Effects::Buffs.to_h, Effects::Cooldowns.to_h,
+           @hot_fav_on, settings.select { |k, _| k.to_s.start_with?('hot') }].hash
+    now = l6_now
+    held = @hot_groups_held
+    return held[:groups] if !flashing && held && held[:sig] == sig && now - held[:at] < HOT_GROUPS_FOR
+
+    groups = hot_magic_groups(known, own)
+    @hot_groups_held = { sig: sig, at: now, groups: groups }
+    groups
+  end
+
   # The magic bar's headings: [{ id:, title:, folded:, count:, spells: [...], mine: [...] }], without the
   # favorites while FAVORITES shows them.
   def self.hot_magic_groups(known, own)

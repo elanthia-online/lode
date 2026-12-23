@@ -30,6 +30,7 @@ module Lode
     else
       return false unless L6_LISTS.include?(id)
 
+      pixels = -pixels.to_f if BOTTOM_PARTS.include?(id) && settings["#{id}-bottom"] == true
       rows = list_frac[id] + pixels.to_f / 100 * LIST_STEP
       n = rows.truncate
       list_frac[id] = rows - n

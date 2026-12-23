@@ -87,7 +87,7 @@ module Lode
     CAP_HEIGHTS = [17, 13, 11, 9, 6].freeze
 
     def self.files
-      f = { figure: "figure_v#{VERSION}.png", dot: "dot_v#{VERSION}.png", eye: "eye_v#{VERSION}.png" }
+      f = { figure: "figure_v#{VERSION}.png", dot: "dot_v#{VERSION}.png", eye: "eye_v#{VERSION}.png", solid: 'solid_v1.png' }
       CAP_HEIGHTS.each do |h|
         f[:"cap_l_#{h}"] = "cap_l_#{h}_v#{VERSION}.png"
         f[:"cap_r_#{h}"] = "cap_r_#{h}_v#{VERSION}.png"
@@ -111,6 +111,7 @@ module Lode
         case key.to_s
         when 'figure' then png(path, FIG_W * SS, FIG_H * SS) { |x, y| figure_px((x + 0.5) / SS, (y + 0.5) / SS) }
         when 'dot' then png(path, 30, 30) { |x, y| dot_px(x, y) }
+        when 'solid' then png(path, 4, 4) { [255, 255, 255, 255] } # tinted, any color: the timer bars
         when 'eye' then png(path, 14 * SS, 8 * SS) { |x, y| eye_px((x + 0.5) / SS, (y + 0.5) / SS) }
         when /\A(?:cap|edge)_([lr])_(\d+)\z/
           side = Regexp.last_match(1)

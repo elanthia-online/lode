@@ -24,17 +24,22 @@ module Lode
     text = tm[:live] ? none : 'The timers are starting...'
     return label(l, 4, y0, w - 8, row_px, text, CAPTION, size: BODY_SIZE) if rows.empty?
 
-    total = rows.sum { |r| timer_row_h(r) }
+    rows = timer_list_lines(tm)
+    total = rows.sum { |r| timer_line_h(r) }
     scroll = total > h
     right = scroll ? w - 8 : w - 4
-    back = scroll ? tm[:back].to_i : 0
+    back = scroll ? tm[:back].to_i.clamp(0, [rows.size - 1, 0].max) : 0
     y = y0
     shown = 0
     rows.drop(back).each do |r|
-      rh = timer_row_h(r)
+      rh = timer_line_h(r)
       break if y + rh > y0 + h
 
-      timer_row(l, r, y, rh, right, tm[:left])
+      case r[:kind]
+      when :colhead then timer_col_head(l, r, y, right)
+      when :none then label(l, 4, y, right - 4, row_px, 'None', CAPTION, size: BODY_SIZE)
+      else timer_row(l, r, y, rh, right, tm[:left])
+      end
       y += rh
       shown += 1
     end
@@ -78,7 +83,7 @@ module Lode
       secs = r[:secs]
       xw = r[:x] ? 12 : 0
       time = r[:time].to_s
-      tw = time.empty? ? 0 : (text_w(time, BODY_SIZE) + 4).ceil
+      tw = time.empty? ? 0 : (text_w(r[:time_w] || time, BODY_SIZE) + 4).ceil
       tone = timer_tone(secs)
       if left
         label(l, 4, y, tw, h, time, tone, size: BODY_SIZE)
@@ -87,10 +92,11 @@ module Lode
         label(l, right - xw - tw, y, tw, h, time, tone, align: :end, size: BODY_SIZE)
         ix = 4
       end
+      l.last[:countdown] = r[:clock] if r[:clock] && !time.empty?
       nx = ix + 4
       nw = (left ? right - xw : right - xw - tw) - nx
       label(l, nx, y, nw, h, clip_w(r[:name], nw - 2, BODY_SIZE), r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE)
-      timer_bar(l, nx, y + h - 2, nw - 4, secs) if r[:bar]
+      timer_bar(l, nx, y + h - 2, nw - 4, secs, r[:clock]) if r[:bar]
       l << { kind: :region, key: "tmc_#{r[:cmd]}", x1: 4, y1: y, x2: right - xw, y2: y + h, label: clip(r[:tip], 200), activates: true } if r[:cmd]
       tip = r[:missing] ? 'Stop watching this spell' : 'Hide this row (etimers ignore)'
       tip_key = r[:x] ? "tmc_#{r[:x]}" : nil
@@ -103,7 +109,32 @@ module Lode
 
   # etimers' bar: green against 4h10m, then yellow refilling for the last ten
   # minutes, then red for the last 1:40; endless ones stay full.
-  def self.timer_bar(l, x, y, w, secs)
+  TIMER_BAR_STEPS = 10 # pieces of a counting bar, each put out by the browser in its turn
+
+  # The bar the browser runs, as the roundtime blocks: in the color it is
+  # in now, TIMER_BAR_STEPS pieces, each shown until its share of the
+  # time is gone. The page is drawn again when the color changes.
+  def self.timer_bar_clock(l, x, y, w, end_ms)
+    left = (end_ms - Time.now.to_f * 1000) / 1000.0
+    color, whole = if left > 600 then [TIMER_GREEN, 15_000.0]
+                   elsif left > 100 then [TIMER_YELLOW, 600.0]
+                   else [TIMER_RED, 100.0]
+                   end
+    # Pictures sit on whole pixels: the bar is 2 high here, its track too.
+    top = y.round
+    l << { kind: :rectangle, mode: :fill, x: x, y: top, w: w, h: 2, color: track }
+    edges = (0..TIMER_BAR_STEPS).map { |k| (x + w * k / TIMER_BAR_STEPS.to_f).round }
+    TIMER_BAR_STEPS.times do |k|
+      next if left * 1000 <= whole * k / TIMER_BAR_STEPS * 1000 # already out
+
+      out = end_ms - (whole * k / TIMER_BAR_STEPS * 1000).round
+      l << { kind: :image, src: art[:solid], x: edges[k], y: top, w: [edges[k + 1] - edges[k], 1].max, h: 2, tint: color, shown_until: out }
+    end
+  end
+
+  def self.timer_bar(l, x, y, w, secs, clock = nil)
+    return timer_bar_clock(l, x, y, w, clock[:end]) if clock && (art || {})[:solid]
+
     secs = secs.to_f
     color, frac = if secs.infinite? || secs > 600 then [TIMER_GREEN, secs.infinite? ? 1.0 : secs / 15_000.0]
                   elsif secs > 100 then [TIMER_YELLOW, secs / 600.0]
@@ -141,7 +172,7 @@ module Lode
     names = rows.select { |r| r[:kind] == :row }.map { |r| r[:name].to_s }
     word = names.flat_map(&:split).map { |wd| text_w(wd, BODY_SIZE) }.max.to_f
     tw = word.clamp(text_w('0' * 4, BODY_SIZE), text_w('0' * TILE_MAX_CHARS, BODY_SIZE)).ceil
-    time_w = rows.map { |r| text_w(r[:time].to_s, BODY_SIZE) }.max.to_f
+    time_w = rows.map { |r| text_w((r[:time_w] || r[:time]).to_s, BODY_SIZE) }.max.to_f
     [tw, (4 + [tw, time_w].max + 14).ceil]
   end
 
@@ -167,8 +198,9 @@ module Lode
   end
 
   # The timers as tiles from y0, w by h: lines of tiles and headers, starting
-  # back lines down; the mouse wheel scrolls them a line at a time.
-  def self.timer_tiles(l, tm, y0, w, h)
+  # back lines down; the mouse wheel scrolls them a line at a time. down: each
+  # kind's tiles fill its columns top to bottom (else row by row).
+  def self.timer_tiles(l, tm, y0, w, h, down: false)
     rows = tm[:rows] || []
     tw, tile_w = timer_tile_shape(rows)
     cols = [(w - 6) / tile_w, 1].max
@@ -183,10 +215,11 @@ module Lode
         last = tiles&.last
         tiles[-1] = last.merge(tip: "#{last[:tip]} (#{r[:text]})") if last
       else
-        lines << [:tiles, tiles = []] if tiles.nil? || tiles.size == cols
+        lines << [:tiles, tiles = []] if tiles.nil? || (tiles.size == cols && !down)
         tiles << r
       end
     end
+    lines = lines.flat_map { |kind, item| kind == :tiles ? timer_down(item, cols).map { |t| [:tiles, t] } : [[kind, item]] } if down
     name_rows = ->(tiles) { tiles.map { |r| tile_lines(r[:name], tw).size }.max }
     line_h = ->(line) { line[0] == :head ? row_px : row_px * (name_rows.(line[1]) + 1) + 5 }
     total = lines.sum(&line_h)
@@ -228,8 +261,11 @@ module Lode
       label(l, nx, y + row_px * j, inner + 2, row_px, text, r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE)
     end
     ty = y + row_px * nlines
-    label(l, nx, ty, inner + 2, row_px, r[:time].to_s, timer_tone(r[:secs]), size: BODY_SIZE) unless r[:time].to_s.empty?
-    timer_bar(l, nx, ty + row_px, inner, r[:secs]) if r[:bar]
+    unless r[:time].to_s.empty?
+      label(l, nx, ty, inner + 2, row_px, r[:time].to_s, timer_tone(r[:secs]), size: BODY_SIZE)
+      l.last[:countdown] = r[:clock] if r[:clock]
+    end
+    timer_bar(l, nx, ty + row_px, inner, r[:secs], r[:clock]) if r[:bar]
     xr = x + tile_w - 12
     if r[:cmd]
       l << { kind: :region, key: "tmc_#{r[:cmd]}", x1: x, y1: y, x2: xr, y2: ty + row_px, label: clip(r[:tip], 200), activates: true }
@@ -312,6 +348,15 @@ module Lode
 
   def self.timer_line_h(r) = %i[colhead none].include?(r[:kind]) ? row_px : timer_row_h(r)
 
+  # The one-column list: each kind under its own header with its count (as
+  # the columns have them), then etimers' totals. Before etimers is up: its rows as they come.
+  def self.timer_list_lines(tm)
+    rows = tm[:rows] || []
+    return rows unless tm[:live]
+
+    timer_section_lines(tm).values.flatten(1) + rows.select { |r| r[:sec] == :totals }
+  end
+
   # The timers in n columns from y0, w by h. The wheel moves every column
   # back the same number of lines; the bar on the right follows the longest.
   def self.timer_columns(l, tm, y0, w, h, n)
@@ -349,6 +394,68 @@ module Lode
     l << { kind: :rectangle, mode: :fill, x: w - 5, y: y0, w: 2, h: h, color: track }
     thumb = [(h * shown.to_f / longest.size).round, 6].max
     ty = y0 + ((h - thumb) * [back.to_f / [longest.size - shown, 1].max, 1.0].min).round
+    l << { kind: :rectangle, mode: :fill, x: w - 5, y: ty, w: 2, h: thumb, color: rgb(150, 158, 172, 0.7) }
+    l << { kind: :region, key: 'timers_top', x1: w - 7, y1: y0, x2: w, y2: y0 + h, label: 'Back to the top', activates: true } if back.positive?
+  end
+
+  # A kind's tiles in lines of up to cols, filled down each column in turn
+  # (as few lines as hold them all).
+  def self.timer_down(tiles, cols)
+    rows = (tiles.size + cols - 1) / cols
+    (0...rows).map { |j| (0...cols).filter_map { |c| tiles[c * rows + j] } }
+  end
+
+  # The timers in n columns, filled left to right: each kind's header across
+  # the part, then its timers row by row (a note goes in its timer's tip).
+  # The wheel moves a line at a time.
+  def self.timer_columns_across(l, tm, y0, w, h, n)
+    lines = []
+    timer_section_lines(tm).each_value do |list|
+      cells = nil
+      list.each do |r|
+        case r[:kind]
+        when :colhead, :none, :head, :sub, :stat
+          lines << [r[:kind] == :colhead ? :colhead : :head, r]
+          cells = nil
+        when :note
+          last = cells&.last
+          cells[-1] = last.merge(tip: "#{last[:tip]} (#{r[:text]})") if last
+        else
+          lines << [:cells, cells = []] if cells.nil? || cells.size == n
+          cells << r
+        end
+      end
+    end
+    scroll = lines.size * row_px > h
+    back = scroll ? tm[:back].to_i.clamp(0, [lines.size - 1, 0].max) : 0
+    right = scroll ? w - 8 : w - 4
+    cw = (scroll ? w - 6 : w) / n
+    y = y0
+    shown = 0
+    lines.drop(back).each do |kind, item|
+      break if y + row_px > y0 + h
+
+      case kind
+      when :colhead then timer_col_head(l, item, y, right)
+      when :head
+        if item[:kind] == :none then label(l, 4, y, right - 4, row_px, 'None', CAPTION, size: BODY_SIZE)
+        else timer_row(l, item, y, row_px, right, false)
+        end
+      else
+        item.each_with_index do |r, i|
+          cell = []
+          timer_row(cell, r, y, row_px, cw - 4, tm[:left])
+          l.concat(shift(cell, i * cw, 0))
+        end
+      end
+      y += row_px
+      shown += 1
+    end
+    return unless scroll
+
+    l << { kind: :rectangle, mode: :fill, x: w - 5, y: y0, w: 2, h: h, color: track }
+    thumb = [(h * shown.to_f / lines.size).round, 6].max
+    ty = y0 + ((h - thumb) * [back.to_f / [lines.size - shown, 1].max, 1.0].min).round
     l << { kind: :rectangle, mode: :fill, x: w - 5, y: ty, w: 2, h: thumb, color: rgb(150, 158, 172, 0.7) }
     l << { kind: :region, key: 'timers_top', x1: w - 7, y1: y0, x2: w, y2: y0 + h, label: 'Back to the top', activates: true } if back.positive?
   end

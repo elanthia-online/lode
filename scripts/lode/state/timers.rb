@@ -68,6 +68,57 @@ module Lode
     @timers_back = notches.nil? ? 0 : (timers_back + notches * TIMER_STEP).clamp(0, [@timer_rows.to_i - 1, 0].max)
   end
 
+  # The widest a counted time gets in its format, to size its label.
+  def self.timer_time_w(clock, secs) = clock == 'compact' ? '00m' : (secs.to_f >= 3600 ? '0:00:00' : '00:00')
+
+  # The countdown format the browser shows for *lode time's style, or nil
+  # when this Lich cannot count it: then the page carries the time itself.
+  def self.timer_clock_format(t)
+    want = t.respond_to?(:duration_format) && t.duration_format == 'compact' ? 'compact' : 'clock'
+    @countdown_formats ||= begin
+      Array(Lich::WebUI::Contract::COUNTDOWN_LAYER.dig(:fields, :format, :shape, :values)).map(&:to_s)
+    rescue StandardError
+      []
+    end
+    fx_clock? && @countdown_formats.include?(want) ? want : nil
+  end
+
+  # A counting timer's seconds where the browser also runs its bar (see
+  # timer_bar): only which color it is in, so the page is drawn again just
+  # twice in its life, at ten minutes and at 1:40.
+  def self.timer_band_secs(secs)
+    s = secs.to_f
+    return s unless s.finite?
+
+    if s > 600 then 601.0
+    elsif s > 100 then 600.0
+    else 100.0
+    end
+  end
+
+  # A counting timer's seconds as the page needs them: only as fine as its
+  # bar and color can show (5 s in the last 1:40, 30 s to ten minutes,
+  # 5 minutes beyond), so the page is drawn again only when either moves.
+  def self.timer_held_secs(secs)
+    s = secs.to_f
+    return s unless s.finite?
+
+    if s > 600 then (s / 300).ceil * 300.0
+    elsif s > 100 then [(s / 30).ceil * 30.0, 600.0].min
+    else [(s / 5).ceil * 5.0, 100.0].min
+    end
+  end
+
+  # The end of a counting timer, in ms: the same every time it is read (an
+  # end that wanders by under 2 s is the same end), so it is not redrawn.
+  def self.timer_end_ms(name, secs)
+    @timer_ends ||= {}
+    end_ms = ((Time.now.to_f + secs.to_f) * 1000).round
+    held = @timer_ends[name]
+    @timer_ends[name] = end_ms unless held && (held - end_ms).abs < 2000
+    @timer_ends[name]
+  end
+
   # The rows etimers would show, in its order and by its settings: Invoker,
   # missing spells (top or bottom), each category (headers and circles when
   # on) and the totals. Clicks send etimers' own commands (see timer_click).
@@ -142,11 +193,19 @@ module Lode
       cmds.size - 1
     end
     rows = []
+    clock = timer_clock_format(t)
     t.in_pass do
       if t.invoker_enabled
-        rows << { kind: :row, name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
-                  cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*lode invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
-                  sec: :spells }
+        row = { kind: :row, name: 'Invoker', time: t.invoker_row_value.to_s, secs: Float::INFINITY,
+                cmd: cmd.(t::INVOKER_GO2_CMD), x: (cmd.('*lode invoker') unless t.hide_arrows), tip: 'Invoker: click to walk there',
+                sec: :spells }
+        state, left = t.respond_to?(:invoker_status) ? t.invoker_status : nil
+        # Counted by the browser too, until the Invoker is here.
+        if clock && state != :here && left.to_f.finite? && left.to_f.positive?
+          row.merge!(time: clock == 'compact' ? '0s' : '0:00', time_w: timer_time_w(clock, left),
+                     clock: { end: timer_end_ms('Invoker', left), format: clock })
+        end
+        rows << row
       end
       missing = lambda do
         list = t.missing_entries
@@ -175,10 +234,19 @@ module Lode
           list.each do |name, duration, secs|
             spell = t.spell_lookup(name)
             run = spell && (t.macros.key?(spell.num.to_i) || t.default_action_spell?(spell.num))
-            rows << { kind: :row, name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
-                      bar: t.show_bars ? true : false, cmd: cmd.(run ? "*lode run #{spell.num}" : "*lode track #{name}"),
-                      x: (cmd.("*lode ignore #{t.key(name)}") unless t.hide_arrows),
-                      tip: "#{name}: #{duration}#{run ? ' - click to recast' : ' - click to track'}", sec: sec }
+            row = { kind: :row, name: unentity(timer_name(t, name, category)), time: duration.to_s, secs: timer_secs(secs),
+                    bar: t.show_bars ? true : false, cmd: cmd.(run ? "*lode run #{spell.num}" : "*lode track #{name}"),
+                    x: (cmd.("*lode ignore #{t.key(name)}") unless t.hide_arrows),
+                    tip: "#{name}: #{duration}#{run ? ' - click to recast' : ' - click to track'}", sec: sec }
+            if clock && secs.to_f.finite? && secs.to_f.positive? && !duration.to_s.empty?
+              # The browser counts it; the page keeps only what its bar and color need.
+              ends = timer_end_ms(name.to_s, secs)
+              held = (art || {})[:solid] ? timer_band_secs(secs) : timer_held_secs(secs)
+              row.merge!(time: clock == 'compact' ? '0s' : '0:00', time_w: timer_time_w(clock, secs), secs: held,
+                         clock: { end: ends, format: clock },
+                         tip: "#{name}: ends at #{Time.at(ends / 1000.0).strftime('%-I:%M:%S %p')}#{run ? ' - click to recast' : ' - click to track'}")
+            end
+            rows << row
             summary = t.show_bonuses && t.bonus_summary(name)
             rows << { kind: :note, text: unentity(summary), sec: sec } if summary
           end
@@ -200,9 +268,10 @@ module Lode
     hide = timers_hidden
     rows.reject! { |r| hide.include?(r[:sec]) }
     @timer_cmds = cmds
-    @timer_rows = rows.size
-    { live: true, rows: rows, back: [timers_back, [rows.size - 1, 0].max].min, left: t.duration_position == 'left',
-      track_all: track_all, hide: hide }
+    out = { live: true, rows: rows, left: t.duration_position == 'left', track_all: track_all, hide: hide }
+    # As far as the longest way it is drawn goes: the one-column list has a header (or None) for each kind more.
+    @timer_rows = [rows.size, timer_list_lines(out).size].max
+    out.merge(back: [timers_back, [@timer_rows - 1, 0].max].min)
   end
 
   # A timer row clicked: *lode commands run here; anything else (incant, ;go2)

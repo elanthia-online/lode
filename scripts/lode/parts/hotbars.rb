@@ -11,7 +11,7 @@ module Lode
   HOTMAGIC_START = [400, 300].freeze
   HOTFAV_START = [300, 96].freeze
   HOT_W = 92 # the narrowest a button gets
-  HOT_LOOK = 5 # seconds between looks at which spells are known
+  HOT_LOOK = 5 # seconds between looks at which spells are known, while none are (after that: on start and after ;infomon sync)
   HOT_STANCES = %w[offensive advance forward neutral guarded defensive].freeze
   HOT_STANCE_NAMES = HOT_STANCES.to_h { |s| [s, s.capitalize] }.freeze
   # The spell circles a profession's magic bar shows: [circle, heading].
@@ -93,7 +93,7 @@ module Lode
     end
 
     known = circles ? hot_known(circles) : []
-    groups = hot_magic_groups(known, own)
+    groups = hot_magic_groups_held(known, own)
     if groups.empty?
       return { none: 'Lich knows no spells for you yet' } if known.empty?
 
@@ -104,11 +104,29 @@ module Lode
     { groups: groups, own: hot_own('hotbar').merge(own), keys: hot_key_names, moving: hot_moving('hotmagic'), look: hot_look('hotmagic') }
   end
 
-  # The spells known, by circle: looked at now and then, as the cost of one is a formula.
+  # After Infomon's sync the spells known are read again.
+  module InfomonSync
+    def sync(*args, **kw, &blk)
+      super
+    ensure
+      ::Lode.instance_variable_set(:@hot_known, nil) if defined?(::Lode)
+    end
+  end
+
+  def self.hot_watch_sync
+    return unless defined?(Lich::Gemstone::Infomon) && Lich::Gemstone::Infomon.respond_to?(:sync)
+
+    sc = Lich::Gemstone::Infomon.singleton_class
+    sc.prepend(InfomonSync) unless sc.ancestors.include?(InfomonSync)
+  end
+
+  # The spells known, by circle (the cost of one is a formula, so it is kept).
   def self.hot_known(circles)
     now = l6_now
-    return @hot_known if @hot_known && now - @hot_looked < HOT_LOOK
+    # Read once, then again only after ;infomon sync (or while none are known yet).
+    return @hot_known if @hot_known && (!@hot_known.empty? || now - @hot_looked < HOT_LOOK)
 
+    hot_watch_sync
     @hot_looked = now
     by = Spell.list.group_by { |s| s.num.to_i / 100 }
     # your profession's circles first, then any other circle you know a spell in (from an item, a guild, ...)
@@ -223,10 +241,20 @@ module Lode
   end
 
   # Where the nth button goes: [x, y, width], as many across as fit.
-  def self.hot_slot(index, w, top)
+  def self.hot_slot(index, w, top, bar = nil, count = nil)
     least = (HOT_W * [font_scale, 1.0].max).round
     cols = [(w - 8) / (least + 4), 1].max
     cw = (w - 8) / cols
-    [4 + cw * (index % cols), top + (hot_h + 4) * (index / cols), cw - 4]
+    c, r = hot_cell(bar, index, cols, count)
+    [4 + cw * c, top + (hot_h + 4) * r, cw - 4]
+  end
+
+  # The nth of count buttons' [column, row] in cols columns: row by row, or
+  # down each column when the bar fills top to bottom (as few rows as hold them all).
+  def self.hot_cell(bar, index, cols, count)
+    return [index % cols, index / cols] unless count && bar && fill_down?(bar)
+
+    rows = (count + cols - 1) / cols
+    [index / rows, index % rows]
   end
 end

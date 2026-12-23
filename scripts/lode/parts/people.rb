@@ -21,19 +21,12 @@ module Lode
     cw = (w - 8) / cols
     dy = ((row_h - px - 1) / 2.0).floor # icons centred in taller rows
     list = p[:list] || []
-    first = 0
-    if scroll
-      total = (list.size + cols - 1) / cols
-      first = list_clamp('players', scroll, total - rows)
-      shown = list[first * cols, cells] || []
-      list_bar(l, w - 3, y0 + title_px, rows * row_h, first, rows, total)
-    else
-      shown = list.size > cells ? list.first(cells - 1) : list
-    end
+    placed, first, total = grid_place(list, cols, rows, fill_down?('players'), scroll_id: 'players', scroll: scroll)
+    list_bar_for('players', l, w - 3, y0 + title_px, rows * row_h, first, rows, total) if scroll
     in_window('players') do
-      shown.each_with_index do |pc, i|
-        x = 4 + cw * (i % cols)
-        y = y0 + title_px + row_h * (i / cols)
+      placed.each do |pc, at, c, r|
+        x = 4 + cw * c
+        y = y0 + title_px + row_h * view_row('players', r, rows)
         if text_mode?
           # Text only: the name, then the status in its own color.
           name = clip_w(pc[:name], cw - 4, BODY_SIZE)
@@ -58,11 +51,11 @@ module Lode
             label(l, nx, y, nw, row_h - 1, clip_w(pc[:name], nw, BODY_SIZE), pc[:group] ? GOLD : VALUE, size: BODY_SIZE)
           end
         end
-        l << { kind: :region, key: "pc_#{first * cols + i}", x1: x, y1: y, x2: x + cw - 4, y2: y + row_h - 1, label: pc[:tip] }
+        l << { kind: :region, key: "pc_#{at}", x1: x, y1: y, x2: x + cw - 4, y2: y + row_h - 1, label: pc[:tip] }
       end
     end
     if list.size > cells && !scroll
-      label(l, 4 + cw * (cols - 1), y0 + title_px + row_h * (rows - 1), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
+      label(l, 4 + cw * (cols - 1), y0 + title_px + row_h * view_row('players', rows - 1, rows), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
             size: BODY_SIZE)
     end
     label(l, 4, y0 + title_px, w - 8, row_px, 'Nobody else here', CAPTION, size: BODY_SIZE) if list.empty?
@@ -148,6 +141,26 @@ module Lode
            activates: true }
   end
 
+  CREATURE_BADGE_MIN = 10 # the smallest a creature row's status is drawn to fit more
+
+  # A creature row's statuses: as large as px while they all fit in room_w by
+  # room_h, else smaller (to CREATURE_BADGE_MIN), on as many lines as fit.
+  # @return [Array(Integer, Integer, Integer, Integer)] size, per line, lines, how many are drawn (the rest: "+N")
+  def self.creature_badge_fit(count, px, room_w, room_h)
+    least = [CREATURE_BADGE_MIN, px].min
+    size = least
+    px.downto(least) do |sz|
+      next unless [(room_w + 1) / (sz + 1), 0].max * [(room_h + 1) / (sz + 1), 1].max >= count
+
+      size = sz
+      break
+    end
+    per = [(room_w + 1) / (size + 1), 0].max
+    lines = [(room_h + 1) / (size + 1), 1].max
+    room = per * lines
+    [size, per, lines, count > room ? [room - 1, 0].max : count]
+  end
+
   # One creature: its icon, name, every status as an icon on the right and,
   # when there is room and the game reports it, a thin health bar. dx moves
   # the row into a second column.
@@ -178,18 +191,30 @@ module Lode
     else
       nx = px + 12
       icon(l, src, cr[:icon], 8, y + dy, px + 1)
-      badges = (cr[:badges] || []).first(opts[:badges])
-      # Big icons in a narrow column: shed badges that no longer fit, and never
-      # hand the page a negative width (the schema refuses the whole refresh).
-      badges.pop while badges.any? && cw - nx - 8 - (px + 1) * badges.size < 40
-      name_w = [cw - nx - 8 - (px + 1) * badges.size, 0].max
+      all = cr[:badges] || []
+      bpx, per, _lines, keep = creature_badge_fit(all.size, px, cw - nx - 8 - 40, h - 2)
+      places = keep < all.size ? keep + 1 : keep # the last one says how many are left off
+      down = places.positive? && per.positive? ? (places + per - 1) / per : 0 # lines in use, as even as they go
+      across = down.positive? ? (places + down - 1) / down : 0
+      # Never a negative width (the schema refuses the whole refresh).
+      name_w = [cw - nx - 8 - (bpx + 1) * across, 0].max
       shown = clip_w(cr[:name], name_w - 2, BODY_SIZE)
       label(l, nx, ty, name_w, row_px - 1, shown, color, size: BODY_SIZE)
       liches = cr[:badge_lich] || []
       # The statuses straight after the name (a long name is clipped to leave them room).
       bx = nx + [text_w(shown, BODY_SIZE).ceil, name_w - 2].min + 4
-      badges.each_with_index do |b, j|
-        icon(l, src, b, bx + (px + 1) * j, y + dy + 1, px, lich: liches[j])
+      by = y + ((h - (bpx + 1) * down) / 2.0).floor + 1
+      all.first(keep).each_with_index do |b, j|
+        icon(l, src, b, bx + (bpx + 1) * (j % across), by + (bpx + 1) * (j / across), bpx, lich: liches[j])
+      end
+      if keep < all.size && across.positive?
+        mx = bx + (bpx + 1) * (keep % across)
+        more = "+#{all.size - keep}"
+        mw = [text_w(more, BODY_SIZE).ceil + 2, cw - 4 - mx].min
+        if mw >= 6
+          label(l, mx, by + (bpx + 1) * (keep / across) + ((bpx - row_px) / 2.0).floor, mw, row_px - 1, more, status_text,
+                size: BODY_SIZE, strong: true)
+        end
       end
     end
     if opts[:hp] && cr[:hp] && name_w > 8
@@ -286,68 +311,81 @@ module Lode
     end
     act = c[:action]
     act_w = act ? [chip_width(act[0]), w - 8].min : 0
-    (c[:lines] || []).first(2).each_with_index do |(text, tone, spec), i|
+    # The onslaught and bounty lines, each wrapped onto as many lines as it needs.
+    y = y0 + head
+    info = cr_info(c[:lines], w)
+    info.each do |texts, tone, spec, x, lh|
       color = tone == :gold ? GOLD : (tone == :dim ? CAPTION : VALUE)
-      lh, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
-      y = y0 + head + lh * i
-      x = 4
-      in_window('creatures') do
-        if spec && !text_mode? && src[:prefix]
-          icon(l, src, spec, x, y + ((lh - ipx) / 2), ipx)
-          x += ipx + 3
-        end
-      end
-      y += (lh - row_px) / 2 # the text in the line's middle
-      line = [font_scale, [(w - 4 - x) * font_scale / [text_w(text, BODY_SIZE), 1].max, 1.0].max].min.floor(2)
-      with_font(font_scale > 1 ? line : font_scale) do
-        label(l, x, y, w - 4 - x, row_px, clip_w(text, w - 4 - x, BODY_SIZE), color, size: BODY_SIZE)
-      end
+      line_h, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
+      in_window('creatures') { icon(l, src, spec, 4, y + ((line_h - ipx) / 2), ipx) if spec && !text_mode? && src[:prefix] }
+      ty = y + (line_h - row_px) / 2 # the first line in the icon's middle
+      texts.each_with_index { |t, j| label(l, x, ty + row_px * j, w - 4 - x, row_px, t, color, size: BODY_SIZE) }
+      y += lh
     end
-    chip(l, src, 4, y0 + head + 2 * in_window('creatures') { cr_line_h }, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    extra = cr_info_extra(c[:lines], w)
+    chip(l, src, 4, y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
     rows = opts[:creatures]
     h = cr_h(opts[:creature_h])
-    top = creatures_top(y0)
+    top = creatures_top(y0, extra)
     list = c[:list] || []
-    # A live target on its own row over the rest (it leaves the list; a dead
-    # one stays in it, to be looted).
+    low = fill_bottom?('creatures')
+    # A live target on its own row over the rest, or under them when the list
+    # starts at the bottom (it leaves the list; a dead one stays in it, to be looted).
     hero = c.fetch(:target_row, true) ? list.find { |cr| cr[:target] && !cr[:dead] } : nil
+    base = top + h * rows # the list's bottom edge, when it starts there
     if hero
-      in_window('creatures') { target_row(l, src, noun && hero[:noun] ? hero.merge(name: hero[:noun]) : hero, top, w) }
       th = target_row_h
-      top += th
+      hy = low ? base - th : top
+      in_window('creatures') { target_row(l, src, noun && hero[:noun] ? hero.merge(name: hero[:noun]) : hero, hy, w) }
+      if low then base -= th
+      else top += th
+      end
       rows = [rows - (th.to_f / h).ceil, 0].max
       list = list.reject { |cr| cr.equal?(hero) }
     end
     return if rows.zero?
 
+    top = base - h * rows if low # the rows hug the bottom, whatever is left over goes above them
     cells = rows * cols
     col_w = opts[:col_w] || SUITE_W
-    if scroll && across
-      # Rows of cols across, the wheel moving a row at a time.
-      total = (list.size + cols - 1) / cols
-      first = list_clamp('creatures', scroll, total - rows)
-      placed = (list[first * cols, cells] || []).each_with_index.map { |cr, i| [cr, i % cols, i / cols] }
-      list_bar(l, w - 3, top, h * rows, first, rows, total)
-    elsif scroll
-      # As one tall list in cols columns, rows of it in view.
-      per = [rows, (list.size + cols - 1) / cols].max
-      first = list_clamp('creatures', scroll, per - rows)
-      placed = (0...cols).flat_map { |c| (0...rows).map { |r| [list[c * per + first + r], c, r] } }
-      placed.reject! { |cr, c, r| cr.nil? || first + r >= per || c * per + first + r >= list.size }
-      list_bar(l, w - 3, top, h * rows, first, rows, per)
-    else
-      shown = list.size > cells ? list.first(cells - 1) : list
-      placed = shown.each_with_index.map { |cr, i| [cr, i / rows, i % rows] }
-    end
+    # Rows of cols across, or as one tall list down each column; the wheel moves a row at a time.
+    placed, first, total = grid_place(list, cols, rows, !across, scroll_id: 'creatures', scroll: scroll)
+    list_bar_for('creatures', l, w - 3, top, h * rows, first, rows, total) if scroll
     in_window('creatures') do
-      placed.each do |cr, c, r|
-        creature_row(l, src, noun && cr[:noun] ? cr.merge(name: cr[:noun]) : cr, top + h * r, h, opts, col_w * c)
+      placed.each do |cr, _, c, r|
+        creature_row(l, src, noun && cr[:noun] ? cr.merge(name: cr[:noun]) : cr, top + h * view_row('creatures', r, rows), h, opts, col_w * c)
       end
     end
     if list.size > cells && !scroll
-      label(l, col_w * (cols - 1) + 22, top + h * (rows - 1), col_w - 30, row_px - 1, "+#{list.size - cells + 1} more", CAPTION,
-            size: BODY_SIZE)
+      label(l, col_w * (cols - 1) + 22, top + h * view_row('creatures', rows - 1, rows), col_w - 30, row_px - 1,
+            "+#{list.size - cells + 1} more", CAPTION, size: BODY_SIZE)
     end
-    label(l, 4, top, col_w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty? && !hero
+    label(l, 4, low ? base - row_px : top, col_w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty? && !hero
+  end
+
+  # The onslaught and bounty lines (two at most), each wrapped to the part's
+  # width w: [[its lines, tone, icon, text x, height], ...]. A line as tall
+  # as its icon, and a text line more for each line it wraps onto.
+  def self.cr_info(lines, w)
+    line_h, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
+    pics = in_window('creatures') { !text_mode? }
+    Array(lines).first(2).map do |text, tone, spec|
+      x = spec && pics ? 4 + ipx + 3 : 4
+      texts = wrap_words(text, [w - 4 - x, 8].max, BODY_SIZE)
+      [texts, tone, spec, x, line_h + row_px * (texts.size - 1)]
+    end
+  end
+
+  # How much taller the wrapped lines make the heading than one line each.
+  def self.cr_info_extra(lines, w) = cr_info(lines, w).sum { |i| i[4] } - Array(lines).first(2).size * in_window('creatures') { cr_line_h }
+
+  # Text broken between words onto lines width wide; a word too long is clipped.
+  def self.wrap_words(text, width, size)
+    out = []
+    text.to_s.split.each do |word|
+      joined = out.empty? ? nil : "#{out[-1]} #{word}"
+      joined && text_w(joined, size) <= width ? out[-1] = joined : out << word
+    end
+    (out.empty? ? [''] : out).map { |t| clip_w(t, width, size) }
   end
 end

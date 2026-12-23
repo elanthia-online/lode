@@ -278,6 +278,25 @@ module Lode
     { secs: left.ceil.clamp(1, total), step: (left / total * RtArt::DIAL_STEPS).ceil.clamp(1, RtArt::DIAL_STEPS), total: total }
   end
 
+  # A part's right-click menu (or --creatures-fill= and the rest): its fill order.
+  def self.fill_set(id, value)
+    id = id.to_s
+    return unless FILL_PARTS.key?(id) && fill_choices(id).include?(value.to_s)
+
+    settings["#{id}-fill"] = value.to_s
+    save_settings
+  end
+
+  # A list's right-click menu (or --creatures-bottom=on): start at the bottom of the part.
+  def self.bottom_set(id, on)
+    id = id.to_s
+    return unless BOTTOM_PARTS.include?(id)
+
+    settings["#{id}-bottom"] = on ? true : false
+    list_tops[id] = 0
+    save_settings
+  end
+
   def self.target_row_set(on)
     settings['target-row'] = on ? true : false
     save_settings

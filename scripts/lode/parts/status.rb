@@ -65,6 +65,18 @@ module Lode
   STATUS_INKS = %w[color full bw].freeze
   STATUS_INK_NAMES = { 'color' => 'color', 'full' => 'full color', 'bw' => 'black and white' }.freeze
   STATUS_STYLE_KEYS = %w[status ink icons tile].freeze # a part's style keys that are not its text style
+  # A part's fill order: its items row by row (across) or column by column
+  # (down). The usual one of each part: TIMERS' fills as it fits (its columns
+  # go down a kind at a time, its tiles across).
+  FILL_PARTS = { 'creatures' => 'across', 'players' => 'across', 'timers' => 'auto', 'buffs' => 'across', 'debuffs' => 'across',
+                 'hotbar' => 'across', 'hotmagic' => 'across', 'hotfav' => 'across' }.freeze
+  FILL_ORDERS = %w[across down].freeze
+  FILL_NAMES = { 'auto' => 'As it fits (columns top to bottom, tiles left to right)', 'across' => 'Left to right, row by row',
+                 'down' => 'Top to bottom, column by column' }.freeze
+  FILL_MENU = { 'auto' => 'Fill as it fits', 'across' => 'Fill left to right', 'down' => 'Fill top to bottom' }.freeze
+  # The lists that can start at the bottom of the part and fill upward (the
+  # first row nearest the newest story lines). Off: they start at the top.
+  BOTTOM_PARTS = %w[creatures players buffs debuffs].freeze
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full' }, 'treasure' => { 'treasure-names' => 'full' },
@@ -76,12 +88,15 @@ module Lode
                                     'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true',
                                     'hot-magic-times' => 'false', 'hot-magic-hide-running' => 'false' },
                     'hotfav' => { 'hot-favorites' => '', 'hot-magic-favorites' => '', 'hot-favorites-order' => '',
-                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false' } }.freeze
+                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false' } }
+                  .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
+                  .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN', 'treasure' => 'NAME or NOUN', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
                         'hotmagic' => 'what it shows, its keys, and the buttons you added, customized, moved or removed',
-                        'hotfav' => 'what it shows, and which buttons are favorites and their order' }.freeze
+                        'hotfav' => 'what it shows, and which buttons are favorites and their order' }
+                      .merge(FILL_PARTS.to_h { |id, _| [id, 'its fill order'] }) { |_, own, fill| "#{own}, #{fill}" }.freeze
   ICON_PX_RANGE = [2, 72].freeze
   ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'gems' => 24 }.freeze
   ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures, 'gems' => :gems }.freeze
@@ -127,7 +142,38 @@ module Lode
   def self.icon_sizes = @icon_sizes || (@icon_sizes_default ||= status_windows({}))
 
   def self.apply_icon_sizes(m)
+    @fill = m[:fill]
+    @fill_bottom = m[:fill_bottom]
     @icon_sizes = status_windows(m)
+  end
+
+  # A part's fill orders to choose from (TIMERS' as it fits too).
+  def self.fill_choices(id) = FILL_PARTS[id.to_s] == 'auto' ? ['auto', *FILL_ORDERS] : FILL_ORDERS
+
+  # A part's fill order from its setting: one of its choices, else the usual one.
+  def self.fill_setting(id, value)
+    v = value.to_s.downcase
+    fill_choices(id).include?(v) ? v : FILL_PARTS[id.to_s]
+  end
+
+  # Every part's fill order, for the model.
+  def self.fill_view(s = settings) = FILL_PARTS.to_h { |id, _| [id, fill_setting(id, s["#{id}-fill"])] }
+
+  # As the render half reads it (the model's, by apply_icon_sizes).
+  def self.fill_of(id) = (@fill || {})[id.to_s] || FILL_PARTS[id.to_s] || 'across'
+  def self.fill_down?(id) = fill_of(id) == 'down'
+
+  # The lists that start at the bottom, for the model.
+  def self.bottom_view(s = settings) = BOTTOM_PARTS.select { |id| s["#{id}-bottom"] == true }
+
+  def self.fill_bottom?(id) = Array(@fill_bottom).include?(id.to_s)
+
+  # Where row r of a list's rows in view is drawn: counted from the top, or from the bottom.
+  def self.view_row(id, r, rows) = fill_bottom?(id) ? rows - 1 - r : r
+
+  # A list's scroll bar, its thumb at the bottom while the list starts there.
+  def self.list_bar_for(id, l, x, y, h, first, rows, total)
+    list_bar(l, x, y, h, fill_bottom?(id) ? [total - rows - first, 0].max : first, rows, total)
   end
 
   # The window an effects list draws as: buffs or debuffs, a combined one as buffs.
@@ -158,7 +204,8 @@ module Lode
   # taller (text only: the title).
   def self.cr_head_h = text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
   # The heading, two lines, the bounty button row, the rows.
-  def self.creatures_top(y0) = y0 + cr_head_h + 2 * cr_line_h + chip_h + 3 # under the bounty's chip
+  # extra: the onslaught and bounty lines' wrapped lines (cr_info_extra).
+  def self.creatures_top(y0, extra = 0) = y0 + cr_head_h + 2 * cr_line_h + extra + chip_h + 3 # under the bounty's chip
   # The onslaught and bounty lines: an icon half the creatures' size, never under the text.
   def self.cr_line_px = (list_px(:creatures) * 0.5).round.clamp(row_px - 1, [36, row_px - 1].max)
   def self.cr_line_h = text_window?(:creatures) ? row_px : [row_px, cr_line_px + 1].max

@@ -204,7 +204,9 @@ module Lode
       pick.('rt-style', 'Looks like', RT_STYLE_NAMES), pick.('rt-layout', 'The two gauges', RT_LAYOUT_NAMES),
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
-      yes_no.('target-row', 'Show your target on its own row at the top'),
+      yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
+      *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
+      *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
       yes_no.('onslaught', 'Ask the game when the next onslaught is, every minute'),
       yes_no.('messaging', 'Format game notices and channel messages'),
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
@@ -281,13 +283,18 @@ module Lode
         fields: [f.('doll', 'Doll picture (right-click the doll to change it too)')],
         more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})")]]] },
       { name: 'Creatures', about: 'The creatures in the room with you.',
-        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)')],
+        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
+                 f.('creatures-bottom')],
         more: [['Onslaught', [f.('onslaught', 'Ask the game when the next onslaught is, every minute (when LODE starts)')]]], note: restyle },
-      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)')], note: restyle },
+      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')], note: restyle },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Buffs and debuffs', about: 'Your spells and effects, with the time each has left.',
-        fields: [f.('effect-icons', 'Icon size (pixels)')], note: restyle },
+        fields: [f.('effect-icons', 'Icon size (pixels)'), f.('buffs-fill', 'Buffs fill order'), f.('debuffs-fill', 'Debuffs fill order'),
+                 f.('buffs-bottom', 'Buffs start from the bottom and fill upward'), f.('debuffs-bottom', 'Debuffs start from the bottom and fill upward')],
+        note: restyle },
+      { name: 'Timers', about: 'Your spells, cooldowns and missing spells, with the time each has left.',
+        fields: [f.('timers-fill')], note: 'The kinds it shows: right-click it in the window. ' + restyle },
       { name: 'Roundtime', about: 'How long until you can act again.', fields: [f.('rt-style'), f.('rt-layout'), f.('rt-cast')] },
       { name: 'AS/CS/DS/TD', about: 'Your attack and defense numbers for the stance you are in.',
         fields: [f.('combat-show'), f.('combat-order')], note: restyle },
@@ -322,6 +329,7 @@ module Lode
               'refuses the item, it stays in your hand.' },
       { name: 'Hotbars', about: 'Buttons for fighting, for what you know how to do, and for every spell you know.',
         fields: [f.('hot-stance-1'), f.('hot-stance-2'), f.('hot-ready-flash'), f.('alert-ready'), f.('alert-ready-sound')],
+        more: [['Fill order', [f.('hotbar-fill', 'Hotbar'), f.('hotmagic-fill', 'Magic hotbar'), f.('hotfav-fill', 'Favorites hotbar')]]],
         note: "Show them first: CUSTOMIZE LAYOUT, HIDDEN, then Hotbar, Magic hotbar and Favorites hotbar.\n" \
               "Right-click a button to customize it: its name, its icon, and what it does (a command, a ;script or a macro), to move it, or to remove it. " \
               "Add a button... there makes a new one of your own. " \
@@ -369,6 +377,7 @@ module Lode
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
     when 'combat-show' then combat_show
     when 'combat-order' then combat_order
+    when *FILL_PARTS.keys.map { |id| "#{id}-fill" } then fill_setting(key.delete_suffix('-fill'), settings[key])
     when *L6_OPTION_KEYS then l6_option_on?(key)
     else settings[key]
     end

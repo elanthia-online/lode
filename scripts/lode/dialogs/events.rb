@@ -119,6 +119,8 @@ module Lode
     return doll_looks_set(args[0]) if action == :doll_looks
     return (@looks_wanted = true) if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
+    return fill_set(args[0], args[1]) if action == :fill_set
+    return bottom_set(args[0], args[1]) if action == :bottom_set
     return rt_set(args[0], args[1]) if action == :rt_set
     return combat_set(args[0], args[1]) if action == :combat_set
     return timers_show(args[0], args[1]) if action == :timers_show

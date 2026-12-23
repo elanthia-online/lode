@@ -1807,6 +1807,409 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the timers counted by the browser' do
+    let(:fake) do
+      m = Module.new
+      m.const_set(:CATEGORY_ORDER, [:buffs])
+      m.const_set(:CATEGORY_LABELS, { buffs: 'Buffs' })
+      { in_pass: ->(&b) { b.call }, invoker_enabled: false, missing_entries: [], missing_position: 'top',
+        category_entries: ->(_c) { [['Spirit Warding I', '4:55', 295.3], ['Bravery', '', Float::INFINITY]] },
+        category_headers: false, panel_headers: false, spell_lookup: nil, macros: {}, default_action_spell?: false,
+        show_bars: true, hide_arrows: true, key: ->(n) { n }, show_bonuses: false, bonus_summary: nil,
+        show_totals: false, duration_format: 'native', duration_position: 'right',
+        display_text: ->(name, _category = nil) { name } }.each do |name, value|
+        value.is_a?(Proc) ? m.define_singleton_method(name, &value) : m.define_singleton_method(name) { |*| value }
+      end
+      m
+    end
+
+    before do
+      allow(suite).to receive(:timer_module).and_return(fake)
+      allow(suite).to receive(:fx_clock?).and_return(true)
+      suite.instance_variable_set(:@timer_ends, nil)
+    end
+
+    after do
+      suite.instance_variable_set(:@countdown_formats, nil)
+      suite.art = nil
+    end
+
+    def rows = suite.timers_state[:rows].select { |r| r[:kind] == :row }
+
+    it 'scrolls the one-column list to its very end in a short part, headers and all' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      suite.settings['timers-hide'] = ''
+      suite.timers_scroll(nil)
+      suite.timers_state
+      20.times { suite.timers_scroll(1) }
+      tm = suite.timers_state
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 200, suite.row_px * 3)
+      expect(tm[:back]).to eq(suite.timer_list_lines(tm).size - 1) # down to the last line drawn
+      l = []
+      suite.timers_layers(l, spec.art, tm.merge(back: tm[:back] - 1), 0, 200, suite.row_px * 3)
+      expect(l.select { |x| x[:kind] == :label }.map { |x| x[:text].to_s }).to eq(['MISSING SPELLS', 'None'])
+    ensure
+      suite.timers_scroll(nil)
+    end
+
+    it 'hands the browser the end, and keeps only what the bar and color need' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      warding, bravery = rows
+      expect(warding[:clock][:format]).to eq('clock')
+      expect(warding[:clock][:end]).to be_within(3000).of(((Time.now.to_f + 295.3) * 1000).round)
+      expect(warding).to include(time: '0:00', time_w: '00:00') # 0:00 once it runs out; sized for 00:00
+      expect(warding[:secs]).to eq(300.0)
+      expect(warding[:tip]).to match(/\ASpirit Warding I: ends at \d{1,2}:\d\d:\d\d [AP]M - click to track\z/)
+      expect(bravery).not_to have_key(:clock)
+      expect(rows.first).to eq(warding) # read again a moment later: nothing to redraw
+    end
+
+    it 'keeps only the color where the browser runs the bar too' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      suite.art = spec.art
+      expect(rows.first[:secs]).to eq(600.0)
+      expect([700, 601, 600, 101, 100, 3].map { |s| suite.timer_band_secs(s) }).to eq([601.0, 601.0, 600.0, 600.0, 100.0, 100.0])
+    end
+
+    it 'runs the bar by the browser clock, a piece at a time, in its color' do
+      suite.art = spec.art
+      end_ms = ((Time.now.to_f + 55) * 1000).round
+      layers = []
+      suite.timer_bar(layers, 10, 20, 100, 100.0, { end: end_ms, format: 'clock' })
+      pieces = layers.select { |l| l[:kind] == :image }
+      expect(pieces.size).to eq(6) # 55 of 100 seconds: six of ten pieces still lit
+      expect(pieces.map { |l| l[:tint] }.uniq).to eq([suite::TIMER_RED])
+      expect(pieces.map { |l| l[:shown_until] }).to eq((0..5).map { |k| end_ms - k * 10_000 })
+      expect(pieces.first).to include(src: spec.art[:solid], x: 10, y: 20, w: 10, h: 2)
+      plain = []
+      suite.timer_bar(plain, 10, 20, 100, 55.0, nil)
+      expect(plain.none? { |l| l[:kind] == :image }).to be(true)
+    end
+
+    it 'validates with the bar run by the browser' do
+      skip 'this lich-5 checkout cannot hide a layer on the clock' unless suite.rt_clock?
+
+      suite.art = spec.art
+      model = spec.busy_model
+      expect { spec.build(model) }.not_to raise_error
+    end
+
+    it 'counts the Invoker row until the Invoker is here' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      fake.const_set(:INVOKER_GO2_CMD, ';go2 invoker')
+      status = [:away, 1234]
+      fake.define_singleton_method(:invoker_enabled) { true }
+      fake.define_singleton_method(:invoker_status) { |*| status }
+      fake.define_singleton_method(:invoker_row_value) { |*| status[0] == :here ? 'Here' : '20:34' }
+      expect(rows.first).to include(name: 'Invoker', time: '0:00', time_w: '00:00', clock: include(format: 'clock'))
+      status = [:here, 600]
+      expect(rows.first).to include(name: 'Invoker', time: 'Here')
+      expect(rows.first).not_to have_key(:clock)
+    end
+
+    it 'keeps the time on the page where the WebUI cannot count it that way' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact])
+      expect(rows.first).to include(time: '4:55', secs: 296.0)
+      expect(rows.first).not_to have_key(:clock)
+    end
+
+    it 'steps the seconds by the bar' do
+      held = [3.2, 99, 100, 101, 590, 601, 14_000].map { |s| suite.timer_held_secs(s) }
+      expect(held).to eq([5.0, 100.0, 100.0, 120.0, 600.0, 900.0, 14_100.0])
+      expect(suite.timer_held_secs(Float::INFINITY)).to eq(Float::INFINITY)
+      expect(held.map { |s| suite.timer_tone(s) }).to eq([suite::TIMER_RED] * 3 + [suite::TIMER_YELLOW] * 2 + [suite::VALUE] * 2)
+    end
+
+    it 'keeps an end that wanders by under two seconds' do
+      first = suite.timer_end_ms('x', 100)
+      allow(Time).to receive(:now).and_return(Time.at(Time.now.to_f + 1.5))
+      expect(suite.timer_end_ms('x', 100)).to eq(first)
+      expect(suite.timer_end_ms('x', 110)).not_to eq(first)
+    end
+
+    it 'counts down on the row and on the tile' do
+      row = { kind: :row, name: 'Spirit Warding I', time: '00:00', secs: 300.0, bar: true, clock: { end: 1_900_000_000_000, format: 'clock' } }
+      layers = []
+      suite.timer_row(layers, row, 0, 16, 200, false)
+      expect(layers.select { |l| l[:countdown] }.map { |l| [l[:countdown], l[:text]] }).to eq([[row[:clock], '00:00']])
+      tile = []
+      suite.timer_tile(tile, row, 0, 0, 60, 1, 80)
+      expect(tile.count { |l| l[:countdown] == row[:clock] }).to eq(1)
+    end
+  end
+
+describe 'the spells known' do
+  after { suite.instance_variable_set(:@hot_known, nil) }
+
+  it 'reads them once, and again after an infomon sync' do
+    spells = [double('Spell', num: 101, name: 'Spirit Warding I', type: 'defense', known?: true, mana_cost: 1)]
+    stub_const('Spell', double(list: spells))
+    infomon = Module.new { def self.sync = :synced }
+    stub_const('Lich::Gemstone::Infomon', infomon)
+    allow(suite).to receive(:hot_ready)
+    suite.instance_variable_set(:@hot_known, nil)
+    first = suite.hot_known([[1, 'Minor Spiritual']])
+    expect(first.first.last.first[:num]).to eq(101)
+    allow(suite).to receive(:l6_now).and_return(suite.l6_now + 3600)
+    expect(suite.hot_known([[1, 'Minor Spiritual']])).to equal(first)
+    expect(infomon.sync).to eq(:synced)
+    expect(suite.hot_known([[1, 'Minor Spiritual']])).not_to equal(first)
+  end
+end
+
+  describe 'the magic hotbar between checks' do
+    let(:now) { [100.0] }
+    let(:known) { [] }
+
+    before do
+      stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:mana) { 50 } })
+      %w[Spells Buffs Cooldowns].each { |n| stub_const("Effects::#{n}", double(to_h: {})) }
+      allow(suite).to receive(:l6_now) { now[0] }
+      allow(suite).to receive(:hot_magic_groups) { [{ id: 'x', at: now[0] }] }
+      suite.instance_variable_set(:@hot_groups_held, nil)
+      suite.instance_variable_set(:@hot_cools, nil)
+    end
+
+    it 'keeps the buttons for a second while nothing they show changes' do
+      first = suite.hot_magic_groups_held(known, {})
+      now[0] += 0.5
+      expect(suite.hot_magic_groups_held(known, {})).to equal(first)
+      now[0] += 0.6
+      expect(suite.hot_magic_groups_held(known, {})).not_to equal(first)
+      expect(suite).to have_received(:hot_magic_groups).twice
+    end
+
+    it 'builds them again at once when mana, a spell or a setting changes' do
+      suite.hot_magic_groups_held(known, {})
+      stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:mana) { 40 } })
+      suite.hot_magic_groups_held(known, {})
+      stub_const('Effects::Cooldowns', double(to_h: { 'Spell' => 1 }))
+      suite.hot_magic_groups_held(known, {})
+      suite.settings['hot-magic-folded'] = ['1']
+      suite.hot_magic_groups_held(known, {})
+      expect(suite).to have_received(:hot_magic_groups).exactly(4).times
+    ensure
+      suite.settings.delete('hot-magic-folded')
+    end
+
+    it 'builds them every time while a button flashes ready' do
+      suite.instance_variable_set(:@hot_cools, { 101 => { ends: 1.0, seen: 1.0, ready: 99.0 } })
+      2.times { suite.hot_magic_groups_held(known, {}) }
+      expect(suite).to have_received(:hot_magic_groups).twice
+    ensure
+      suite.instance_variable_set(:@hot_cools, nil)
+    end
+  end
+
+  describe 'the fill order' do
+    let(:list) { %w[a b c d e] }
+
+    after { suite.apply_icon_sizes(spec.busy_model) }
+
+    def at(placed) = placed.to_h { |it, _, c, r| [it, [c, r]] }
+
+    it 'fills row by row, or down each column in turn' do
+      across, = suite.grid_place(list, 2, 3, false)
+      expect(at(across)).to eq('a' => [0, 0], 'b' => [1, 0], 'c' => [0, 1], 'd' => [1, 1], 'e' => [0, 2])
+      down, = suite.grid_place(list, 2, 3, true)
+      expect(at(down)).to eq('a' => [0, 0], 'b' => [0, 1], 'c' => [0, 2], 'd' => [1, 0], 'e' => [1, 1])
+      expect(down.map { |_, i, *| i }.sort).to eq([0, 1, 2, 3, 4])
+    end
+
+    it 'scrolls a column-filled list a row at a time and keeps the last place for +N' do
+      ten = (0...10).to_a
+      placed, first, total = suite.grid_place(ten, 2, 3, true, scroll_id: 'spec', scroll: 1)
+      expect([first, total]).to eq([1, 5])
+      expect(at(placed)).to eq(1 => [0, 0], 2 => [0, 1], 3 => [0, 2], 6 => [1, 0], 7 => [1, 1], 8 => [1, 2])
+      short, = suite.grid_place((0...7).to_a, 2, 3, true)
+      expect(short.size).to eq(5)
+      expect(at(short).values).not_to include([1, 2])
+    end
+
+    it 'puts a hotbar\'s buttons down each column when it fills top to bottom' do
+      suite.apply_icon_sizes(spec.busy_model(fill: { 'hotbar' => 'down' }))
+      expect((0...5).map { |i| suite.hot_cell('hotbar', i, 3, 5) }).to eq([[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]])
+      expect((0...5).map { |i| suite.hot_cell('hotmagic', i, 3, 5) }).to eq([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1]])
+    end
+
+    it 'puts each kind of timer tiles down its columns' do
+      expect(suite.timer_down(list, 3)).to eq([%w[a c e], %w[b d]])
+    end
+
+    it 'spreads each kind of timer across the columns under its own heading' do
+      row = ->(name) { { kind: :row, sec: :spells, name: name, time: '4:55', secs: 295, tip: name } }
+      tm = { live: true, rows: [row.('Spirit Warding I'), row.('Bravery'), row.('Heroism')], hide: %i[buffs cooldowns debuffs missing] }
+      l = []
+      suite.timer_columns_across(l, tm, 0, 400, 200, 2)
+      names = l.select { |x| x[:kind] == :label }.to_h { |x| [x[:text].to_s, [x[:x], x[:y]]] }
+      expect(names['Spirit Warding I'][1]).to eq(names['Bravery'][1])
+      expect(names['Bravery'][0]).to be > names['Spirit Warding I'][0]
+      expect(names['Heroism'][1]).to be > names['Bravery'][1]
+    end
+
+    it 'heads each kind in the one-column list, as the columns do, and keeps the totals' do
+      row = ->(name, sec) { { kind: :row, sec: sec, name: name, time: '5s', secs: 5, tip: name } }
+      tm = { live: true, hide: %i[spells debuffs],
+             rows: [row.('Blessings', :buffs), row.('Crusher', :buffs), row.('Bite', :cooldowns),
+                    { kind: :head, text: 'Missing Spells', sec: :missing }, row.('307 Benediction', :missing).merge(missing: true),
+                    { kind: :stat, text: 'Kills', value: '3', sec: :totals }] }
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 200, 400)
+      texts = l.select { |x| x[:kind] == :label }.sort_by { |x| x[:y] }.map { |x| x[:text].to_s }
+      heads = texts.grep(/\A(BUFFS|COOLDOWNS|MISSING SPELLS|ACTIVE SPELLS|DEBUFFS)/)
+      expect(heads).to eq(['BUFFS  2', 'COOLDOWNS  1', 'MISSING SPELLS  1'])
+      expect(texts.index('Crusher')).to be < texts.index('COOLDOWNS  1')
+      expect(texts).not_to include('Missing Spells')
+      expect(texts).to include('Kills')
+    end
+
+    it 'is saved for each part, with the usual one where nothing was picked' do
+      suite.settings.delete('players-fill')
+      expect(suite.fill_view).to include('players' => 'across', 'timers' => 'auto')
+      suite.fill_set('players', 'down')
+      expect(suite.settings['players-fill']).to eq('down')
+      suite.fill_set('players', 'auto') # only timers fill as they fit
+      expect(suite.settings['players-fill']).to eq('down')
+      expect(suite.settings_value('players-fill')).to eq('down')
+      suite::FILL_PARTS.each do |id, usual|
+        expect(suite::DEFAULT_SETTINGS["#{id}-fill"]).to eq(usual)
+        expect(suite::PART_SWITCHES[id]["#{id}-fill"]).to eq(usual)
+      end
+    ensure
+      suite.settings['players-fill'] = 'across'
+    end
+
+    it 'validates with every part filled top to bottom' do
+      down = suite::FILL_PARTS.keys.to_h { |id| [id, 'down'] }
+      expect { spec.build(spec.busy_model(fill: down)) }.not_to raise_error
+      expect { spec.build(spec.busy_model(fill: down.merge('timers' => 'across'))) }.not_to raise_error
+    end
+  end
+
+  describe 'a list that starts from the bottom' do
+    let(:creatures) { spec.busy_model[:suite][:creatures] }
+
+    after do
+      suite.apply_icon_sizes(spec.busy_model)
+      suite.settings['creatures-bottom'] = false
+    end
+
+    def drawn(c, low, w: 300)
+      suite.apply_icon_sizes(spec.busy_model(fill_bottom: low ? ['creatures'] : []))
+      l = []
+      opts = suite::L3_WIDE.merge(col_w: w, creatures: 8)
+      suite.creatures_layers(l, spec.art, { creatures: c }, 0, opts, w: w, cols: 1, scroll: 0, across: true)
+      l.select { |x| x[:kind] == :region }.to_h { |x| [x[:key], x[:y1]] }
+    end
+
+    it 'puts the target at the very bottom and the first creature just over it' do
+      top = drawn(creatures, false)
+      expect(top['tgt_1']).to be < top['tgt_2']
+      expect(top['tgt_2']).to be < top['tgt_3']
+      low = drawn(creatures, true)
+      expect(low['tgt_1']).to be > low['tgt_2']
+      expect(low['tgt_2']).to be > low['tgt_3']
+      expect(low['tgt_3']).to be > low['loot_4']
+      expect(low['tgt_1']).to be > top['tgt_3']
+    end
+
+    it 'scrolls the other way with the wheel' do
+      suite.list_max['creatures'] = 5
+      suite.list_tops['creatures'] = 3
+      suite.settings['creatures-bottom'] = true
+      suite.list_scroll('creatures', 100)
+      expect(suite.list_tops['creatures']).to be < 3
+      suite.settings['creatures-bottom'] = false
+      suite.list_scroll('creatures', 100)
+      suite.list_scroll('creatures', 100)
+      expect(suite.list_tops['creatures']).to be > 0
+    ensure
+      suite.list_tops['creatures'] = 0
+    end
+
+    it 'is a switch of its own, back off with the part\'s reset' do
+      suite.bottom_set('players', true)
+      expect(suite.bottom_view).to eq(['players'])
+      expect(suite.settings_value('players-bottom')).to be(true)
+      expect(suite::PART_SWITCHES['players']['players-bottom']).to eq('false')
+      expect(suite::DEFAULT_SETTINGS['players-bottom']).to be(false)
+      suite.bottom_set('timers', true) # not a list that starts from the bottom
+      expect(suite.settings).not_to have_key('timers-bottom')
+    ensure
+      suite.settings['players-bottom'] = false
+    end
+
+    it 'validates with every list starting from the bottom' do
+      expect { spec.build(spec.busy_model(fill_bottom: suite::BOTTOM_PARTS)) }.not_to raise_error
+    end
+  end
+
+  describe 'the onslaught and bounty lines' do
+    let(:long) { [['Next Onslaught - 6:54 from now, in the Vaalor area', :gold, nil], ['Report to Guard', :plain, nil]] }
+
+    it 'wrap in a narrow part, never past its edge, and push the list down' do
+      suite.apply_icon_sizes(spec.busy_model)
+      info = suite.cr_info(long, 140)
+      expect(info[0][0].size).to be > 1
+      expect(info[1][0]).to eq(['Report to Guard'])
+      expect(suite.cr_info_extra(long, 140)).to be > 0
+      expect(suite.cr_info_extra(long, 900)).to eq(0)
+      l = []
+      c = spec.busy_model[:suite][:creatures].merge(lines: long)
+      suite.creatures_layers(l, spec.art, { creatures: c }, 0, suite::L3_WIDE.merge(col_w: 140, creatures: 8), w: 140, scroll: 0)
+      words = l.select { |x| x[:kind] == :label && long[0][0].include?(x[:text].to_s) && !x[:text].to_s.empty? }
+      expect(words.map { |x| x[:text] }.join(' ')).to eq(long[0][0])
+      expect(words.all? { |x| x[:x] + x[:w] <= 140 }).to be(true)
+      first_row = lambda do |lines|
+        k = []
+        c2 = spec.busy_model[:suite][:creatures].merge(lines: lines)
+        suite.creatures_layers(k, spec.art, { creatures: c2 }, 0, suite::L3_WIDE.merge(col_w: 140, creatures: 8), w: 140, scroll: 0)
+        k.find { |x| x[:key] == 'tgt_1' }[:y1]
+      end
+      expect(first_row.(long)).to be > first_row.([['Short', :gold, nil], ['Report to Guard', :plain, nil]])
+    end
+  end
+
+  describe 'a creature row\'s statuses' do
+    let(:troll) { spec.busy_model[:suite][:creatures][:list].first }
+
+    def row(width)
+      layers = []
+      opts = suite::L3_WIDE.merge(col_w: width)
+      suite.in_window('creatures') { suite.creature_row(layers, spec.art, troll, 0, suite.cr_h(opts[:creature_h]), opts) }
+      layers
+    end
+
+    it 'shrinks them to fit every one, and counts what still does not fit' do
+      suite.apply_icon_sizes(spec.busy_model)
+      Thread.current[:lode_status] = 'icons'
+      px = suite.list_px(:creatures)
+      badges = ->(l) { l.select { |x| x[:kind] == :image && x[:w] < px + 1 } }
+      wide = row(600)
+      expect(badges.(wide).size).to eq(LodeSpec::STATUSES.size)
+      expect(badges.(wide).map { |x| x[:w] }.uniq).to eq([px])
+      middling = row(230)
+      expect(badges.(middling).size).to eq(LodeSpec::STATUSES.size)
+      expect(badges.(middling).first[:w]).to be < px
+      narrow = row(120)
+      more = narrow.find { |x| x[:kind] == :label && x[:text].to_s.start_with?('+') }
+      expect(more).not_to be_nil
+      expect(badges.(narrow).size + more[:text].delete('+').to_i).to eq(LodeSpec::STATUSES.size)
+      expect(narrow.select { |x| x[:w] }.map { |x| x[:w] }.min).to be >= 0
+    ensure
+      Thread.current[:lode_status] = nil
+    end
+
+    it 'fits as large as the icon size asks, smaller only when it must' do
+      expect(suite.creature_badge_fit(3, 24, 200, 26)).to eq([24, 8, 1, 3])
+      size, _, _, keep = suite.creature_badge_fit(8, 24, 100, 26)
+      expect([size < 24, keep]).to eq([true, 8])
+      expect(suite.creature_badge_fit(50, 24, 40, 26)[0]).to eq(suite::CREATURE_BADGE_MIN)
+      expect(suite.creature_badge_fit(4, 24, -10, 26)[1, 3]).to eq([0, 2, 0])
+    end
+  end
+
   describe 'the icon' do
     let(:dir) { Dir.mktmpdir('lode_icon_spec') }
 

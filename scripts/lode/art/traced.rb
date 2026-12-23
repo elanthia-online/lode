@@ -245,8 +245,7 @@ ART
       w, h, text = DOLLS.fetch(key)
       ink = bytes(text, w, h)
       FileUtils.mkdir_p(File.dirname(path))
-      Art.png("#{path}.part", w, h) { |x, y| [255, 255, 255, ink[y * w + x]] }
-      File.rename("#{path}.part", path)
+      Art.png(path, w, h) { |x, y| [255, 255, 255, ink[y * w + x]] }
       true
     end
 
@@ -271,8 +270,7 @@ ART
       w, h = a
       raw = 'LK1'.b + [w, h].pack('v2') + bytes(a[2], w, h).pack('C*') + bytes(b[2], w, h).pack('C*')
       FileUtils.mkdir_p(File.dirname(path))
-      File.binwrite("#{path}.part", Zlib::Deflate.deflate(raw, 9))
-      File.rename("#{path}.part", path)
+      Art.place(path, Zlib::Deflate.deflate(raw, 9))
       true
     end
 
@@ -284,8 +282,7 @@ ART
 
         FileUtils.mkdir_p(File.dirname(path))
         ink = bytes(text, w, h)
-        Art.png("#{path}.part", w, h) { |x, y| [255, 255, 255, ink[y * w + x]] }
-        File.rename("#{path}.part", path)
+        Art.png(path, w, h) { |x, y| [255, 255, 255, ink[y * w + x]] }
       end
     end
   end

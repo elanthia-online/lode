@@ -127,6 +127,7 @@ module Lode
     @l6_arrange = @l6_menu = false
     @l6_drag = @l6_frozen = @l6_motion = @l6_pointers = @l6_size = @l6_click = nil
     @dialog = @macro_events = @dlg_menu = nil
+    cal_stop! rescue nil
     stop_story
   end
 end

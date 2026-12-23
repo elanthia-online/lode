@@ -281,6 +281,7 @@ module Lode
   def self.cal_warn_minutes = CAL_ALARM_MINUTES.select { |m| cal_warn_on?(m) }
 
   def self.calendar_settings_section(f)
+    cal_carry_over # the old panel's settings first: Okay would be written over by them later
     yes = ->(key, label, tip = nil) { { key: key, type: :checkbox, label: label, tooltip: tip }.compact }
     alarms = cal_alarms.sort_by { |a| a['start'] }.map do |a|
       yes.("cal-al-#{cal_hex(a['key'])}", "#{cal_alarm_when(a)} - #{a['title']}", 'Untick to turn this alarm off')
@@ -348,14 +349,21 @@ module Lode
     when 'cal-mine-text'
       lines = value.lines.map(&:strip).reject(&:empty?)
       keep, gone = cal_my_list.partition { |h| lines.include?(cal_mine_line(h)) }
-      gone.each { |h| cal_delete(h['id']) }
-      (lines - keep.map { |h| cal_mine_line(h) }).each do |line|
-        error = cal_add(line)
-        next unless error
-
-        why = error.start_with?(CAL_ADD_USAGE.first) ? "It needs a date, a time and a title, in that order." : error.split("\n").first
+      fresh = lines - keep.map { |h| cal_mine_line(h) }
+      # Every new line is read before anything goes: with a mistake in one,
+      # an event that was edited would be deleted and nothing put in its place.
+      bad = fresh.filter_map { |line| (error = cal_add_check(line)) && [line, error] }
+      bad.each do |line, error|
+        why = error.start_with?(CAL_ADD_USAGE.first) ? 'It needs a date, a time and a title, in that order.' : error.split("\n").first
         msg("Calendar: '#{line}' was not added. #{why}")
       end
+      unless bad.empty?
+        msg('Calendar: your own events were left as they were, the ones you changed or deleted too. ' \
+            'Fix that line in SETTINGS, Calendar and press Okay again.')
+        return false
+      end
+      gone.each { |h| cal_delete(h['id']) }
+      fresh.each { |line| cal_add(line) }
     else return false
     end
     true

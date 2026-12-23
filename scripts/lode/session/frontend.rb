@@ -887,12 +887,20 @@ module Lode
 
     custom = (now['custom'] || {}).dup
     old = old_frontend?(custom[OLD_FRONTEND_ENTRY]) && custom.delete(OLD_FRONTEND_ENTRY)
-    FileUtils.mkdir_p(dir)
-    File.write(mark, "#{Time.now.utc.strftime('%FT%TZ')}\n")
-    return false if custom.key?(FRONTEND_ENTRY) && !old
+    # The mark goes down once the tab is as it should be: a save that fails
+    # is tried again at the next start.
+    done = lambda do
+      FileUtils.mkdir_p(dir)
+      File.write(mark, "#{Time.now.utc.strftime('%FT%TZ')}\n")
+    end
+    if custom.key?(FRONTEND_ENTRY) && !old
+      done.call
+      return false
+    end
 
     write_connector
     fs.replace!(builtins: now['builtins'] || {}, custom: custom.merge(FRONTEND_ENTRY => frontend_definition))
+    done.call
     msg("LODE is on the launcher's Frontends tab now#{old ? ', in place of UberSuite' : ''}: pick it there to play in LODE's " \
         'window alone. ;lode frontend remove takes it off.')
     true

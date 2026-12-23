@@ -21,8 +21,9 @@ module Lode
     /#{DISARM_ITEM} at [^\r\n]+ is wrenched from your hand\.  It slides along the ground/,
     /#{DISARM_ITEM} [^\r\n]*one of the bony protrusions on [^\r\n]+ wrenched out of your grasp!/
   ].freeze
-  # A gremlin or gremlock at your containers.
-  DISARM_THEFT = /\AYou notice .+ reach into your .+? and remove (.+?)\.?\s*\z/.freeze
+  # A gremlin or gremlock at your containers. One that got nothing says so
+  # in the same words ("... and remove nothing."): no item went.
+  DISARM_THEFT = /\AYou notice .+ reach into your .+? and remove (?!nothing\b)(.+?)\.?\s*\z/.freeze
   # The itch curse (715) makes you scratch, which empties your hands.
   DISARM_ITCH = /you itch away at it like mad!|extremely itchy\.  You scratch fiercely/.freeze
   # What the game adds whenever you lose an item you can RECOVER, however it went.

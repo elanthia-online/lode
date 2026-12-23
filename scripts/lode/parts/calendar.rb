@@ -26,7 +26,7 @@ module Lode
   def self.cal_build
     view = cal_view
     now = Time.now
-    status = if @cal_downloading then "Downloading calendars (#{@cal_arrived.to_i}/#{CAL_FEEDS.size})..."
+    status = if @cal_downloading then "Downloading calendars (#{@cal_arrived.to_i}/#{(@cal_round || CAL_FEEDS).size})..."
              elsif @cal_loaded_at then "updated #{((now - @cal_loaded_at) / 60).round} min ago"
              else 'not downloaded yet'
              end

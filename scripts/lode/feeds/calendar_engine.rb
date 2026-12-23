@@ -303,9 +303,18 @@ module LodeCalendarEngine
   def self.occurrences(events, from, to)
     overridden = {}
     events.each { |e| overridden[[e.cal, e.uid, e.recurrence_id.to_i]] = true if e.recurrence_id }
-    events.flat_map { |e| expand(e, from, to, e.recurrence_id ? {} : overridden) }
-          .sort_by { |o| [o.start, o.all_day ? 0 : 1, o.event.summary] }
+    events.flat_map do |e|
+      expand(e, from, to, e.recurrence_id ? {} : overridden)
+    rescue StandardError
+      # One event that cannot be read (a repeat rule nobody could follow):
+      # the others still show, and this one is kept by name to be told of.
+      unreadable[[e.cal, e.uid]] ||= e.summary.to_s
+      []
+    end.sort_by { |o| [o.start, o.all_day ? 0 : 1, o.event.summary] }
   end
+
+  # The events left out so far, in the order they were met: { [calendar, uid] => title }.
+  def self.unreadable = (@unreadable ||= {})
 
   # ---------- text ----------
 

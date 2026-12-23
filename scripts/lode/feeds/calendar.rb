@@ -34,6 +34,8 @@ module Lode
   CAL_ALARM_MINUTES = [60, 45, 30, 15, 5].freeze # warnings before an alarmed event starts
   CAL_SUMMARY_AFTER = 60 # seconds after LODE starts: every alarm set, once
   CAL_VIEWS = %w[upcoming week month].freeze
+  CAL_TITLE_MAX = 200 # characters of a title: the page takes 512 in a label, and whoever edits a calendar sets no limit
+  CAL_RETRY_MAX = CAL_REFRESH # the longest wait before a calendar that keeps failing is tried again
   CAL_BOM = [0xEF, 0xBB, 0xBF].pack('C*').freeze # a byte order mark before a feed
   CAL_OLD_SCRIPTS = %w[calendar_sagapanel ecalendar_sagapanel].freeze # where its settings were kept before LODE
 
@@ -180,6 +182,22 @@ module Lode
     end
   end
 
+  # An event whose repeat rule cannot be followed is left out when the part
+  # is drawn, and the rest of its calendar shows. Each is named here, once.
+  def self.cal_say_unread
+    found = LodeCalendarEngine.unreadable
+    told = @cal_unread_told.to_i
+    return if found.size <= told
+
+    @cal_unread_told = found.size
+    found.to_a.drop(told).group_by { |(key, _uid), _| key }.each do |key, entries|
+      names = entries.map { |_, title| cal_title_cut(LodeCalendarEngine.to_ascii(title.strip)) }
+      cal = CAL_LIST.find { |c| c[:key] == key }
+      msg "Calendar: #{names.size} event#{names.size == 1 ? '' : 's'} of the #{cal ? cal[:name] : key} calendar could not be read and " \
+          "#{names.size == 1 ? 'is' : 'are'} left out: #{cal_sentence(names.first(3))}#{names.size > 3 ? ' and others' : ''}."
+    end
+  end
+
   def self.cal_events_by = (@cal_events ||= {})
 
   # The saved copies, read once: the calendars show at once, before any download.
@@ -191,13 +209,13 @@ module Lode
     CAL_FEEDS.each do |cal|
       path = cal_file(cal)
       unless File.exist?(path)
-        @cal_retry_at = Time.now
+        cal_retries[cal[:key]] = [Time.now, 0]
         next
       end
       cal_events_by[cal[:key]] = cal_parse(File.binread(path), cal)
       @cal_loaded_at = [@cal_loaded_at, File.mtime(path)].compact.min
     rescue StandardError => e
-      @cal_retry_at = Time.now
+      cal_retries[cal[:key]] = [Time.now, 0]
       msg "Calendar: skipped the saved #{cal[:name]} calendar (#{e.message})."
     end
     cal_events_by.each { |key, events| cal_reconcile_alarms!(key, events, events) }
@@ -206,28 +224,46 @@ module Lode
     cal_changed
   end
 
-  def self.cal_stale?
-    return false if @cal_downloading
-    return Time.now >= @cal_retry_at if @cal_retry_at
+  # A calendar that failed, by key: [when it is tried again, how often it failed in a row].
+  def self.cal_retries = (@cal_retries ||= {})
 
-    @cal_loaded_at.nil? || Time.now - @cal_loaded_at > CAL_REFRESH
+  # The calendars to download now: all of them when the last round of all is
+  # CAL_REFRESH old (or there was none), else only those that failed and
+  # whose wait is over. One that keeps failing never has the others
+  # downloaded again with it.
+  def self.cal_due_feeds(now = Time.now)
+    last = @cal_round_at || @cal_loaded_at
+    return CAL_FEEDS if last.nil? || now - last > CAL_REFRESH
+
+    CAL_FEEDS.select { |cal| (again = cal_retries[cal[:key]]) && now >= again[0] }
   end
 
-  # Every calendar at once on threads of their own; what arrives is taken
-  # in by cal_poll! on the page's thread.
+  def self.cal_stale? = !@cal_downloading && !cal_due_feeds.empty?
+
+  # The wait after a calendar failed +fails+ times in a row: 10 minutes,
+  # then twice as long each time, CAL_RETRY_MAX at most.
+  def self.cal_retry_wait(fails) = [CAL_RETRY * 2**[fails - 1, 0].max.clamp(0, 16), CAL_RETRY_MAX].min
+
+  # The calendars that are due (all of them when asked for), each on a
+  # thread of its own; what arrives is taken in by cal_poll! on the page's
+  # thread.
   def self.cal_refresh!(announce: false)
     return msg('Calendar: the calendars are already being updated.') if @cal_downloading && announce
     return if @cal_downloading
 
+    feeds = announce ? CAL_FEEDS : cal_due_feeds
+    return if feeds.empty?
+
     @cal_downloading = true
     @cal_announce = announce
+    @cal_round = feeds
     @cal_errors = []
     @cal_arrived = 0
     @cal_updated = 0
     arrivals = @cal_arrivals = Queue.new
     cal_changed
     @cal_thread = Thread.new do
-      workers = CAL_FEEDS.map do |cal|
+      workers = feeds.map do |cal|
         Thread.new do
           body = cal_get(format(CAL_URL, cal[:id]))
           raise 'not a calendar' unless body.include?('BEGIN:VCALENDAR')
@@ -246,37 +282,72 @@ module Lode
     return unless @cal_downloading
 
     while (item = (@cal_arrivals.pop(true) rescue nil))
-      if item == :done
-        @cal_downloading = false
-        @cal_loaded_at = Time.now if @cal_updated.positive?
-        @cal_retry_at = @cal_errors.empty? ? nil : Time.now + CAL_RETRY
-        cal_clear_unmatched_alarms! if @cal_updated == CAL_FEEDS.size
-        unless @cal_errors.empty?
-          msg "Calendar: could not update the #{cal_sentence(@cal_errors)} #{@cal_errors.size == 1 ? 'calendar' : 'calendars'}. The saved copies still show."
-        end
-        msg 'Calendar: all calendars are up to date.' if @cal_announce && @cal_errors.empty?
-        cal_changed
-        return
-      end
+      return cal_round_done! if item == :done
 
       cal, body, error = item
       @cal_arrived += 1
       if body
         begin
           parsed = cal_parse(body, cal)
-          cal_save_feed(cal, body)
         rescue StandardError => e
           error = e.message
         else
+          # Another character's LODE may be saving the same calendar: what
+          # was downloaded is shown either way, and the copy on disk is theirs.
+          (cal_save_feed(cal, body) rescue nil)
           previous = cal_events_by[cal[:key]] || []
           cal_events_by[cal[:key]] = parsed
           @cal_updated += 1
+          (@cal_fresh ||= {})[cal[:key]] = true
           cal_reconcile_alarms!(cal[:key], previous, parsed)
         end
       end
-      @cal_errors << "#{cal[:name]} (#{error})" if error
+      @cal_errors << [cal, error] if error
       cal_changed
     end
+  end
+
+  # A round of downloads is over: the calendars that failed wait, longer
+  # each time, and are named once until they work again.
+  def self.cal_round_done!
+    now = Time.now
+    @cal_downloading = false
+    @cal_loaded_at = now if @cal_updated.positive?
+    @cal_round_at = now if @cal_round.size == CAL_FEEDS.size
+    failed = @cal_errors.map { |cal, _| cal[:key] }
+    said = (@cal_failing ||= {})
+    back = @cal_round.map { |cal| cal[:key] }.select { |key| !failed.include?(key) && said.delete(key) }
+    @cal_round.each { |cal| cal_retries.delete(cal[:key]) unless failed.include?(cal[:key]) }
+    @cal_errors.each do |cal, _|
+      fails = cal_retries.fetch(cal[:key], [nil, 0])[1] + 1
+      cal_retries[cal[:key]] = [now + cal_retry_wait(fails), fails]
+    end
+    # An old alarm with no calendar goes only once every calendar was read.
+    cal_clear_unmatched_alarms! if CAL_FEEDS.all? { |cal| (@cal_fresh || {})[cal[:key]] }
+    news = @cal_errors.reject { |cal, _| said[cal[:key]] && !@cal_announce }
+    news.each { |cal, _| said[cal[:key]] = true }
+    unless news.empty?
+      names = news.map { |cal, error| "#{cal[:name]} (#{error})" }
+      msg "Calendar: could not update the #{cal_sentence(names)} #{names.size == 1 ? 'calendar' : 'calendars'}. The saved copies still show. " \
+          "LODE tries #{names.size == 1 ? 'it' : 'them'} again by itself and says so when #{names.size == 1 ? 'it works' : 'they work'}."
+    end
+    unless back.empty? || @cal_announce
+      names = CAL_FEEDS.select { |cal| back.include?(cal[:key]) }.map { |cal| cal[:name] }
+      msg "Calendar: the #{cal_sentence(names)} #{names.size == 1 ? 'calendar is' : 'calendars are'} up to date again."
+    end
+    msg 'Calendar: all calendars are up to date.' if @cal_announce && @cal_errors.empty?
+    cal_changed
+  end
+
+  # LODE stopped: a download or a gem install under way died with it. The
+  # module stays between runs, so what said "under way" is taken back, or
+  # the next start would wait for them for good.
+  def self.cal_stop!
+    @cal_thread&.kill
+    @cal_zone_thread&.kill
+    @cal_downloading = false
+    @cal_thread = @cal_arrivals = @cal_zone_thread = @cal_zone_checked = @cal_zone_state = nil
+    cal_changed
   end
 
   def self.cal_save_feed(cal, body)
@@ -324,7 +395,7 @@ module Lode
   def self.cal_title(ev)
     cal = CAL_LIST.find { |c| c[:key] == ev.cal }
     rest = ev.summary.strip
-    return LodeCalendarEngine.to_ascii(rest) unless cal
+    return cal_title_cut(LodeCalendarEngine.to_ascii(rest)) unless cal
 
     keys = []
     while (m = rest.match(/\A\[([^\]\}]*)[\]\}]\s*/))
@@ -336,8 +407,10 @@ module Lode
     others = keys.reject { |k| k =~ cal[:same] }
     key = own || cal[:tag]
     key += ": #{others.join(', ')}" unless others.empty?
-    LodeCalendarEngine.to_ascii("[#{key}] #{rest}")
+    cal_title_cut(LodeCalendarEngine.to_ascii("[#{key}] #{rest}"))
   end
+
+  def self.cal_title_cut(text) = text.length > CAL_TITLE_MAX ? "#{text[0, CAL_TITLE_MAX - 3].rstrip}..." : text
 
   # A short name for one occurrence, the same each time it is drawn.
   def self.cal_ref(occ)
@@ -570,13 +643,31 @@ module Lode
     cal_changed
   end
 
+  # 'utc' marks an alarm set while the time zones were missing: its start is
+  # the event's time read as UTC, and it is found again by its event once
+  # the zones are there. Your own events are in your own time either way.
   def self.cal_alarm_record(occ, fired = [])
-    { 'key' => cal_alarm_key(occ), 'calendar' => occ.event.cal, 'uid' => occ.event.uid,
-      'recurrence_start' => cal_recurrence_start(occ), 'title' => cal_title(occ.event), 'start' => occ.start.to_i, 'fired' => fired }
+    record = { 'key' => cal_alarm_key(occ), 'calendar' => occ.event.cal, 'uid' => occ.event.uid,
+               'recurrence_start' => cal_recurrence_start(occ), 'title' => cal_title(occ.event), 'start' => occ.start.to_i, 'fired' => fired }
+    record['utc'] = true if LodeCalendarEngine.zoneless? && occ.event.cal != 'mine'
+    record
+  end
+
+  CAL_ZONE_REACH = 15 * 3600 # further than any zone is from UTC
+
+  # The occurrence an alarm set without time zones was for: the event's
+  # nearest one to the time it was read at.
+  def self.cal_utc_occurrence(series, start)
+    at = Time.at(start)
+    LodeCalendarEngine.occurrences(series, at - CAL_ZONE_REACH, at + CAL_ZONE_REACH).reject(&:all_day).min_by { |occ| (occ.start - at).abs }
   end
 
   # A calendar read again: each alarm on it follows its event, or goes when the event did.
+  # Not while the time zones are missing: every event would seem to have
+  # moved or gone, and alarms set with the right times would be lost.
   def self.cal_reconcile_alarms!(calendar, previous, current)
+    return if LodeCalendarEngine.zoneless?
+
     list = cal_alarms
     return if list.empty?
 
@@ -593,6 +684,10 @@ module Lode
         next alarm if cal_events_by.any? { |key, entries| key != calendar && entries.any? { |event| event.uid == uid } }
       end
       series = new_series.fetch(uid, [])
+      if alarm['utc']
+        occ = cal_utc_occurrence(series, alarm['start'])
+        next (occ && occ.start > Time.now ? cal_alarm_record(occ, alarm['fired']) : nil)
+      end
       occ = cal_find_occurrence(series, alarm['start'], cal_alarm_anchor(alarm, old_series.fetch(uid, []) + series))
       unless occ && !occ.all_day
         msg "Calendar: #{alarm['title']} is no longer in the schedule. Its alarm is off." if alarm['start'] > Time.now.to_i
@@ -813,9 +908,13 @@ module Lode
     "#{text}, #{Time.local(date.year, date.month, date.day, hour, min).strftime('%-I:%M %p')}"
   end
 
+  # What is wrong with a line for *lode calendar add, or nil when it would be added.
+  def self.cal_add_check(text) = cal_add(text, check: true)
+
   # One of your own events from what *lode calendar add (or + ADD) says.
+  # @param check [Boolean] read the line only: nothing is added or said
   # @return [String, nil] what is wrong with it, or nil once it is added
-  def self.cal_add(text)
+  def self.cal_add(text, check: false)
     m = text.to_s.strip.match(CAL_ADD)
     return CAL_ADD_USAGE.join("\n") unless m
 
@@ -825,6 +924,8 @@ module Lode
 
     title, where = m[5].split(/\s+@\s*/, 2).map { |s| s.to_s.strip }
     return 'Give the event a title.' if title.empty?
+    return "That title is too long: #{CAL_TITLE_MAX - 20} characters at most." if title.length > CAL_TITLE_MAX - 20
+    return "That place is too long: #{CAL_TITLE_MAX} characters at most." if where.to_s.length > CAL_TITLE_MAX
 
     clock = nil
     minutes = 60
@@ -841,6 +942,7 @@ module Lode
       date += 7 if m[2] =~ /\A[a-z]{3,}\z/i && m[2] !~ /\Ato(day|morrow)\z/i # "fri" after this Friday's time
       return 'That time has passed. Pick a date and time still to come.' if started.call(date) && !repeat
     end
+    return nil if check
 
     list = cal_my_list
     id = [settings['cal-next-id'].to_i, (list.map { |h| h['id'].to_i }.max || 0) + 1, 1].max
@@ -1032,6 +1134,8 @@ module Lode
     @cal_zone_checked = true
     LodeCalendarEngine.zone(CAL_ZONE_TEST)
     return unless LodeCalendarEngine.zoneless?
+    # Found missing on an earlier start: an install that start began may have finished since.
+    return cal_reparse! if LodeCalendarEngine.zones_again!
 
     unless defined?(Lich::Util) && Lich::Util.respond_to?(:install_gem_requirements)
       @cal_zone_state = :failed
@@ -1100,14 +1204,16 @@ module Lode
 
     @cal_tick_at = now
     @cal_started ||= now
+    cal_carry_over # before SETTINGS or a command can change what it would then write over
     wanted = @cal_part_on || @cal_loaded || !cal_alarms.empty?
     return unless wanted
 
+    cal_zones_check! # first: alarms are matched to the saved copies only with zones
     cal_load!
-    cal_zones_check!
     cal_zones_poll!
     cal_refresh! if cal_stale?
     cal_poll!
+    cal_say_unread
     cal_check_alarms!
     if !@cal_summarized && now - @cal_started >= CAL_SUMMARY_AFTER
       @cal_summarized = true

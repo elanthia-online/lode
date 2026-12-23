@@ -430,13 +430,23 @@ module Lode
     when 'timers'
       tm = s[:timers] || {}
       fill = fill_of('timers')
-      if (n = timer_cols(w, h - 4, tm[:hide])).positive? && tm[:live] && !(tm[:rows] || []).empty?
-        fill == 'across' ? timer_columns_across(l, tm, 2, w, h - 4, n) : timer_columns(l, tm, 2, w, h - 4, n)
-      elsif timer_tiles?(tm, w, h - 4)
-        timer_tiles(l, tm, 2, w, h - 4, down: fill == 'down')
-      else
-        timers_layers(l, src, tm, 2, w, h - 4)
+      # A bar the browser counts down is a layer for each piece. When a long
+      # list would pass what a part may hold, and lose its last rows, it is
+      # drawn again with fewer pieces to a bar, then with plain bars.
+      start = l.size
+      TIMER_BAR_FITS.each do |steps|
+        l.slice!(start..)
+        @timer_bar_steps = steps
+        if (n = timer_cols(w, h - 4, tm[:hide])).positive? && tm[:live] && !(tm[:rows] || []).empty?
+          fill == 'across' ? timer_columns_across(l, tm, 2, w, h - 4, n) : timer_columns(l, tm, 2, w, h - 4, n)
+        elsif timer_tiles?(tm, w, h - 4)
+          timer_tiles(l, tm, 2, w, h - 4, down: fill == 'down')
+        else
+          timers_layers(l, src, tm, 2, w, h - 4)
+        end
+        break if l.size <= LAYER_LIMIT - TIMER_LAYER_ROOM
       end
+      @timer_bar_steps = nil
     when 'bonuses' then combat_layers(l, src, s[:combat], w, h)
     when 'rt' then rt_layers(l, src, m[:rt], w, h)
     when 'bigshot' then bigshot_layers(l, src, m[:bigshot], w, h)

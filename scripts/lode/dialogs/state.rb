@@ -162,8 +162,10 @@ module Lode
     else
       sections = settings_sections
       values = settings_section_fields(sections).to_h { |f| [f[:key], settings_value(f[:key])] }
-      # What the box showed, so Okay acts only on a box the player changed.
-      { 'sections' => sections, 'values' => values, 'full-art-shown' => values['full-art'] }
+      # What the boxes showed, so Okay acts only on a box the player changed:
+      # a copy of its own, since a new tab order writes what was typed into 'values'.
+      { 'sections' => sections, 'values' => values, 'opened' => values.transform_values { |v| v.is_a?(String) ? v.dup : v },
+        'full-art-shown' => values['full-art'] }
     end
   end
 
@@ -391,10 +393,26 @@ module Lode
     end
   end
 
+  # A value as its field takes it, or :none for a choice that is not among
+  # its options.
+  def self.settings_typed(f, v)
+    case f[:type]
+    when :checkbox then v ? true : false
+    when :number_input
+      n = v.to_f.clamp(f[:min], f[:max])
+      f[:step].is_a?(Float) ? n.round(2) : n.round
+    when :select then f[:options].any? { |o| o[:value] == v.to_s } ? v.to_s : :none
+    else v.to_s.strip
+    end
+  end
+
   # SETTINGS' Okay: each value as its field takes it. A choice that is not
   # among its options, a colour that is not #rrggbb, or a box the page did
-  # not send keeps what it was. @return [Array<String>] the settings changed
-  def self.settings_save(values, fields)
+  # not send keeps what it was. So does a box that still shows what it
+  # showed when SETTINGS opened (+opened+): what changed meanwhile by a
+  # command, a menu or the game is not put back.
+  # @return [Array<String>] the settings changed
+  def self.settings_save(values, fields, opened = {})
     by_key = fields.to_h { |f| [f[:key], f] }
     changed = []
     values.each do |k, v|
@@ -403,15 +421,10 @@ module Lode
       next if f.nil? || v.nil? || k == 'saga-import-now'
       next if k == 'full-art' # dialog_ok downloads or removes it
 
-      v = case f[:type]
-          when :checkbox then v ? true : false
-          when :number_input
-            n = v.to_f.clamp(f[:min], f[:max])
-            f[:step].is_a?(Float) ? n.round(2) : n.round
-          when :select then f[:options].any? { |o| o[:value] == v.to_s } ? v.to_s : next
-          else v.to_s.strip
-          end
+      v = settings_typed(f, v)
+      next if v == :none
       next if k == 'background' && !hex_rgb(v)
+      next if opened.key?(k) && v == settings_typed(f, opened[k])
       next if v == settings_value(k)
       next changed << k if special_setting?(k) && special_setting_save(k, v)
       next if special_setting?(k)

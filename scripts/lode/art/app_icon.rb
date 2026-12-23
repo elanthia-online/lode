@@ -562,8 +562,7 @@ module Lode
       return false if File.file?(path) && File.binread(path) == PNG
 
       FileUtils.mkdir_p(dir)
-      File.binwrite("#{path}.part", PNG)
-      File.rename("#{path}.part", path)
+      Art.place(path, PNG)
       true
     end
 

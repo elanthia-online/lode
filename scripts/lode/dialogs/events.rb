@@ -514,7 +514,7 @@ module Lode
       result = values.to_h { |k, v| [k.to_s, v] }
       saga_import_message if result['saga-import-now']
       full_art_want(result['full-art'] ? true : false, shown: dr['full-art-shown']) if result.key?('full-art')
-      changed = settings_save(result, settings_section_fields(dr['sections']))
+      changed = settings_save(result, settings_section_fields(dr['sections']), dr['opened'] || {})
       reload_custom_doll
       story_repaint rescue nil
     end

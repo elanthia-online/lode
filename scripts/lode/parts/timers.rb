@@ -95,7 +95,8 @@ module Lode
       l.last[:countdown] = r[:clock] if r[:clock] && !time.empty?
       nx = ix + 4
       nw = (left ? right - xw : right - xw - tw) - nx
-      label(l, nx, y, nw, h, clip_w(r[:name], nw - 2, BODY_SIZE), r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE)
+      # A time as wide as the part leaves the name no room: no name, and no bar.
+      label(l, nx, y, nw, h, clip_w(r[:name], nw - 2, BODY_SIZE), r[:missing] ? TIMER_RED : VALUE, size: BODY_SIZE) if nw.positive?
       timer_bar(l, nx, y + h - 2, nw - 4, secs, r[:clock]) if r[:bar]
       l << { kind: :region, key: "tmc_#{r[:cmd]}", x1: 4, y1: y, x2: right - xw, y2: y + h, label: clip(r[:tip], 200), activates: true } if r[:cmd]
       tip = r[:missing] ? 'Stop watching this spell' : 'Hide this row (etimers ignore)'
@@ -110,6 +111,8 @@ module Lode
   # etimers' bar: green against 4h10m, then yellow refilling for the last ten
   # minutes, then red for the last 1:40; endless ones stay full.
   TIMER_BAR_STEPS = 10 # pieces of a counting bar, each put out by the browser in its turn
+  TIMER_BAR_FITS = [TIMER_BAR_STEPS, 5, 3, 0].freeze # fewer pieces for a list too long for those; 0: plain bars
+  TIMER_LAYER_ROOM = 16 # layers of a part kept for what is drawn after its timers
 
   # The bar the browser runs, as the roundtime blocks: in the color it is
   # in now, TIMER_BAR_STEPS pieces, each shown until its share of the
@@ -123,17 +126,19 @@ module Lode
     # Pictures sit on whole pixels: the bar is 2 high here, its track too.
     top = y.round
     l << { kind: :rectangle, mode: :fill, x: x, y: top, w: w, h: 2, color: track }
-    edges = (0..TIMER_BAR_STEPS).map { |k| (x + w * k / TIMER_BAR_STEPS.to_f).round }
-    TIMER_BAR_STEPS.times do |k|
-      next if left * 1000 <= whole * k / TIMER_BAR_STEPS * 1000 # already out
+    steps = @timer_bar_steps || TIMER_BAR_STEPS
+    edges = (0..steps).map { |k| (x + w * k / steps.to_f).round }
+    steps.times do |k|
+      next if left * 1000 <= whole * k / steps * 1000 # already out
 
-      out = end_ms - (whole * k / TIMER_BAR_STEPS * 1000).round
+      out = end_ms - (whole * k / steps * 1000).round
       l << { kind: :image, src: art[:solid], x: edges[k], y: top, w: [edges[k + 1] - edges[k], 1].max, h: 2, tint: color, shown_until: out }
     end
   end
 
   def self.timer_bar(l, x, y, w, secs, clock = nil)
-    return timer_bar_clock(l, x, y, w, clock[:end]) if clock && (art || {})[:solid]
+    return unless w.positive? # a time that leaves the name no room leaves the bar none either
+    return timer_bar_clock(l, x, y, w, clock[:end]) if clock && (art || {})[:solid] && @timer_bar_steps != 0
 
     secs = secs.to_f
     color, frac = if secs.infinite? || secs > 600 then [TIMER_GREEN, secs.infinite? ? 1.0 : secs / 15_000.0]

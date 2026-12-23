@@ -142,9 +142,20 @@ module Lode
       chunk = ->(t, d) { [d.bytesize].pack('N') + t + d + [Zlib.crc32(t + d)].pack('N') }
       data = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].pack('C*') + chunk.('IHDR', [w, h, 8, 6, 0, 0, 0].pack('NNCCCCC')) +
              chunk.('IDAT', Zlib::Deflate.deflate(raw, 9)) + chunk.('IEND', ''.b)
-      tmp = "#{path}.tmp"
+      place(path, data)
+    end
+
+    # Writes a file whole or not at all. Every character's LODE draws into
+    # the same folder, and two started together draw the same picture: each
+    # writes a file of its own beside it and renames it in. When the rename
+    # is refused because the other one's is there already, that one serves.
+    def self.place(path, data)
+      tmp = "#{path}.#{Process.pid}-#{Thread.current.object_id}.tmp"
       File.binwrite(tmp, data)
       File.rename(tmp, path)
+    rescue SystemCallError
+      FileUtils.rm_f(tmp) rescue nil
+      raise unless File.file?(path)
     end
 
     def self.capsule(px, py, ax, ay, bx, by, r)

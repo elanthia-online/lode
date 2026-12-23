@@ -296,12 +296,14 @@ module Lode
   # Each wrapped part's characters' styles ([fg, bg, bold, italic,
   # underline]), found in the painted line in order: the picture's channel
   # tag, a leading emoji and the spaces at the wraps are left out of the
-  # parts, never moved. nil when the runs are not the line's.
-  def self.feed_part_styles(runs, raw, parts)
+  # parts, never moved. nil when the runs are not the line's. +line+ is the
+  # text the parts were wrapped from: the search starts where it starts, or
+  # a name's first letters would be found in the tag ("[Merchant] Mara").
+  def self.feed_part_styles(runs, raw, parts, line = nil)
     per = runs.flat_map { |r| [r[1..].freeze] * r[0].length }
     return unless per.size == raw.length
 
-    j = 0
+    j = line && raw.end_with?(line) ? raw.length - line.length : 0
     parts.map do |part|
       part.each_char.map do |c|
         j += 1 while j < raw.length && raw[j] != c
@@ -361,7 +363,7 @@ module Lode
       mark = pic ? [:pic, pic] : line.to_s[LEAD_EMOJI, 1]
       x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
       parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
-      styles = painted && feed_part_styles(painted[:runs], raw, parts)
+      styles = painted && feed_part_styles(painted[:runs], raw, parts, line.to_s)
       rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg]] } + rows
       break if rows.size >= room
     end

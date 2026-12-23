@@ -31,6 +31,31 @@ module Lode
     }
   end
 
+  REFUSED_EVERY = 60 # seconds between two reports of the same refused page
+
+  # Draws the page again. A page Lich refuses (a size or a text outside what
+  # the WebUI takes) used to end LODE, and with it the session of someone
+  # playing in LODE's window alone. The last page that was taken stays up
+  # instead, and the story says so: the window may look frozen until what
+  # was refused is gone.
+  # @return [Boolean] whether the page was taken
+  def self.redraw(page)
+    Lich::API.webui_refresh(page)
+    @refused = nil
+    true
+  rescue StandardError => e
+    raise unless e.class.name.to_s.end_with?('SchemaViolationError')
+
+    now = Time.now
+    if @refused.nil? || @refused[0] != e.message || now - @refused[1] >= REFUSED_EVERY
+      @refused = [e.message, now]
+      msg "LODE could not draw its window (#{e.message.to_s[0, 300]}). It shows what it last could and may look frozen. " \
+          'Hiding the part named there, or ;lode after ;kill lode, usually clears it. Please report it.'
+      Lich.log "lode: page refused: #{e.message}" rescue nil
+    end
+    false
+  end
+
   def self.run
     @asc = { total_points: 0, experience: 0, pulse: 0, next_atp: 50_000 }
     @exp = { first: true, start: Time.now, old: 0, value: 0, text: '', per_hour: 0, last_pulse: 0, total: 0,
@@ -132,7 +157,7 @@ module Lode
           settings['window'] = { 'width' => @window[0], 'height' => @window[1], 'position' => g[:position].to_a }
           geometry_dirty ||= Time.now
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :story
@@ -144,7 +169,7 @@ module Lode
           next if fresh == model[:story] && said == model[:reader] && rt == model[:rt] && !toast_pending?
 
           self.model = model.merge(story: fresh, reader: said, rt: rt)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :story_link
@@ -154,7 +179,7 @@ module Lode
         if %i[story_menu story_verb story_menu_closed links_toggle].include?(ev[0])
           ev[0] == :links_toggle ? links_toggle : (ev[0] == :story_menu || story_menu_event(*ev))
           self.model = model.merge(story: story_state, story_menu: story_menu_state)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if %i[keymap macro_menu macro_pick macro_menu_closed macro_line].include?(ev[0])
@@ -173,19 +198,19 @@ module Lode
           break if @end_session
 
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :story_history
           story_history_request(ev[1], ev[2])
           self.model = model.merge(story: story_state)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :story_scroll
           story_scroll(ev[1], ev[2], at: ev[3])
           self.model = model.merge(story: story_state)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :prompt
@@ -193,7 +218,7 @@ module Lode
           break if @end_session
 
           self.model = model.merge(prompt: prompt_state)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :dialog
@@ -201,7 +226,7 @@ module Lode
           dialog_handle(ev)
           hl_preview_sync
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :l6
@@ -211,7 +236,7 @@ module Lode
           when :saved then self.model = snapshot
           else next
           end
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :inv
@@ -219,39 +244,39 @@ module Lode
 
           # The dialog too: FIND opens one, and a busy story would keep it waiting for the next full redraw.
           self.model = model.merge(inventory: safely('inventory', nil) { inventory_state(model[:l6]) }, dialog: dialog_view)
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :disarm
           next unless safely('disarms', false) { disarm_handle(ev) }
 
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :calendar
           safely('calendar', nil) { ev[1] == :command ? cal_command(ev[2]) : cal_add_handle(ev) }
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :quick
           safely('quick links', nil) { quick_handle(ev) }
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :map
           safely('map', nil) { LodeMap.handle(ev) }
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if ev[0] == :list_scroll
           next unless list_scroll(ev[1], ev[2]) # nothing moved: nothing to draw
 
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
           next
         end
         if %i[feed timers bonuses].include?(ev[0])
@@ -261,12 +286,12 @@ module Lode
           else bonus_scroll(ev[1])
           end
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
         end
         if ev[0] == :region
           handle_region(ev[1])
           self.model = snapshot
-          Lich::API.webui_refresh(page)
+          redraw(page)
         end
         next
       end
@@ -298,7 +323,7 @@ module Lode
       next if fresh == model && !toast_pending?
 
       self.model = fresh
-      Lich::API.webui_refresh(page)
+      redraw(page)
     end
   ensure
     reconnect_end rescue nil

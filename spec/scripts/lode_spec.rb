@@ -712,6 +712,59 @@ RSpec.describe 'lode.lic' do
       suite.dialog_handle([:dialog, :ok, { 'cal-mine-text' => 'daily tomorrow 21:00 Hunt' }])
       expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Hunt'])
     end
+
+    it 'leaves alone on Okay what changed elsewhere while SETTINGS was open' do
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Guild night', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 }]
+      suite.dialog_open('settings')
+      shown = suite.dialog_view[:values].dup # what the page sends back when nothing was touched
+      suite.cal_add('2030-02-01 9pm Hunt') # typed while SETTINGS is open
+      t.tracked = [101, 107]
+      settings['cal-show-houses'] = false
+      suite.dialog_handle([:dialog, :ok, shown])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night', 'Hunt'])
+      expect(t.tracked.sort).to eq([101, 107])
+      expect(suite.cal_on?('houses')).to be(false)
+      # A box that was changed is still saved, over what changed elsewhere.
+      suite.dialog_open('settings')
+      shown = suite.dialog_view[:values].dup
+      t.tracked = [101]
+      suite.dialog_handle([:dialog, :ok, shown.merge('tm-tracked' => '107', 'cal-show-houses' => true)])
+      expect(t.tracked).to eq([107])
+      expect(suite.cal_on?('houses')).to be(true)
+    end
+
+    it 'keeps your own event when the line it was changed to has a mistake' do
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Moot', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 },
+                              { 'id' => 2, 'title' => 'Fair', 'date' => '2030-01-05', 'time' => '20:00', 'minutes' => 60 }]
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'cal-mine-text' => "4 Jan 8 pm sharp Moot\n2030-03-01 8pm Later" }])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(%w[Moot Fair])
+      expect(suite).to have_received(:msg).with(/'4 Jan 8 pm sharp Moot' was not added/)
+      expect(suite).to have_received(:msg).with(/left as they were/)
+      expect(suite).not_to have_received(:msg).with(/is deleted/)
+    end
+
+    it 'brings the old calendar panel\'s settings over before SETTINGS can change the calendar' do
+      settings.delete('cal-carried')
+      old = { 'my_events' => [{ 'id' => 1, 'title' => 'Old panel event', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 }],
+              'my_next_id' => 2, 'calendars' => suite::CAL_KEYS }
+      stub_const('Lich::Common::Settings', Class.new { def self.current_script_settings(*, **) = {} })
+      allow(Lich::Common::Settings).to receive(:current_script_settings) { |_scope, script_name:| script_name == 'calendar_sagapanel' ? old : {} }
+      stub_const('Lode::CharSettings', { settings: {} }.tap { |h| h.define_singleton_method(:active_scope) { 'GSIV:Test' } })
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:cal_dir).and_return(dir)
+      suite.dialog_open('settings') # the Calendar tab is built: the old panel's settings are in
+      expect(settings['cal-carried']).to be(true)
+      expect(suite.settings_value('cal-mine-text')).to match(/Old panel event/)
+      suite.cal_add('2030-02-01 9pm Hunt')
+      suite.dialog_handle([:dialog, :ok, { 'cal-show-houses' => false }])
+      suite.instance_variable_set(:@cal_loaded, nil)
+      suite.cal_load! # the part is shown for the first time
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Old panel event', 'Hunt'])
+      expect(suite.cal_on?('houses')).to be(false)
+    ensure
+      %i[@cal_loaded @cal_events @cal_loaded_at @cal_retries @cal_mine].each { |v| suite.instance_variable_set(v, nil) }
+    end
   end
 
   describe 'the resolution layouts' do
@@ -954,9 +1007,15 @@ RSpec.describe 'lode.lic' do
       suite.l6_save('calendar', [400, 100, 300, 320], on: true)
       l6 = suite.l6_view
       expect do
-        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view,
-                                   suite: spec.busy_model[:suite].merge(calendar: suite.calendar_state(l6))))
+        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view, calendar: suite.calendar_state(l6)))
       end.not_to raise_error
+      # The part is drawn from what it was handed: a label the page refuses is refused here.
+      long = suite.calendar_state(l6)
+      long = long.merge(lines: long[:lines].map { |ln| ln[:title] ? ln.merge(title: 'x' * 9000) : ln })
+      expect(long[:lines].any? { |ln| ln[:title] }).to be(true)
+      expect do
+        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view, calendar: long))
+      end.to raise_error(Lich::WebUI::SchemaViolationError)
     ensure
       suite.settings[slot] = saved if slot
     end
@@ -1115,6 +1174,175 @@ RSpec.describe 'lode.lic' do
       suite.settings['cal-grouped'] = false
       suite.cal_carry_over
       expect(suite.settings['cal-grouped']).to be(false)
+    end
+
+    it 'draws an event whose title is far longer than a label may be' do
+      long = "Fair #{'x' * 2000}"
+      suite.instance_variable_set(:@cal_events, { 'general' => LodeCalendarEngine.parse_ics(ics.sub('Rogue Guild Night', long), 'general') })
+      %w[upcoming week].each do |view|
+        suite.cal_show_view(view)
+        suite.instance_variable_set(:@cal_model, nil)
+        layers = drawn
+        labels = layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }
+        expect(labels.grep(/Fair xxx/)).not_to be_empty, view
+        expect(labels.map(&:length).max).to be <= suite::CAL_TITLE_MAX, view
+        expect { validate(layers) }.not_to raise_error, view
+      end
+      expect(suite.cal_add("tomorrow 8pm #{'y' * 400}")).to match(/title is too long/)
+      expect(suite.cal_add("tomorrow 8pm Moot @ #{'z' * 400}")).to match(/place is too long/)
+      expect(suite.cal_my_list).to be_empty
+    end
+
+    it 'leaves out an event whose repeat rule cannot be followed, names it once, and shows the rest' do
+      bad = ics.sub("UID:moot@x\n", "UID:moot@x\nRRULE:FREQ=WEEKLY;UNTIL=zz\n")
+      events = suite.cal_parse(bad, suite::CAL_LIST.find { |c| c[:key] == 'general' })
+      expect(events.map(&:uid)).to include('moot@x', 'night@x')
+      suite.instance_variable_set(:@cal_events, { 'general' => events })
+      suite.instance_variable_set(:@cal_model, nil)
+      LodeCalendarEngine.unreadable.clear
+      suite.instance_variable_set(:@cal_unread_told, nil)
+      layers = nil
+      expect { layers = drawn }.not_to raise_error
+      expect(layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }.grep(/Rogue Guild Night/)).not_to be_empty
+      2.times do
+        suite.instance_variable_set(:@cal_model, nil)
+        drawn
+        suite.cal_say_unread
+      end
+      expect(suite).to have_received(:msg).with(/1 event of the General calendar could not be read and is left out: \[Cysaegir\] Moot/).once
+    ensure
+      LodeCalendarEngine.unreadable.clear
+      suite.instance_variable_set(:@cal_unread_told, nil)
+    end
+
+    describe 'downloads' do
+      let(:folder) { Dir.mktmpdir('cal-dl') }
+      let(:state) { %i[@cal_downloading @cal_thread @cal_arrivals @cal_round @cal_round_at @cal_retries @cal_failing @cal_fresh @cal_errors @cal_updated @cal_arrived @cal_announce] }
+      let(:feed_of) { ->(url) { suite::CAL_FEEDS.find { |c| url.include?(c[:id]) } } }
+
+      before do
+        allow(suite).to receive(:cal_dir).and_return(folder)
+        state.each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      after do
+        suite.instance_variable_get(:@cal_thread)&.kill
+        state.each { |v| suite.instance_variable_set(v, nil) }
+        FileUtils.rm_rf(folder)
+      end
+
+      def round!
+        suite.cal_refresh!
+        suite.instance_variable_get(:@cal_thread).join(10)
+        suite.cal_poll!
+      end
+
+      it 'downloads again after LODE was stopped in the middle of a download or of the gem install' do
+        gate = Queue.new
+        allow(suite).to receive(:cal_get) { gate.pop && ics }
+        allow(suite).to receive(:stop_story)
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        suite.cal_refresh!
+        suite.instance_variable_set(:@cal_zone_checked, true)
+        suite.instance_variable_set(:@cal_zone_state, :installing)
+        expect(suite.cal_stale?).to be(false) # under way
+        suite.stop_commands # LODE stops: its threads die with it
+        expect(suite.instance_variable_get(:@cal_downloading)).to be(false)
+        expect(suite.instance_variable_get(:@cal_zone_checked)).to be_nil
+        expect(suite.cal_zone_note).to be_nil
+        expect(suite.cal_stale?).to be(true)
+        allow(suite).to receive(:cal_get).and_return(ics)
+        round!
+        expect(suite.instance_variable_get(:@cal_downloading)).to be(false)
+        expect(suite.instance_variable_get(:@cal_updated)).to eq(suite::CAL_FEEDS.size)
+        expect(suite.cal_stale?).to be(false)
+      end
+
+      it 'tries a calendar that keeps failing again on its own, later each time, and names it once' do
+        asked = Hash.new(0)
+        down = suite::CAL_FEEDS.first
+        failing = true
+        allow(suite).to receive(:cal_get) do |url|
+          cal = feed_of.(url)
+          asked[cal[:key]] += 1
+          raise 'HTTP 404' if failing && cal == down
+
+          ics
+        end
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        round!
+        expect(asked.values).to eq([1] * suite::CAL_FEEDS.size)
+        now = Time.now
+        expect(suite.cal_due_feeds(now + suite::CAL_RETRY - 30)).to be_empty
+        expect(suite.cal_due_feeds(now + suite::CAL_RETRY + 30)).to eq([down])
+        3.times do # its wait is over, three times
+          suite.cal_retries[down[:key]][0] = Time.now - 1
+          round!
+        end
+        expect(asked[down[:key]]).to eq(4)
+        expect(asked.values_at(*(suite::CAL_FEEDS - [down]).map { |c| c[:key] })).to all(eq(1))
+        expect(suite.cal_retries[down[:key]][1]).to eq(4)
+        expect(suite.cal_retries[down[:key]][0]).to be_within(30).of(Time.now + 8 * suite::CAL_RETRY)
+        expect((1..12).map { |n| suite.cal_retry_wait(n) }.max).to eq(suite::CAL_REFRESH)
+        expect(suite).to have_received(:msg).with(/could not update the #{down[:name]} \(HTTP 404\) calendar/).once
+        # Every calendar again once the last round of all is six hours old.
+        expect(suite.cal_due_feeds(Time.now + suite::CAL_REFRESH + 60)).to eq(suite::CAL_FEEDS)
+        failing = false
+        suite.cal_retries[down[:key]][0] = Time.now - 1
+        round!
+        expect(suite.cal_retries).to be_empty
+        expect(suite).to have_received(:msg).with(/the #{down[:name]} calendar is up to date again/).once
+      end
+
+      it 'shows a calendar that downloaded even when its copy could not be saved' do
+        allow(suite).to receive(:cal_get).and_return(ics)
+        allow(suite).to receive(:cal_save_feed).and_raise(Errno::EACCES)
+        suite.instance_variable_set(:@cal_events, {})
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        round!
+        expect(suite.cal_events_by.keys.sort).to eq(suite::CAL_FEEDS.map { |c| c[:key] }.sort)
+        expect(suite.cal_retries).to be_empty
+      end
+    end
+
+    describe 'alarms and the time zone gems' do
+      let(:engine) { ::LodeCalendarEngine }
+      let(:general) { suite.instance_variable_get(:@cal_events)['general'] }
+      # The same calendar as a Ruby without zones reads it: five hours off.
+      let(:as_utc) { engine.parse_ics(ics.gsub(stamp.(soon), stamp.(soon - 5 * 3600)).gsub(stamp.(soon + 7200), stamp.(soon - 5 * 3600 + 7200)), 'general').first(1) }
+      let(:occ_of) { ->(events) { engine.occurrences(events, Time.now, Time.now + 10 * 86_400).first } }
+
+      after { engine.instance_variable_set(:@zoneless, nil) }
+
+      it 'keeps the alarms you had when LODE starts without the gems' do
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ_of.(general))]
+        engine.instance_variable_set(:@zoneless, true)
+        suite.cal_reconcile_alarms!('general', as_utc, as_utc)
+        expect(suite.cal_alarms.map { |a| a['start'] }).to eq([soon.to_i])
+        expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+      end
+
+      it 'keeps an alarm set while the times were in UTC, at its event\'s real time once the gems are there' do
+        engine.instance_variable_set(:@zoneless, true)
+        record = suite.cal_alarm_record(occ_of.(as_utc))
+        expect(record).to include('utc' => true, 'start' => soon.to_i - 5 * 3600)
+        suite.settings['cal-alarms'] = [record]
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, general)
+        expect(suite.cal_alarms.size).to eq(1)
+        expect(suite.cal_alarms.first).to include('start' => soon.to_i, 'title' => '[General] Rogue Guild Night')
+        expect(suite.cal_alarms.first).not_to have_key('utc')
+        expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+      end
+
+      it 'looks for the time zones before it matches alarms to the saved calendars' do
+        suite.instance_variable_set(:@cal_tick_at, nil)
+        order = []
+        %i[cal_zones_check! cal_load! cal_zones_poll! cal_poll! cal_check_alarms!].each { |m| allow(suite).to receive(m) { order << m } }
+        allow(suite).to receive(:cal_stale?).and_return(false)
+        suite.calendar_tick
+        expect(order.first(2)).to eq(%i[cal_zones_check! cal_load!])
+      end
     end
 
     it 'answers *lode calendar and *lode cal, and leaves other words alone' do
@@ -1661,6 +1889,26 @@ RSpec.describe 'lode.lic' do
       suite.frontend('remove')
       expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
       expect(settings.conf['custom'].keys).to eq(['mine'])
+    end
+
+    it 'tries again at the next start when the first save of the tab failed' do
+      mark = File.join(dir, 'lode', suite::FRONTEND_MARK)
+      tries = 0
+      allow(settings).to receive(:replace!).and_wrap_original do |m, **kw|
+        raise Errno::EACCES if (tries += 1) == 1
+
+        m.call(**kw)
+      end
+      expect { suite.frontend_first_start(File.join(dir, 'lode')) }.to raise_error(Errno::EACCES)
+      expect(File.exist?(mark)).to be(false)
+      expect(settings.conf['custom'].keys).to eq(['mine'])
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(File.exist?(mark)).to be(true)
+      # An entry already there: nothing to add, and the mark goes down.
+      FileUtils.rm_f(mark)
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(File.exist?(mark)).to be(true)
     end
 
     it "takes the old UberSuite entry's place, and leaves another entry of that name" do
@@ -2394,6 +2642,18 @@ RSpec.describe 'lode.lic' do
       expect(feed_texts(:announcements).map { |x| x[:foreground] }.uniq).to eq([green])
     end
 
+    it 'colours a whole name that starts as its channel\'s tag does, the picture in the tag\'s place' do
+      store['saga'] = { 'highlights' => [{ 'src' => 'Mara', 'color' => '#ff0000' }] }
+      suite.feed_add(:thoughts, '[Merchant] Mara thinks, "Selling."')
+      allow(suite).to receive(:text_mode?).and_return(false)
+      l = []
+      suite.feed_layers(l, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
+      red = l.select { |x| x[:kind] == :label && x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }
+      expect(red).to eq(['Mara'])
+      # With the tag left in (no pictures), as before.
+      expect(feed_texts(:thoughts).select { |x| x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }).to eq(['Mara'])
+    end
+
     it 'keeps a plain line plain: one label in the feed colour' do
       suite.feed_add(:thoughts, 'Nothing to colour here')
       expect(feed_texts(:thoughts).map { |x| [x[:text], x[:foreground]] }).to eq([['Nothing to colour here', suite::VALUE]])
@@ -2579,6 +2839,57 @@ RSpec.describe 'lode.lic' do
       plain = []
       suite.timer_bar(plain, 10, 20, 100, 55.0, nil)
       expect(plain.none? { |l| l[:kind] == :image }).to be(true)
+    end
+
+    def timers_page(layers, w, h)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'tm', title: 'TM', root_props: { bare: true })
+      tb.composite(key: 'tm', width: w, height: h, layers: layers)
+      tb.build
+    end
+
+    it 'draws TIMERS with bars however narrow the part and large the text, a bar only where the name has room' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact]) # a stock 5.28 beta
+      suite.art = spec.art
+      fake.define_singleton_method(:duration_format) { 'compact' }
+      fake.define_singleton_method(:category_entries) { |_c| [['Spirit Warding I', '3:56:15', 14_175.0]] }
+      tm = suite.timers_state
+      expect(tm[:rows].any? { |r| r[:bar] }).to be(true)
+      [1.0, 1.5, 2.0, 2.5].each do |size|
+        Thread.current[:lode_font] = size
+        (60..230).step(2) do |w|
+          layers = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, w, 120)
+          bad = layers.select { |l| [l[:w], l[:h]].compact.any?(&:negative?) }
+          expect(bad).to be_empty, "#{w} px at #{size}: #{bad.first.inspect}"
+          expect { timers_page(layers, w, 120) }.not_to raise_error, "#{w} px at #{size}"
+        end
+      end
+      Thread.current[:lode_font] = nil
+      wide = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, 400, 120)
+      expect(wide.count { |l| l[:kind] == :image && l[:shown_until] }).to be > 0 # where there is room, the bar is there
+    ensure
+      Thread.current[:lode_font] = nil
+    end
+
+    it 'keeps every row of a long list with bars, with fewer pieces to a bar' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact]) # a stock 5.28 beta
+      suite.art = spec.art
+      fake.define_singleton_method(:duration_format) { 'compact' }
+      names = (1..40).map { |i| format('Spell %02d', i) }
+      fake.define_singleton_method(:category_entries) { |_c| names.map { |n| [n, '3:56:15', 14_175.0] } }
+      tm = suite.timers_state
+      h = suite.row_px * 44
+      layers = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, 260, h)
+      expect(layers.size).to be <= suite::LAYER_LIMIT
+      shown = suite.trim(layers).select { |l| l[:kind] == :label }.map { |l| l[:text].to_s }
+      expect(names - shown).to be_empty
+      pieces = layers.count { |l| l[:kind] == :image && l[:shown_until] }
+      expect(pieces).to be_between(40 * 2, 40 * 9) # counted by the browser still, coarser
+      expect(suite.instance_variable_get(:@timer_bar_steps)).to be_nil
+      expect { timers_page(layers, 260, h) }.not_to raise_error
+      # A short list keeps the full bar.
+      fake.define_singleton_method(:category_entries) { |_c| [['Spell 01', '3:56:15', 14_175.0]] }
+      few = suite.l6_part_layers('timers', { suite: { timers: suite.timers_state } }, spec.art, 260, h)
+      expect(few.count { |l| l[:kind] == :image && l[:shown_until] }).to eq(suite::TIMER_BAR_STEPS)
     end
 
     it 'validates with the bar run by the browser' do
@@ -2901,6 +3212,87 @@ RSpec.describe 'lode.lic' do
       expect([size < 24, keep]).to eq([true, 8])
       expect(suite.creature_badge_fit(50, 24, 40, 26)[0]).to eq(suite::CREATURE_BADGE_MIN)
       expect(suite.creature_badge_fit(4, 24, -10, 26)[1, 3]).to eq([0, 2, 0])
+    end
+  end
+
+  describe 'two characters drawing the same picture' do
+    let(:dir) { Dir.mktmpdir('lode-two') }
+    let(:path) { File.join(dir, 'p.png') }
+
+    after { FileUtils.rm_rf(dir) }
+
+    it 'lets both finish, and leaves one whole picture and nothing else' do
+      writers = 6.times.map { Thread.new { 15.times { suite::Art.png(path, 8, 8) { [1, 2, 3, 4] } } } }
+      expect { writers.each(&:value) }.not_to raise_error
+      expect(Dir.children(dir)).to eq(['p.png'])
+      expect(File.binread(path)[0, 8]).to eq("\x89PNG\r\n\x1a\n".b)
+    end
+
+    it 'takes the other one\'s picture when its own is refused, and still fails when there is none' do
+      allow(File).to receive(:rename).and_wrap_original do |_m, _from, to|
+        File.binwrite(to, 'theirs') # the other character's LODE got there first, and holds the file
+        raise Errno::EACCES
+      end
+      expect { suite::Art.place(path, 'mine') }.not_to raise_error
+      expect(File.binread(path)).to eq('theirs')
+      expect(Dir.children(dir)).to eq(['p.png'])
+      allow(File).to receive(:rename).and_raise(Errno::EACCES)
+      expect { suite::Art.place(File.join(dir, 'q.png'), 'mine') }.to raise_error(Errno::EACCES)
+      expect(Dir.children(dir)).to eq(['p.png'])
+    end
+
+    it 'names its unfinished file after the process and the thread' do
+      names = []
+      allow(File).to receive(:binwrite).and_wrap_original { |m, name, *rest| names << File.basename(name); m.call(name, *rest) }
+      suite::Art.place(path, 'x')
+      expect(names).to eq(["p.png.#{Process.pid}-#{Thread.current.object_id}.tmp"])
+    end
+  end
+
+  describe 'a page Lich refuses' do
+    before do
+      allow(suite).to receive(:msg)
+      allow(Lich).to receive(:log)
+      suite.instance_variable_set(:@refused, nil)
+    end
+
+    after { suite.instance_variable_set(:@refused, nil) }
+
+    it 'leaves the last page up and LODE running, and says why once a minute' do
+      api = double('api')
+      stub_const('Lich::API', api)
+      allow(api).to receive(:webui_refresh).and_raise(Lich::WebUI::SchemaViolationError, 'w must be >= 0')
+      expect(3.times.map { suite.redraw(:page) }).to eq([false, false, false])
+      expect(suite).to have_received(:msg).with(/could not draw its window \(w must be >= 0\).*may look frozen/).once
+      suite.instance_variable_get(:@refused)[1] -= suite::REFUSED_EVERY + 1
+      suite.redraw(:page)
+      expect(suite).to have_received(:msg).with(/could not draw/).twice
+      allow(api).to receive(:webui_refresh).and_return(nil)
+      expect(suite.redraw(:page)).to be(true)
+      expect(suite.instance_variable_get(:@refused)).to be_nil
+      allow(api).to receive(:webui_refresh).and_raise(IOError, 'closed')
+      expect { suite.redraw(:page) }.to raise_error(IOError) # anything else still ends it
+    end
+
+    it 'is how the loop draws, after the first page' do
+      body = LodeSpec::CODE[/^  def self\.run\n.*?^  end\n/m]
+      expect(body.scan('Lich::API.webui_refresh(page)').size).to eq(1)
+      expect(body.scan('redraw(page)').size).to be >= 15
+    end
+  end
+
+  describe 'a pickpocket' do
+    before do
+      stub_const('XMLData', double(room_id: 228, room_title: '[Town Square]'))
+      suite.instance_variable_set(:@disarm_named, nil)
+    end
+
+    it 'who gets something is noted, and one who gets nothing is not' do
+      got = suite.disarm_scan("You notice a gremlock reach into your cloak and remove a gold ring.\n")
+      expect(got.map { |e| e.values_at(0, 1, 2, -1) }).to eq([[:disarm, :new, 'gold ring', 'stolen']])
+      expect(suite.disarm_scan("You notice a gremlock reach into your pockets and remove nothing.\n")).to be_empty
+      expect(suite.disarm_scan("You notice a gremlock reach into your cloak and remove nothing of note, a rusty nail.\n").size).to eq(0)
+      expect(suite.disarm_scan("You notice a gremlock reach into your cloak and remove a nothingness shard.\n").size).to eq(1)
     end
   end
 

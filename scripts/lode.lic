@@ -1,0 +1,204 @@
+=begin
+  LODE: the Lich Omnibus Display Environment
+
+  The UberBar and the Saga e-panels in one Lich WebUI window that works
+  beside any frontend (Wrayth, Stormfront, Profanity, Saga), or as the only
+  window. Its parts are moved, sized and hidden as you like: the story with
+  a command line, health/mana/stamina/spirit bars, an injury doll (click a
+  wound to CURE it), hands and prepared spell, room and compass, players
+  with profession and status icons, creatures with every status as an icon
+  (click to target, your target on its own row), treasure, buffs and debuffs
+  with countdown rings, speech, thoughts, announcements, timers, bonuses,
+  gemstones, quick links and the map.
+
+  The toolbar picks the background, a layout (Custom 1, layouts of your own,
+  or a board laid out for a common screen size), text size, how statuses
+  show (text, line art or icon art, in color, full color or black and white) and READ,
+  which reads new game text to a screen reader or the computer's voice. HIGHLIGHTS, TRIGGERS, MACROS,
+  SETTINGS and ADVANCED open dialogs laid out as Wrayth's are, and
+  CUSTOMIZE LAYOUT moves and sizes every part; IMPORT/EXPORT there reads
+  Saga and Wrayth settings files. Right-click a part for its menu. Picked
+  as the frontend in the Lich launcher (the LODE entry on its
+  Frontends tab), or started in a Lich session with no frontend
+  (--without-frontend), it is the only window: closing it, or typing QUIT,
+  logs the character out. A session started from that entry reports Saga
+  to every script. ;lode frontend install adds the
+  entry: it writes data/lode/connector.rb, the small program
+  the entry runs (the suite keeps it up to date), and adds LODE to
+  data/frontends.yml through Lich's own settings, keeping the other
+  entries. frontend remove takes both away.
+
+  It stops the e*_sagapanel scripts (they draw only for Saga), keeping
+  their saved settings, and does not start them again: beside Saga, start
+  them yourself after closing the suite. What their * commands did is
+  typed as *lode <word> (*lode help lists them); the old names go to the
+  game as typed. The line art in black and white and in color, the race
+  dolls, the hair your own doll is drawn with and the feed pictures are
+  drawn into data/lode/ on first run. The icon art, the full color line
+  art and the two plain dolls are an optional download from LODE's GitHub
+  release: ;lode art install, or the box in SETTINGS.
+
+  The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2
+  Guard, Go2 Furrier, Turn In, Forage Workflow, Gem Workflow) stops bigshot,
+  go2, eloot and hunt3_v2 first, so clicking it ends a running hunt. It then
+  walks you with go2, stows what is in your hands to turn the task in, and
+  for herb and gem tasks may run zzherb or eloot bounty.
+
+  LODE was UberSuite (;ubersuite_webui_frontend) while it was written. The
+  first start brings a character's UberSuite settings along, and copies the
+  art and saved verbs from data/ubersuite_webui; the old ones stay as they
+  are. Only one of the two can be open at a time.
+
+  Commands:
+    ;lode                       - open the suite
+    ;lode --auto-resize=on|off  - scale it to fit the window
+    ;lode --background=#rrggbb  - background color
+    ;lode --combat-order=together|grouped - AS/CS/DS/TD order
+    ;lode --combat-show=both|average|current - AS/CS/DS/TD values
+    ;lode --creature-icons=<2-72> - creature status icon size
+    ;lode --creature-names=full|noun - creature names or nouns
+    ;lode --design=custom1|<name>|<board> - the layout
+    ;lode --display-<name>=on|off - a bar display option
+    ;lode --doll=auto|male|female|outline|robed|custom|figure
+    ;lode --doll-file=<path>    - your own doll image (.png)
+    ;lode --effect-icons=<2-72> - buff and debuff icon size
+    ;lode --font-scale=<0.75-3> - text size
+    ;lode --icon-color=color|full|bw - one color by use, full color, or black and white
+    ;lode --icons=text|line|icons - how statuses show
+    ;lode --import-saga[=file]  - Saga highlights, triggers, etc.
+    ;lode --links=on|off        - story links (Alt+L)
+    ;lode --macro-set=<name>    - the macro set in use
+    ;lode --macros=on|off       - the macro keys
+    ;lode --map-command=on|off  - ;map opens the suite's map
+    ;lode --messaging=on|off    - death/arrival markers in story
+    ;lode --on-top=on|off       - keep it above other windows
+    ;lode --onslaught=on|off    - check the next onslaught
+    ;lode --part-dividers=on|off - divider lines between parts
+    ;lode --part-outlines=on|off - an outline around each part
+    ;lode --part-titles=on|off  - each part's title
+    ;lode --player-icons=<2-72> - player icon size
+    ;lode --gem-icons=<2-72>    - GEMSTONES icon size
+    ;lode --rt-cast=on|off      - ROUNDTIME shows cast roundtime
+    ;lode --rt-layout=auto|across|down - ROUNDTIME's gauges
+    ;lode --rt-style=dial|blocks|hourglass - ROUNDTIME's look
+    ;lode --scale=<n>           - the size it first opens at
+    ;lode --silent-check-interval=<seconds> - quiet checks
+    ;lode --story-native=on|off - native scrolling story
+    ;lode --feed-pictures=on|off - speech, thoughts, announcements drawn with pictures
+    ;lode --story-prompt=on|off - the game prompt in the story
+    ;lode --story-split=on|off  - split the story on scrollback
+    ;lode --story-times=on|off  - a time on each story line
+    ;lode --target-row=on|off   - your target on its own row
+    ;lode --treasure-names=full|noun - treasure names or nouns
+    ;lode frontend install|remove - LODE on the launcher
+    ;lode art install|remove    - the optional art (about 20 MB)
+    ;lode --triggers=on|off     - run the triggers
+    ;lode help                  - list the options
+    ;lode list                  - show the saved settings
+    ;lode setup [macros|story|text] - settings in a window
+    *lode help                  - every *lode command
+    *lode calendar [words]      - the events calendars (or *lode cal)
+    *lode disarms               - the rooms you lost an item in
+    *lode filter spam|animals|flares|combat [mode] - story filters
+    *lode gone [words]          - the items that left you, and where
+    *lode inventory [words]     - search what you wear and carry
+    *lode messaging help        - messaging markers
+    *lode roster <profession|all> - refresh player professions
+    *lode read [on|off|screen|voice|both|stop|test|help] - read text aloud
+    *lode stop                  - STOP every active spell you do not track
+    *lode track|untrack|macros|run ... - timers (*lode help lists them)
+
+  Author: Claude Code(Creator and Feature Additions), Codex(Bug Fixes and Review), RuseofFools (Very Little)
+  game: Gemstone
+  Required: Lich >= 5.28.0
+  Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
+  Version: 1.0.0
+
+  Recently changed:
+    v1.0.0 (2026-12-17)
+      - First public release.
+=end
+
+# The suite itself is the files in scripts/lode/, loaded in order.
+unless File.file?(File.join(SCRIPT_DIR, 'lode', 'load.rb'))
+  respond '--- LODE: the scripts/lode folder is missing. Install the whole package again.'
+  exit
+end
+# A second copy (;force lode setup, an option typed while the window is open)
+# uses the running one's code: loading here would replace it under the window,
+# with a newer version's if an update came in since.
+unless defined?(LodeFiles) && LodeFiles.in_use?
+  load File.join(SCRIPT_DIR, 'lode', 'load.rb')
+  LodeFiles.load_all
+end
+
+args = Script.current.vars[1..] || []
+case args.first.to_s.downcase
+when 'help'
+  Lode.help
+  exit
+when 'list'
+  respond JSON.pretty_generate(Lode.settings)
+  exit
+when 'frontend'
+  Lode.frontend(args[1])
+  exit
+when 'art'
+  Lode.art_command(args[1])
+  exit
+end
+
+unless defined?(Lich::API) && Lich::API.respond_to?(:webui_page)
+  begin
+    require File.join(LIB_DIR, 'api', 'webui')
+  rescue LoadError => e
+    Lode.msg "This Lich has no WebUI (needs Lich 5.28.0 or newer): #{e.message}"
+    Lode.end_session if Lode.sole_frontend? # nothing else shows the game
+    exit
+  end
+end
+
+unless Lich::WebUI.presentation_enabled?
+  Lode.msg 'WebUI presentation is disabled in this Lich session.'
+  Lode.end_session if Lode.sole_frontend? # nothing else shows the game
+  exit
+end
+
+if args.first.to_s.downcase == 'setup'
+  Lode.setup(args[1])
+  exit
+end
+
+unless args.empty?
+  begin
+    Lode.apply_flags(args)
+  rescue StandardError => e
+    Lode.msg "#{e.message}. See ;lode help."
+  end
+  exit
+end
+
+if Lode.ubersuite_open?
+  Lode.msg 'UberSuite is open, and only one of the two can be. Close it (;kill ubersuite_webui_frontend), then start ;lode again.'
+  exit
+end
+
+no_kill_all
+no_pause_all
+Lode.refresh_connector
+Lode.bring_files_along
+# The experience line comes with login; go on without it after 30 seconds.
+exp_wait = Time.now
+wait_while do
+  (XMLData.next_level_text !~ /(experience|until next level)/ || !XMLData.next_level_value.integer?) &&
+    Time.now - exp_wait < 30
+end
+begin
+  Lode.run
+rescue StandardError => e
+  Lode.msg "stopped by an error: #{e.class}: #{e.message}"
+  Lich.log "lode: #{e.class}: #{e.message}\n\t#{(e.backtrace || []).first(12).join("\n\t")}"
+  # With no front end the window was the only way to play: log out cleanly.
+  Lode.instance_variable_set(:@end_session, Lode.sole_frontend?)
+end
+Lode.end_session if Lode.end_session?

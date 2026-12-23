@@ -1,0 +1,3379 @@
+# frozen_string_literal: true
+
+require 'socket'
+require 'tmpdir'
+require_relative '../spec_helper'
+
+# Spec for lode.lic. The script draws one Lich WebUI page from a
+# model (plain hashes built from the game each tick). Its files are loaded
+# here, without the entry point that opens the window, and every
+# page is built through the REAL lich-5 WebUI TreeBuilder from the local or
+# CI-pinned checkout (see lich5_path in spec_helper.rb). TreeBuilder#build
+# validates the whole tree against the WebUI schema exactly as a live
+# refresh does, and one bad value (a negative width, a nil text) refuses
+# the entire page, so "it builds" is the point. Every top-level name the
+# script defines starts with LODE or LODE_. Without a checkout the
+# examples skip.
+module LodeSpec
+  SOURCE_PATH = find_lic_source('lode.lic', from: __dir__)
+  SOURCE = File.read(SOURCE_PATH)
+  FILES_DIR = File.join(File.dirname(SOURCE_PATH), 'lode')
+  require File.join(FILES_DIR, 'load')
+  CODE = LodeFiles::ORDER.map { |file| File.read(File.join(FILES_DIR, "#{file}.rb")) }.join("\n")
+
+  def self.load_webui
+    root = lich5_path
+    return false unless root && File.exist?(File.join(root, 'lib/webui.rb'))
+
+    require File.join(root, 'lib/webui')
+    true
+  rescue LoadError => e
+    warn "lode_spec: lich-5 WebUI did not load: #{e.message}"
+    false
+  end
+
+  WEBUI = load_webui
+  # On a runner the checkout is always there: a WebUI that did not load is a
+  # broken setup, and skipping would pass with almost nothing run.
+  raise 'lode_spec: lich-5 WebUI did not load (LICH5_PATH, or a gem missing from the Gemfile)' if ENV['CI'] && !WEBUI
+  LodeFiles.load_all if WEBUI && !defined?(::Lode)
+  # A new character's empty settings store, inside the module (found before any
+  # top-level CharSettings), so the saved defaults and migrations run as on a
+  # first start.
+  ::Lode.const_set(:CharSettings, { settings: {} }) if WEBUI && !::Lode.const_defined?(:CharSettings, false)
+  ART_DIR = Dir.mktmpdir('lode_spec')
+
+  def self.suite = ::Lode
+
+  # The art the script draws for itself on first run (no optional packs).
+  def self.art
+    @art ||= suite::Art.ensure(ART_DIR, doll: nil).transform_values { |n| "/files/t/#{n}" }.merge(prefix: '/files/t/')
+  end
+
+  # A character who just logged in: nothing known yet.
+  def self.fresh_model(**extra)
+    { scale: 1.0, show: {}, today: 0, per_hour: 0, pulse: 0, room: nil, silver: 0, bounty: 0,
+      health: [0, 0], mana: [0, 0], stamina: [0, 0], spirit: [0, 0], atp_next: 0, atp_total: 0,
+      tp_value: 0, tp_text: '', mind_value: 0, mind_text: '', stance_value: 0, stance_text: '',
+      enc_value: 0, enc_text: '', percentcap: 0.0, resources: nil, essence: nil, wounds: {},
+      background: '#1b212d', design: 'l6', suite: {} }.merge(extra)
+  end
+
+  STATUSES = %w[stunned prone webbed asleep calmed frozen held].freeze
+  BADGES = %w[bolt.stun down.prone web.web zzz.sleep moon.calm flake.frozen chain.held].freeze
+
+  # A busy room: a fight, a group, wounds and effects.
+  def self.busy_model(**extra)
+    creature = lambda do |id, name, noun, target, statuses = [], badges = []|
+      { id: id, name: name, full: name, noun: noun, icon: 'claw.creature', fam: 'troll', statuses: statuses,
+        badges: badges, badge_emojis: [], badge_lich: [], hp: [40, 100], target: target, dead: false }
+    end
+    fresh_model(
+      room: 1, health: [150, 300], mana: [20, 200], stamina: [90, 120], spirit: [8, 10],
+      stance_value: 100, stance_text: 'defensive', mind_value: 40, mind_text: 'becoming numbed',
+      wounds: { 'head' => [2, 0], 'leftArm' => [0, 3], 'rightLeg' => [1, 1] },
+      suite: {
+        hands: [['RIGHT', 'a steel broadsword', nil], ['LEFT', 'a wooden shield', nil], ['PREP', nil, nil]],
+        room: { lich: '1', uid: '100', title: 'A Clearing', exits: %w[n s e w], extra: '' },
+        players: { count: 2, list: [
+          { name: 'Adventurer', icon: 'cross.cleric', prof: 'cleric', badges: [], group: true, tip: 'Adventurer - Cleric' },
+          { name: 'Healer', icon: 'mend.empath', prof: 'empath', badges: ['bolt.stun'], group: false, tip: 'Healer - Empath' }
+        ] },
+        creatures: { counts: [['claw.creature', 3, 'Creatures'], ['hazard.hazard', 0, 'No hazards'], ['skull.dead', 1, 'Dead']],
+                     lines: [],
+                     list: [creature.('1', 'a cave troll', 'troll', true, STATUSES, BADGES),
+                            creature.('2', 'a very long-named grizzled mountain troll chieftain', 'chieftain', false, %w[prone], %w[down.prone]),
+                            creature.('3', 'a hill troll', 'troll', false),
+                            { id: '4', name: 'a forest troll', noun: 'troll', icon: 'skull.dead', statuses: ['dead'], badges: [],
+                              hp: nil, target: false, dead: true }] }
+      }
+    ).merge(extra)
+  end
+
+  # Builds the page as Lich::WebUI does on refresh; raises on any schema fault.
+  def self.build(model, window: [1500, 900])
+    tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                      root_props: { bare: true, theme: :dark, size: window })
+    suite.render(tb, { window: window }.merge(model), art, Queue.new)
+    tb.build
+  end
+
+  # Every layer of every composite on the validated page.
+  def self.layers(model, window: [1500, 900])
+    build(model, window: window).each.select { |c| c.type.to_s == 'composite' }.flat_map { |c| Array(c.props[:layers]) }
+  end
+end
+
+RSpec.describe 'lode.lic' do
+  before { skip 'needs a lich-5 checkout with WebUI (LICH5_PATH)' unless LodeSpec::WEBUI }
+
+  let(:spec) { LodeSpec }
+  let(:suite) { LodeSpec.suite }
+
+  describe 'source' do
+    it 'keeps the header within the repository scan window' do
+      head = LodeSpec::SOURCE.byteslice(0, 20_000)
+      expect(head).to include("\n=end")
+      expect(head).to match(/^\s*Version: \d+\.\d+\.\d+$/)
+      expect(head).to match(/^\s*game: Gemstone$/)
+    end
+
+    it 'matches the VERSION constant to the header' do
+      header = LodeSpec::SOURCE[/^\s*Version: (\S+)$/, 1]
+      expect(suite::VERSION).to eq(header)
+    end
+
+    it 'loads every file in the folder, once' do
+      found = Dir.glob('**/*.rb', base: LodeSpec::FILES_DIR).map { |file| file.delete_suffix('.rb') } - ['load']
+      expect(LodeFiles::ORDER.sort).to eq(found.sort)
+    end
+  end
+
+  describe 'pages' do
+    it 'draws a fresh character with no art packs in every layout' do
+      (['l6'] + suite::BOARD_KEYS).each do |design|
+        expect { spec.build(spec.fresh_model(design: design)) }.not_to raise_error, design
+      end
+    end
+
+    it 'draws a busy room in every layout' do
+      (['l6'] + suite::BOARD_KEYS).each do |design|
+        expect { spec.build(spec.busy_model(design: design)) }.not_to raise_error, design
+      end
+    end
+
+    it 'draws statuses as icons, emoji and text at both ends of the text size' do
+      %w[icons emoji text].product([0.75, 2.0]).each do |mode, font|
+        expect { spec.build(spec.busy_model(icons: mode, font: font)) }.not_to raise_error, "#{mode} #{font}"
+      end
+    end
+
+    it 'draws the largest icons and text in every layout and window without a negative size' do
+      sizes = { effects: 72, creatures: 72, players: 72 }
+      (['l6'] + suite::BOARD_KEYS).product([[1500, 900], [640, 480], [320, 240]], [0.75, 2.0]).each do |design, window, font|
+        tag = "#{design} #{window.inspect} font #{font}"
+        all = spec.layers(spec.busy_model(design: design, font: font, icon_sizes: sizes), window: window)
+        expect(all.size).to be > 50, tag
+        bad = all.select do |l|
+          %i[w h].any? { |k| (v = l[k]).is_a?(Numeric) && v.negative? }
+        end
+        expect(bad).to be_empty, "#{tag}: #{bad.first.inspect}"
+      end
+    end
+
+    it 'draws every paper doll choice' do
+      suite::DOLL_CHOICES.each do |doll|
+        %w[male female].each do |gender|
+          expect { spec.build(spec.busy_model(doll: doll, gender: gender)) }.not_to raise_error, "#{doll} #{gender}"
+        end
+      end
+    end
+  end
+
+  describe 'the target row' do
+    let(:target) { spec.busy_model[:suite][:creatures][:list].first }
+
+    def target_row(width, creature)
+      layers = []
+      suite.in_window('creatures') { suite.target_row(layers, spec.art, creature, 0, width) }
+      layers
+    end
+
+    it 'shows every status it has room for and counts the rest' do
+      suite.apply_icon_sizes(spec.busy_model)
+      Thread.current[:lode_status] = 'icons'
+      wide = target_row(600, target)
+      expect(wide.count { |l| l[:kind] == :image && l[:w] == suite.target_badge_px }).to eq(LodeSpec::STATUSES.size)
+      expect(wide.none? { |l| l[:kind] == :label && l[:text].to_s.start_with?('+') }).to be(true)
+
+      narrow = target_row(190, target)
+      more = narrow.find { |l| l[:kind] == :label && l[:text].to_s.start_with?('+') }
+      shown = narrow.count { |l| l[:kind] == :image && l[:w] == suite.target_badge_px }
+      expect(more).not_to be_nil
+      expect(shown + more[:text].delete('+').to_i).to eq(LodeSpec::STATUSES.size)
+    ensure
+      Thread.current[:lode_status] = nil
+    end
+
+    it 'names every status in its tip' do
+      tip = target_row(190, target).find { |l| l[:kind] == :region }[:label]
+      LodeSpec::STATUSES.each { |s| expect(tip).to include(s) }
+    end
+  end
+
+  describe 'the AS/CS/DS/TD part' do
+    offense = <<~TXT.lines
+      Adventurer, your offensive stats are as follows:
+        Attack Strength (AS):
+               Blunt: 593 / 207
+           Spell Aim: 428
+        Casting Strength (CS):
+          Minor Spiritual: 453
+    TXT
+    defense = <<~TXT.lines
+      Adventurer, your defensive stats are as follows:
+        Evade, Block, Parry, and Defense Strength (DS):
+          Melee:
+            Total: 528 DS, 22% avoidance
+          Spell:
+            Total: 610 DS, 11% avoidance
+          Ranged:
+            Total: 575 DS, 11% avoidance
+        Target Defense (TD) and Cast vs. Armor (CvA):
+            Generic = TD: +300 - CvA: -6 == 306
+    TXT
+
+    let(:stats) { LodeCombatStats }
+
+    before do
+      stats.reset!
+      stats.store(stats.parse_offense(offense), stats.parse_defense(defense), asked: true, stance: 0)
+      stats.observe("You swing a mace at a troll!\n  AS: +832 vs DS: +300 with AvD: +1 + d100 roll: +5 = +538")
+    end
+
+    after do
+      suite.settings.delete('combat-show')
+      suite.settings.delete('combat-order')
+    end
+
+    # The board with the part on it and its right-click menu.
+    def board_page
+      spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view,
+                                 suite: spec.busy_model[:suite].merge(combat: suite.combat_state)))
+    end
+
+    def menu_item(tree, key)
+      menu = tree.each.find { |c| c.props[:key] == 'l6cm_bonuses' }
+      menu&.children&.find { |c| c.props[:key] == key }
+    end
+
+    it 'shows the reading and the average of the rolls seen' do
+      cs = suite.combat_state
+      pas = cs[:items].find { |i| i[:short] == 'pAS' }
+      expect(pas[:cur]).to eq('593')
+      expect(pas[:avg]).to eq('832')
+    end
+
+    it 'draws in every show and order, and the menu marks the one in use' do
+      suite::COMBAT_SHOWS.product(suite::COMBAT_ORDERS).each do |show, order|
+        suite.combat_set('combat-show', show)
+        suite.combat_set('combat-order', order)
+        tree = nil
+        expect { tree = board_page }.not_to raise_error, "#{show} #{order}"
+        expect(menu_item(tree, "cshow_#{show}").props[:checked]).to be(true), "#{show} #{order}"
+        expect(menu_item(tree, "corder_#{order}").props[:disabled]).to eq(show != 'both'), "#{show} #{order}"
+      end
+    end
+
+    it 'refuses a choice it does not know' do
+      suite.combat_set('combat-show', 'sometimes')
+      expect(suite.combat_state[:show]).to eq('both')
+    end
+  end
+
+  describe 'the character manager (CHECK IN at an inn)' do
+    let(:mgr) { LodeCharManager }
+
+    after { mgr.instance_variable_set(:@open, false) }
+
+    it 'is open from its title until you check back out or a room shows' do
+      mgr.instance_variable_set(:@open, false)
+      mgr.observe("GEMSTONE IV CHARACTER MANAGER SYSTEM\nCharacter: Adventurer\n     4. Done\nEnter selection and press enter:\n")
+      expect(mgr.open?).to be(true)
+      mgr.observe('<style id="roomName" /><style id=""/><compass></compass><prompt time="1">I&gt;</prompt>')
+      mgr.observe('That is not a valid skill number.')
+      expect(mgr.open?).to be(true)
+      mgr.observe('Leaving your room, you check back out of the Raging Thrak Inn, wander over to the front desk.')
+      expect(mgr.open?).to be(false)
+      mgr.observe('GEMSTONE IV CHARACTER MANAGER SYSTEM')
+      mgr.observe("[Raging Thrak Inn, Front Desk]\nObvious exits: north")
+      expect(mgr.open?).to be(false)
+    end
+
+    it 'opens only for the title on a line of its own, not for a player who says it' do
+      stub_const('DownstreamHook', Class.new { def self.add(*) = nil; def self.remove(*) = nil })
+      mgr.instance_variable_set(:@open, false)
+      mgr.observe(%(<preset id='speech'>Mallory says</preset>, "GEMSTONE IV CHARACTER MANAGER SYSTEM"))
+      mgr.observe('Mallory traces GEMSTONE IV CHARACTER MANAGER SYSTEM in the dirt.')
+      expect(mgr.open?).to be(false)
+      mgr.start(['Mallory says, "GEMSTONE IV CHARACTER MANAGER SYSTEM"'])
+      expect(mgr.open?).to be(false)
+      mgr.observe("<output class=\"mono\"/>\nGEMSTONE IV CHARACTER MANAGER SYSTEM\nCharacter: Adventurer\n")
+      expect(mgr.open?).to be(true)
+    ensure
+      mgr.stop
+    end
+
+    it 'holds the AS/CS/DS/TD reading while it is open' do
+      mgr.instance_variable_set(:@open, true)
+      allow(suite).to receive(:combat_shown?).and_return(true)
+      expect(LodeCombatStats).not_to receive(:tick)
+      suite.combat_tick
+    end
+  end
+
+  describe 'the ROUNDTIME part' do
+    let(:end_ms) { 1_900_000_000_000 }
+
+    def clock(total, ends) = { clock: true, total: total, start_ms: ends - (total * 1000), end_ms: ends }
+
+    def rt_layers(rt, width = 170, height = 84)
+      suite.l6_part_layers('rt', { rt: { layout: 'auto', cast_on: true }.merge(rt) }, spec.art, width, height)
+    end
+
+    # The part alone in a composite, validated as a refresh validates it.
+    def validate(layers)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'rt', title: 'RT', root_props: { bare: true })
+      tb.composite(key: 'rt', width: 170, height: 84, layers: layers)
+      tb.build
+    end
+
+    after { suite.instance_variable_set(:@rt_clock, nil) }
+
+    it 'steps its rings and seconds where the WebUI has no time-driven layers' do
+      suite.instance_variable_set(:@rt_clock, false)
+      gauge = { secs: 3, total: 5, step: (3 / 5.0 * suite::RtArt::DIAL_STEPS).ceil }
+      layers = rt_layers(style: 'dial', hard: gauge, cast: { secs: 0, step: 0, total: 0 })
+      expect(layers.select { |l| l[:kind] == :label }.map { |l| l[:text] }).to include('3')
+      expect(layers.none? { |l| l.key?(:sweep) || l.key?(:countdown) || l.key?(:shown_until) }).to be(true)
+      expect { validate(layers) }.not_to raise_error
+    end
+
+    it 'hands the countdown to the browser clock in every look' do
+      rt = { hard: clock(5, end_ms), cast: clock(10, end_ms + 3000) }
+      suite::RT_STYLES.each do |style|
+        layers = rt_layers(rt.merge(style: style))
+        counts = layers.select { |l| l[:countdown] }
+        expect(counts.map { |l| l[:countdown] }).to eq([{ end: end_ms }, { end: end_ms + 3000 }]), style
+        # Each drawn layer has its time: the running look until the end, the
+        # idle look from it, and a block or sand frame inside that window.
+        drawn = layers.select { |l| %i[image label bar].include?(l[:kind]) }
+        expect(drawn.all? { |l| l[:shown_until] || l[:shown_from] }).to be(true), style
+        expect(drawn.all? { |l| !(l[:shown_until] && l[:shown_from]) || l[:shown_from] < l[:shown_until] }).to be(true), style
+        expect(drawn.select { |l| l[:shown_from] && !l[:shown_until] }.map { |l| l[:shown_from] }.uniq).to eq([end_ms, end_ms + 3000]), style
+      end
+      ring = rt_layers(rt.merge(style: 'dial')).select { |l| l[:sweep] }
+      expect(ring.map { |l| l[:sweep] }).to eq([{ start: end_ms - 5000, end: end_ms }, { start: end_ms - 7000, end: end_ms + 3000 }])
+    end
+
+    it 'holds the gauge still for the whole roundtime, so the page is not redrawn as it counts' do
+      allow(suite).to receive(:rt_clock?).and_return(true)
+      offset = 0.0
+      stub_const("XMLData", Module.new)
+      XMLData.define_singleton_method(:server_time_offset) { offset }
+      suite.instance_variable_set(:@rt_seen, nil)
+      ends = Time.now.to_f + 4.6
+      first = suite.rt_gauge(:hard, ends)
+      expect(first).to include(clock: true, total: 5)
+      offset = 0.3
+      expect(suite.rt_gauge(:hard, ends)).to eq(first)
+      offset = -5.0
+      expect(suite.rt_gauge(:hard, ends)).to eq(secs: 0, step: 0, total: 5)
+    end
+
+    it 'validates its time-driven layers where the WebUI has them' do
+      skip 'this lich-5 checkout has no time-driven composite layers' unless suite.rt_clock?
+
+      rt = { hard: clock(5, end_ms), cast: clock(10, end_ms + 3000) }
+      suite::RT_STYLES.each do |style|
+        expect { validate(rt_layers(rt.merge(style: style))) }.not_to raise_error, style
+      end
+    end
+  end
+
+  describe 'buff and debuff rings' do
+    let(:end_ms) { 1_900_000_000_000 }
+    let(:timed) do
+      { name: 'Bleeding', icon: 'drop.debuff', color: :debuff, time: ' ', tip: 'Bleeding: ends at 1:00:00 PM',
+        clock: { start_ms: end_ms - 20_000, end_ms: end_ms } }
+    end
+    let(:posture) { { name: 'Sitting', icon: 'chair.posture', color: :posture, time: '', tip: 'Sitting' } }
+
+    after { suite.instance_variable_set(:@fx_clock, nil) }
+
+    it 'turns the ring and counts the time by the browser clock' do
+      layers = []
+      suite.effects_icons(layers, spec.art, 0, 1, [timed, posture], 'fx', 'none', 300, nil, nil, 'buffs')
+      ring = layers.find { |l| l[:sweep] }
+      expect(ring[:sweep]).to eq(start: end_ms - 20_000, end: end_ms)
+      expect(ring[:src]).to end_with(suite::Icons.ring_name(suite::Icons::RING_STEPS))
+      expect(layers.count { |l| l[:kind] == :image && l[:src].end_with?(suite::Icons.ring_name(0)) }).to eq(1)
+      expect(layers.select { |l| l[:countdown] }.map { |l| l[:countdown] }).to eq([{ end: end_ms, format: 'compact' }])
+      text = []
+      suite.effects_text(text, 0, 60, [timed, posture], 'fx', 'none', 300, nil, nil)
+      expect(text.select { |l| l[:countdown] }.map { |l| l[:countdown] }).to eq([{ end: end_ms, format: 'compact' }])
+    end
+
+    it 'keeps the stepped ring and time where the WebUI cannot count compact times' do
+      stepped = timed.except(:clock).merge(ring: 12, time: '10s')
+      layers = []
+      suite.effects_icons(layers, spec.art, 0, 1, [stepped], 'fx', 'none', 300, nil, nil, 'buffs')
+      expect(layers.none? { |l| l[:sweep] || l[:countdown] }).to be(true)
+      expect(layers.map { |l| l[:text] }).to include('10s')
+    end
+
+    it 'validates where the WebUI has the compact countdown' do
+      skip 'this lich-5 checkout has no compact countdown' unless suite.fx_clock?
+
+      %w[icons emoji text].each do |mode|
+        model = spec.busy_model(icons: mode)
+        model[:suite][:effects] = [timed, posture]
+        expect { spec.build(model) }.not_to raise_error, mode
+      end
+    end
+  end
+
+  describe 'Tab in the command line' do
+    let(:settings) { suite.settings }
+
+    after { settings.delete('tab-target') }
+
+    def tab(map) = map.find { |k| k[:code] == 'Tab' && k[:state].zero? }
+
+    it 'is handed over while the command line has the focus, unless switched off' do
+      expect(tab(suite.macro_keymap(recall: true))).to eq(code: 'Tab', state: 0, in_text: true)
+      expect(tab(suite.macro_keymap(recall: false))).to be_nil
+      settings['tab-target'] = false
+      expect(tab(suite.macro_keymap(recall: true))).to be_nil
+    end
+
+    it 'sends TARGET NEXT, and Shift+Tab is left to move the focus' do
+      expect(suite).to receive(:macro_send).with('target next').once
+      suite.macro_pressed('Tab', 0)
+      suite.macro_pressed('Tab', 1)
+    end
+  end
+
+  describe 'SETTINGS and the dialogs' do
+    let(:settings) { suite.settings }
+
+    before do
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:voice_names).and_return([])
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+    end
+
+    after do
+      suite.dialog_close
+      %w[dialog-geo rt-style rt-layout story-times story-buffer creature-icons background on-top].each { |k| settings.delete(k) }
+    end
+
+    # The dialog as the page draws it, through the real builder.
+    def dialog_tree(page_w = 1400)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, page_w, 900, page_w) }
+      tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+    end
+
+    def box(tree, kind) = tree.find { |k, _| k.start_with?("dlg_#{kind}_") }.last
+
+    it 'has a tab for the whole window and for each part, each option once' do
+      suite.dialog_open('settings')
+      v = suite.dialog_view
+      names = v[:sections].map { |s| s[:name] }
+      expect(names.first).to eq('Frontend')
+      expect(names).to include('Story', 'Command line', 'Bars', 'Doll', 'Creatures', 'Roundtime', 'AS/CS/DS/TD', 'Map', 'Screen reader')
+      keys = suite.settings_section_fields(v[:sections]).map { |f| f[:key] }
+      expect(keys).to eq(keys.uniq)
+      expect(keys).to include('design', 'font-scale', 'links', 'story-times', 'rt-style', 'combat-order', 'quick-look', 'reader-rate')
+      expect(keys).not_to include('display-silver', 'display-bounty', 'display-room', 'display-atp', 'display-tp', 'display-percentcap')
+      whole = v[:sections].first
+      expect(suite.settings_section_fields([whole]).map { |f| f[:key] }.grep(/\Astory-/)).to be_empty
+      expect(dialog_tree["dlg_stabs_#{v[:rev]}_0"].props[:vertical]).to be(true)
+    end
+
+    it 'offers message formatting and the familiar speech copy as two choices' do
+      suite.dialog_open('settings')
+      feeds = suite.dialog_view[:sections].find { |s| s[:name] == 'Communication' }
+      expect(suite.settings_section_fields([feeds]).map { |f| f[:key] }).to include('messaging', 'familiar-speech')
+      expect(suite::SETTINGS_AT_START).to include('messaging', 'familiar-speech')
+    end
+
+    it 'hooks the stream only for what is switched on' do
+      hooks = {}
+      hook_class = Class.new do
+        define_singleton_method(:add) { |name, action, **_how| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end
+      stub_const('DownstreamHook', hook_class)
+      messaging = ::LodeMessaging
+      line = "Arlen just bit the dust!\n"
+      allow(messaging).to receive(:messaging_transform).and_return('marked')
+      allow(messaging).to receive(:messaging_frontend_text) { |text| text }
+
+      messaging.start(mark_messages: false, familiar_speech: false)
+      expect(hooks).to be_empty
+      messaging.start(mark_messages: true, familiar_speech: false)
+      expect(hooks.values.first.call(line)).to eq('marked')
+      stub_const('LodeMessaging::MESSAGING_SAGA_FRONTEND', true)
+      messaging.start(mark_messages: false, familiar_speech: true)
+      expect(hooks.values.first.call(line)).to eq(line)
+    ensure
+      messaging&.stop
+    end
+
+    it 'keeps each value as its field takes it on Okay' do
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'rt-style' => 'blocks', 'rt-layout' => 'sideways', 'story-times' => true,
+                                           'story-buffer' => 999_999, 'creature-icons' => 30.4, 'background' => 'nonsense' }])
+      expect(settings['rt-style']).to eq('blocks')
+      expect(settings['rt-layout']).not_to eq('sideways')
+      expect(settings['story-times']).to be(true)
+      expect(settings['story-buffer']).to eq(suite::STORY_KEEP_RANGE.last)
+      expect(settings['creature-icons']).to eq(30)
+      expect(settings['background']).not_to eq('nonsense')
+      expect(suite.dialog_view).to be_nil
+    end
+
+    it 'moves a dialog by its title and grows it by its corner, and remembers both' do
+      suite.dialog_open('settings')
+      x0, y0 = box(dialog_tree, 'settings').placement.values_at(:x, :y)
+      suite.l6_handle([:l6, :press, 'dlg', :dlg_move, 500, 40, 1.0, 0, 0, 1])
+      expect(suite.l6_handle([:l6, :release, 580, 90])).to eq(:dialog)
+      expect(box(dialog_tree, 'settings').placement.values_at(:x, :y)).to eq([x0 + 80, y0 + 50])
+      suite.l6_handle([:l6, :press, 'dlg', :dlg_size, 900, 600, 1.0, 0, 0, 1])
+      suite.l6_handle([:l6, :release, 1000, 800])
+      tree = dialog_tree
+      expect(box(tree, 'settings').props[:width]).to eq(suite::DIALOG_W + 100)
+      tabs_h = [suite::SETTINGS_SCROLL_H, (suite.dialog_view[:sections].size * suite::SETTINGS_TAB_H).round].max
+      expect(tree['dlg_ss_frontend'].props[:height]).to eq(tabs_h + 200)
+      suite.dialog_close
+      suite.dialog_open('settings')
+      expect(suite.dialog_view[:geo]).to include(w: suite::DIALOG_W + 100, grow: 200)
+      suite.l6_handle([:l6, :press, 'dlg', :dlg_move, 500, 40, 1.0, 0, 0, 2])
+      expect(suite.dialog_view[:geo]).to be_nil
+    end
+
+    it 'builds every dialog moved and grown' do
+      settings['dialog-geo'] = suite::DIALOG_TITLES.keys.to_h { |k| [k, { 'x' => 10, 'y' => 10, 'w' => 900, 'grow' => 300 }] }
+      (suite::DIALOG_TITLES.keys - ['training']).each do |kind|
+        suite.dialog_close
+        suite.dialog_open(kind)
+        tree = dialog_tree
+        expect(tree).to include('dlg_move', 'dlg_size')
+        expect(box(tree, kind).props[:width]).to eq(900), kind
+        # Taller too: its list or box by the 300 pixels, or blank room above the buttons.
+        tall = tree.values.any? { |c| c.type.to_s == 'scroll' && c.props[:height].to_i >= 300 }
+        expect(tall || tree['dlg_spacer']&.props&.dig(:height) == 300).to be(true), kind
+      end
+    end
+
+    it 'takes a colour pasted into the colour box without Enter' do
+      suite.dialog_open('highlights')
+      suite.dialog_handle([:dialog, :select, suite::STORY_PRESET_TABLE.keys.index('exits')])
+      paste = lambda do |value|
+        q = Queue.new
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+        tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+        tb.build
+        _, change = tb.bindings.find { |(cid, event), _| cid.include?('text_input:dlg_hex_') && event.to_s == 'change' }
+        change.call(Struct.new(:payload).new({ value: value }))
+        suite.dialog_handle(q.pop) until q.empty?
+        suite.dialog_view[:presets]['exits']['color']
+      end
+      expect(paste.call('#7faaff')).to eq('#7faaff')
+      expect(paste.call(' 3366CC ')).to eq('#3366cc')
+      expect(paste.call('#7fa')).to eq('#3366cc') # a part of a colour waits
+      expect(suite.dialog_view[:error]).to be_nil
+      suite.dialog_handle([:dialog, :ok, {}])
+      expect(suite.story_presets['exits']['color']).to eq('#3366cc')
+    ensure
+      settings.delete('presets')
+    end
+  end
+
+  describe 'SETTINGS: the order of its tabs, and the Timers and Calendar tabs' do
+    let(:settings) { suite.settings }
+    let(:t) { ::LodeTimers }
+    let(:dir) { Dir.mktmpdir('lode_tm') }
+    let(:attrs) do
+      %i[tracked ignored missing_position sort_mode name_display panel_headers macros category_headers cat_offense cat_defense cat_both
+         show_bonuses manual_bonuses weapon_enchant show_totals show_bars zelnorn_bonus gemstones mystic_tattoo duration_width
+         hide_arrows trandest_rank invoker_enabled duration_position duration_format abbr_mode]
+    end
+    let(:spells) { { '101' => [101, 'Spirit Warding I'], 'spirit warding i' => [101, 'Spirit Warding I'], '107' => [107, 'Spirit Warding II'], 'spirit warding ii' => [107, 'Spirit Warding II'] } }
+
+    before do
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:voice_names).and_return([])
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      @was = attrs.to_h { |a| [a, t.public_send(a)] }
+      allow(t).to receive(:window_settings_path).and_return(File.join(dir, 'lichwindows.yaml'))
+      allow(t).to receive(:spell_lookup) { |w| (s = spells[w.to_s.strip.downcase]) && Struct.new(:num, :name).new(*s) }
+      t.load_settings!
+      t.tracked = [101]
+      @cal_was = settings.select { |k, _| k.start_with?('cal-') || k == 'settings-order' }
+    end
+
+    after do
+      suite.dialog_close
+      attrs.each { |a| t.public_send("#{a}=", @was[a]) }
+      settings.delete_if { |k, _| k.start_with?('cal-') || k == 'settings-order' }
+      settings.merge!(@cal_was)
+      FileUtils.rm_rf(dir)
+    end
+
+    def dialog_tree
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+      tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+    end
+
+    def names = suite.dialog_view[:sections].map { |s| s[:name] }
+
+    it 'keeps Frontend first and sorts the rest A-Z or Z-A, keeping the open tab and what was typed' do
+      suite.dialog_open('settings')
+      grouped = names
+      suite.dialog_handle([:dialog, :stab, 'Timers'])
+      suite.dialog_handle([:dialog, :settings_order, 'az', { 'story-times' => true }])
+      expect(names.first).to eq('Frontend')
+      expect(names.drop(1)).to eq(grouped.drop(1).sort_by(&:downcase))
+      expect(suite.dialog_view[:values]['story-times']).to be(true)
+      tree = dialog_tree
+      tabs = tree.find { |k, _| k.start_with?('dlg_stabs_') }.last
+      expect(tabs.props[:selected]).to eq(names.index('Timers'))
+      expect(tree['dlg_s_order_az'].props[:variant].to_s).to eq('primary')
+      suite.dialog_handle([:dialog, :settings_order, 'za', {}])
+      expect(names.first).to eq('Frontend')
+      expect(names.drop(1)).to eq(grouped.drop(1).sort_by(&:downcase).reverse)
+      suite.dialog_handle([:dialog, :settings_order, 'grouped', {}])
+      expect(names).to eq(grouped)
+    end
+
+    it 'makes each tab as tall as the list of tabs beside it' do
+      suite.dialog_open('settings')
+      heights = dialog_tree.select { |k, _| k.start_with?('dlg_ss_') }.map { |_, c| c.props[:height] }.uniq
+      expect(heights).to eq([(names.size * suite::SETTINGS_TAB_H).round])
+    end
+
+    it 'gives every box to type in an example, and every option a label' do
+      suite.dialog_open('settings')
+      fields = suite.settings_section_fields(suite.dialog_view[:sections])
+      fields.each { |f| expect(f[:label].to_s).not_to be_empty, f[:key] }
+      typed = fields.reject { |f| %i[checkbox select number_input].include?(f[:type]) }
+      expect(typed.map { |f| f[:key] }).to include('tm-tracked', 'tm-macros', 'tm-tattoo', 'cal-mine-text', 'background')
+      typed.each { |f| expect(f[:example] || f[:placeholder]).to be_truthy, f[:key] }
+      expect { dialog_tree }.not_to raise_error
+    end
+
+    it 'shows and saves every timer option the typed words set' do
+      suite.dialog_open('settings')
+      expect(suite.settings_value('tm-tracked')).to eq('101')
+      suite.dialog_handle([:dialog, :ok, { 'tm-tracked' => "107\nSpirit Warding I", 'tm-macros' => "107: prep 107 > cast\nnonsense",
+                                           'tm-ignored' => "Wall of Thorns\n", 'tm-gemstones' => 'Star Ruby | 10 pAS',
+                                           'tm-pinned' => 'Surge of Strength | 20 pAS', 'tm-sort' => 'name_desc', 'tm-x' => false,
+                                           'tm-bars' => true, 'tm-enchant' => 30, 'tm-tattoo' => '10 wisdom, 10 blunt weapons' }])
+      expect(t.tracked.sort).to eq([101, 107])
+      expect(t.macros).to eq(107 => 'prep 107 > cast')
+      expect(suite).to have_received(:msg).with(/'nonsense' is not a spell number/)
+      expect(t.ignored).to eq(['wall of thorns'])
+      expect(t.gemstones.values.first).to include('name' => 'Star Ruby', 'text' => '10 pAS')
+      expect(t.manual_bonuses).to eq('surge of strength' => '20 pAS')
+      expect([t.sort_mode, t.hide_arrows, t.show_bars, t.weapon_enchant]).to eq(['name_desc', true, true, 30])
+      expect(suite.settings_value('tm-tattoo')).to match(/\A10 wisdom, 10 /)
+      expect(YAML.safe_load(File.read(t.window_settings_path), permitted_classes: [Symbol])['timers']['sort_mode']).to eq('name_desc')
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'tm-tracked' => '107', 'tm-macros' => '', 'tm-gemstones' => '', 'tm-tattoo' => '' }])
+      expect([t.tracked, t.macros, t.gemstones]).to eq([[107], {}, {}])
+      expect(suite.settings_value('tm-tattoo')).to eq('')
+    end
+
+    it 'offers the timer actions and every timer option from the TIMERS right-click menu' do
+      events = []
+      allow(suite).to receive(:command_queue).and_return(events)
+      suite.instance_variable_set(:@own_timers, true)
+      suite.dialog_handle([:dialog, :timer_action, 'track all'])
+      suite.dialog_handle([:dialog, :timer_action, 'nonsense'])
+      expect(events).to eq([[:timers, '*lode track all']])
+      suite.dialog_handle([:dialog, :settings_at, 'Timers'])
+      expect(suite.dialog_view[:stab]).to eq('Timers')
+    ensure
+      suite.instance_variable_set(:@own_timers, false)
+    end
+
+    it 'turns alarms off, puts removed events back and edits your own events from the Calendar tab' do
+      settings['cal-alarms'] = [{ 'key' => 'a|2000000000', 'title' => 'Moot', 'start' => 2_000_000_000, 'fired' => [] }]
+      settings['cal-hidden'] = [{ 'key' => 'b|2000000000', 'title' => 'Fair', 'start' => 2_000_000_000, 'finish' => 2_000_003_600 }]
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Guild night', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 120,
+                                'where' => 'Lich 1438', 'repeat' => 'weekly' }]
+      suite.dialog_open('settings')
+      keys = suite.settings_section_fields(suite.dialog_view[:sections]).map { |f| f[:key] }
+      al = keys.grep(/\Acal-al-/)
+      hd = keys.grep(/\Acal-hd-/)
+      expect([al.size, hd.size]).to eq([1, 1])
+      expect(suite.settings_value('cal-mine-text')).to eq('weekly 2030-01-04 20:00-22:00 Guild night @ Lich 1438')
+      suite.dialog_handle([:dialog, :ok, { al[0] => false, hd[0] => false, 'cal-warn-5' => false,
+                                           'cal-mine-text' => "weekly 2030-01-04 20:00-22:00 Guild night @ Lich 1438\ndaily tomorrow 9pm Hunt" }])
+      expect(suite.cal_alarms).to be_empty
+      expect(suite.cal_hidden).to be_empty
+      expect(suite.cal_warn_minutes).to eq([60, 45, 30, 15])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night', 'Hunt'])
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'cal-mine-text' => 'daily tomorrow 21:00 Hunt' }])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Hunt'])
+    end
+
+    it 'leaves alone on Okay what changed elsewhere while SETTINGS was open' do
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Guild night', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 }]
+      suite.dialog_open('settings')
+      shown = suite.dialog_view[:values].dup # what the page sends back when nothing was touched
+      suite.cal_add('2030-02-01 9pm Hunt') # typed while SETTINGS is open
+      t.tracked = [101, 107]
+      settings['cal-show-houses'] = false
+      suite.dialog_handle([:dialog, :ok, shown])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night', 'Hunt'])
+      expect(t.tracked.sort).to eq([101, 107])
+      expect(suite.cal_on?('houses')).to be(false)
+      # A box that was changed is still saved, over what changed elsewhere.
+      suite.dialog_open('settings')
+      shown = suite.dialog_view[:values].dup
+      t.tracked = [101]
+      suite.dialog_handle([:dialog, :ok, shown.merge('tm-tracked' => '107', 'cal-show-houses' => true)])
+      expect(t.tracked).to eq([107])
+      expect(suite.cal_on?('houses')).to be(true)
+    end
+
+    it 'keeps your own event when the line it was changed to has a mistake' do
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Moot', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 },
+                              { 'id' => 2, 'title' => 'Fair', 'date' => '2030-01-05', 'time' => '20:00', 'minutes' => 60 }]
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'cal-mine-text' => "4 Jan 8 pm sharp Moot\n2030-03-01 8pm Later" }])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(%w[Moot Fair])
+      expect(suite).to have_received(:msg).with(/'4 Jan 8 pm sharp Moot' was not added/)
+      expect(suite).to have_received(:msg).with(/left as they were/)
+      expect(suite).not_to have_received(:msg).with(/is deleted/)
+    end
+
+    it 'brings the old calendar panel\'s settings over before SETTINGS can change the calendar' do
+      settings.delete('cal-carried')
+      old = { 'my_events' => [{ 'id' => 1, 'title' => 'Old panel event', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 60 }],
+              'my_next_id' => 2, 'calendars' => suite::CAL_KEYS }
+      stub_const('Lich::Common::Settings', Class.new { def self.current_script_settings(*, **) = {} })
+      allow(Lich::Common::Settings).to receive(:current_script_settings) { |_scope, script_name:| script_name == 'calendar_sagapanel' ? old : {} }
+      stub_const('Lode::CharSettings', { settings: {} }.tap { |h| h.define_singleton_method(:active_scope) { 'GSIV:Test' } })
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:cal_dir).and_return(dir)
+      suite.dialog_open('settings') # the Calendar tab is built: the old panel's settings are in
+      expect(settings['cal-carried']).to be(true)
+      expect(suite.settings_value('cal-mine-text')).to match(/Old panel event/)
+      suite.cal_add('2030-02-01 9pm Hunt')
+      suite.dialog_handle([:dialog, :ok, { 'cal-show-houses' => false }])
+      suite.instance_variable_set(:@cal_loaded, nil)
+      suite.cal_load! # the part is shown for the first time
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Old panel event', 'Hunt'])
+      expect(suite.cal_on?('houses')).to be(false)
+    ensure
+      %i[@cal_loaded @cal_events @cal_loaded_at @cal_retries @cal_mine].each { |v| suite.instance_variable_set(v, nil) }
+    end
+  end
+
+  describe 'the resolution layouts' do
+    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot, the calendar, the inventory and the hotbars on the large ones' do
+      suite::BOARDS.each do |key, _name, _kind, width, height|
+        r = suite.board_defaults(key)
+        board_h = height - suite::BOARD_CHROME - suite::L6_TOP
+        expect(r.values.all? { |x, y, w, h| x >= 0 && y >= 0 && x + w <= width && y + h <= board_h }).to be(true), key
+        expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
+        expect(r['rt'][0]).to eq(r['bars'][0]), key
+        expect(r).not_to have_key('bigshot')
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot calendar inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
+      end
+      expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
+    end
+  end
+
+  describe 'bounty button navigation' do
+    let(:creatures) { LodeCreatures }
+    let(:commands) { [] }
+    let(:messages) { [] }
+
+    before do
+      stub_const('Script', LichStub::Script)
+      allow(Script).to receive(:running).and_return([])
+      allow(creatures).to receive(:running?).with('go2').and_return(false)
+      allow(creatures).to receive(:refresh_bounty_ui)
+      allow(creatures).to receive(:put) { |command| commands << command }
+      allow(creatures).to receive(:respond) { |message| messages << message }
+    end
+
+    def click_bounty_button(command)
+      previous = %i[@own_creatures @creature_clock].to_h { |key| [key, suite.instance_variable_get(key)] }
+      suite.instance_variable_set(:@own_creatures, true)
+      suite.instance_variable_set(:@creature_clock, {})
+      allow(creatures).to receive(:bounty_action_cmd).and_return(command)
+      suite.handle_region('cw_action').value
+    ensure
+      previous.each { |key, value| suite.instance_variable_set(key, value) }
+    end
+
+    it 'stows and asks after a successful guild trip only' do
+      npc = double('taskmaster')
+      allow(creatures).to receive(:find_origin_turnin_npc).and_return(npc)
+      allow(creatures).to receive(:ask_bounty_and_sync) { |target| commands << [:ask, target] }
+      allow(Script).to receive(:run).with('go2', 'advguild').and_return(nil, double('finished go2'))
+
+      click_bounty_button('bounty:guild')
+      refused_commands = commands.dup
+      commands.clear
+      click_bounty_button('bounty:guild')
+
+      expect([refused_commands, commands]).to eq([[], ['stow all', [:ask, npc]]])
+      expect(messages).to contain_exactly(/go2 did not start.*press the bounty button again/)
+    end
+
+    it 'stops before stowing or looking for the gem dealer when go2 misses the configured shop' do
+      previous = %i[@cw_bounty_task_type @cw_bounty_location].to_h { |key| [key, creatures.instance_variable_get(key)] }
+      creatures.instance_variable_set(:@cw_bounty_task_type, :gem)
+      creatures.instance_variable_set(:@cw_bounty_location, 'Cold River')
+      stub_const('Room', class_double('Room', current: double('wrong room', id: 1, uid: [2], title: 'Wrong room')))
+      allow(creatures).to receive(:capture_gem_origin_context)
+      allow(creatures).to receive(:find_origin_gem_npc)
+      allow(Script).to receive(:run).with('go2', 'u7503259').and_return(double('finished go2'))
+
+      click_bounty_button('bounty:gem')
+
+      expect(commands).to be_empty
+      expect(creatures).not_to have_received(:find_origin_gem_npc)
+      expect(messages).to contain_exactly(/go2 did not reach u7503259.*press the bounty button again/)
+    ensure
+      previous.each { |key, value| creatures.instance_variable_set(key, value) }
+    end
+  end
+
+  describe 'the CALENDAR part' do
+    let(:shown) { { rects: { 'calendar' => [0, 0, 300, 320] } } }
+    let(:stamp) { ->(t) { t.utc.strftime('%Y%m%dT%H%M%SZ') } }
+    let(:soon) { Time.at((Time.now.to_i / 3600 + 26) * 3600) } # tomorrow, on the hour
+    let(:ics) do
+      <<~ICS
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:night@x
+        SUMMARY:Rogue Guild Night
+        DTSTART:#{stamp.(soon)}
+        DTEND:#{stamp.(soon + 7200)}
+        LOCATION:Lich 1438
+        DESCRIPTION:Meet in the square (3209357).
+        END:VEVENT
+        BEGIN:VEVENT
+        UID:moot@x
+        SUMMARY:[Cysaegir] Moot
+        DTSTART:#{stamp.(soon + 3 * 86_400)}
+        DTEND:#{stamp.(soon + 3 * 86_400 + 3600)}
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+    end
+    let(:cal_keys) { suite.settings.keys.grep(/\Acal-|\Aalert-calendar/) }
+
+    before do
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:save_settings)
+      @saved = suite.settings.select { |k, _| k.start_with?('cal-') }
+      suite.settings.delete_if { |k, _| k.start_with?('cal-') }
+      suite.settings['cal-carried'] = true
+      suite.settings['cal-grouped'] = false
+      %w[prime general].each { |k| suite.settings["cal-show-#{k}"] = true }
+      (suite::CAL_KEYS - %w[prime general]).each { |k| suite.settings["cal-show-#{k}"] = false }
+      events = { 'general' => LodeCalendarEngine.parse_ics(ics.gsub("UID:moot@x\n", "UID:none@x\n").split('BEGIN:VEVENT').first(2).join('BEGIN:VEVENT') + "END:VCALENDAR\n", 'general'),
+                 'prime'   => LodeCalendarEngine.parse_ics(ics, 'prime').reject { |e| e.uid == 'night@x' } }
+      suite.instance_variable_set(:@cal_events, events)
+      suite.instance_variable_set(:@cal_loaded, true)
+      suite.instance_variable_set(:@cal_loaded_at, Time.now)
+      suite.instance_variable_set(:@cal_model, nil)
+      suite.cal_show_view('upcoming')
+    end
+
+    after do
+      suite.settings.delete_if { |k, _| k.start_with?('cal-') }
+      suite.settings.merge!(@saved)
+      %i[@cal_events @cal_loaded @cal_loaded_at @cal_model @cal_mine @cal_detail @cal_stack].each { |v| suite.instance_variable_set(v, nil) }
+      suite.cal_show_view('upcoming')
+    end
+
+    def validate(layers, w = 300, h = 320)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'cal', title: 'CAL', root_props: { bare: true })
+      tb.composite(key: 'cal', width: w, height: h, layers: layers)
+      tb.build
+    end
+
+    def drawn(w = 300, h = 320)
+      suite.l6_part_layers('calendar', { calendar: suite.calendar_state(shown) }, spec.art, w, h)
+    end
+
+    def keys(layers) = layers.select { |l| l[:kind] == :region }.map { |l| l[:key] }
+
+    it 'starts hidden and costs nothing while hidden' do
+      expect(suite.l6_default_on?('calendar')).to be(false)
+      expect(suite.calendar_state({ rects: {} })).to be_nil
+    end
+
+    it 'repeats a weekly event at its own zone\'s wall time' do
+      ev = LodeCalendarEngine.parse_ics(<<~ICS, 'general')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:w@x
+        SUMMARY:Weekly
+        DTSTART;TZID=America/New_York:20260105T200000
+        DTEND;TZID=America/New_York:20260105T210000
+        RRULE:FREQ=WEEKLY;COUNT=3
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      occs = LodeCalendarEngine.occurrences(ev, Time.utc(2026, 1, 1), Time.utc(2026, 2, 1))
+      expect(occs.map { |o| o.start.utc.strftime('%m-%d %H:%M') }).to eq(['01-06 01:00', '01-13 01:00', '01-20 01:00'])
+    end
+
+    it 'lists the next days, each entry named for its calendar, and builds' do
+      layers = drawn
+      texts = layers.select { |l| l[:kind] == :label }.map { |l| l[:text] }
+      expect(texts).to include('[General] Rogue Guild Night', '[Prime: Cysaegir] Moot')
+      expect(keys(layers)).to include('cal_v_week', 'cal_add', 'cal_refresh', a_string_matching(/\Acal_a_\h{12}_n\d+\z/),
+                                      a_string_matching(/\Acal_e_\h{12}_n\d+\z/), a_string_matching(/\Acal_h_\h{12}_n\d+\z/),
+                                      a_string_matching(/\Acal_d_\d{4}-\d\d-\d\d_n\d+\z/))
+      expect { validate(layers) }.not_to raise_error
+    end
+
+    it 'builds every view, wide and at its smallest, and one event in full' do
+      %w[upcoming week month].each do |v|
+        suite.cal_show_view(v)
+        expect { validate(drawn) }.not_to raise_error, v
+        expect { validate(drawn(150, 90), 150, 90) }.not_to raise_error, v
+      end
+      suite.cal_show_view('upcoming')
+      drawn
+      suite.cal_group(true)
+      expect(keys(drawn)).to include(a_string_matching(/\Acal_up_(prime|general)_n\d+\z/))
+      day = keys(drawn).find { |k| k.start_with?("cal_d_#{soon.getlocal.to_date.iso8601}_n") }
+      expect(day).not_to be_nil
+      suite.handle_region(day)
+      expect(suite.cal_view).to eq('day')
+      expect { validate(drawn) }.not_to raise_error
+      event = keys(drawn).find { |k| k.start_with?('cal_e_') }
+      suite.handle_region(event)
+      expect(suite.cal_view).to eq('event')
+      layers = drawn
+      expect(keys(layers)).to include('cal_back', 'cal_go_1438', 'cal_go_u3209357')
+      expect { validate(layers) }.not_to raise_error
+      suite.handle_region('cal_back')
+      expect(suite.cal_view).to eq('day')
+    end
+
+    it 'keeps every click key unique: an event over several days, and two calendars on the same day' do
+      long = LodeCalendarEngine.parse_ics(<<~ICS, 'prime')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:long@x
+        SUMMARY:[Prime] The Inquisitor
+        DTSTART:#{stamp.(soon)}
+        DTEND:#{stamp.(soon + 3 * 86_400)}
+        END:VEVENT
+        BEGIN:VEVENT
+        UID:same@x
+        SUMMARY:[Prime] Same day
+        DTSTART:#{stamp.(soon + 600)}
+        DTEND:#{stamp.(soon + 4200)}
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      suite.cal_events_by['prime'] = long
+      unique = lambda do |what|
+        suite.instance_variable_set(:@cal_model, nil)
+        layers = drawn
+        dup = keys(layers).tally.select { |_, n| n > 1 }
+        expect(dup).to be_empty, "#{what}: #{dup.inspect}"
+        expect { validate(layers) }.not_to raise_error, what
+        layers
+      end
+      suite.cal_show_view('week')
+      week = unique.('week')
+      expect(keys(week).count { |k| k.start_with?("cal_e_#{suite.cal_ref(suite.cal_visible(soon - 1, soon + 1).first)}") }).to be >= 1
+      suite.cal_group(true)
+      suite.cal_show_view('upcoming')
+      unique.('upcoming, by calendar')
+      suite.cal_group(false)
+      unique.('upcoming')
+      # A click on any copy still finds the event.
+      suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_model, nil)
+      copies = keys(drawn).grep(/\Acal_e_/)
+      suite.handle_region(copies.last)
+      expect(suite.cal_view).to eq('event')
+
+      # And on a whole board page.
+      slot = suite.l6_slot
+      saved = suite.settings[slot]
+      suite.cal_show_view('week')
+      suite.l6_save('calendar', [400, 100, 300, 320], on: true)
+      l6 = suite.l6_view
+      expect do
+        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view, calendar: suite.calendar_state(l6)))
+      end.not_to raise_error
+      # The part is drawn from what it was handed: a label the page refuses is refused here.
+      long = suite.calendar_state(l6)
+      long = long.merge(lines: long[:lines].map { |ln| ln[:title] ? ln.merge(title: 'x' * 9000) : ln })
+      expect(long[:lines].any? { |ln| ln[:title] }).to be(true)
+      expect do
+        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view, calendar: long))
+      end.to raise_error(Lich::WebUI::SchemaViolationError)
+    ensure
+      suite.settings[slot] = saved if slot
+    end
+
+    it 'reads the saved calendars again once the zone gems arrive, so skipped dates stay skipped' do
+      dir = Dir.mktmpdir('cal')
+      allow(suite).to receive(:cal_dir).and_return(dir)
+      File.binwrite(File.join(dir, 'general.ics'), <<~ICS)
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:wk@x
+        SUMMARY:Weekly
+        DTSTART;TZID=America/New_York:20261202T200000
+        DTEND;TZID=America/New_York:20261202T210000
+        RRULE:FREQ=WEEKLY;COUNT=4
+        EXDATE;TZID=America/New_York:20261209T200000
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      engine = LodeCalendarEngine
+      cal = suite::CAL_FEEDS.find { |c| c[:key] == 'general' }
+      count = -> { engine.occurrences(suite.cal_events_by['general'], Time.utc(2026, 11, 30), Time.utc(2027, 1, 1)).size }
+      allow(engine).to receive(:zone).and_return(nil) # no zones: read as UTC
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 11, 1))
+      suite.cal_events_by['general'] = suite.cal_parse(File.binread(suite.cal_file(cal)), cal)
+      allow(engine).to receive(:zone).and_call_original
+      expect(count.()).to eq(4) # the skipped date no longer matches
+      suite.instance_variable_set(:@cal_zone_thread, Thread.new { :done }.tap(&:join))
+      allow(engine).to receive(:zones_again!).and_return(true)
+      suite.cal_zones_poll!
+      expect(count.()).to eq(3)
+    ensure
+      FileUtils.rm_rf(dir) if dir
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+
+    it 'sets an alarm with a click, warns before the start once each, and turns it off again' do
+      alarm = keys(drawn).find { |k| k.start_with?('cal_a_') }
+      suite.handle_region(alarm)
+      expect(suite.cal_alarms.size).to eq(1)
+      expect(drawn).to include(a_hash_including(text: suite::CAL_BELL))
+      start = suite.cal_alarms.first['start']
+      allow(Time).to receive(:now).and_return(Time.at(start - 44 * 60))
+      allow(suite).to receive(:alert)
+      suite.cal_check_alarms!
+      suite.cal_check_alarms!
+      expect(suite).to have_received(:msg).with(/\ACALENDAR ALARM: .* starts in 44 minutes/).once
+      expect(suite).to have_received(:alert).with('calendar').once
+      allow(Time).to receive(:now).and_call_original
+      suite.instance_variable_set(:@cal_model, nil)
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_a_') && k.sub(/_n\d+\z/, '') == alarm.sub(/_n\d+\z/, '') })
+      expect(suite.cal_alarms).to be_empty
+    end
+
+    it 'stays quiet for a warning minute that is switched off, and still counts it as passed' do
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_a_') })
+      start = suite.cal_alarms.first['start']
+      suite.settings['cal-warn-45'] = false
+      allow(suite).to receive(:alert)
+      allow(Time).to receive(:now).and_return(Time.at(start - 59 * 60))
+      suite.cal_check_alarms! # the hour's warning, which is on
+      allow(Time).to receive(:now).and_return(Time.at(start - 44 * 60))
+      suite.cal_check_alarms! # 45 minutes, switched off
+      expect(suite).to have_received(:msg).with(/CALENDAR ALARM/).once
+      expect(suite).to have_received(:alert).once
+      expect(suite.cal_alarms.first['fired']).to include(45, 60)
+    end
+
+    it 'does nothing at all while hidden, never loaded and with no alarms' do
+      suite.instance_variable_set(:@cal_loaded, nil)
+      suite.instance_variable_set(:@cal_part_on, false)
+      suite.instance_variable_set(:@cal_tick_at, nil)
+      allow(suite).to receive(:cal_alarms).and_return([])
+      %i[cal_load! cal_refresh! cal_poll! cal_zones_check!].each { |m| allow(suite).to receive(m) }
+      suite.calendar_tick
+      %i[cal_load! cal_refresh! cal_poll! cal_zones_check!].each { |m| expect(suite).not_to have_received(m), m.to_s }
+    end
+
+    it 'leaves out a date the calendar skips' do
+      ev = LodeCalendarEngine.parse_ics(<<~ICS, 'general')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:skip@x
+        SUMMARY:Skipped once
+        DTSTART:20260105T200000Z
+        DTEND:20260105T210000Z
+        RRULE:FREQ=WEEKLY;COUNT=3
+        EXDATE:20260112T200000Z
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      occs = LodeCalendarEngine.occurrences(ev, Time.utc(2026, 1, 1), Time.utc(2026, 2, 1))
+      expect(occs.map { |o| o.start.utc.strftime('%m-%d') }).to eq(%w[01-05 01-19])
+    end
+
+    it 'takes an event off the calendar and brings it back' do
+      before = drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_h_') })
+      expect(drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }).to eq(before - 1)
+      suite.cal_command('unhide all')
+      expect(drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }).to eq(before)
+    end
+
+    it 'adds an event of your own from what is typed, and says what is wrong otherwise' do
+      expect(suite.cal_add('weekly fri 8pm-10pm Guild night @ Lich 1438')).to be_nil
+      mine = suite.cal_my_list.last
+      expect(mine).to include('title' => 'Guild night', 'time' => '20:00', 'minutes' => 120, 'where' => 'Lich 1438', 'repeat' => 'weekly')
+      expect(Date.iso8601(mine['date']).wday).to eq(5)
+      expect(suite.cal_on?('mine')).to be(true)
+      expect(suite.cal_add('someday 8pm Party')).to match(/not a date/)
+      expect(suite.cal_add('tomorrow 25pm Party')).to match(/not a time/)
+      expect(suite.cal_add_submit('tomorrow', '', 'Party', '', 'once')).to match(/date, a time and a title/)
+      expect(suite.cal_add_submit('tomorrow', 'allday', 'Party', 'the square', 'yearly')).to be_nil
+      expect(suite.cal_my_list.last).to include('title' => 'Party', 'where' => 'the square', 'repeat' => 'yearly')
+      suite.cal_delete(suite.cal_my_list.last['id'])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night'])
+    end
+
+    it 'opens + ADD as a box over the page that builds' do
+      suite.handle_region('cal_add')
+      box = suite.instance_variable_get(:@quick_box)
+      expect(box).to include(cal_add: true)
+      expect { spec.build(spec.busy_model(quick_box: box)) }.not_to raise_error
+      suite.cal_add_handle([:calendar, :add, 'someday', '8pm', 'Party', '', 'once'])
+      expect(suite.instance_variable_get(:@quick_box)[:error]).to match(/not a date/)
+      suite.cal_add_handle(%i[calendar cancel])
+      expect(suite.instance_variable_get(:@quick_box)).to be_nil
+    end
+
+    it 'lets go of a removed event once it is over, from the list and from what is saved' do
+      now = Time.now.to_i
+      suite.settings['cal-hidden'] = [{ 'key' => 'old|1', 'title' => 'Past', 'start' => now - 7200, 'finish' => now - 3600 },
+                                      { 'key' => 'old|2', 'title' => 'No end kept', 'start' => now - 7200 },
+                                      { 'key' => 'on|3', 'title' => 'Still on', 'start' => now - 600, 'finish' => now + 600 }]
+      expect(suite.cal_hidden.map { |h| h['title'] }).to eq(['Still on'])
+      suite.instance_variable_set(:@cal_loaded, false)
+      allow(suite).to receive(:cal_dir).and_return(Dir.mktmpdir('cal'))
+      suite.cal_load!
+      expect(suite.settings['cal-hidden'].map { |h| h['title'] }).to eq(['Still on'])
+    end
+
+    it 'finds the room numbers the calendars write, never a year' do
+      expect(suite.cal_rooms_in('Lich 1438, then (3209357) or rn 288 (2026)')).to eq(%w[1438 288 u3209357])
+    end
+
+    it 'brings over what the calendar panel kept, once' do
+      suite.settings.delete('cal-carried')
+      old = { 'alarms' => [{ 'key' => 'a|1', 'start' => 1 }], 'hidden' => [], 'grouped' => true, 'calendars' => %w[general mine] }
+      stub_const('Lich::Common::Settings', Class.new { def self.current_script_settings(*, **) = {} })
+      allow(Lich::Common::Settings).to receive(:current_script_settings) { |_scope, script_name:| script_name == 'calendar_sagapanel' ? old : {} }
+      stub_const('Lode::CharSettings', { settings: {} }.tap { |h| h.define_singleton_method(:active_scope) { 'GSIV:Test' } })
+      suite.cal_carry_over
+      expect(suite.settings['cal-grouped']).to be(true)
+      expect(suite.settings['cal-alarms']).to eq(old['alarms'])
+      expect(suite.cal_enabled).to eq(%w[general mine])
+      suite.settings['cal-grouped'] = false
+      suite.cal_carry_over
+      expect(suite.settings['cal-grouped']).to be(false)
+    end
+
+    it 'draws an event whose title is far longer than a label may be' do
+      long = "Fair #{'x' * 2000}"
+      suite.instance_variable_set(:@cal_events, { 'general' => LodeCalendarEngine.parse_ics(ics.sub('Rogue Guild Night', long), 'general') })
+      %w[upcoming week].each do |view|
+        suite.cal_show_view(view)
+        suite.instance_variable_set(:@cal_model, nil)
+        layers = drawn
+        labels = layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }
+        expect(labels.grep(/Fair xxx/)).not_to be_empty, view
+        expect(labels.map(&:length).max).to be <= suite::CAL_TITLE_MAX, view
+        expect { validate(layers) }.not_to raise_error, view
+      end
+      expect(suite.cal_add("tomorrow 8pm #{'y' * 400}")).to match(/title is too long/)
+      expect(suite.cal_add("tomorrow 8pm Moot @ #{'z' * 400}")).to match(/place is too long/)
+      expect(suite.cal_my_list).to be_empty
+    end
+
+    it 'leaves out an event whose repeat rule cannot be followed, names it once, and shows the rest' do
+      bad = ics.sub("UID:moot@x\n", "UID:moot@x\nRRULE:FREQ=WEEKLY;UNTIL=zz\n")
+      events = suite.cal_parse(bad, suite::CAL_LIST.find { |c| c[:key] == 'general' })
+      expect(events.map(&:uid)).to include('moot@x', 'night@x')
+      suite.instance_variable_set(:@cal_events, { 'general' => events })
+      suite.instance_variable_set(:@cal_model, nil)
+      LodeCalendarEngine.unreadable.clear
+      suite.instance_variable_set(:@cal_unread_told, nil)
+      layers = nil
+      expect { layers = drawn }.not_to raise_error
+      expect(layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }.grep(/Rogue Guild Night/)).not_to be_empty
+      2.times do
+        suite.instance_variable_set(:@cal_model, nil)
+        drawn
+        suite.cal_say_unread
+      end
+      expect(suite).to have_received(:msg).with(/1 event of the General calendar could not be read and is left out: \[Cysaegir\] Moot/).once
+    ensure
+      LodeCalendarEngine.unreadable.clear
+      suite.instance_variable_set(:@cal_unread_told, nil)
+    end
+
+    describe 'downloads' do
+      let(:folder) { Dir.mktmpdir('cal-dl') }
+      let(:state) { %i[@cal_downloading @cal_thread @cal_arrivals @cal_round @cal_round_at @cal_retries @cal_failing @cal_fresh @cal_errors @cal_updated @cal_arrived @cal_announce] }
+      let(:feed_of) { ->(url) { suite::CAL_FEEDS.find { |c| url.include?(c[:id]) } } }
+
+      before do
+        allow(suite).to receive(:cal_dir).and_return(folder)
+        state.each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      after do
+        suite.instance_variable_get(:@cal_thread)&.kill
+        state.each { |v| suite.instance_variable_set(v, nil) }
+        FileUtils.rm_rf(folder)
+      end
+
+      def round!
+        suite.cal_refresh!
+        suite.instance_variable_get(:@cal_thread).join(10)
+        suite.cal_poll!
+      end
+
+      it 'downloads again after LODE was stopped in the middle of a download or of the gem install' do
+        gate = Queue.new
+        allow(suite).to receive(:cal_get) { gate.pop && ics }
+        allow(suite).to receive(:stop_story)
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        suite.cal_refresh!
+        suite.instance_variable_set(:@cal_zone_checked, true)
+        suite.instance_variable_set(:@cal_zone_state, :installing)
+        expect(suite.cal_stale?).to be(false) # under way
+        suite.stop_commands # LODE stops: its threads die with it
+        expect(suite.instance_variable_get(:@cal_downloading)).to be(false)
+        expect(suite.instance_variable_get(:@cal_zone_checked)).to be_nil
+        expect(suite.cal_zone_note).to be_nil
+        expect(suite.cal_stale?).to be(true)
+        allow(suite).to receive(:cal_get).and_return(ics)
+        round!
+        expect(suite.instance_variable_get(:@cal_downloading)).to be(false)
+        expect(suite.instance_variable_get(:@cal_updated)).to eq(suite::CAL_FEEDS.size)
+        expect(suite.cal_stale?).to be(false)
+      end
+
+      it 'tries a calendar that keeps failing again on its own, later each time, and names it once' do
+        asked = Hash.new(0)
+        down = suite::CAL_FEEDS.first
+        failing = true
+        allow(suite).to receive(:cal_get) do |url|
+          cal = feed_of.(url)
+          asked[cal[:key]] += 1
+          raise 'HTTP 404' if failing && cal == down
+
+          ics
+        end
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        round!
+        expect(asked.values).to eq([1] * suite::CAL_FEEDS.size)
+        now = Time.now
+        expect(suite.cal_due_feeds(now + suite::CAL_RETRY - 30)).to be_empty
+        expect(suite.cal_due_feeds(now + suite::CAL_RETRY + 30)).to eq([down])
+        3.times do # its wait is over, three times
+          suite.cal_retries[down[:key]][0] = Time.now - 1
+          round!
+        end
+        expect(asked[down[:key]]).to eq(4)
+        expect(asked.values_at(*(suite::CAL_FEEDS - [down]).map { |c| c[:key] })).to all(eq(1))
+        expect(suite.cal_retries[down[:key]][1]).to eq(4)
+        expect(suite.cal_retries[down[:key]][0]).to be_within(30).of(Time.now + 8 * suite::CAL_RETRY)
+        expect((1..12).map { |n| suite.cal_retry_wait(n) }.max).to eq(suite::CAL_REFRESH)
+        expect(suite).to have_received(:msg).with(/could not update the #{down[:name]} \(HTTP 404\) calendar/).once
+        # Every calendar again once the last round of all is six hours old.
+        expect(suite.cal_due_feeds(Time.now + suite::CAL_REFRESH + 60)).to eq(suite::CAL_FEEDS)
+        failing = false
+        suite.cal_retries[down[:key]][0] = Time.now - 1
+        round!
+        expect(suite.cal_retries).to be_empty
+        expect(suite).to have_received(:msg).with(/the #{down[:name]} calendar is up to date again/).once
+      end
+
+      it 'shows a calendar that downloaded even when its copy could not be saved' do
+        allow(suite).to receive(:cal_get).and_return(ics)
+        allow(suite).to receive(:cal_save_feed).and_raise(Errno::EACCES)
+        suite.instance_variable_set(:@cal_events, {})
+        suite.instance_variable_set(:@cal_loaded_at, nil)
+        round!
+        expect(suite.cal_events_by.keys.sort).to eq(suite::CAL_FEEDS.map { |c| c[:key] }.sort)
+        expect(suite.cal_retries).to be_empty
+      end
+    end
+
+    describe 'an alarm on an event whose repeat rule cannot be followed' do
+      let(:engine) { ::LodeCalendarEngine }
+      let(:weekly) { ics.sub("UID:night@x\n", "UID:night@x\nRRULE:FREQ=WEEKLY\n") }
+      let(:read) { ->(text) { engine.parse_ics(text, 'general') } }
+      let(:good) { read.(weekly) }
+
+      before do
+        occ = engine.occurrences(good, Time.now, Time.now + 3 * 86_400).find { |o| o.event.uid == 'night@x' }
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ)]
+      end
+
+      after { engine.unreadable.clear }
+
+      %w[UNTIL=zz WKST=XX].each do |fault|
+        it "stays when the calendar comes back with #{fault}, and when the rule is put right" do
+          bad = read.(weekly.sub('FREQ=WEEKLY', "FREQ=WEEKLY;#{fault}"))
+          expect { engine.expand(bad.find(&:rrule), Time.now, Time.now + 86_400, {}) }.to raise_error(StandardError)
+          before_read = suite.cal_alarms.dup
+          suite.cal_reconcile_alarms!('general', good, bad)
+          expect(suite.cal_alarms).to eq(before_read)
+          suite.cal_reconcile_alarms!('general', bad, good)
+          expect(suite.cal_alarms).to eq(before_read)
+          expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+        end
+      end
+
+      it 'still goes when the event is taken off the calendar, also after a read that failed' do
+        bad = read.(weekly.sub('FREQ=WEEKLY', 'FREQ=WEEKLY;UNTIL=zz'))
+        suite.cal_reconcile_alarms!('general', good, bad)
+        suite.cal_reconcile_alarms!('general', bad, good)
+        suite.cal_reconcile_alarms!('general', good, good.reject { |e| e.uid == 'night@x' })
+        expect(suite.cal_alarms).to be_empty
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night is no longer in the schedule\. Its alarm is off\./).once
+      end
+    end
+
+    describe 'alarms and the time zone gems' do
+      let(:engine) { ::LodeCalendarEngine }
+      let(:general) { suite.instance_variable_get(:@cal_events)['general'] }
+      # The same calendar as a Ruby without zones reads it: five hours off.
+      let(:as_utc) { engine.parse_ics(ics.gsub(stamp.(soon), stamp.(soon - 5 * 3600)).gsub(stamp.(soon + 7200), stamp.(soon - 5 * 3600 + 7200)), 'general').first(1) }
+      let(:occ_of) { ->(events) { engine.occurrences(events, Time.now, Time.now + 10 * 86_400).first } }
+
+      after { engine.instance_variable_set(:@zoneless, nil) }
+
+      it 'keeps the alarms you had when LODE starts without the gems' do
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ_of.(general))]
+        engine.instance_variable_set(:@zoneless, true)
+        suite.cal_reconcile_alarms!('general', as_utc, as_utc)
+        expect(suite.cal_alarms.map { |a| a['start'] }).to eq([soon.to_i])
+        expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+      end
+
+      it 'keeps an alarm set while the times were in UTC, at its event\'s real time once the gems are there' do
+        engine.instance_variable_set(:@zoneless, true)
+        record = suite.cal_alarm_record(occ_of.(as_utc))
+        expect(record).to include('utc' => true, 'start' => soon.to_i - 5 * 3600)
+        suite.settings['cal-alarms'] = [record]
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, general)
+        expect(suite.cal_alarms.size).to eq(1)
+        expect(suite.cal_alarms.first).to include('start' => soon.to_i, 'title' => '[General] Rogue Guild Night')
+        expect(suite.cal_alarms.first).not_to have_key('utc')
+        expect(suite).not_to have_received(:msg).with(/no longer in the schedule|moved to/)
+      end
+
+      it 'warns again at the real time when the warnings were given at the UTC time' do
+        real = soon
+        engine.instance_variable_set(:@zoneless, true)
+        suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ_of.(as_utc))]
+        allow(Time).to receive(:now).and_return(real - 5 * 3600 - 20 * 60)
+        suite.cal_check_alarms!
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night/).once
+        expect(suite.cal_alarms.first['fired']).to eq([60, 45, 30])
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, general)
+        expect(suite.cal_alarms.first).to include('start' => real.to_i, 'fired' => [])
+        allow(Time).to receive(:now).and_return(real - 20 * 60)
+        suite.cal_check_alarms!
+        expect(suite).to have_received(:msg).with(/Rogue Guild Night/).twice
+      end
+
+      it 'keeps the warnings given for an event that really is at the time it was read at' do
+        engine.instance_variable_set(:@zoneless, true)
+        record = suite.cal_alarm_record(occ_of.(as_utc)).merge('fired' => [60, 45])
+        suite.settings['cal-alarms'] = [record]
+        engine.instance_variable_set(:@zoneless, nil)
+        suite.cal_reconcile_alarms!('general', as_utc, as_utc)
+        expect(suite.cal_alarms.first).to include('start' => soon.to_i - 5 * 3600, 'fired' => [60, 45])
+        expect(suite.cal_alarms.first).not_to have_key('utc')
+      end
+
+      it 'looks for the time zones before it matches alarms to the saved calendars' do
+        suite.instance_variable_set(:@cal_tick_at, nil)
+        order = []
+        %i[cal_zones_check! cal_load! cal_zones_poll! cal_poll! cal_check_alarms!].each { |m| allow(suite).to receive(m) { order << m } }
+        allow(suite).to receive(:cal_stale?).and_return(false)
+        suite.calendar_tick
+        expect(order.first(2)).to eq(%i[cal_zones_check! cal_load!])
+      end
+    end
+
+    it 'answers *lode calendar and *lode cal, and leaves other words alone' do
+      events = []
+      suite.instance_variable_set(:@disarm_events, events)
+      suite.lode_command('*lode cal week')
+      suite.lode_command('*lode calendar')
+      expect(events).to eq([[:calendar, :command, 'week'], [:calendar, :command, '']])
+      expect('*lode cast').not_to match(suite::CAL_CMD)
+      suite.cal_command('month')
+      expect(suite.cal_view).to eq('month')
+      suite.cal_command('bogus')
+      expect(suite).to have_received(:msg).with(/'bogus' is not a calendar word/)
+    ensure
+      suite.instance_variable_set(:@disarm_events, nil)
+    end
+  end
+
+  describe 'the BIGSHOT part' do
+    let(:dir) { Dir.mktmpdir('bigshot_profiles') }
+    let(:shown) { { rects: { 'bigshot' => [0, 0, 260, 240] } } }
+
+    before do
+      stub_const('UserVars', LichStub::UserVars)
+      LichStub::UserVars.reset!
+      LichStub::UserVars.op = { 'profile_current' => 'DeadPits', 'hunting_room_id' => '200' }
+      File.write(File.join(dir, 'Kresh Warrens.yaml'), { 'hunting_room_id' => '100' }.to_yaml)
+      File.write(File.join(dir, 'DeadPits.yaml'), { 'hunting_room_id' => '200' }.to_yaml)
+      allow(suite).to receive(:bigshot_dir).and_return(dir)
+      allow(suite).to receive(:msg)
+      suite.instance_variable_set(:@bigshot_profiles, nil)
+    end
+
+    after { FileUtils.rm_rf(dir) }
+
+    def wait_idle
+      100.times { break unless suite.instance_variable_get(:@bigshot_busy); sleep 0.01 }
+    end
+
+    def validate(layers)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'bs', title: 'BS', root_props: { bare: true })
+      tb.composite(key: 'bs', width: 260, height: 240, layers: layers)
+      tb.build
+    end
+
+    it 'starts hidden and costs nothing while hidden' do
+      expect(suite.l6_default_on?('bigshot')).to be(false)
+      expect(suite.bigshot_state({ rects: {} })).to be_nil
+    end
+
+    it 'lists the profiles, the one in use lit, and builds' do
+      allow(suite).to receive(:bigshot_scripts).and_return([nil, nil])
+      s = suite.bigshot_state(shown)
+      expect(s[:profiles]).to eq(['DeadPits', 'Kresh Warrens'])
+      layers = suite.l6_part_layers('bigshot', { bigshot: s }, spec.art, 260, 240)
+      keys = layers.select { |l| l[:kind] == :region }.map { |l| l[:key] }
+      expect(keys).to eq(%w[bgs_hunt bgs_setup bgs_p_0 bgs_p_1])
+      expect { validate(layers) }.not_to raise_error
+    end
+
+    it 'loads a profile whose name has spaces' do
+      allow(suite).to receive(:bigshot_scripts).and_return([nil, nil])
+      suite.bigshot_state(shown)
+      suite.handle_region('bgs_p_1')
+      wait_idle
+      expect(LichStub::UserVars.op).to include('profile_current' => 'Kresh Warrens', 'hunting_room_id' => '100')
+    end
+
+    it 'restarts a hunting bigshot with the profile picked, as it was started' do
+      hunt = double('bigshot', name: 'bigshot', vars: ['bounty', 'bounty'])
+      allow(suite).to receive(:bigshot_scripts).and_return([hunt, nil])
+      allow(suite).to receive(:bigshot_stop)
+      allow(suite).to receive(:bigshot_start)
+      suite.bigshot_state(shown)
+      suite.handle_region('bgs_p_1')
+      wait_idle
+      expect(suite).to have_received(:bigshot_stop)
+      expect(suite).to have_received(:bigshot_start).with(['bounty'])
+      expect(LichStub::UserVars.op['profile_current']).to eq('Kresh Warrens')
+    end
+
+    it 'reports a refused profile restart and clears the busy state' do
+      hunt = double('stopping bigshot', name: 'bigshot', vars: ['bounty', 'bounty'])
+      stub_const('Script', LichStub::Script)
+      allow(Script).to receive(:running).and_return([hunt], [hunt], [hunt], [])
+      allow(hunt).to receive(:kill)
+      allow(hunt).to receive(:join).with(suite::BIGSHOT_STOP_WAIT).and_return(nil)
+      allow(suite).to receive(:start_script).with('bigshot', ['bounty']).and_return(nil)
+
+      suite.bigshot_state(shown)
+      suite.handle_region('bgs_p_1').value
+
+      expect(hunt).to have_received(:join).with(suite::BIGSHOT_STOP_WAIT)
+      expect(suite).to have_received(:start_script).with('bigshot', ['bounty'])
+      expect(suite).to have_received(:msg).with(/Bigshot did not start.*press HUNT again/).once
+      expect(suite.bigshot_state(shown)[:busy]).to be_nil
+    end
+
+    it 'dims SETUP while hunting and answers a click without starting setup' do
+      allow(suite).to receive(:bigshot_scripts).and_return([double('hunting bigshot'), nil])
+      allow(suite).to receive(:start_script)
+
+      state = suite.bigshot_state(shown)
+      layers = suite.l6_part_layers('bigshot', { bigshot: state }, spec.art, 260, 240)
+      suite.handle_region('bgs_setup')
+
+      expect { validate(layers) }.not_to raise_error
+      expect(layers).to include(a_hash_including(text: 'SETUP', foreground: suite.rgb(150, 158, 172, 0.6)))
+      expect(layers).to include(a_hash_including(key: 'bgs_setup', label: 'Stop hunting first.', activates: true))
+      expect(suite).to have_received(:msg).with('Stop hunting first.').once
+      expect(suite).not_to have_received(:start_script)
+    end
+
+    it 'leaves the settings alone while bigshot\'s setup window is open' do
+      allow(suite).to receive(:bigshot_scripts).and_return([nil, double('setup')])
+      suite.bigshot_state(shown)
+      suite.handle_region('bgs_p_1')
+      wait_idle
+      expect(LichStub::UserVars.op['profile_current']).to eq('DeadPits')
+    end
+  end
+
+  describe 'paper dolls' do
+    it 'centres each figure in its part' do
+      %w[male female outline robed custom].each do |kind|
+        d = suite::DOLLS.fetch(kind)
+        width = (d[:box][2] - d[:box][0]) * suite.doll_scale(kind)
+        left = suite.doll_left(kind)
+        expect((suite::DOLL_AREA_W - width - (2 * left)).abs).to be <= 1.0, kind
+      end
+    end
+
+    it 'picks the silhouette that matches the character, and a drawn doll without the pack' do
+      expect(suite.doll_choice('auto')).to eq('auto')
+      expect(suite::DOLL_CHOICES).to include('male', 'female', 'outline', 'robed', 'custom', 'figure')
+    end
+  end
+
+  describe 'a character who used UberSuite' do
+    let(:dir) { Dir.mktmpdir('lode_carry_spec') }
+    let(:from) { File.join(dir, 'ubersuite_webui') }
+    let(:to) { File.join(dir, 'lode') }
+
+    before { allow(suite).to receive(:msg) }
+    after { FileUtils.rm_rf(dir) }
+
+    def put(path, text = 'x')
+      FileUtils.mkdir_p(File.dirname(path))
+      File.binwrite(path, text)
+    end
+
+    it 'starts from a copy of the settings saved under the old name' do
+      saved = { 'design' => 'l6', 'macros' => { 'F1' => 'look' } }
+      store = double('Settings')
+      stub_const('Lich::Common::Settings', store)
+      expect(store).to receive(:get_scoped_setting).with('GSIV:Tester', :settings, script_name: 'ubersuite_webui_frontend').and_return(saved)
+      allow(Lode::CharSettings).to receive(:active_scope).and_return('GSIV:Tester')
+      got = suite.ubersuite_settings
+      expect(got).to eq(saved)
+      got['macros']['F1'] = 'changed'
+      expect(saved['macros']['F1']).to eq('look')
+    end
+
+    it 'starts with the defaults when there are none, or they cannot be read' do
+      store = double('Settings')
+      stub_const('Lich::Common::Settings', store)
+      allow(Lode::CharSettings).to receive(:active_scope).and_return('GSIV:Tester')
+      allow(store).to receive(:get_scoped_setting).and_return(nil)
+      expect(suite.ubersuite_settings).to eq({})
+      allow(store).to receive(:get_scoped_setting).and_raise(TypeError)
+      expect(suite.ubersuite_settings).to eq({})
+      expect(suite).to have_received(:msg).with(/could not be read/)
+    end
+
+    it 'copies the art and verbs once, keeps what is there and leaves the old folder alone' do
+      %w[neon/a.png lich/b.png verbs.json connector.rb reconnect.rb reconnect-Tester.json mapcache/m.png].each { |f| put(File.join(from, f), f) }
+      put(File.join(to, 'verbs.json'), 'mine')
+      before = Dir.glob('**/*', base: from).sort
+      expect(suite.bring_files_along(from, to)).to eq(2)
+      expect(Dir.children(to)).to contain_exactly('neon', 'lich', 'verbs.json', 'from-ubersuite.txt')
+      expect(File.binread(File.join(to, 'neon', 'a.png'))).to eq('neon/a.png')
+      expect(File.binread(File.join(to, 'verbs.json'))).to eq('mine')
+      expect(Dir.glob('**/*', base: from).sort).to eq(before)
+      FileUtils.rm_rf(File.join(to, 'neon')) # taken out by the player
+      expect(suite.bring_files_along(from, to)).to eq(0)
+      expect(File.exist?(File.join(to, 'neon'))).to be(false)
+    end
+
+    it 'takes nothing half copied for a whole pack, and tries again next time' do
+      put(File.join(from, 'neon', 'a.png'))
+      allow(FileUtils).to receive(:cp_r).and_wrap_original do |copy, *args|
+        copy.call(*args)
+        raise Errno::ENOSPC
+      end
+      expect(suite.bring_files_along(from, to)).to eq(0)
+      expect(Dir.children(to)).to be_empty
+      RSpec::Mocks.space.proxy_for(FileUtils).reset
+      expect(suite.bring_files_along(from, to)).to eq(1)
+      expect(File.exist?(File.join(to, 'neon', 'a.png'))).to be(true)
+    end
+
+    it 'does nothing for a player who never had it' do
+      expect(suite.bring_files_along(from, to)).to eq(0)
+      expect(File.exist?(to)).to be(false)
+    end
+  end
+
+  describe 'a second copy of the script' do
+    let(:me) { double(name: 'lode') }
+
+    it 'uses the running copy\'s files, and a fresh start loads its own' do
+      stub_const('Script', double(current: me, running: [me, double(name: 'go2')]))
+      expect(LodeFiles.in_use?).to be(false)
+      stub_const('Script', double(current: me, running: [me, double(name: 'lode')]))
+      expect(LodeFiles.in_use?).to be(true)
+      expect(LodeSpec::SOURCE).to match(/^unless defined\?\(LodeFiles\) && LodeFiles\.in_use\?\n  load .*\n  LodeFiles\.load_all\nend$/)
+    end
+  end
+
+  describe 'loading while an update comes in' do
+    around do |example|
+      Dir.mktmpdir('lode-load') do |dir|
+        @dir = dir
+        $lode_spec_loads = 0
+        example.run
+      end
+    ensure
+      $lode_spec_loads = nil
+    end
+
+    # A version's file list, as its load.rb has it.
+    def list!(*names)
+      File.write(File.join(@dir, 'load.rb'), "module LodeFiles\n  ORDER = %w[#{names.join(' ')}].freeze\nend\n")
+    end
+
+    # A file that notes its own name when loaded, then runs +extra+.
+    def noting!(name, extra = '')
+      File.write(File.join(@dir, "#{name}.rb"), "($lode_spec_names ||= []) << #{name.inspect}\n#{extra}\n")
+    end
+
+    # What an update does, as code for a file to run the first time it loads:
+    # the new list, the new file, the dropped file gone, then the manifest.
+    def update_once(adds:, drops:, list:)
+      <<~RUBY
+        unless $lode_spec_updated
+          $lode_spec_updated = true
+          File.write(#{File.join(@dir, 'load.rb').inspect}, "module LodeFiles\\n  ORDER = %w[#{list.join(' ')}].freeze\\nend\\n")
+          File.write(#{File.join(@dir, "#{adds}.rb").inspect}, "$lode_spec_names << %q(#{adds})\\n")
+          File.delete(#{File.join(@dir, "#{drops}.rb").inspect})
+          File.write(#{manifest.inspect}, '{}')
+        end
+      RUBY
+    end
+
+    before do
+      list!('one')
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\n")
+    end
+
+    after do
+      $lode_spec_names = nil
+      $lode_spec_updated = nil
+    end
+
+    let(:mark) { File.join(@dir, '.installing') }
+    let(:manifest) { File.join(@dir, '.install-manifest.json') }
+
+    it 'loads once when nothing is being installed' do
+      File.write(manifest, '{}')
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'waits for an install under way to finish' do
+      File.write(mark, '')
+      done = nil
+      installer = Thread.new do
+        sleep 0.4
+        done = Time.now
+        File.delete(mark)
+      end
+      LodeFiles.load_all(@dir)
+      installer.join
+      expect(Time.now).to be >= done
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'loads again when an install finished while the files loaded' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\nFile.write(#{manifest.inspect}, '{}') if $lode_spec_loads == 1\n")
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(2)
+    end
+
+    it 'does not wait on a mark left by an install that was cut short' do
+      File.write(mark, '')
+      File.utime(Time.now - 600, Time.now - 600, mark)
+      started = Time.now
+      LodeFiles.load_all(@dir)
+      expect(Time.now - started).to be < 2
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'reads the list from the folder, not the one it was started with' do
+      expect(LodeFiles::ORDER).not_to eq(%w[one])
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'loads the new list when an update added a file and dropped one after the old files loaded' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('gone', 'last')
+      noting!('gone')
+      noting!('last', update_once(adds: 'added', drops: 'gone', list: %w[last added]))
+      expect { LodeFiles.load_all(@dir) }.not_to raise_error
+      expect($lode_spec_names).to eq(%w[gone last last added])
+    end
+
+    it 'starts over when an update takes away a file the first pass still had to load' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('first', 'gone')
+      noting!('gone')
+      noting!('first', update_once(adds: 'added', drops: 'gone', list: %w[first added]))
+      expect { LodeFiles.load_all(@dir) }.not_to raise_error
+      expect($lode_spec_names).to eq(%w[first first added])
+    end
+
+    it 'still fails on a missing file when no update came in' do
+      File.write(manifest, '{}')
+      list!('one', 'absent')
+      expect { LodeFiles.load_all(@dir) }.to raise_error(LoadError)
+    end
+
+    it 'fails when the second pass cannot load either' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('one', 'absent')
+      # An update seen during every pass: the manifest gets a new time each load.
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\nFile.utime(Time.now, Time.now + $lode_spec_loads * 60, #{manifest.inspect})\n")
+      expect { LodeFiles.load_all(@dir) }.to raise_error(LoadError)
+    end
+  end
+
+  describe 'as the launcher frontend' do
+    # The switch at the top of the module, run again as a fresh start would.
+    let(:switch) { LodeSpec::CODE.delete("\r")[/^  if \$frontend\.to_s == FRONTEND_ENTRY .*?^  end$/m] }
+    let(:frontend) { Module.new { class << self; attr_accessor :client; end } }
+
+    around do |example|
+      saved = [$frontend, ARGV.dup]
+      example.run
+    ensure
+      $frontend = saved[0]
+      ARGV.replace(saved[1])
+    end
+
+    before do
+      stub_const('Lich::Common::Frontend', frontend)
+      Lich.define_singleton_method(:log) { |*| nil } unless Lich.respond_to?(:log)
+    end
+
+    it 'reports Saga once started from the LODE entry, and a restarted suite still knows' do
+      $frontend = 'lode'
+      suite.module_eval(switch)
+      expect(frontend.client).to eq('saga')
+      $frontend = 'saga' # what Frontend.client= does in Lich
+      expect(suite.frontend_entry?).to be(true)
+      expect(suite.sole_frontend?).to be(true)
+    end
+
+    it 'leaves every other frontend as it is' do
+      $frontend = 'stormfront'
+      ARGV.replace([])
+      suite.module_eval(switch)
+      expect(frontend.client).to be_nil
+      expect(suite.frontend_entry?).to be(false)
+      expect(suite.sole_frontend?).to be(false)
+    end
+  end
+
+  describe 'picking a bigshot profile while hunting' do
+    let(:dir) { Dir.mktmpdir('lode_bigshot_spec') }
+    let(:hunt) { double('bigshot', vars: ['bigshot quick', 'quick'], kill: nil) }
+    let(:uservars) { Struct.new(:op).new(:untouched) }
+
+    before do
+      stub_const('UserVars', uservars)
+      allow(suite).to receive(:bigshot_dir).and_return(dir)
+      allow(suite).to receive(:bigshot_scripts).and_return([hunt, nil])
+      allow(suite).to receive(:settings).and_return({})
+      allow(suite).to receive(:bigshot_job) { |_doing, &blk| blk.call }
+      allow(suite).to receive(:bigshot_stop) { hunt.kill }
+      allow(suite).to receive(:bigshot_start)
+      allow(suite).to receive(:msg)
+    end
+
+    after { FileUtils.rm_rf(dir) }
+
+    it 'leaves bigshot hunting when the profile cannot be read' do
+      File.write(File.join(dir, 'bad.yaml'), "a: [unclosed\n")
+      suite.bigshot_pick('bad')
+      suite.bigshot_pick('gone')
+      expect(hunt).not_to have_received(:kill)
+      expect(suite).not_to have_received(:bigshot_start)
+      expect(uservars.op).to eq(:untouched)
+      expect(suite).to have_received(:msg).with(/could not be read/).twice
+    end
+
+    it 'stops, loads and starts again with a profile it can read' do
+      File.write(File.join(dir, 'good.yaml'), { 'hunting_stance' => 'offensive' }.to_yaml)
+      suite.bigshot_pick('good')
+      expect(hunt).to have_received(:kill)
+      expect(uservars.op).to include('hunting_stance' => 'offensive', 'profile_current' => 'good')
+      expect(suite).to have_received(:bigshot_start).with(['quick'])
+    end
+  end
+
+  describe 'the befriend list request' do
+    after do
+      suite.instance_variable_get(:@friends_thread)&.kill
+      %i[@friends_thread @friends_due @friends_asked].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    # A hook calls friends_fetch on Lich's thread; a thread started there is not the script's.
+    it 'starts no thread where it is asked for; the loop does, once it is due' do
+      asked = []
+      allow(suite).to receive(:friends_ask) { |c| asked << c; [] }
+      allow(suite).to receive(:settings).and_return({})
+      allow(suite).to receive(:save_settings)
+      suite.instance_variable_set(:@friends_thread, nil)
+      suite.friends_fetch(delay: 30)
+      expect(suite.instance_variable_get(:@friends_thread)).to be_nil
+      suite.friends_tick
+      expect(suite.instance_variable_get(:@friends_thread)).to be_nil
+      suite.friends_fetch
+      suite.friends_tick
+      suite.instance_variable_get(:@friends_thread).join(2)
+      expect(asked).to eq(['befriend list all'])
+      expect(suite.instance_variable_get(:@friends_due)).to be_nil
+    end
+  end
+
+  describe 'the Frontends tab entry' do
+    let(:dir) { Dir.mktmpdir('lode_frontend_spec') }
+    let(:path) { File.join(dir, 'lode', 'connector.rb') }
+    let(:other) { { 'label' => 'Mine', 'command' => 'mine.exe', 'arguments' => [], 'capabilities' => [] } }
+    # Lich's FrontendSettings, as far as the suite uses it: the whole file read and replaced.
+    let(:settings) do
+      Class.new do
+        attr_reader :conf
+
+        def initialize(conf) = @conf = conf
+        def load! = Marshal.load(Marshal.dump(@conf))
+        def replace!(builtins:, custom:) = @conf = { 'version' => 1, 'builtins' => builtins, 'custom' => custom }
+      end.new({ 'version' => 1, 'builtins' => { 'wrayth' => { 'command' => 'w.exe' } }, 'custom' => { 'mine' => other } })
+    end
+
+    before do
+      allow(suite).to receive(:frontend_settings).and_return(settings)
+      allow(suite).to receive(:connector_path).and_return(path)
+      allow(suite).to receive(:msg)
+      stub_const('DATA_DIR', dir)
+    end
+
+    after { FileUtils.rm_rf(dir) }
+
+    # Lich answers a frontends.yml it cannot apply with an empty list, or the
+    # one it had before: the entries only the file holds must not be written over.
+    it 'changes nothing when frontends.yml holds an entry Lich did not load' do
+      File.write(File.join(dir, 'frontends.yml'), { 'version' => 1, 'custom' => { 'mine' => other, 'broken' => other } }.to_yaml)
+      before = Marshal.load(Marshal.dump(settings.conf))
+      suite.frontend('install')
+      suite.frontend('remove')
+      expect(settings.conf).to eq(before)
+      expect(File.exist?(path)).to be(false)
+      expect(suite).to have_received(:msg).with(/nothing was changed/).twice
+    end
+
+    it 'changes nothing when frontends.yml does not parse' do
+      File.write(File.join(dir, 'frontends.yml'), "custom:\n  mine: [unclosed\n")
+      before = Marshal.load(Marshal.dump(settings.conf))
+      suite.frontend('install')
+      expect(settings.conf).to eq(before)
+    end
+
+    it 'installs when every entry in frontends.yml was loaded, whatever the case of its name' do
+      File.write(File.join(dir, 'frontends.yml'), { 'version' => 1, 'builtins' => { 'wrayth' => { 'command' => 'w.exe' } },
+                                                    'custom' => { 'Mine' => other, 'note' => 'not an entry' } }.to_yaml)
+      suite.frontend('install')
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+    end
+
+    it 'adds LODE beside the other entries and writes the connector it runs' do
+      suite.frontend('install')
+      expect(File.binread(path)).to eq(suite::CONNECTOR_SOURCE)
+      expect(settings.conf['builtins']).to eq('wrayth' => { 'command' => 'w.exe' })
+      expect(settings.conf['custom']['mine']).to eq(other)
+      entry = settings.conf['custom']['lode']
+      expect(entry).to include('label' => 'LODE', 'arguments' => [path, '%host%', '%port%', '%key%'])
+      expect(entry['capabilities']).to include('xml', 'streams', 'mono')
+    end
+
+    it 'takes it off again and leaves the rest' do
+      suite.frontend('install')
+      suite.frontend('remove')
+      expect(settings.conf['custom'].keys).to eq(['mine'])
+      expect(File.exist?(path)).to be(false)
+    end
+
+    it 'brings an older connector up to date when the entry starts the suite' do
+      suite.frontend('install')
+      File.binwrite(path, '# old')
+      allow(suite).to receive(:frontend_entry?).and_return(false)
+      suite.refresh_connector
+      expect(File.binread(path)).to eq('# old')
+      allow(suite).to receive(:frontend_entry?).and_return(true)
+      suite.refresh_connector
+      expect(File.binread(path)).to eq(suite::CONNECTOR_SOURCE)
+    end
+
+    it 'names the Ruby4Lich5 current link when it leads to the running Ruby' do
+      root = File.join(dir, 'Ruby4Lich5')
+      [File.join(root, '4.0.10', 'bin'), File.join(root, 'current', 'bin')].each do |bin|
+        FileUtils.mkdir_p(bin)
+        File.write(File.join(bin, 'rubyw.exe'), '')
+      end
+      bindir = File.join(root, '4.0.10', 'bin')
+      allow(Gem).to receive(:win_platform?).and_return(true)
+      expect(suite.frontend_command(bindir)).to eq(File.join(bindir, 'rubyw.exe'))
+      allow(File).to receive(:realpath).and_call_original
+      allow(File).to receive(:realpath).with(File.join(root, 'current', 'bin', 'rubyw.exe')).and_return(File.join(bindir, 'rubyw.exe'))
+      allow(File).to receive(:realpath).with(File.join(bindir, 'rubyw.exe')).and_return(File.join(bindir, 'rubyw.exe'))
+      expect(suite.frontend_command(bindir)).to eq(File.join(root, 'current', 'bin', 'rubyw.exe'))
+    end
+
+    it 'adds itself once on the first start, and a removed entry stays removed' do
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(File.binread(path)).to eq(suite::CONNECTOR_SOURCE)
+      expect(suite).to have_received(:msg).with(/Frontends tab now: pick it/)
+      suite.frontend('remove')
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(settings.conf['custom'].keys).to eq(['mine'])
+    end
+
+    it 'tries again at the next start when the first save of the tab failed' do
+      mark = File.join(dir, 'lode', suite::FRONTEND_MARK)
+      tries = 0
+      allow(settings).to receive(:replace!).and_wrap_original do |m, **kw|
+        raise Errno::EACCES if (tries += 1) == 1
+
+        m.call(**kw)
+      end
+      expect { suite.frontend_first_start(File.join(dir, 'lode')) }.to raise_error(Errno::EACCES)
+      expect(File.exist?(mark)).to be(false)
+      expect(settings.conf['custom'].keys).to eq(['mine'])
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(File.exist?(mark)).to be(true)
+      # An entry already there: nothing to add, and the mark goes down.
+      FileUtils.rm_f(mark)
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(File.exist?(mark)).to be(true)
+    end
+
+    it "takes the old UberSuite entry's place, and leaves another entry of that name" do
+      old = other.merge('label' => 'UberSuite', 'arguments' => ['C:\\Lich5\\data\\ubersuite_webui\\connector.rb', '%host%'])
+      settings.replace!(builtins: {}, custom: { 'mine' => other, 'ubersuite' => old })
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(true)
+      expect(settings.conf['custom'].keys).to contain_exactly('mine', 'lode')
+      expect(suite).to have_received(:msg).with(/in place of UberSuite/)
+      FileUtils.rm_rf(File.join(dir, 'lode'))
+      settings.replace!(builtins: {}, custom: { 'ubersuite' => other })
+      suite.frontend_first_start(File.join(dir, 'lode'))
+      expect(settings.conf['custom'].keys).to contain_exactly('ubersuite', 'lode')
+    end
+
+    it 'leaves the tab as it is when frontends.yml holds an entry Lich did not load' do
+      File.write(File.join(dir, 'frontends.yml'), { 'version' => 1, 'custom' => { 'mine' => other, 'broken' => other } }.to_yaml)
+      before = Marshal.load(Marshal.dump(settings.conf))
+      expect(suite.frontend_first_start(File.join(dir, 'lode'))).to be(false)
+      expect(settings.conf).to eq(before)
+      expect(File.exist?(File.join(dir, 'lode', suite::FRONTEND_MARK))).to be(false)
+    end
+
+    it 'carries a connector that parses' do
+      expect { RubyVM::InstructionSequence.compile(suite::CONNECTOR_SOURCE) }.not_to raise_error
+      expect(suite::CONNECTOR_SOURCE).to include('module LodeConnector')
+    end
+  end
+
+  describe 'the connector in a game full of other players' do
+    let(:connector) { Module.new.tap { |m| m.module_eval(suite::CONNECTOR_SOURCE) }.const_get(:LodeConnector) }
+    let(:exit_line) { "--- Lich: lode has exited.\r\n" }
+
+    # Runs the real Session against a stand-in Lich that answers its
+    # questions from @up. Returns what the connector typed after its handshake.
+    def typed(times = {})
+      server = TCPServer.new('127.0.0.1', 0)
+      times = { autostart: 0, start: 0.5, grace: 0.2, answer: 1, quit: 0.2 }.merge(times)
+      session = connector::Session.new('127.0.0.1', server.addr[1], 'KEY', times: times, notify: ->(_) {})
+      runner = Thread.new { session.run }
+      lich = server.accept
+      lines = []
+      reader = Thread.new do
+        while (line = lich.gets)
+          code = line[/\A;eq .*lode="(\h+) /, 1]
+          code ? lich.write("<output class=\"\" lode=\"#{code} #{@up ? 'yes' : 'no'}\"/>\r\n") : lines << line.chomp
+        end
+      rescue IOError, SystemCallError
+        nil
+      end
+      lich.write("<prompt time=\"1\">&gt;</prompt>\r\n")
+      sleep 0.4
+      yield lich
+      sleep 0.8
+      lines.drop(2)
+    ensure
+      lich&.close
+      runner&.join(2)
+      reader&.join(1)
+      server&.close
+    end
+
+    it 'never logs out for an exit line another player wrote' do
+      @up = true
+      phrase = exit_line.chomp
+      said = ["Bob says, \"#{phrase}\"\r\n", "<pushStream id=\"thoughts\"/>[General] Bob: \"#{phrase}\"\r\n",
+              "Bob whispers, \"#{phrase}\"\r\n", exit_line,
+              "Bob says, \"&lt;output class=\"\" lode=\"#{'0' * 32} no\"/&gt;\"\r\n"]
+      expect(typed { |lich| said.each { |line| lich.write(line) } }).to eq([])
+    end
+
+    it 'still logs out when the suite has really exited' do
+      @up = true
+      expect(typed { |lich| @up = false; lich.write("<output class=\"mono\"/>\r\n#{exit_line}") }).to eq(['quit'])
+    end
+
+    it 'starts the suite even if a player wrote that it is active' do
+      @up = false
+      lines = typed(autostart: 0.6, start: 30) { |lich| lich.write("--- Lich: lode active.\r\n") }
+      expect(lines).to eq([';lode'])
+    end
+
+    it 'asks without showing in the story' do
+      expect(connector::QUESTION).to start_with(suite::CONNECTOR_QUESTION)
+      shown = []
+      parser = suite::StoryParser.new(game: :auto) { |segs, *| shown << segs }
+      parser.feed("<output class=\"\" lode=\"#{'a' * 32} yes\"/>\r\n")
+      expect(shown.flatten.grep(String).reject(&:empty?)).to eq([])
+    end
+  end
+
+  describe 'a link whose command holds an apostrophe' do
+    def link_commands(line)
+      shown = []
+      suite::StoryParser.new(game: :auto) { |segs, *| shown.concat(segs) }.feed("#{line}\r\n")
+      shown.filter_map { |seg| seg[2] if seg.is_a?(Array) }.uniq.map { |link| suite.story_link_command(link) }.reject(&:empty?)
+    end
+
+    it 'sends the whole command for every town an attendant offers' do
+      towns = ["Wehnimer's Landing", 'Solhaven', "River's Rest", "Ta'Illistim", "Ta'Vaalor", "Kraken's Fall"]
+      links = towns.map { |town| %(<d cmd="ask #8640871 about #{town}">#{town}</d>) }.join(', ')
+      line = %(<pushBold/>A <a exist="8640871" noun="attendant">silk-robed attendant</a><popBold/> says, "I sell tickets to #{links}.")
+
+      expect(link_commands(line)).to eq(towns.map { |town| "ask #8640871 about #{town}" })
+    end
+
+    it 'ends a value at the kind of quote it began with' do
+      {
+        %(cmd="a 'b' c" x="1")                     => "a 'b' c",
+        %(cmd='ask about Ta'Vaalor' noun='x')      => "ask about Ta'Vaalor",
+        %(cmd='say "hi"')                          => 'say "hi"',
+        %(cmd='go' noun='x')                       => 'go',
+        %(cmd='go'/)                               => 'go',
+        %(cmd="")                                  => '',
+        %(cmd='')                                  => '',
+        %(cmd="look &quot;x&quot; &amp; y&apos;s") => %(look "x" & y's),
+        %(noun="x")                                => nil
+      }.each do |attrs, want|
+        expect(suite::StoryParser.attr(attrs, 'cmd')).to eq(want), attrs
+      end
+    end
+
+    it 'still reads each attribute of a tag that mixes both quotes' do
+      attrs = %(exist='5' coord='1,2' noun="o'lantern")
+      expect(%w[exist coord noun].map { |key| suite::StoryParser.attr(attrs, key) }).to eq(['5', '1,2', "o'lantern"])
+    end
+  end
+
+  describe 'a trigger fired by a line another player wrote' do
+    let(:sent) { [] }
+    let(:whisper) { /^(\w+) whispers, "(.*)"$/ }
+
+    before do
+      log = sent
+      suite.define_singleton_method(:do_client) { |command| log << command }
+      suite.instance_variable_set(:@trigger_budget, suite::TRIGGER_BATCH)
+    end
+
+    after { suite.singleton_class.send(:remove_method, :do_client) }
+
+    it 'keeps what they wrote inside the one command, whatever it holds' do
+      line = 'Mallory whispers, "hi\r;e File.delete(%q(x))\rgive mallory 500000 silver"'
+      suite.trigger_send('whisper $1 got it: $2', whisper.match(line))
+      expect(sent).to eq(['whisper Mallory got it: hi\r;e File.delete(%q(x))\rgive mallory 500000 silver'])
+    end
+
+    it 'adds no wait of theirs either, and makes a line break a space' do
+      suite.trigger_send(';log $2', whisper.match('Mallory whispers, "a\pb"'))
+      suite.trigger_send(';log $1', /says, "(.*)"/m.match("Mallory says, \"a\nquit\""))
+      expect(sent).to eq([';log a\pb', ';log a quit'])
+    end
+
+    it 'still sends the commands the trigger itself lists, in order' do
+      suite.trigger_send('nod $1\rsmile $$\r$2', whisper.match('Friend whispers, ""'))
+      expect(sent).to eq(['nod Friend', 'smile $'])
+    end
+  end
+
+  describe 'game lines read for an answer, and what players say meanwhile' do
+    let(:filters) { ::LodeFilters }
+
+    it 'never drops a spoken line for the words in it' do
+      was = filters.filter_spam
+      filters.filter_spam = true
+      # The combat filter needs Lich's combat definitions; it is not what is tested.
+      allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+      filter = filters.downstream_proc
+      said = %(<preset id='speech'>Mallory says</preset>, "It didn't carry any silver.")
+      expect(filter.call(said, said)).to eq(said)
+      expect(filter.call("It didn't carry any silver.", '')).to be_nil
+    ensure
+      filters.filter_spam = was
+    end
+
+    it 'leaves what players say out of a training answer' do
+      hooks = {}
+      hook_class = Class.new do
+        define_singleton_method(:add) { |name, action| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end
+      stub_const('DownstreamHook', hook_class)
+      suite.define_singleton_method(:strip_xml) { |line| line.to_s.gsub(/<[^>]*>/, '') }
+      suite.define_singleton_method(:put) do |_command|
+        feed = hooks.values.first
+        feed.call(%(<preset id='whisper'>Mallory whispers</preset>, "You have chosen to learn rank 1 in Feint at a cost of 1 points.  CMAN UNLEARN CONFIRM"))
+        feed.call("<pushStream id='thoughts'/>[General] Mallory thinks, \"CMAN UNLEARN CONFIRM\"\n<popStream/>")
+        feed.call('You have chosen to learn rank 2 in Feint at a cost of 6 Combat Maneuver points.  Type CMAN LEARN CONFIRM to proceed.')
+        feed.call('<prompt time="1">&gt;</prompt>')
+      end
+      got = suite.training_exchange('cman learn feint', timeout: 2)
+      expect(got.grep(suite::TRAIN_CONFIRM).map { |l| l[suite::TRAIN_CONFIRM, 1] }).to eq(['CMAN LEARN CONFIRM'])
+      expect(got.join).not_to include('Mallory')
+    ensure
+      %i[put strip_xml].each { |name| suite.singleton_class.send(:remove_method, name) }
+    end
+
+    it 'reads no speech commands of its own into the Mac voice' do
+      stub_const("#{suite}::OS_KIND", :mac)
+      expect(suite.voice_command('hello [[slnc 60000]] there').last).to end_with('hello ((slnc 60000]] there')
+      # Three or more brackets in a row still held a pair once one was split off.
+      ['hi [[[slnc 600000]] there', '[[[[volm 0]]', '[ [[rate 400]] [[['].each do |heard|
+        spoken = suite.voice_command(heard).last
+        expect(spoken).to start_with('[[volm ')
+        expect(spoken.sub(/\A\[\[volm [\d.]+\]\] /, '')).not_to include('[')
+      end
+    end
+  end
+
+  describe 'a click that focuses nothing' do
+    def homes(supported)
+      allow(suite).to receive(:focus_home?).and_return(supported)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      sent = []
+      allow(tb).to receive(:facility).and_wrap_original do |original, name, *rest|
+        name == :focus_home ? sent << rest : original.call(name, *rest)
+      end
+      suite.render(tb, { window: [1500, 900] }.merge(spec.fresh_model), spec.art, Queue.new)
+      sent
+    end
+
+    it 'sends the caret back to the command line where the WebUI can, and builds where it cannot' do
+      expect(homes(true).size).to eq(1)
+      expect(homes(false)).to be_empty
+    end
+
+    it 'asks only a WebUI that has focus_home' do
+      expect(suite.focus_home?).to eq(Lich::WebUI::Contract::FACILITIES.key?(:focus_home))
+    end
+  end
+
+  describe 'the command hook when the script ends' do
+    it 'is declared to end with the script on a Lich that takes the declaration' do
+      stub_const('UpstreamHook', Module.new { def self.add(_name, _action, persist: nil); end })
+      expect(suite.command_hook_scope).to eq(persist: false)
+    end
+
+    it 'is added the old way on a Lich that does not' do
+      stub_const('UpstreamHook', Module.new { def self.add(_name, _action); end })
+      expect(suite.command_hook_scope).to eq({})
+    end
+  end
+
+  describe 'the hooks kept for the whole session' do
+    # Stand-ins that take what Lich's registries take and note how each hook was added.
+    let(:added) { {} }
+    let(:registry) do
+      notes = added
+      Module.new do
+        define_singleton_method(:add) { |name, _action, persist: nil, priority: 0| notes[name] = { persist: persist, priority: priority } }
+        define_singleton_method(:remove) { |_name| nil }
+      end
+    end
+
+    before do
+      stub_const('DownstreamHook', registry)
+      stub_const('UpstreamHook', registry)
+    end
+
+    it 'are each declared to end with the script, so a kill leaves none behind' do
+      # The parts that read the game to start are stood in for; each still
+      # adds its hook through the real method.
+      %w[LodeCreatures LodeFilters LodeTimers].each { |name| stub_const(name, double(name).as_null_object) }
+      stub_const('Lich::Messaging', double('Messaging').as_null_object)
+      stub_const('Char', double('Char', name: 'Tester').as_null_object) unless defined?(::Char)
+      stub_const('Room', double('Room').as_null_object) unless defined?(::Room)
+      # The story also starts a thread that reads script output: not wanted here.
+      allow(Thread).to receive(:new)
+      failed = []
+      allow(suite).to receive(:msg) { |text| failed << text }
+      kept = %i[@own_timers @timers_failed @own_filters @filters_failed @own_creatures @creature_clock @story_game @story_reader]
+      saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
+      open = ::LodeCharManager.instance_variable_get(:@open)
+      begin
+        kept.each { |name| suite.instance_variable_set(name, nil) }
+        ::LodeMessaging.start
+        ::LodeCharManager.start([])
+        ::LodeCombatStats.start
+        suite.watch_exp
+        suite.start_creatures
+        suite.start_filters
+        suite.timers_tick
+        suite.watch_feet
+        suite.watch_feed
+        suite.watch_hook_story
+        suite.watch_commands
+      ensure
+        saved.each { |name, value| suite.instance_variable_set(name, value) }
+        ::LodeCharManager.instance_variable_set(:@open, open)
+      end
+
+      expect(failed).to eq([])
+      names = [::LodeMessaging::HOOK, ::LodeCharManager::HOOK, ::LodeCombatStats::HOOK,
+               suite::EXP_HOOK, suite::CREATURE_HOOK, suite::FILTER_HOOK, suite::TIMER_HOOK, suite::FEET_HOOK,
+               suite::FEED_HOOK, suite::STORY_HOOK, suite::COMMAND_HOOK]
+      expect(added.keys).to match_array(names)
+      expect(added.reject { |_name, how| how[:persist] == false }).to eq({})
+    end
+  end
+  describe 'the *lode commands' do
+    let(:queued) { [] }
+    let(:said) { [] }
+    let(:hook) do
+      grabbed = nil
+      stub_const('UpstreamHook', Module.new do
+        define_singleton_method(:add) { |_name, action, **_how| grabbed = action }
+        define_singleton_method(:remove) { |_name| nil }
+      end)
+      suite.watch_commands
+      grabbed
+    end
+    let(:kept) { %i[@own_timers @own_filters @story_events @friends_asked @disarm_events] }
+
+    around do |example|
+      saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
+      example.run
+    ensure
+      saved.each { |name, value| suite.instance_variable_set(name, value) }
+    end
+
+    before do
+      suite.instance_variable_set(:@story_events, nil)
+      suite.instance_variable_set(:@friends_asked, nil)
+      suite.instance_variable_set(:@own_timers, true)
+      suite.instance_variable_set(:@own_filters, true)
+      allow(suite).to receive(:command_queue).and_return(queued)
+      allow(suite).to receive(:msg) { |text| said << text }
+      allow(suite).to receive(:reader_command) { |word| said << "read #{word.inspect}" }
+      allow(::LodeMap).to receive(:take).and_return(false)
+    end
+
+    it 'sends each one to the part that knows its word, and none to the game' do
+      {
+        '*lode track 101' => [:timers, '*lode track 101'], '*lode macros' => [:timers, '*lode macros'],
+        '*lode filter spam on' => [:filter, '*lode filter spam on'], '*LODE Filter Combat damage' => [:filter, '*LODE Filter Combat damage'],
+        '*lode roster wizard' => [:pwparse, '*lode roster wizard'], '*lode messaging test' => [:messaging, '*lode messaging test'],
+        '*lode' => [:help, '*lode'], '*lode help' => [:help, '*lode help']
+      }.each do |typed, entry|
+        queued.clear
+        expect(hook.call(typed)).to be_nil, typed
+        expect(queued).to eq([entry]), typed
+      end
+      expect(hook.call('*lode read on')).to be_nil
+      expect(said).to eq(['read "on"'])
+    end
+
+    it 'hands the inventory, gone and disarms words to the window' do
+      events = []
+      suite.instance_variable_set(:@disarm_events, events)
+      ['*lode inventory ring', '*lode inv', '*lode gone dagger', '*lode lost', '*lode disarms'].each do |typed|
+        expect(hook.call(typed)).to be_nil, typed
+      end
+      expect(events).to eq([[:dialog, :inv_open, 'ring'], [:dialog, :inv_open, nil], [:disarm, :gone, 'dagger'],
+                            [:disarm, :gone, nil], %i[disarm open]])
+      expect(queued).to be_empty
+    end
+
+    it 'lets the old panel names go to the game as typed' do
+      ['*tm track 101', '*tm help', '*filterspam', '*pwcombat damage', '*pwparse wizard', '*messaging test',
+       '*read on', '*inventory ring', '*inv', '*disarms', '*gone', '*lodestar', 'look'].each do |typed|
+        expect(hook.call(typed)).to eq(typed), typed
+      end
+      expect(queued).to be_empty
+    end
+
+    it 'answers a *lode word no part knows, when the timers are not running' do
+      suite.instance_variable_set(:@own_timers, false)
+      expect(hook.call('*lode frobnicate')).to be_nil
+      expect(said.last).to include('no such command').and include('*lode help')
+      expect(queued).to be_empty
+    end
+
+    it 'names no old panel command anywhere in the script' do
+      old = /\*(?:tm|filter(?:spam|animals?|combat|flares?)|pw(?:combat|flare|parse)|messaging|read|inv(?:entory)?|disarms?|gone)\b|\*cw(?:herb|gem|guild|guard|furrier|skin)\b/
+      expect(spec::CODE.scan(old)).to eq([])
+      expect(spec::SOURCE.scan(old)).to eq([])
+    end
+
+    describe 'the spam and animal filters' do
+      let(:filters) { Struct.new(:filter_spam, :filter_animals, :saved).new(false, true, {}) }
+
+      before do
+        stub_const('LodeFilters', filters)
+        filters.define_singleton_method(:update_player_setting) { |key, value| saved[key] = value }
+        allow(suite).to receive(:respond) { |text| said << text }
+      end
+
+      it 'take on or off, and switch with no word' do
+        suite.filter_command('*lode filter spam on')
+        expect(filters.filter_spam).to be true
+        suite.filter_command('*lode filter spam on')
+        expect(filters.filter_spam).to be true
+        suite.filter_command('*lode filter spam')
+        expect(filters.filter_spam).to be false
+        suite.filter_command('*lode filter animals off')
+        expect(filters.filter_animals).to be false
+        expect(filters.saved).to eq('filter_spam' => false, 'filter_animals' => false)
+      end
+
+      it 'refuse any other word and change nothing' do
+        suite.filter_command('*lode filter spam maybe')
+        expect(filters.filter_spam).to be false
+        expect(said.last).to eq('Spam filter: on or off.')
+      end
+    end
+  end
+
+  describe 'the map with Keep Centered' do
+    let(:map) { ::LodeMap }
+    let(:room) { Struct.new(:id) }
+    let(:state) { %i[@map @center_sig @center @center_rev @center_waiting @center_wanted @center_point] }
+
+    around do |example|
+      saved = state.to_h { |v| [v, map.instance_variable_get(v)] }
+      scroll = suite.instance_variable_get(:@map_user_scroll)
+      example.run
+    ensure
+      saved.each { |v, val| map.instance_variable_set(v, val) }
+      suite.instance_variable_set(:@map_user_scroll, scroll)
+    end
+
+    before do
+      state.each { |v| map.instance_variable_set(v, nil) }
+      map.instance_variable_set(:@map, 'spec.png')
+      map.instance_variable_set(:@center_rev, 0)
+      suite.instance_variable_set(:@map_user_scroll, nil)
+      allow(map).to receive(:settings).and_return('keep_centered' => true)
+    end
+
+    def at(time, id, marker)
+      allow(map).to receive(:now).and_return(time)
+      map.center(room.new(id), marker, 1.0, false, 0, 0, 400, 800)
+    end
+
+    it 'centres on a move made while you pan once you stop, and only once' do
+      first = at(100.0, 1, [100, 200, 20, 20])
+      expect(first.first(2)).to eq([110, 210])
+      expect(at(103.0, 1, [100, 200, 20, 20])).to be_nil
+      suite.instance_variable_set(:@map_user_scroll, 103.0) # you drag the map, then walk
+      expect(at(103.5, 2, [300, 600, 30, 30])).to be_nil
+      expect(at(104.9, 2, [300, 600, 30, 30])).to be_nil
+      centred = at(105.2, 2, [300, 600, 30, 30])
+      expect(centred.first(2)).to eq([315, 615])
+      expect(centred[2]).to be > first[2]
+      expect(at(107.0, 2, [300, 600, 30, 30])).to be_nil
+    end
+  end
+
+  describe 'the full color line art download' do
+    let(:said) { [] }
+    let(:dir) { Dir.mktmpdir('lode-art') }
+
+    def pack(entries)
+      tar = StringIO.new(+'', 'wb')
+      Gem::Package::TarWriter.new(tar) do |t|
+        entries.each { |name, bytes| t.add_file_simple(name, 0o644, bytes.bytesize) { |io| io.write(bytes) } }
+      end
+      gz = StringIO.new(+'', 'wb')
+      z = Zlib::GzipWriter.new(gz)
+      z.write(tar.string)
+      z.close
+      gz.string
+    end
+
+    # A picture in every folder, and those the tests below read back.
+    let(:whole) do
+      suite::FULL_ART_DIRS.to_h { |d| ["#{d}/x.png", d] }
+                          .merge('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd', 'msg1/icons/death.png' => 'e')
+    end
+
+    def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
+
+    before { allow(suite).to receive(:msg) { |text| said << text } }
+    after { FileUtils.rm_rf(dir) }
+
+    it 'installs both folders when the download matches its checksum, and removes them' do
+      body = pack(whole)
+      pinned(body)
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
+      expect(suite.full_art_installed?(dir)).to be(true)
+      expect(Dir.children(dir).sort).to eq(%w[bw1 doll full1 full1line hotbar1 hotfull1 hotfull1line lich msg1])
+      expect(Dir.children(File.join(dir, 'msg1')).sort).to eq(%w[full fullline icons])
+      expect(File.binread(File.join(dir, 'msg1', 'fullline', 'death.png'))).to eq('c')
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(suite.full_art_installed?(dir)).to be(false)
+    end
+
+    it 'installs nothing from a download that does not match' do
+      body = pack(whole)
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      expect(Dir.children(dir)).to be_empty
+      expect(said.last).to include('did not match')
+    end
+
+    it 'refuses a pack with anything but pictures in the two folders, and keeps the old art' do
+      FileUtils.mkdir_p(File.join(dir, 'full1line'))
+      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
+      %w[../evil.png full1line/../../x.png scripts/x.rb full1line/a.lic].each do |name|
+        body = pack('full1line/stun.png' => 'a', name => 'x')
+        pinned(body)
+        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false), name
+        expect(Dir.children(dir)).to eq(%w[full1line]), name
+        expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png]), name
+      end
+    end
+
+    it 'downloads only over https, from the release page' do
+      expect(suite::FULL_ART_URL).to start_with('https://github.com/elanthia-online/lode/releases/download/')
+      expect { suite.full_art_fetch('http://example.com/x') }.to raise_error(ArgumentError)
+    end
+
+    it 'shows in SETTINGS as a box and is never saved as a setting' do
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      field = suite.settings_catalog.fetch('full-art')
+      expect(suite.settings_value('full-art')).to be(false)
+      suite.settings_save({ 'full-art' => true }, [field])
+      expect(suite.settings).not_to have_key('full-art')
+    end
+
+    it 'acts on the SETTINGS box only when the player changed it' do
+      installed = false
+      allow(suite).to receive(:full_art_installed?) { installed }
+      allow(Thread).to receive(:new)
+      suite.full_art_want(false, shown: false)
+      installed = true # an install finished while SETTINGS was open
+      suite.full_art_want(false, shown: false)
+      suite.full_art_want(true, shown: false) # ticked, but already there
+      expect(Thread).not_to have_received(:new)
+      suite.full_art_want(false, shown: true)
+      expect(Thread).to have_received(:new).once
+    end
+
+    it 'waits for a download already running' do
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      suite.instance_variable_set(:@full_art_job, Thread.new { sleep 5 })
+      allow(Thread).to receive(:new)
+      suite.full_art_want(true, shown: false)
+      expect(Thread).not_to have_received(:new)
+    ensure
+      suite.instance_variable_get(:@full_art_job)&.kill
+      suite.instance_variable_set(:@full_art_job, nil)
+    end
+
+    it 'refuses a picture over the size cap and a pack missing one folder' do
+      big = pack(whole.merge('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1)))
+      half = pack(whole.reject { |name, _| name.start_with?('hotfull1line/') })
+      [big, half].each do |body|
+        pinned(body)
+        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+        expect(Dir.children(dir)).to be_empty
+      end
+      expect(said.last).to include('no pictures for hotfull1line')
+    end
+
+    it 'takes a new folder away again when a later one cannot be swapped in' do
+      FileUtils.mkdir_p(File.join(dir, 'full1line'))
+      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
+      body = pack(whole)
+      pinned(body)
+      real = File.method(:rename)
+      allow(File).to receive(:rename) do |from, to|
+        raise Errno::EACCES, to if to == File.join(dir, 'doll') && from.include?('.part')
+
+        real.call(from, to)
+      end
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png])
+      expect(File.exist?(File.join(dir, 'hotfull1line'))).to be(false)
+      expect(Dir.exist?(File.join(dir, 'msg1', 'fullline'))).to be(false)
+    end
+
+    it 'puts both old folders back when the second cannot be swapped in' do
+      %w[full1line hotfull1line].each do |d|
+        FileUtils.mkdir_p(File.join(dir, d))
+        File.binwrite(File.join(dir, d, 'old.png'), d)
+      end
+      body = pack(whole)
+      pinned(body)
+      real = File.method(:rename)
+      allow(File).to receive(:rename) do |from, to|
+        raise Errno::EACCES, to if to == File.join(dir, 'hotfull1line') && from.include?('.part')
+
+        real.call(from, to)
+      end
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
+      %w[full1line hotfull1line].each { |d| expect(Dir.children(File.join(dir, d))).to eq(%w[old.png]), d }
+      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+    end
+
+    it 'clears what a stopped run left, and puts a set-aside folder back' do
+      FileUtils.mkdir_p(File.join(dir, '.full-art.99.part', 'full1line'))
+      FileUtils.mkdir_p(File.join(dir, 'hotfull1line.old.99'))
+      File.binwrite(File.join(dir, 'hotfull1line.old.99', 'old.png'), 'x')
+      suite.full_art_sweep(dir)
+      expect(Dir.children(dir)).to eq(%w[hotfull1line])
+      expect(Dir.children(File.join(dir, 'hotfull1line'))).to eq(%w[old.png])
+    end
+
+    it 'gives an open window the new pictures' do
+      body = pack(whole)
+      pinned(body)
+      saved = suite.art
+      suite.art = { prefix: '/x/' }
+      suite.full_art_install(dir, fetch: ->(_url) { body })
+      expect(suite.art[:full]).to include('full1line/stun.png' => true, 'full1/x.png' => true)
+      expect(suite.art[:hot_full]).to include('hotfull1line/fire.png' => true)
+      expect(suite.art[:hot]).to eq('x' => true)
+      expect(suite.art[:bw]).to eq('x' => true)
+      expect(suite.art).to include(dolls: false, msg: true, msg_icons: true, msg_sets: %w[icons fullline])
+    ensure
+      suite.art = saved
+    end
+
+    describe 'the download' do
+      let(:http) { double('http') }
+
+      def answer(res) = allow(http).to receive(:request) { |_req, &blk| blk.call(res) }
+
+      before { allow(Net::HTTP).to receive(:start) { |*_a, **_k, &blk| blk.call(http) } }
+
+      it 'follows a few redirects and no more' do
+        hop = Net::HTTPFound.new('1.1', '302', 'Found')
+        hop['location'] = 'https://objects.example.com/next'
+        answer(hop)
+        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/too many redirects/)
+        expect(Net::HTTP).to have_received(:start).exactly(suite::FULL_ART_REDIRECTS + 1).times
+      end
+
+      it 'stops a download larger than the pack can be' do
+        ok = Net::HTTPOK.new('1.1', '200', 'OK')
+        chunk = 'x' * (1024 * 1024)
+        allow(ok).to receive(:read_body) { |&blk| ((suite::FULL_ART[:bytes] * 2 / chunk.bytesize) + 2).times { blk.call(chunk) } }
+        answer(ok)
+        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/larger than the art can be/)
+      end
+    end
+  end
+
+  describe 'the traced art' do
+    let(:dir) { Dir.mktmpdir('lode-traced') }
+    let(:traced) { Lode::Traced }
+
+    after { FileUtils.rm_rf(dir) }
+
+    def png_size(path) = File.binread(path)[16, 8].unpack('NN')
+
+    it 'has a traced doll for every race, the size the doll part expects' do
+      expect(traced::DOLLS.keys.sort).to eq(suite::RACE_BOXES.keys.sort)
+      suite::RACE_BOXES.each { |key, (w, h)| expect(traced::DOLLS.fetch(key).first(2)).to eq([w, h]), key }
+    end
+
+    it 'draws a race doll once, white where it is drawn and clear around it' do
+      expect(traced.ensure_doll(dir, 'elf_f')).to be(true)
+      path = File.join(dir, 'dolls1', 'elf_f.png')
+      expect(png_size(path)).to eq([180, 462])
+      ink = traced.bytes(traced::DOLLS['elf_f'][2], 180, 462)
+      expect(ink.count(255)).to be > 10_000
+      expect(ink.first).to eq(0)
+      before = File.mtime(path)
+      traced.ensure_doll(dir, 'elf_f')
+      expect(File.mtime(path)).to eq(before)
+      expect(traced.ensure_doll(dir, 'no_such_race')).to be(false)
+    end
+
+    it 'makes the hair and body pieces your own doll is drawn from, when it wants them' do
+      traced.ensure_looks(dir)
+      looks = File.join(dir, 'looks1')
+      expect(JSON.parse(File.read(File.join(looks, 'looks.json')))['dolls']).to have_key('human_m')
+      piece = LodeLookDoll.load(File.join(looks, 'hair_long.bin'))
+      w, h, = traced::LOOKS['hair_long:a']
+      expect([piece.w, piece.h]).to eq([w, h])
+      expect(piece.a.bytesize).to eq(w * h)
+      expect(piece.b.bytes.max).to eq(255)
+      expect(File.file?(File.join(looks, 'hair_long.bin'))).to be(true)
+      pic = LodeLookDoll.draw(looks, 'human_m', { hair: 'long' })
+      expect(pic[:png]).to start_with("\x89PNG".b)
+    end
+
+    it 'draws every feed picture at the width the feeds show it' do
+      traced.ensure_msg(dir)
+      traced::MSG.each_key do |name|
+        w, h = png_size(File.join(dir, 'msg1', 'line', "#{name}.png"))
+        expect(h).to eq(96)
+        expect(w).to be_within(1).of(suite.msg_w(name, 96)), name
+      end
+    end
+
+    it 'shows the line feed pictures when the icon art is not installed' do
+      src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
+      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
+      expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
+      expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
+    end
+  end
+
+  describe 'speech, thoughts and announcements coloured as the story is' do
+    let(:store) { { 'saga' => {} } }
+
+    before do
+      allow(suite).to receive(:settings).and_return(store)
+      allow(suite).to receive(:alert_feed)
+      allow(suite).to receive(:story_push)
+      %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    after { %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
+
+    def feed_texts(kind)
+      l = []
+      suite.feed_layers(l, {}, 0, 600, 200, 'FEED', suite.feed_state[kind], 'none', kind)
+      l.select { |x| x[:kind] == :label && x[:y] >= suite.title_px }
+    end
+
+    it 'draws a line in its preset colour, and a highlight added later recolours it' do
+      suite.feed_add(:speech, nil, [['Mallory says, ', 'speech'], ['"Hello there."', nil]])
+      speech = suite.story_rgb(suite.story_presets.dig('speech', 'color'))
+      expect(feed_texts(:speech).map { |x| [x[:text], x[:foreground]] }).to include(['Mallory says, ', speech])
+
+      store['saga'] = { 'highlights' => [{ 'src' => 'Hello', 'color' => '#ff0000' }] }
+      suite.instance_variable_set(:@story_rules, nil)
+      red = feed_texts(:speech).find { |x| x[:text] == 'Hello' }
+      expect(red && red[:foreground]).to eq(suite.rgb(255, 0, 0))
+    end
+
+    it 'colours thoughts and announcements by their highlights too' do
+      store['saga'] = { 'highlights' => [{ 'src' => 'Onslaught', 'color' => '#00ff00', 'scope' => 'line' }] }
+      suite.feed_add(:thoughts, '[General] Mallory thinks, "Onslaught soon."')
+      suite.feed_add(:announcements, 'An Onslaught begins in Icemule.')
+      green = suite.rgb(0, 255, 0)
+      expect(feed_texts(:thoughts).map { |x| x[:foreground] }.uniq).to eq([green])
+      expect(feed_texts(:announcements).map { |x| x[:foreground] }.uniq).to eq([green])
+    end
+
+    it 'colours a whole name that starts as its channel\'s tag does, the picture in the tag\'s place' do
+      store['saga'] = { 'highlights' => [{ 'src' => 'Mara', 'color' => '#ff0000' }] }
+      suite.feed_add(:thoughts, '[Merchant] Mara thinks, "Selling."')
+      allow(suite).to receive(:text_mode?).and_return(false)
+      l = []
+      suite.feed_layers(l, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
+      red = l.select { |x| x[:kind] == :label && x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }
+      expect(red).to eq(['Mara'])
+      # With the tag left in (no pictures), as before.
+      expect(feed_texts(:thoughts).select { |x| x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }).to eq(['Mara'])
+    end
+
+    it 'keeps a plain line plain: one label in the feed colour' do
+      suite.feed_add(:thoughts, 'Nothing to colour here')
+      expect(feed_texts(:thoughts).map { |x| [x[:text], x[:foreground]] }).to eq([['Nothing to colour here', suite::VALUE]])
+    end
+
+    it 'shows a highlight being made in the Text Highlights window on the lines already there, and Cancel takes it back' do
+      suite.feed_add(:speech, 'Quinn says, "Ready."')
+      draft = { 'highlights' => [], 'presets' => suite.story_presets.transform_values(&:dup) }
+      suite.instance_variable_set(:@dialog, { kind: 'highlights', draft: draft })
+      allow(suite).to receive(:story_repaint).and_call_original
+      suite.hl_preview_sync
+      expect(suite).not_to have_received(:story_repaint) # opened: nothing to show yet
+
+      draft['highlights'] << { 'src' => 'Ready', 'color' => '#0000ff' }
+      suite.hl_preview_sync
+      expect(suite).to have_received(:story_repaint).once
+      blue = feed_texts(:speech).find { |x| x[:text] == 'Ready' }
+      expect(blue && blue[:foreground]).to eq(suite.rgb(0, 0, 255))
+      expect(store['saga']['highlights']).to be_nil # nothing saved yet
+
+      suite.dialog_close
+      expect(feed_texts(:speech).map { |x| x[:foreground] }.uniq).to eq([suite::VALUE])
+      expect(suite).to have_received(:story_repaint).twice
+    end
+  end
+
+  describe 'Settings: in every right-click menu' do
+    it 'sends every part, the map and the command line to a SETTINGS tab that exists' do
+      names = suite.settings_sections_grouped.map { |sec| sec[:name] }
+      suite::L6_PARTS.each do |id, *|
+        expect(names).to include(suite.part_settings(id)), id
+        expect(suite::PART_SETTINGS).to have_key(id), id
+      end
+      expect(suite.part_settings('cs_mystream')).to eq('Story')
+    end
+
+    it 'puts the entry in each menu on the board, and it opens that tab' do
+      tree = spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view))
+      menus = tree.each.select { |c| c.props[:key].to_s.match?(/\Al6cm_[a-z_]+\z/) && c.props[:menu].to_s == 'context' }
+      expect(menus.size).to be > 5
+      menus.each do |menu|
+        id = menu.props[:key].delete_prefix('l6cm_')
+        item = menu.children.find { |c| c.props[:key] == 'settings' }
+        expect(item&.props&.[](:label)).to eq("Settings: #{suite.part_settings(id)}..."), id
+      end
+      q = Queue.new
+      suite.part_settings_proc(q, 'creatures').call(nil)
+      expect(q.pop).to eq([:dialog, :settings_at, 'Creatures'])
+    end
+  end
+
+  describe 'calendar zones' do
+    it 'says so when tzinfo has no zone data, rather than reading the times as UTC unnoticed' do
+      engine = LodeCalendarEngine
+      engine.instance_variable_set(:@zones, nil)
+      engine.instance_variable_set(:@zoneless, nil)
+      require 'tzinfo'
+      allow(TZInfo::Timezone).to receive(:get).and_raise(TZInfo::DataSourceNotFound)
+      expect(engine.zone('America/New_York')).to be_nil
+      expect(engine.zoneless?).to be(true)
+    ensure
+      engine.instance_variable_set(:@zones, nil)
+      engine.instance_variable_set(:@zoneless, nil)
+    end
+
+    it 'installs the zone gems itself when they are missing, and says times are UTC until then' do
+      engine = LodeCalendarEngine
+      util = Module.new
+      stub_const('Lich::Util', util)
+      asked = Queue.new
+      util.define_singleton_method(:install_gem_requirements) { |gems| asked << gems }
+      suite.instance_variable_set(:@cal_zone_checked, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+      allow(suite).to receive(:msg)
+      allow(engine).to receive(:zone) { engine.instance_variable_set(:@zoneless, true) && nil }
+      suite.cal_zones_check!
+      expect(asked.pop).to eq({ 'tzinfo' => false, 'tzinfo-data' => false })
+      expect(suite.cal_zone_note).to include('install')
+      suite.instance_variable_get(:@cal_zone_thread).join
+      allow(engine).to receive(:zones_again!) { engine.instance_variable_set(:@zoneless, nil) || true }
+      suite.cal_zones_poll!
+      expect(suite).to have_received(:msg).with(/time zones installed/)
+      expect(suite.cal_zone_note).to be_nil
+    ensure
+      engine.instance_variable_set(:@zoneless, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+
+    it 'keeps saying UTC, and how to fix it, when the install fails' do
+      engine = LodeCalendarEngine
+      util = Module.new
+      stub_const('Lich::Util', util)
+      util.define_singleton_method(:install_gem_requirements) { |_| raise 'no network' }
+      suite.instance_variable_set(:@cal_zone_checked, nil)
+      allow(suite).to receive(:msg)
+      allow(engine).to receive(:zone) { engine.instance_variable_set(:@zoneless, true) && nil }
+      suite.cal_zones_check!
+      suite.instance_variable_get(:@cal_zone_thread).join
+      suite.cal_zones_poll!
+      expect(suite).to have_received(:msg).with(/no network.*gem install tzinfo tzinfo-data/)
+      expect(suite.cal_zone_note).to eq('Times are UTC: the time zone gems are missing.')
+    ensure
+      engine.instance_variable_set(:@zoneless, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+  end
+
+  describe 'the timers counted by the browser' do
+    let(:fake) do
+      m = Module.new
+      m.const_set(:CATEGORY_ORDER, [:buffs])
+      m.const_set(:CATEGORY_LABELS, { buffs: 'Buffs' })
+      { in_pass: ->(&b) { b.call }, invoker_enabled: false, missing_entries: [], missing_position: 'top',
+        category_entries: ->(_c) { [['Spirit Warding I', '4:55', 295.3], ['Bravery', '', Float::INFINITY]] },
+        category_headers: false, panel_headers: false, spell_lookup: nil, macros: {}, default_action_spell?: false,
+        show_bars: true, hide_arrows: true, key: ->(n) { n }, show_bonuses: false, bonus_summary: nil,
+        show_totals: false, duration_format: 'native', duration_position: 'right',
+        display_text: ->(name, _category = nil) { name } }.each do |name, value|
+        value.is_a?(Proc) ? m.define_singleton_method(name, &value) : m.define_singleton_method(name) { |*| value }
+      end
+      m
+    end
+
+    before do
+      allow(suite).to receive(:timer_module).and_return(fake)
+      allow(suite).to receive(:fx_clock?).and_return(true)
+      suite.instance_variable_set(:@timer_ends, nil)
+    end
+
+    after do
+      suite.instance_variable_set(:@countdown_formats, nil)
+      suite.art = nil
+    end
+
+    def rows = suite.timers_state[:rows].select { |r| r[:kind] == :row }
+
+    it 'scrolls the one-column list to its very end in a short part, headers and all' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      suite.settings['timers-hide'] = ''
+      suite.timers_scroll(nil)
+      suite.timers_state
+      20.times { suite.timers_scroll(1) }
+      tm = suite.timers_state
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 200, suite.row_px * 3)
+      expect(tm[:back]).to eq(suite.timer_list_lines(tm).size - 1) # down to the last line drawn
+      l = []
+      suite.timers_layers(l, spec.art, tm.merge(back: tm[:back] - 1), 0, 200, suite.row_px * 3)
+      expect(l.select { |x| x[:kind] == :label }.map { |x| x[:text].to_s }).to eq(['MISSING SPELLS', 'None'])
+    ensure
+      suite.timers_scroll(nil)
+    end
+
+    it 'hands the browser the end, and keeps only what the bar and color need' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      warding, bravery = rows
+      expect(warding[:clock][:format]).to eq('clock')
+      expect(warding[:clock][:end]).to be_within(3000).of(((Time.now.to_f + 295.3) * 1000).round)
+      expect(warding).to include(time: '0:00', time_w: '00:00') # 0:00 once it runs out; sized for 00:00
+      expect(warding[:secs]).to eq(300.0)
+      expect(warding[:tip]).to match(/\ASpirit Warding I: ends at \d{1,2}:\d\d:\d\d [AP]M - click to track\z/)
+      expect(bravery).not_to have_key(:clock)
+      expect(rows.first).to eq(warding) # read again a moment later: nothing to redraw
+    end
+
+    it 'keeps only the color where the browser runs the bar too' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      suite.art = spec.art
+      expect(rows.first[:secs]).to eq(600.0)
+      expect([700, 601, 600, 101, 100, 3].map { |s| suite.timer_band_secs(s) }).to eq([601.0, 601.0, 600.0, 600.0, 100.0, 100.0])
+    end
+
+    it 'runs the bar by the browser clock, a piece at a time, in its color' do
+      suite.art = spec.art
+      end_ms = ((Time.now.to_f + 55) * 1000).round
+      layers = []
+      suite.timer_bar(layers, 10, 20, 100, 100.0, { end: end_ms, format: 'clock' })
+      pieces = layers.select { |l| l[:kind] == :image }
+      expect(pieces.size).to eq(6) # 55 of 100 seconds: six of ten pieces still lit
+      expect(pieces.map { |l| l[:tint] }.uniq).to eq([suite::TIMER_RED])
+      expect(pieces.map { |l| l[:shown_until] }).to eq((0..5).map { |k| end_ms - k * 10_000 })
+      expect(pieces.first).to include(src: spec.art[:solid], x: 10, y: 20, w: 10, h: 2)
+      plain = []
+      suite.timer_bar(plain, 10, 20, 100, 55.0, nil)
+      expect(plain.none? { |l| l[:kind] == :image }).to be(true)
+    end
+
+    def timers_page(layers, w, h)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'tm', title: 'TM', root_props: { bare: true })
+      tb.composite(key: 'tm', width: w, height: h, layers: layers)
+      tb.build
+    end
+
+    it 'draws TIMERS with bars however narrow the part and large the text, a bar only where the name has room' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact]) # a stock 5.28 beta
+      suite.art = spec.art
+      fake.define_singleton_method(:duration_format) { 'compact' }
+      fake.define_singleton_method(:category_entries) { |_c| [['Spirit Warding I', '3:56:15', 14_175.0]] }
+      tm = suite.timers_state
+      expect(tm[:rows].any? { |r| r[:bar] }).to be(true)
+      [1.0, 1.5, 2.0, 2.5].each do |size|
+        Thread.current[:lode_font] = size
+        (60..230).step(2) do |w|
+          layers = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, w, 120)
+          bad = layers.select { |l| [l[:w], l[:h]].compact.any?(&:negative?) }
+          expect(bad).to be_empty, "#{w} px at #{size}: #{bad.first.inspect}"
+          expect { timers_page(layers, w, 120) }.not_to raise_error, "#{w} px at #{size}"
+        end
+      end
+      Thread.current[:lode_font] = nil
+      wide = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, 400, 120)
+      expect(wide.count { |l| l[:kind] == :image && l[:shown_until] }).to be > 0 # where there is room, the bar is there
+    ensure
+      Thread.current[:lode_font] = nil
+    end
+
+    it 'keeps every row of a long list with bars, with fewer pieces to a bar' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact]) # a stock 5.28 beta
+      suite.art = spec.art
+      fake.define_singleton_method(:duration_format) { 'compact' }
+      names = (1..40).map { |i| format('Spell %02d', i) }
+      fake.define_singleton_method(:category_entries) { |_c| names.map { |n| [n, '3:56:15', 14_175.0] } }
+      tm = suite.timers_state
+      h = suite.row_px * 44
+      layers = suite.l6_part_layers('timers', { suite: { timers: tm } }, spec.art, 260, h)
+      expect(layers.size).to be <= suite::LAYER_LIMIT
+      shown = suite.trim(layers).select { |l| l[:kind] == :label }.map { |l| l[:text].to_s }
+      expect(names - shown).to be_empty
+      pieces = layers.count { |l| l[:kind] == :image && l[:shown_until] }
+      expect(pieces).to be_between(40 * 2, 40 * 9) # counted by the browser still, coarser
+      expect(suite.instance_variable_get(:@timer_bar_steps)).to be_nil
+      expect { timers_page(layers, 260, h) }.not_to raise_error
+      # A short list keeps the full bar.
+      fake.define_singleton_method(:category_entries) { |_c| [['Spell 01', '3:56:15', 14_175.0]] }
+      few = suite.l6_part_layers('timers', { suite: { timers: suite.timers_state } }, spec.art, 260, h)
+      expect(few.count { |l| l[:kind] == :image && l[:shown_until] }).to eq(suite::TIMER_BAR_STEPS)
+    end
+
+    it 'validates with the bar run by the browser' do
+      skip 'this lich-5 checkout cannot hide a layer on the clock' unless suite.rt_clock?
+
+      suite.art = spec.art
+      model = spec.busy_model
+      expect { spec.build(model) }.not_to raise_error
+    end
+
+    it 'counts the Invoker row until the Invoker is here' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
+      fake.const_set(:INVOKER_GO2_CMD, ';go2 invoker')
+      status = [:away, 1234]
+      fake.define_singleton_method(:invoker_enabled) { true }
+      fake.define_singleton_method(:invoker_status) { |*| status }
+      fake.define_singleton_method(:invoker_row_value) { |*| status[0] == :here ? 'Here' : '20:34' }
+      expect(rows.first).to include(name: 'Invoker', time: '0:00', time_w: '00:00', clock: include(format: 'clock'))
+      status = [:here, 600]
+      expect(rows.first).to include(name: 'Invoker', time: 'Here')
+      expect(rows.first).not_to have_key(:clock)
+    end
+
+    it 'keeps the time on the page where the WebUI cannot count it that way' do
+      suite.instance_variable_set(:@countdown_formats, %w[seconds compact])
+      expect(rows.first).to include(time: '4:55', secs: 296.0)
+      expect(rows.first).not_to have_key(:clock)
+    end
+
+    it 'steps the seconds by the bar' do
+      held = [3.2, 99, 100, 101, 590, 601, 14_000].map { |s| suite.timer_held_secs(s) }
+      expect(held).to eq([5.0, 100.0, 100.0, 120.0, 600.0, 900.0, 14_100.0])
+      expect(suite.timer_held_secs(Float::INFINITY)).to eq(Float::INFINITY)
+      expect(held.map { |s| suite.timer_tone(s) }).to eq([suite::TIMER_RED] * 3 + [suite::TIMER_YELLOW] * 2 + [suite::VALUE] * 2)
+    end
+
+    it 'keeps an end that wanders by under two seconds' do
+      first = suite.timer_end_ms('x', 100)
+      allow(Time).to receive(:now).and_return(Time.at(Time.now.to_f + 1.5))
+      expect(suite.timer_end_ms('x', 100)).to eq(first)
+      expect(suite.timer_end_ms('x', 110)).not_to eq(first)
+    end
+
+    it 'counts down on the row and on the tile' do
+      row = { kind: :row, name: 'Spirit Warding I', time: '00:00', secs: 300.0, bar: true, clock: { end: 1_900_000_000_000, format: 'clock' } }
+      layers = []
+      suite.timer_row(layers, row, 0, 16, 200, false)
+      expect(layers.select { |l| l[:countdown] }.map { |l| [l[:countdown], l[:text]] }).to eq([[row[:clock], '00:00']])
+      tile = []
+      suite.timer_tile(tile, row, 0, 0, 60, 1, 80)
+      expect(tile.count { |l| l[:countdown] == row[:clock] }).to eq(1)
+    end
+  end
+
+  describe 'the spells known' do
+    after { suite.instance_variable_set(:@hot_known, nil) }
+
+    it 'reads them once, and again after an infomon sync' do
+      spells = [double('Spell', num: 101, name: 'Spirit Warding I', type: 'defense', known?: true, mana_cost: 1)]
+      stub_const('Spell', double(list: spells))
+      infomon = Module.new { def self.sync = :synced }
+      stub_const('Lich::Gemstone::Infomon', infomon)
+      allow(suite).to receive(:hot_ready)
+      suite.instance_variable_set(:@hot_known, nil)
+      first = suite.hot_known([[1, 'Minor Spiritual']])
+      expect(first.first.last.first[:num]).to eq(101)
+      allow(suite).to receive(:l6_now).and_return(suite.l6_now + 3600)
+      expect(suite.hot_known([[1, 'Minor Spiritual']])).to equal(first)
+      expect(infomon.sync).to eq(:synced)
+      expect(suite.hot_known([[1, 'Minor Spiritual']])).not_to equal(first)
+    end
+  end
+
+  describe 'the magic hotbar between checks' do
+    let(:now) { [100.0] }
+    let(:known) { [] }
+
+    before do
+      stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:mana) { 50 } })
+      %w[Spells Buffs Cooldowns].each { |n| stub_const("Effects::#{n}", double(to_h: {})) }
+      allow(suite).to receive(:l6_now) { now[0] }
+      allow(suite).to receive(:hot_magic_groups) { [{ id: 'x', at: now[0] }] }
+      suite.instance_variable_set(:@hot_groups_held, nil)
+      suite.instance_variable_set(:@hot_cools, nil)
+    end
+
+    it 'keeps the buttons for a second while nothing they show changes' do
+      first = suite.hot_magic_groups_held(known, {})
+      now[0] += 0.5
+      expect(suite.hot_magic_groups_held(known, {})).to equal(first)
+      now[0] += 0.6
+      expect(suite.hot_magic_groups_held(known, {})).not_to equal(first)
+      expect(suite).to have_received(:hot_magic_groups).twice
+    end
+
+    it 'builds them again at once when mana, a spell or a setting changes' do
+      suite.hot_magic_groups_held(known, {})
+      stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:mana) { 40 } })
+      suite.hot_magic_groups_held(known, {})
+      stub_const('Effects::Cooldowns', double(to_h: { 'Spell' => 1 }))
+      suite.hot_magic_groups_held(known, {})
+      suite.settings['hot-magic-folded'] = ['1']
+      suite.hot_magic_groups_held(known, {})
+      expect(suite).to have_received(:hot_magic_groups).exactly(4).times
+    ensure
+      suite.settings.delete('hot-magic-folded')
+    end
+
+    it 'builds them every time while a button flashes ready' do
+      suite.instance_variable_set(:@hot_cools, { 101 => { ends: 1.0, seen: 1.0, ready: 99.0 } })
+      2.times { suite.hot_magic_groups_held(known, {}) }
+      expect(suite).to have_received(:hot_magic_groups).twice
+    ensure
+      suite.instance_variable_set(:@hot_cools, nil)
+    end
+  end
+
+  describe 'the fill order' do
+    let(:list) { %w[a b c d e] }
+
+    after { suite.apply_icon_sizes(spec.busy_model) }
+
+    def at(placed) = placed.to_h { |it, _, c, r| [it, [c, r]] }
+
+    it 'fills row by row, or down each column in turn' do
+      across, = suite.grid_place(list, 2, 3, false)
+      expect(at(across)).to eq('a' => [0, 0], 'b' => [1, 0], 'c' => [0, 1], 'd' => [1, 1], 'e' => [0, 2])
+      down, = suite.grid_place(list, 2, 3, true)
+      expect(at(down)).to eq('a' => [0, 0], 'b' => [0, 1], 'c' => [0, 2], 'd' => [1, 0], 'e' => [1, 1])
+      expect(down.map { |_, i, *| i }.sort).to eq([0, 1, 2, 3, 4])
+    end
+
+    it 'scrolls a column-filled list a row at a time and keeps the last place for +N' do
+      ten = (0...10).to_a
+      placed, first, total = suite.grid_place(ten, 2, 3, true, scroll_id: 'spec', scroll: 1)
+      expect([first, total]).to eq([1, 5])
+      expect(at(placed)).to eq(1 => [0, 0], 2 => [0, 1], 3 => [0, 2], 6 => [1, 0], 7 => [1, 1], 8 => [1, 2])
+      short, = suite.grid_place((0...7).to_a, 2, 3, true)
+      expect(short.size).to eq(5)
+      expect(at(short).values).not_to include([1, 2])
+    end
+
+    it 'puts a hotbar\'s buttons down each column when it fills top to bottom' do
+      suite.apply_icon_sizes(spec.busy_model(fill: { 'hotbar' => 'down' }))
+      expect((0...5).map { |i| suite.hot_cell('hotbar', i, 3, 5) }).to eq([[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]])
+      expect((0...5).map { |i| suite.hot_cell('hotmagic', i, 3, 5) }).to eq([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1]])
+    end
+
+    it 'puts each kind of timer tiles down its columns' do
+      expect(suite.timer_down(list, 3)).to eq([%w[a c e], %w[b d]])
+    end
+
+    it 'spreads each kind of timer across the columns under its own heading' do
+      row = ->(name) { { kind: :row, sec: :spells, name: name, time: '4:55', secs: 295, tip: name } }
+      tm = { live: true, rows: [row.('Spirit Warding I'), row.('Bravery'), row.('Heroism')], hide: %i[buffs cooldowns debuffs missing] }
+      l = []
+      suite.timer_columns_across(l, tm, 0, 400, 200, 2)
+      names = l.select { |x| x[:kind] == :label }.to_h { |x| [x[:text].to_s, [x[:x], x[:y]]] }
+      expect(names['Spirit Warding I'][1]).to eq(names['Bravery'][1])
+      expect(names['Bravery'][0]).to be > names['Spirit Warding I'][0]
+      expect(names['Heroism'][1]).to be > names['Bravery'][1]
+    end
+
+    it 'heads each kind in the one-column list, as the columns do, and keeps the totals' do
+      row = ->(name, sec) { { kind: :row, sec: sec, name: name, time: '5s', secs: 5, tip: name } }
+      tm = { live: true, hide: %i[spells debuffs],
+             rows: [row.('Blessings', :buffs), row.('Crusher', :buffs), row.('Bite', :cooldowns),
+                    { kind: :head, text: 'Missing Spells', sec: :missing }, row.('307 Benediction', :missing).merge(missing: true),
+                    { kind: :stat, text: 'Kills', value: '3', sec: :totals }] }
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 200, 400)
+      texts = l.select { |x| x[:kind] == :label }.sort_by { |x| x[:y] }.map { |x| x[:text].to_s }
+      heads = texts.grep(/\A(BUFFS|COOLDOWNS|MISSING SPELLS|ACTIVE SPELLS|DEBUFFS)/)
+      expect(heads).to eq(['BUFFS  2', 'COOLDOWNS  1', 'MISSING SPELLS  1'])
+      expect(texts.index('Crusher')).to be < texts.index('COOLDOWNS  1')
+      expect(texts).not_to include('Missing Spells')
+      expect(texts).to include('Kills')
+    end
+
+    it 'is saved for each part, with the usual one where nothing was picked' do
+      suite.settings.delete('players-fill')
+      expect(suite.fill_view).to include('players' => 'across', 'timers' => 'auto')
+      suite.fill_set('players', 'down')
+      expect(suite.settings['players-fill']).to eq('down')
+      suite.fill_set('players', 'auto') # only timers fill as they fit
+      expect(suite.settings['players-fill']).to eq('down')
+      expect(suite.settings_value('players-fill')).to eq('down')
+      suite::FILL_PARTS.each do |id, usual|
+        expect(suite::DEFAULT_SETTINGS["#{id}-fill"]).to eq(usual)
+        expect(suite::PART_SWITCHES[id]["#{id}-fill"]).to eq(usual)
+      end
+    ensure
+      suite.settings['players-fill'] = 'across'
+    end
+
+    it 'validates with every part filled top to bottom' do
+      down = suite::FILL_PARTS.keys.to_h { |id| [id, 'down'] }
+      expect { spec.build(spec.busy_model(fill: down)) }.not_to raise_error
+      expect { spec.build(spec.busy_model(fill: down.merge('timers' => 'across'))) }.not_to raise_error
+    end
+  end
+
+  describe 'a list that starts from the bottom' do
+    let(:creatures) { spec.busy_model[:suite][:creatures] }
+
+    after do
+      suite.apply_icon_sizes(spec.busy_model)
+      suite.settings['creatures-bottom'] = false
+    end
+
+    def drawn(c, low, w: 300)
+      suite.apply_icon_sizes(spec.busy_model(fill_bottom: low ? ['creatures'] : []))
+      l = []
+      opts = suite::L3_WIDE.merge(col_w: w, creatures: 8)
+      suite.creatures_layers(l, spec.art, { creatures: c }, 0, opts, w: w, cols: 1, scroll: 0, across: true)
+      l.select { |x| x[:kind] == :region }.to_h { |x| [x[:key], x[:y1]] }
+    end
+
+    it 'puts the target at the very bottom and the first creature just over it' do
+      top = drawn(creatures, false)
+      expect(top['tgt_1']).to be < top['tgt_2']
+      expect(top['tgt_2']).to be < top['tgt_3']
+      low = drawn(creatures, true)
+      expect(low['tgt_1']).to be > low['tgt_2']
+      expect(low['tgt_2']).to be > low['tgt_3']
+      expect(low['tgt_3']).to be > low['loot_4']
+      expect(low['tgt_1']).to be > top['tgt_3']
+    end
+
+    it 'scrolls the other way with the wheel' do
+      suite.list_max['creatures'] = 5
+      suite.list_tops['creatures'] = 3
+      suite.settings['creatures-bottom'] = true
+      suite.list_scroll('creatures', 100)
+      expect(suite.list_tops['creatures']).to be < 3
+      suite.settings['creatures-bottom'] = false
+      suite.list_scroll('creatures', 100)
+      suite.list_scroll('creatures', 100)
+      expect(suite.list_tops['creatures']).to be > 0
+    ensure
+      suite.list_tops['creatures'] = 0
+    end
+
+    it 'is a switch of its own, back off with the part\'s reset' do
+      suite.bottom_set('players', true)
+      expect(suite.bottom_view).to eq(['players'])
+      expect(suite.settings_value('players-bottom')).to be(true)
+      expect(suite::PART_SWITCHES['players']['players-bottom']).to eq('false')
+      expect(suite::DEFAULT_SETTINGS['players-bottom']).to be(false)
+      suite.bottom_set('timers', true) # not a list that starts from the bottom
+      expect(suite.settings).not_to have_key('timers-bottom')
+    ensure
+      suite.settings['players-bottom'] = false
+    end
+
+    it 'validates with every list starting from the bottom' do
+      expect { spec.build(spec.busy_model(fill_bottom: suite::BOTTOM_PARTS)) }.not_to raise_error
+    end
+  end
+
+  describe 'the onslaught and bounty lines' do
+    let(:long) { [['Next Onslaught - 6:54 from now, in the Vaalor area', :gold, nil], ['Report to Guard', :plain, nil]] }
+
+    it 'wrap in a narrow part, never past its edge, and push the list down' do
+      suite.apply_icon_sizes(spec.busy_model)
+      info = suite.cr_info(long, 140)
+      expect(info[0][0].size).to be > 1
+      expect(info[1][0]).to eq(['Report to Guard'])
+      expect(suite.cr_info_extra(long, 140)).to be > 0
+      expect(suite.cr_info_extra(long, 900)).to eq(0)
+      l = []
+      c = spec.busy_model[:suite][:creatures].merge(lines: long)
+      suite.creatures_layers(l, spec.art, { creatures: c }, 0, suite::L3_WIDE.merge(col_w: 140, creatures: 8), w: 140, scroll: 0)
+      words = l.select { |x| x[:kind] == :label && long[0][0].include?(x[:text].to_s) && !x[:text].to_s.empty? }
+      expect(words.map { |x| x[:text] }.join(' ')).to eq(long[0][0])
+      expect(words.all? { |x| x[:x] + x[:w] <= 140 }).to be(true)
+      first_row = lambda do |lines|
+        k = []
+        c2 = spec.busy_model[:suite][:creatures].merge(lines: lines)
+        suite.creatures_layers(k, spec.art, { creatures: c2 }, 0, suite::L3_WIDE.merge(col_w: 140, creatures: 8), w: 140, scroll: 0)
+        k.find { |x| x[:key] == 'tgt_1' }[:y1]
+      end
+      expect(first_row.(long)).to be > first_row.([['Short', :gold, nil], ['Report to Guard', :plain, nil]])
+    end
+  end
+
+  describe 'a creature row\'s statuses' do
+    let(:troll) { spec.busy_model[:suite][:creatures][:list].first }
+
+    def row(width)
+      layers = []
+      opts = suite::L3_WIDE.merge(col_w: width)
+      suite.in_window('creatures') { suite.creature_row(layers, spec.art, troll, 0, suite.cr_h(opts[:creature_h]), opts) }
+      layers
+    end
+
+    it 'shrinks them to fit every one, and counts what still does not fit' do
+      suite.apply_icon_sizes(spec.busy_model)
+      Thread.current[:lode_status] = 'icons'
+      px = suite.list_px(:creatures)
+      badges = ->(l) { l.select { |x| x[:kind] == :image && x[:w] < px + 1 } }
+      wide = row(600)
+      expect(badges.(wide).size).to eq(LodeSpec::STATUSES.size)
+      expect(badges.(wide).map { |x| x[:w] }.uniq).to eq([px])
+      middling = row(230)
+      expect(badges.(middling).size).to eq(LodeSpec::STATUSES.size)
+      expect(badges.(middling).first[:w]).to be < px
+      narrow = row(120)
+      more = narrow.find { |x| x[:kind] == :label && x[:text].to_s.start_with?('+') }
+      expect(more).not_to be_nil
+      expect(badges.(narrow).size + more[:text].delete('+').to_i).to eq(LodeSpec::STATUSES.size)
+      expect(narrow.select { |x| x[:w] }.map { |x| x[:w] }.min).to be >= 0
+    ensure
+      Thread.current[:lode_status] = nil
+    end
+
+    it 'fits as large as the icon size asks, smaller only when it must' do
+      expect(suite.creature_badge_fit(3, 24, 200, 26)).to eq([24, 8, 1, 3])
+      size, _, _, keep = suite.creature_badge_fit(8, 24, 100, 26)
+      expect([size < 24, keep]).to eq([true, 8])
+      expect(suite.creature_badge_fit(50, 24, 40, 26)[0]).to eq(suite::CREATURE_BADGE_MIN)
+      expect(suite.creature_badge_fit(4, 24, -10, 26)[1, 3]).to eq([0, 2, 0])
+    end
+  end
+
+  describe 'two characters drawing the same picture' do
+    let(:dir) { Dir.mktmpdir('lode-two') }
+    let(:path) { File.join(dir, 'p.png') }
+
+    after { FileUtils.rm_rf(dir) }
+
+    it 'lets both finish, and leaves one whole picture and nothing else' do
+      writers = 6.times.map { Thread.new { 15.times { suite::Art.png(path, 8, 8) { [1, 2, 3, 4] } } } }
+      expect { writers.each(&:value) }.not_to raise_error
+      expect(Dir.children(dir)).to eq(['p.png'])
+      expect(File.binread(path)[0, 8]).to eq("\x89PNG\r\n\x1a\n".b)
+    end
+
+    it 'takes the other one\'s picture when its own is refused, and still fails when there is none' do
+      allow(File).to receive(:rename).and_wrap_original do |_m, _from, to|
+        File.binwrite(to, 'theirs') # the other character's LODE got there first, and holds the file
+        raise Errno::EACCES
+      end
+      expect { suite::Art.place(path, 'mine') }.not_to raise_error
+      expect(File.binread(path)).to eq('theirs')
+      expect(Dir.children(dir)).to eq(['p.png'])
+      allow(File).to receive(:rename).and_raise(Errno::EACCES)
+      expect { suite::Art.place(File.join(dir, 'q.png'), 'mine') }.to raise_error(Errno::EACCES)
+      expect(Dir.children(dir)).to eq(['p.png'])
+    end
+
+    it 'names its unfinished file after the process and the thread' do
+      names = []
+      allow(File).to receive(:binwrite).and_wrap_original { |m, name, *rest| names << File.basename(name); m.call(name, *rest) }
+      suite::Art.place(path, 'x')
+      expect(names).to eq(["p.png.#{Process.pid}-#{Thread.current.object_id}.tmp"])
+    end
+  end
+
+  describe 'a page Lich refuses' do
+    before do
+      allow(suite).to receive(:msg)
+      allow(Lich).to receive(:log)
+      suite.instance_variable_set(:@refused, nil)
+    end
+
+    after { suite.instance_variable_set(:@refused, nil) }
+
+    it 'leaves the last page up and LODE running, and says why once a minute' do
+      api = double('api')
+      stub_const('Lich::API', api)
+      allow(api).to receive(:webui_refresh).and_raise(Lich::WebUI::SchemaViolationError, 'w must be >= 0')
+      expect(3.times.map { suite.redraw(:page) }).to eq([false, false, false])
+      expect(suite).to have_received(:msg).with(/could not draw its window \(w must be >= 0\).*may look frozen/).once
+      suite.instance_variable_get(:@refused)[1] -= suite::REFUSED_EVERY + 1
+      suite.redraw(:page)
+      expect(suite).to have_received(:msg).with(/could not draw/).twice
+      allow(api).to receive(:webui_refresh).and_return(nil)
+      expect(suite.redraw(:page)).to be(true)
+      expect(suite.instance_variable_get(:@refused)).to be_nil
+      allow(api).to receive(:webui_refresh).and_raise(IOError, 'closed')
+      expect { suite.redraw(:page) }.to raise_error(IOError) # anything else still ends it
+    end
+
+    it 'is how the loop draws, after the first page' do
+      body = LodeSpec::CODE[/^  def self\.run\n.*?^  end\n/m]
+      expect(body.scan('Lich::API.webui_refresh(page)').size).to eq(1)
+      expect(body.scan('redraw(page)').size).to be >= 15
+    end
+  end
+
+  describe 'a pickpocket' do
+    before do
+      stub_const('XMLData', double(room_id: 228, room_title: '[Town Square]'))
+      suite.instance_variable_set(:@disarm_named, nil)
+    end
+
+    it 'who gets something is noted, and one who gets nothing is not' do
+      got = suite.disarm_scan("You notice a gremlock reach into your cloak and remove a gold ring.\n")
+      expect(got.map { |e| e.values_at(0, 1, 2, -1) }).to eq([[:disarm, :new, 'gold ring', 'stolen']])
+      expect(suite.disarm_scan("You notice a gremlock reach into your pockets and remove nothing.\n")).to be_empty
+      expect(suite.disarm_scan("You notice a gremlock reach into your cloak and remove nothing of note, a rusty nail.\n").size).to eq(0)
+      expect(suite.disarm_scan("You notice a gremlock reach into your cloak and remove a nothingness shard.\n").size).to eq(1)
+    end
+  end
+
+  describe 'the icon' do
+    let(:dir) { Dir.mktmpdir('lode_icon_spec') }
+
+    after { FileUtils.rm_rf(dir) }
+
+    it 'writes the PNG once' do
+      expect(suite::AppIcon.ensure(dir)).to be(true)
+      expect(File.binread(File.join(dir, suite::AppIcon::FILE))[0, 8]).to eq("\x89PNG\r\n\x1a\n".b)
+      expect(suite::AppIcon.ensure(dir)).to be(false)
+    end
+
+    it 'is asked for only where the WebUI lets a page name its icon' do
+      stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {} } }))
+      expect(suite::AppIcon.page_icon?).to be(false)
+      stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {}, icon: {} } }))
+      expect(suite::AppIcon.page_icon?).to be(true)
+    end
+  end
+end

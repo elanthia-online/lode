@@ -1,0 +1,239 @@
+# Speech, thoughts and announcements.
+
+module Lode
+  # --- speech, thoughts and announcements (L4) --------------------------------
+  # The game's speech, thoughts and announcements streams, kept for the whole
+  # session in every design (the game and emessaging keep no history). emessaging's channel icons are used when
+  # it is loaded, and its familiar speech copies, which bypass the hooks, are
+  # caught from the main stream with its own pattern.
+
+  FEED_HOOK = 'lode_feed'.freeze
+  FEED_KEEP = 5000 # per feed: a long session, and a bound on memory
+  FEED_STREAMS = { 'speech' => :speech, 'thoughts' => :thoughts, 'announcements' => :announcements }.freeze
+  FEED_KINDS = FEED_STREAMS.values.freeze
+  FEED_STEP = 3 # messages per wheel notch
+  FEED_TOKEN = /<pushStream\b[^>]*\bid=['"]([^'"]+)['"][^>]*>|(<popStream\b[^>]*>)|<prompt\b[^>]*>.*?<\/prompt>|<[^>]*>|([^<]+)/m.freeze
+  ENTITIES = { 'lt' => '<', 'gt' => '>', 'amp' => '&', 'quot' => '"', 'apos' => "'" }.freeze
+
+  def self.feed_lines = (@feed ||= FEED_KINDS.to_h { |k| [k, []] })
+  # Each kept line's runs of [text, preset key], beside feed_lines, so the
+  # lines are painted by the presets and highlights in use when drawn.
+  def self.feed_sources = (@feed_src ||= FEED_KINDS.to_h { |k| [k, []] })
+  # How many messages back from the newest each feed is scrolled.
+  def self.feed_back = (@feed_back ||= FEED_KINDS.to_h { |k| [k, 0] })
+  def self.feed_mutex = (@feed_mutex ||= Mutex.new)
+
+  # Entities decoded, control characters made spaces, the channel names made
+  # emessaging's icons.
+  def self.feed_decode(text)
+    text = text.gsub(/&#x([0-9a-f]+);/i) { [Regexp.last_match(1).hex].pack('U') }
+               .gsub(/&#(\d+);/) { [Regexp.last_match(1).to_i].pack('U') }
+               .gsub(/&(lt|gt|amp|quot|apos);/) { ENTITIES[Regexp.last_match(1)] }
+    text = text.gsub(/[\x00-\x1f]/, ' ')
+    text
+  end
+
+  # A line's runs of [text, preset key] (the game's speech, whisper and
+  # thought presets), cleaned as feed_text cleans the whole line: one space
+  # for any run of them, none at either end.
+  def self.feed_segs(segs)
+    kept = []
+    segs.each do |text, key|
+      feed_decode(text.to_s).each_char do |c|
+        next if c == ' ' && (kept.empty? || kept.last[0] == ' ')
+
+        kept << [c, key]
+      end
+    end
+    kept.pop while kept.last && kept.last[0] == ' '
+    kept.each_with_object([]) do |(c, key), runs|
+      runs.last && runs.last[1] == key ? runs.last[0] << c : runs << [+c, key]
+    end
+  end
+
+  def self.feed_add(kind, text, segs = nil)
+    segs = feed_segs(segs || [[text.to_s, nil]])
+    text = segs.map(&:first).join
+    return if text.empty?
+
+    alert_feed(kind, text)
+    feed_mutex.synchronize do
+      list = feed_lines[kind]
+      list << text
+      src = feed_sources[kind]
+      src << segs.map { |t, k| [t.freeze, k].freeze }.freeze
+      list.shift while list.size > FEED_KEEP
+      src.shift while src.size > list.size
+      # Scrolled back, the view stays on the same lines as new ones arrive.
+      feed_back[kind] = [feed_back[kind] + 1, list.size - 1].min if feed_back[kind].positive?
+    end
+    feed_story(kind, segs)
+  end
+
+  # The line in the feed's story window too (L6, with Lich's story window):
+  # coloured as the story is, by the presets and highlights; a highlight's
+  # sound and toast are the story's alone.
+  def self.feed_story(kind, segs)
+    line, = story_paint(segs.map { |t, k| [t, k, nil, false] }, segs.map(&:first).join, story_rules)
+    story_push(kind.to_s, line)
+  rescue StandardError
+    nil
+  end
+
+  # Scrolls a feed by notches of the wheel (positive: toward the newest), or
+  # to the newest with nil.
+  def self.feed_scroll(kind, notches)
+    return unless FEED_KINDS.include?(kind)
+
+    feed_mutex.synchronize do
+      last = [feed_lines[kind].size - 1, 0].max
+      feed_back[kind] = notches.nil? ? 0 : (feed_back[kind] - notches * FEED_STEP).clamp(0, last)
+    end
+  end
+
+  # Reads each chunk without changing it: text inside a speech or thoughts
+  # stream becomes a line at the stream's end or at each line break.
+  def self.feed_scan(chunk)
+    @feed_stream ||= nil
+    @feed_buffer ||= +''
+    familiar = @familiar_speech_on ? (LodeMessaging.messaging_familiar_re rescue nil) : nil
+    if familiar && @feed_stream.nil?
+      chunk.each_line { |line| feed_familiar(Regexp.last_match(1)) if line =~ familiar }
+    end
+    chunk.scan(FEED_TOKEN) do |push, pop, text|
+      token = Regexp.last_match(0)
+      if push
+        flush_feed
+        @feed_stream = FEED_STREAMS[push.downcase]
+        @feed_key = nil
+      elsif pop
+        flush_feed
+        @feed_stream = nil
+        @feed_key = nil
+      elsif text && @feed_stream
+        parts = text.split(/\r?\n/, -1)
+        parts.each_with_index do |part, i|
+          @feed_buffer << part
+          (@feed_segs ||= []) << [part, @feed_key] unless part.empty?
+          flush_feed if i < parts.size - 1
+        end
+      elsif text.nil? && @feed_stream && token.start_with?('<prompt')
+        flush_feed
+        @feed_stream = nil
+        @feed_key = nil
+      elsif text.nil? && token =~ /\A<preset\b[^>]*\bid=['"](\w+)['"]/
+        @feed_key = STORY_PRESET_KEYS[Regexp.last_match(1)]
+      elsif text.nil? && token.start_with?('</preset')
+        @feed_key = nil
+      end
+    end
+  end
+
+  # Your familiar speaking (familiar_voice), caught with the messaging
+  # pattern, markup and all: made plain text in the speech preset's colour,
+  # then into each window of your own that shows the familiar stream, or
+  # into Speech when there is none.
+  def self.feed_familiar(xml)
+    key = nil
+    segs = []
+    xml.to_s.scan(/<[^>]*>|[^<]+/) do |tok|
+      if !tok.start_with?('<') then segs << [tok, key]
+      elsif tok =~ /\A<preset\b[^>]*\bid=['"](\w+)['"]/ then key = STORY_PRESET_KEYS[Regexp.last_match(1)]
+      elsif tok.start_with?('</preset') then key = nil
+      end
+    end
+    return if segs.empty?
+
+    to = familiar_windows
+    return feed_add(:speech, nil, segs) if to.empty?
+
+    clean = feed_segs(segs)
+    return if clean.empty?
+
+    line, = story_paint(clean.map { |t, k| [t, k, nil, false] }, clean.map(&:first).join, story_rules)
+    to.each { |id| story_push(id, line) }
+  rescue StandardError
+    nil
+  end
+
+  # The windows of your own that show the game's familiar stream.
+  def self.familiar_windows = (story_rules[:streams] || []).select { |st| st[:sources].include?('familiar') }.map { |st| st[:id] }
+
+  def self.flush_feed
+    feed_add(@feed_stream, @feed_buffer.to_s, @feed_segs) if @feed_stream && !@feed_buffer.to_s.strip.empty?
+    @feed_buffer = +''
+    @feed_segs = []
+  end
+
+  # Snapshot the feed preferences for this run before installing its hooks.
+  def self.start_messaging
+    @messaging_on = settings['messaging'] != false
+    @familiar_speech_on = settings['familiar-speech'] != false
+    LodeMessaging.start(mark_messages: @messaging_on, familiar_speech: @familiar_speech_on)
+  end
+
+  # After Lich's quiet-command suppressor, as the story is, so a quiet
+  # command's reply stays out of the feeds too.
+  def self.watch_feed
+    hook = proc do |chunk|
+      begin
+        if chunk.is_a?(String)
+          feed_scan(chunk)
+          alert_scan(chunk)
+          reconnect_hear(chunk)
+        end
+      rescue StandardError
+        nil
+      end
+      chunk
+    end
+    begin
+      DownstreamHook.add(FEED_HOOK, hook, priority: story_hook_priority, persist: false)
+    rescue ArgumentError
+      DownstreamHook.add(FEED_HOOK, hook)
+    end
+  end
+
+  def self.feed_state
+    # Only the lines a view can reach: those before the scroll point, enough to fill it.
+    cut = feed_mutex.synchronize do
+      FEED_KINDS.to_h do |kind|
+        list = feed_lines[kind]
+        back = feed_back[kind]
+        src = feed_sources[kind]
+        n = list.size - back
+        [kind, [list[0, n].last(40), src[[n - 40, 0].max...[n, 0].max], back, list.size]]
+      end
+    end
+    rules = (story_rules rescue nil)
+    cut.transform_values do |lines, srcs, back, total|
+      lead = lines.size - srcs.size # lines with no runs kept (none, unless the two lists ever part)
+      { lines: lines.each_with_index.map { |t, i| feed_painted(t, i < lead ? nil : srcs[i - lead], rules) }, back: back, total: total }
+    end
+  end
+
+  # A feed line as the story would colour it: { text:, bg:, runs: } with
+  # the runs' [text, fg, bg, bold, italic, underline] (nil fg: the feed's own
+  # colour), or the plain text when nothing colours it. Kept per line until
+  # the rules change, so a highlight added or a preset changed recolours
+  # the lines already shown.
+  def self.feed_painted(text, src, rules)
+    return text unless src && rules
+
+    @feed_paint = {}.compare_by_identity unless @feed_paint && @feed_paint_rules.equal?(rules)
+    @feed_paint_rules = rules
+    @feed_paint.clear if @feed_paint.size > 600 # lines long gone from every view
+    @feed_paint[src] ||= begin
+      line, = story_paint(src.map { |t, k| [t, k, nil, false] }, text, rules)
+      base = rules[:text]
+      runs = line[1].map { |r| [r[0], r[1] == base ? nil : r[1], r[2], r[3], r[4], r[6]] }
+      if line[0].nil? && runs.all? { |r| r[1..].none? }
+        text
+      else
+        { text: text, bg: line[0], runs: runs }.freeze
+      end
+    end
+  rescue StandardError
+    text
+  end
+end

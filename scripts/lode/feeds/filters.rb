@@ -1,0 +1,761 @@
+# Player filters: patterns, settings and classifiers.
+
+# *cwcustom1 -- a fixed, special-purpose layout replacing the entire
+# panel (not layered on top of the normal one), per the user. Three real
+# side-by-side columns -- Creatures (narrow, ~1/4 width) | Bounty | Gem
+# Onslaught -- not one shared text column:
+#   Row 1: Creature count | Bounty Status (bounty_status_line -- the
+#          field that actually carries specifics, e.g. "Find 8 - a small
+#          gold nugget", once known)                        | Onslaught
+#          header ("Next Onslaught" or "<Location> Onslaught"), with a
+#          fixed right-edge slot for the Empyrean kill counter (alien
+#          emoji + bare count -- see EMPYREAN_KILL_NAMES/
+#          track_empyrean_kills, counts only those specific Hive Onslaught
+#          creatures, regardless of room claim, never reset by inactivity)
+#   Row 2: Dead count     | complete-task button (bounty_action_line/
+#          bounty_action_cmd, clickable), same column as the status line
+#          above it                                          | Onslaught
+#          detail (local start time, 12-hour, or hours/minutes left with
+#          seconds skipped) -- see onslaught_texts/refresh_onslaught!,
+#          polled every ONSLAUGHT_POLL_SECONDS whenever *cwonslaught timer
+#          is on (off by default), independent of whether this layout is
+#          active -- the normal, non-custom1 panel shows the exact same
+#          text via the same onslaught_texts call -- plus a fixed
+#          right-edge slot, directly under row 1's alien counter, for the
+#          flying-saucer "kills since last captain" counter
+#          (EMPYREAN_SINCE_CAPTAIN_ICON) -- resets to 0 whenever a
+#          battle-worn Empyrean captain's encounter ends (see
+#          CAPTAIN_FLEE_PATTERN/CAPTAIN_DEFEATED_PATTERN/
+#          reset_empyrean_since_captain_count!), counts back up again for
+#          the next corridor-fighting phase
+#   Row 3: Hazard count   | (blank)                          | (blank)
+#   Row 4: hazard names, comma-separated, plain text, spanning the full
+#          panel width (not confined to one of the three columns)
+#   then the creature grid, hard-coded 3 columns, filled COLUMN-major
+#   (down column 1 first, then column 2, then column 3) instead of the
+#   row-major order every other layout in this script uses.
+#   bounty_task_line ("Icemule Trace - Gem" etc.) is not shown at all in
+#   this layout -- it's redundant with the count/icon on this same row and
+#   never reflects specifics the way bounty_status_line does.
+# Dead creatures are counted (the Row 2 count) AND stay in the creature
+# list itself, in their same stable arrival-order slot, rather than
+# disappearing once they die. Ignores every other display_*/
+# hazard_display_mode/header_mode/grid_cols/grid_rows/grid_flow setting
+# while active -- this
+# is its own complete template, not a variation on the normal one.
+
+# --- eplayer_sagapanel's filters, built in (see filters_extract.rb) ------------
+# Copied at build time from eplayer_sagapanel.lic v1.0: the spam, flare, combat and
+# animal filters with their saved settings, so they work without the Saga
+# panel. While eplayer_sagapanel runs, its own filters are used instead.
+# Edit them there and rebuild.
+
+module LodeFilters
+  extend self
+  include Lich::Common if defined?(Lich::Common)
+  SETTINGS_MUTEX = Mutex.new
+  PLAYER_ROW_HEIGHT = 20
+  PLAYER_COLUMN_WIDTH = 120
+  PLAYER_HEADER_WIDTH = 200
+
+  class << self
+    attr_accessor :filter_spam,
+                  :filter_animals,
+                  :flare_filter_mode,
+                  :combat_filter_mode,
+                  :single_column,
+                  :columns,
+                  :show_filter_buttons,
+                  :show_claim_status,
+                  :show_movement,
+                  :debug_filter_enabled,
+                  :flare_patterns,
+                  :hidden_player_detected,
+                  :group_dirty,
+                  :group_display,
+                  :show_group_display,
+                  :show_headers,
+                  :saga_status_mode,
+                  :show_profession_icons,
+                  :profession_display_filter,
+                  :profession_map,
+                  :pending_parse_queue
+  end
+
+  BLOCKED_NOUNS = [
+    "albatross", "badger", "bandicoot", "banishara", "bat", "baza", "bear", "beetle", "bloodhound", "boar", "boarrat", "bobcat", "bush", "bushwag", "buzzard", "caiverine", "caligos", "caracara", "caraval", "canid", "capybara", "castorides", "cat", "catamount", "cheetah", "chameleon", "cockatiel", "colocolo", "condor", "cougar", "coydog", "coyote", "crow", "culpeo", "curhound", "curwolf", "cygnet", "deerhound", "dhole", "dog", "dobrem", "elf-owl", "eagle", "falcon", "fennec", "ferret", "fishing", "fox", "foxhound", "frog", "fossa", "giraffe", "goshawk", "graiphel", "groundhog", "gryfalcon", "gannet", "hare", "harpy", "harrier", "hedgehog", "heron", "howler", "hound", "hawk", "hawk-eagle", "hispid", "hummingbird", "hyena", "iguana", "jackal", "jabady", "jaguar", "jaguarundi", "jungle", "karet", "kingfisher", "kite", "kodkod", "ledisa", "lemur", "leopard", "lion", "lizard", "loper", "lugger", "lynx", "macaw", "magpie", "maned", "margay", "marmot", "marmoset", "mastiff", "melomys", "merlin", "mink", "mongoose", "monkey", "mole", "mouse", "mudcat", "muskrat", "muzzlerat", "narmo", "nutria", "ocicat", "ocelot", "oncilla", "opossum", "osprey", "owl", "panther", "parakeet", "parrot", "passo", "pelican", "penguin", "peregrine", "petrel", "phantom", "phantasma", "pigeonhawk", "pitohui", "porcupine", "pterosaur", "puppet", "puma", "puppy", "pygmy-parrot", "rabbit", "raccoon", "raptor", "rasper", "rat", "raven", "redtail", "ringtail", "rockrat", "rodent", "rowl", "sandrat", "samoyed", "saker", "screech-owl", "seal", "seagull", "seahawk", "sealion", "seal-pup", "serpent", "serval", "shrika", "shrike", "skua", "sloth", "snowcat", "snow-owl", "sparrowhawk", "spirit", "spider", "squirrel", "stratis", "swift", "tanuki", "tamarin", "tarsier", "tigrina", "tiger", "toad", "tothis", "toucan", "trakel", "tunnelcat", "turtle", "vole", "vulture", "warthog", "weasel", "whale", "whiskrat", "wildcat", "wolf", "wolfhound", "wolverine", "woodchuck", "woodpecker", "woodshrew", "wombat", "wyrdling", "viper", "mandrake", "lamb", "scarab", "teadragon", "kitten"
+  ].freeze
+
+  PW_DEFAULT_WINDOW_SETTINGS = {
+    "playerwindow" => {
+      "single_column"             => false,
+      "columns"                   => 2,
+      "filter_animals"            => false,
+      "flare_filter_mode"         => "off",
+      "combat_filter_mode"        => "off",
+      "filter_spam"               => true,
+      "show_filter_buttons"       => true,
+      "show_claim_status"         => true,
+      "show_movement"             => true,
+      "saga_status_mode"          => "unicode",
+      "show_profession_icons"     => false,
+      "profession_display_filter" => nil,
+      "show_group_display"        => true,
+      "show_headers"              => true
+    },
+  }.freeze
+
+  SAGA_STATUS_MODES = %w[text unicode emoji].freeze
+  PROFESSION_NAMES = %w[Warrior Rogue Wizard Cleric Empath Sorcerer Ranger Bard Monk Paladin].freeze
+
+  def load_flare_patterns_file
+    scripts_dir = "#{$script_dir}"
+    flare_patterns_filename = "flare_patterns.rb"
+    flare_patterns_path = File.join(scripts_dir, flare_patterns_filename)
+
+    return false unless File.exist?(flare_patterns_path)
+
+    load flare_patterns_path
+    true
+  rescue StandardError
+    false
+  end
+
+  def deep_merge_hash(base, override)
+    base.merge(override) do |_k, base_val, override_val|
+      if base_val.is_a?(Hash) && override_val.is_a?(Hash)
+        deep_merge_hash(base_val, override_val)
+      else
+        override_val
+      end
+    end
+  end
+
+  # Flare procs are wrapped in "** ... **" and end in "!" or "..." --
+  # confirmed against real logged flares (scepter/mace procs, spirit
+  # warden strikes, etc.) covering the vast majority on its own, without
+  # needing a per-flare-type entry in flare_patterns.rb. Kept as a
+  # fallback alongside the curated DMGFLARE_PATTERNS/NODMGFLARE_PATTERNS
+  # list (not a replacement for it) in case a flare's own text ever
+  # doesn't fit this shape.
+  GENERIC_FLARE_PATTERN = /(?:\*\*[^\r\n]*(?:!|\.\.\.)\s*\*\*|\*\*\s*Exploding in a tumbling current of frothy foam|suddenly lights up with hundreds of tiny blue sparks!|You hear the soft tinkle of rolling dice, followed by the sound of coins dropping!)/.freeze
+
+  def load_flare_filter_patterns
+    patterns = [GENERIC_FLARE_PATTERN]
+    patterns.concat(DMGFLARE_PATTERNS.values) if defined?(DMGFLARE_PATTERNS) && DMGFLARE_PATTERNS.is_a?(Hash)
+    patterns.concat(NODMGFLARE_PATTERNS.values) if defined?(NODMGFLARE_PATTERNS) && NODMGFLARE_PATTERNS.is_a?(Hash)
+    patterns.select { |pattern| pattern.is_a?(Regexp) }
+  end
+
+  def claim_label
+    defined?(Lich::Claim) && Lich::Claim.mine? ? "True" : "False"
+  rescue StandardError
+    "False"
+  end
+
+  def claim_status_text
+    show_claim_status ? " CLAIM: #{claim_label}" : ""
+  end
+
+  def window_settings_path(name: Char.name)
+    # Use $data_dir and XMLData.game for Lich data structure
+    base_dir = "#{$data_dir}#{XMLData.game}/#{name}"
+    Dir.mkdir("#{$data_dir}#{XMLData.game}") unless File.exist?("#{$data_dir}#{XMLData.game}")
+    Dir.mkdir(base_dir) unless File.exist?(base_dir)
+    File.join(base_dir, "lichwindows.yaml")
+  end
+
+  LICHWINDOWS_PERMITTED_CLASSES = [Hash, Array, String, Integer, Float, TrueClass, FalseClass, NilClass].freeze
+
+  # The settings hash in lichwindows.yaml, or nil when it can't be read as one.
+  # The file is shared with the other window scripts, which rewrite it
+  # whenever they save, so a read can land mid-write and see a cut-off or
+  # empty file. Tries a second time before giving up; a file that is still
+  # empty then is really empty (blank_ok) and safe to treat as {}.
+  def read_window_settings_file(filename, blank_ok: false)
+    2.times do |attempt|
+      sleep 0.05 if attempt.positive?
+      raw = File.read(filename)
+      return {} if raw.strip.empty? && blank_ok && attempt.positive?
+
+      parsed = begin
+        YAML.safe_load(raw, permitted_classes: LICHWINDOWS_PERMITTED_CLASSES, aliases: false)
+      rescue StandardError
+        nil
+      end
+      return parsed if parsed.is_a?(Hash)
+    end
+    nil
+  rescue StandardError
+    nil
+  end
+
+  def load_window_settings(name: Char.name)
+    filename = window_settings_path(name: name)
+    settings_hash = nil
+
+    if File.exist?(filename) && name == Char.name
+      parsed = read_window_settings_file(filename, blank_ok: true)
+      unless parsed
+        # Defaults in memory only: writing them would erase every other
+        # window script's section of the shared file.
+        respond "Playerwindow: #{filename} could not be read. Using default settings; the file was left as it is."
+        parsed = {}
+      end
+      settings_hash = deep_merge_hash(PW_DEFAULT_WINDOW_SETTINGS, parsed)
+    elsif !File.exist?(filename) && name != Char.name
+      echo "Window settings: Attempt to load a profile (#{name}) that does not exist."
+      settings_hash = nil
+    elsif !File.exist?(filename) && name == Char.name
+      echo "Window settings: No current settings found. Loading defaults..."
+      settings_hash = deep_merge_hash(PW_DEFAULT_WINDOW_SETTINGS, {})
+      File.write(filename, settings_hash.to_yaml)
+    else
+      echo "Window settings: Unknown error loading profile (#{name})"
+      settings_hash = nil
+    end
+
+    settings_hash
+  rescue StandardError => e
+    respond "Playerwindow: error loading window settings (#{e.message}). Using defaults; the file was left as it is."
+    deep_merge_hash(PW_DEFAULT_WINDOW_SETTINGS, {})
+  end
+
+  def save_window_settings(settings, name: Char.name)
+    filename = window_settings_path(name: name)
+    File.write(filename, settings.to_yaml)
+  end
+
+  # Every write to lichwindows.yaml goes through here: one at a time, on a
+  # fresh read, and never over a file that can't be read (that would wipe
+  # the other window scripts' sections). The in-memory setting still
+  # applies when the save is skipped. Returns true when saved.
+  def update_player_settings(changes)
+    SETTINGS_MUTEX.synchronize do
+      filename = window_settings_path
+      settings = File.exist?(filename) ? read_window_settings_file(filename, blank_ok: true) : {}
+      unless settings
+        respond "Playerwindow: #{filename} could not be read, so this change was not saved. The file was left as it is."
+        return false
+      end
+      settings["playerwindow"] = {} unless settings["playerwindow"].is_a?(Hash)
+      settings["playerwindow"].merge!(changes)
+      save_window_settings(settings)
+      true
+    end
+  end
+
+  def update_player_setting(key, value)
+    update_player_settings(key => value)
+  end
+
+  # One profession roster shared by every character on this game instance
+  # (data/<game>/playerwindow_professions.yaml), instead of each character's
+  # own lichwindows.yaml -- a *lode roster on any character now shows up on all
+  # of them.
+  def shared_profession_map_path
+    File.join("#{$data_dir}#{XMLData.game}", "playerwindow_professions.yaml")
+  end
+
+  def sanitize_profession_map(raw)
+    return {} unless raw.is_a?(Hash)
+
+    raw.each_with_object({}) do |(name, profession), map|
+      name = name.to_s.strip.downcase
+      profession = profession.to_s
+      next if name.empty? || !LodeFilters::PROFESSION_NAMES.include?(profession)
+
+      map[name] = profession
+    end
+  end
+
+  def read_shared_profession_map
+    path = shared_profession_map_path
+    File.exist?(path) ? sanitize_profession_map(YAML.load_file(path)) : {}
+  rescue StandardError
+    {}
+  end
+
+  # First run with no shared file yet: fold every character's old
+  # per-character profession_map into it, so nothing already parsed is lost.
+  def load_shared_profession_map
+    SETTINGS_MUTEX.synchronize do
+      path = shared_profession_map_path
+      return read_shared_profession_map if File.exist?(path)
+
+      map = {}
+      Dir.glob(File.join("#{$data_dir}#{XMLData.game}", "*", "lichwindows.yaml")).each do |file|
+        data = YAML.load_file(file) rescue nil
+        map.merge!(sanitize_profession_map(data.is_a?(Hash) ? data.dig("playerwindow", "profession_map") : nil))
+      end
+      File.write(path, map.to_yaml)
+      map
+    end
+  rescue StandardError
+    {}
+  end
+
+  # Merges into whatever's on disk rather than overwriting it, so two
+  # characters running at once never erase each other's parses -- and
+  # picks up the other session's additions in memory while it's at it.
+  def save_profession_map!
+    SETTINGS_MUTEX.synchronize do
+      merged = read_shared_profession_map.merge(profession_map)
+      LodeFilters.profession_map = merged
+      File.write(shared_profession_map_path, merged.to_yaml)
+    end
+  end
+
+  def center_text(text, width = 80)
+    trimmed = text.to_s.strip
+    return trimmed if trimmed.empty?
+
+    pad = [(width - trimmed.length) / 2, 0].max
+    (" " * pad) + trimmed
+  end
+
+  def plain_text(line)
+    line.to_s.gsub(/<[^>]*>/, " ").gsub(/\s+/, " ").strip
+  end
+
+  def roundtime_prompt_line?(line)
+    line.to_s.match?(/<prompt\b[^>]*>\s*(?:R(?:&gt;|>)|&gt;|>)\s*<\/prompt>/i)
+  end
+
+  def prompt_line?(line)
+    line.to_s.match?(/<prompt\b[^>]*>.*?<\/prompt>/i)
+  end
+
+  # Takes text the caller has already stripped, so the hook does not strip
+  # the same line a second time.
+  def combat_damage_line?(plain_line)
+    plain_line.match?(/\.\.\.\s+(?:(?:and hit for|and cause)\s+)?\d+\s+points? of damage!/i)
+  end
+
+  def combat_death_line?(line)
+    LodeFilters.fast(/collapses to the ground\, dead\.|succumbs to death\.|form goes still\.|surrendering to death\.|surrenders to death\.|life goes out of|as the power animating| collapses\, life|\, lifeless\.|animation departs?|collapses into a puddle|talons and feathers\.|many eyes close\.|death claims|ground\, still\.|goes still in death\.|ground\, unmoving\.|begins (?:to lose|losing) cohesion\.|at last going still\.|sags\, lifeless\,|becoming completely still\.|\, then goes still\.|the ground\, motionless\.|side and dies\.|and goes still\,|before expiring\.|dissolve from the bottom up\!|the life fading from|movement completely ceases\.|and collapses into the water\.|and into nothingness\!|a silhouette onto the ground beneath|collapses\, wings folding limply against|before collapsing\, lifeless\,|succumbs to death\, a|eyes go wide and surprised\.|explodes forth in a dazzling torrent\, searing the ground|belches a cloud of viridian cinders\, collapsing with a last wild spasm\.|slathering and gnashing\, until death stills|undulating madly before going pathetically still\.|features as death spasms rock/i).match?(line.to_s)
+  end
+
+  # Recognizes combat lines with lich-5's own Gemstone combat definitions --
+  # the same source combatstream.lic classifies from -- instead of the
+  # hand-rolled "You swing/slash/..." + AS:/CS:/SSR/SMR regex this filter
+  # used before. Covers far more than self-initiated attacks: any
+  # resolution roll, damage line, attack (self or otherwise), outcome,
+  # flare, status, UCS, spell loss, sequence, assault, crit-rider or crit-
+  # rank flavor text, and (on lich-5 newer than 5.21) the scattered
+  # Definitions::Messages family. Unlike combatstream.lic, this never
+  # routes anything anywhere -- the filter below just drops what classifies
+  # (that's the whole point: omit it, not move it to another window).
+  module CombatClassifier
+    CANDIDATES = [
+      [:resolution, 'Definitions::Resolutions', :parse],
+      [:damage,     'Definitions::Damage',      :parse],
+      [:attack,     'Parser',                   :parse_attack],
+      [:outcome,    'Definitions::Outcomes',    :parse],
+      [:flare,      'Definitions::Flares',      :parse],
+      [:status,     'Definitions::Statuses',    :parse],
+      [:ucs,        'Definitions::UCS',         :parse],
+      [:spell_loss, 'Definitions::SpellLosses', :parse],
+      [:sequence,   'Definitions::Sequences',   :parse_start],
+      [:sequence,   'Definitions::Sequences',   :parse_end],
+      [:assault,    'Definitions::Assaults',    :parse_start],
+      [:assault,    'Definitions::Assaults',    :parse_end],
+      [:crit_rider, 'Definitions::Resolutions', :crit_rider_line?]
+    ].freeze
+
+    def self.build(gemstone = Lich::Gemstone)
+      combat = gemstone.const_get(:Combat, false)
+      families = CANDIDATES.filter_map do |family, path, meth|
+        mod = lookup(combat, path)
+        [family, mod.method(meth)] if mod.respond_to?(meth)
+      end
+
+      messages = lookup(combat, 'Definitions::Messages')
+      families << [:message, ->(line) { messages.scan(line).any? }] if messages.respond_to?(:scan)
+
+      crits = lookup(gemstone, 'CritRanks')
+      families << [:crit, ->(line) { crits.parse(line).any? }] if crits.respond_to?(:parse)
+
+      families
+    end
+
+    def self.lookup(root, path)
+      path.split('::').reduce(root) do |ns, name|
+        ns&.const_defined?(name, false) ? ns.const_get(name, false) : nil
+      end
+    end
+
+    # @return [Array(Symbol, Object), nil] the first family that recognizes
+    #   line plus that matcher's own result (e.g. parse_attack's hash, whose
+    #   :inbound flag marks an attack aimed at us), or nil
+    def self.classify(families, line)
+      families.each do |family, matcher|
+        result = matcher.call(line)
+        return [family, result] if result
+      end
+      nil
+    end
+  end
+
+  # A long "phrase|phrase|..." regex, tried one phrase at a time. Same
+  # matches as the whole regex, but each phrase on its own gets the regex
+  # engine's fast literal search, which one giant alternation can't use:
+  # on a replayed 8,000-line session the filter's long phrase lists took
+  # about 1,440 us a line as written and 160 us split. Only for rules that
+  # test whether a line matches; captures ($1, $~) are not set.
+  class AnyOf
+    OPTION_BITS = Regexp::IGNORECASE | Regexp::EXTENDED | Regexp::MULTILINE
+
+    def initialize(regex)
+      options = regex.options & OPTION_BITS
+      @parts = AnyOf.split(regex.source).map { |part| Regexp.new(part, options) }
+    end
+
+    def match?(text)
+      @parts.any? { |part| part.match?(text) }
+    end
+
+    # `line =~ matcher` calls this for anything that isn't a Regexp.
+    def =~(text)
+      match?(text) ? 0 : nil
+    end
+
+    # Splits a regex source at its top-level "|": not inside a group or a
+    # character class, and not escaped.
+    def self.split(source)
+      parts = []
+      part = +""
+      depth = 0
+      in_class = false
+      escaped = false
+      source.each_char do |char|
+        if escaped
+          escaped = false
+        elsif char == "\\"
+          escaped = true
+        elsif in_class
+          in_class = false if char == "]"
+        elsif char == "["
+          in_class = true
+        elsif char == "("
+          depth += 1
+        elsif char == ")"
+          depth -= 1
+        elsif char == "|" && depth.zero?
+          parts << part
+          part = +""
+          next
+        end
+        part << char
+      end
+      parts << part
+    end
+  end
+
+  FAST_MATCHERS = {}.compare_by_identity
+
+  # The AnyOf for a regex literal, built the first time that literal runs.
+  def fast(regex)
+    FAST_MATCHERS[regex] ||= AnyOf.new(regex)
+  end
+
+  INBOUND_ATTACK_TEXT = /\b(?:at|toward|towards) you\b|\btries to \w+ you\b/i.freeze
+  # Social emotes aimed at you ("Amerek waves at you.") are not attacks.
+  # Only the bare emote is matched: "waves an oak wand at you" and
+  # "gestures at you" (a spell) still count as inbound.
+  SOCIAL_AT_YOU = /\b(?:smiles?|grins?|winks?|nods?|bows?|waves?|glances?|looks?|stares?|gazes?|peers?|laughs?|chuckles?|giggles?|beams?|blinks?|frowns?|scowls?|glares?|pouts?|leers?|snickers?|smirks?|points?|squints?|shrugs?|sighs?|cackles?|grimaces?|blows? a kiss|raises? an eyebrow)(?: \w+ly)? (?:at|toward|towards) you\b/i.freeze
+
+  def inbound_attack_text?(plain_line)
+    return false if plain_line =~ /\A\s*You\b/ || plain_line =~ /\b(?:says|asks|exclaims|whispers),\s*["']/i
+    return false if plain_line.match?(SOCIAL_AT_YOU)
+
+    plain_line.match?(INBOUND_ATTACK_TEXT)
+  end
+
+  # Lich's combat definitions, built once. If they can't be built (an older
+  # or half-loaded Lich), say so once and try again every 30 seconds rather
+  # than leave the Combat Filter silently doing nothing for the session.
+  def combat_families
+    return @combat_families if @combat_families && !@combat_families.empty?
+
+    now = Time.now
+    return [] if @combat_families_retry_at && now < @combat_families_retry_at
+
+    @combat_families = CombatClassifier.build
+    raise "no combat definitions found" if @combat_families.empty?
+
+    @combat_families
+  rescue StandardError, ScriptError => e
+    @combat_families_retry_at = (now || Time.now) + 30
+    unless @combat_families_warned
+      @combat_families_warned = true
+      respond "Playerwindow: Combat Filter can't load Lich's combat definitions (#{e.class}: #{e.message}). Retrying every 30 seconds."
+    end
+    @combat_families = []
+  end
+
+  # Room and container listings: XML the combat definitions can never match
+  # (Lich's own combat processor skips component lines too), and far the
+  # slowest lines to run them against.
+  # Both spellings occur: the game sends room name/desc/objs/players and
+  # exits as <component id=...> or <compDef id=...> depending on the packet.
+  # Missing compDef here ran the combat definitions over the longest lines
+  # the server sends (about 100 of them a session), and left them droppable
+  # by the generic combat-block rule.
+  def non_combat_xml_line?(line)
+    line.include?("<component id=") || line.include?("<compDef id=") ||
+      line.start_with?("<exposeContainer", "<container", "<clearContainer", "<inv ")
+  end
+
+  # Who made the attack on this line, for the DMG mode damage totals: "You",
+  # a player's name, or a creature's name; nil if no one is named.
+  COMBAT_PRONOUNS = /\A(?:he|she|it|they|him|her|his|its|their|them)\z/i.freeze
+
+  def combat_actor(line, plain_line)
+    return "You" if plain_line.match?(/\AYou\b/)
+
+    link = line.match(/<a exist="-?\d+" noun="([^"]+)">([^<]+)<\/a>/)
+    return nil unless link
+
+    link[2].match?(COMBAT_PRONOUNS) ? link[1] : link[2]
+  end
+
+  # Four-state Combat Filter, cycled in this order by *lode filter combat:
+  #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
+  #               resolution rolls and damage numbers.
+  #   "numbers" - keeps attack/resolution lines and every damage line as-is
+  #               (uncondensed); drops only the combat flavor in between.
+  #   "damage"  - same as "numbers", but damage lines are rolled into one
+  #               "N points of damage total (M hits)!" line per round.
+  #   "off"     - no filtering or condensing at all.
+  COMBAT_FILTER_MODES = %w[all numbers damage off].freeze
+
+  # Reads the persisted mode, migrating the old boolean "filter_combat_math"
+  # setting (true -> "numbers", false/missing -> "off") for anyone upgrading
+  # from before the 3-state cycle existed.
+  def normalize_combat_filter_mode(pw)
+    mode = pw["combat_filter_mode"]
+    return mode if LodeFilters::COMBAT_FILTER_MODES.include?(mode)
+
+    pw["filter_combat_math"] ? "numbers" : "off"
+  end
+
+  # Three-state Flare Filter, cycled in this order by *lode filter flares:
+  #   "all" - hides every flare, yours and other players'.
+  #   "3p"  - hides only flares that name another player (any PC name in
+  #           the line that isn't Char.name); yours still show.
+  #   "off" - no flare filtering.
+  FLARE_FILTER_MODES = %w[all 3p off].freeze
+
+  # Reads the persisted mode, migrating the old boolean "filter_flares"
+  # setting (true -> "all", false/missing -> "off").
+  def normalize_flare_filter_mode(pw)
+    mode = pw["flare_filter_mode"]
+    return mode if LodeFilters::FLARE_FILTER_MODES.include?(mode)
+
+    pw["filter_flares"] ? "all" : "off"
+  end
+
+  def cycle_flare_filter_mode!
+    modes = LodeFilters::FLARE_FILTER_MODES
+    current = modes.include?(LodeFilters.flare_filter_mode) ? LodeFilters.flare_filter_mode : "off"
+    LodeFilters.flare_filter_mode = modes[(modes.index(current) + 1) % modes.length]
+  end
+
+  # Ascension gemstone/dust finds share a flare's "** ... ! **" shape but must
+  # never be filtered -- a 10/11 geode find was once swallowed
+  # by the generic flare pattern.
+  # "*** ... ***" banners are game announcements (Nyessem denizen alerts,
+  # library notices, raffle wins), not flares: flares use two asterisks.
+  NOT_A_FLARE = /A glint of light catches your eye, and you notice|scintillating mote of gemstone dust|\*\*\*[^*]*\*\*\*/.freeze
+
+  # The dice math under an attack, cast or maneuver: AS/DS, UAF/UDF, CS/TD,
+  # [SMR/SSR result: ...] and "1d100: N + Modifiers: N == N". Combat DMG hides
+  # these, for attacks at you as well as yours; NUM and OFF show them.
+  # Second line of a flare already counted by the DMG summary (a somnis
+  # mace's mana drain spilling into you), so one flare isn't counted twice.
+  FLARE_FOLLOW_ON = /overflows into you!/.freeze
+
+  COMBAT_ROLL_LINE = /\A\s*(?:AS: [+-]?\d+ vs DS:|UAF: [+-]?\d+ vs UDF:|CS: [+-]?\d+ - TD:|\[(?:SMR|SSR|Roll) result:|\d+d100: -?\d+ \+ Modifiers:)/.freeze
+
+  # Extra combat-adjacent noise hidden only in Combat ALL mode -- the stance
+  # flipping, gear readying, sigil/buff upkeep and recovery messages that
+  # repeat every fight but aren't part of the lich combat definitions.
+  COMBAT_ALL_NOISE = Regexp.union(
+    /\AYou are now in an? \w+ stance\.\z/,
+    /\AYou can't skin anything in here!\z/,
+    /\AYou feel ready to use .+ once again\.\z/,
+    /\AAs you concentrate on your sigil, /,
+    /\AYour heightened awareness of your foes fades away\.\z/,
+    /\AYou feel fully energetic again\.\z/,
+    /\AYou feel at full magical power again\.\z/,
+    /\AYou suddenly feel less light-footed\.\z/,
+    /\ABlood red mist erupts from your .+? and engulfs you!\z/,
+    /\AThe arcane fury within you subsides\.\z/,
+    /\AThe rush of power from your mystic tattoo fades\.\z/,
+    /\AYou remove an? .*\b(?:mace|greatshield|shield|sword|katar|pata|staff|axe|hammer|dagger|scimitar|spear|blade|bow) .*from in your .+\.\z/
+  ).freeze
+
+  # 2026 custom spell preps, both the seen and the hidden-caster versions.
+  # Names arrive wrapped in <a> tags, so nothing here is anchored.
+  CUSTOM_SPELL_PREPS_2026 = Regexp.union(
+    /Stark light hardens around .+, throwing sharp-edged shadows, as \w+ steels/,
+    /Sharp light hardens in a severe beam, throwing sharp-edged shadows\./,
+    /Emberlike light kindles in the air, drifting down like ash/,
+    /Emberlike light kindles in the air around .+, drifting down like ash as/,
+    /rattles off an incantation in an eager, breathless rush\./,
+    /An eager, rapid-fire incantation spills from unseen lips/,
+    /flurry of brilliant and colorful sugar crystal sparkles dances around/,
+    /A bright laugh rings out as a flurry of candy-bright sparkles/,
+    /A copper shimmer creeps across .+ hands like a patina\./,
+    /A copper shimmer appears in the air, taking the shape of patinated hands\./,
+    /Dusky light gathers (?:at .+ brow, forming a tarnished halo|like a tarnished halo as a voice)/,
+    /hums an eerie tune to (?:himself|herself|themselves)\./,
+    /An eerie tune rises from somewhere close\./,
+    /snaps \w+ fingers, releasing a lively shower of dancing golden motes\./,
+    /The sharp snap of fingers echoes nearby, accompanied by a sudden shower of dancing golden motes\./,
+    /[Aa]shen runes char themselves into the air/,
+    /speaks an incantation in a low, even cadence, each word set down like a stone\./,
+    /draws in a steadying breath and exhales a slow, quiet incantation\./,
+    /Someone nearby breathes out a slow, quiet incantation\./,
+    /narrows \w+ eyes to a cold, determined glare\./,
+    /shoots a furtive glance around as \w+ mutters something under \w+ breath\./,
+    /You hear a faint muttering from somewhere nearby\./,
+    /Threads of ember orange mana wind (?:up .+ arms|in the air) and gutter like dying coals\./,
+    /Wan motes drift up .*and wink out .*keening wail\./,
+    /Misty pink dreamphlox petals cascade from/,
+    /cuts angular runes with sharp flicks of \w+ hand, \w+ face lit with the carved grin of a jack-o'-lantern\./,
+    /A glowing jack-o'-lantern flickers into being in midair, hovers a moment, and blinks away\./,
+    /a shiver of force ripples from \w+, the light dimming a shade in its passing\./,
+    /A shiver of force ripples through the area, the light dimming a shade in its passing\./,
+    /face flushes as an incantation spills from \w+ lips\./,
+    /An incantation spills from unseen lips, low and rushing\./,
+    /Spectral leaves in rust and gold spiral .*scatter on an unfelt breeze/,
+    /Jagged lines of sanguine light rend the air/,
+    /Sepulchral shadows pool (?:beneath .+|along the ground)\./,
+    /chirps a merry little tune that rings/,
+    /A merry little tune is whistled nearby, accompanied by a gentle, melodic chime\./,
+    /A voice not \w+ own trails .+ incantation in a sibilant whisper, a quarter-beat late\./,
+    /a second sibilant voice trails it a quarter-beat late\./,
+    /drones the syllables of \w+ chant without pause, each one blurring into the next\./,
+    /A droning chant sounds nearby, each syllable blurring into the next\./,
+    /Shadows coalesce at .+ back into a second, taller silhouette as \w+ whispers/,
+    /A looming, humanoid shadow coalesces nearby as a hushed whisper carries through the air\./,
+    /leaving the scent of sweet spun sugar and warm ozone trailing in \w+ wake\./,
+    /The scent of sweet spun sugar and crackling ozone fills the air/,
+    /Shadows gather close to .+, softening \w+ edges\./,
+    /Shadows gather in a humanoid form\./,
+    /Ghostly toadstools sprout (?:around .+|in a fairy ring), their ethereal forms shriveling into decay/,
+    /skin as \w+ face furrows in fierce concentration\./,
+    /With a wild look in \w+ eyes, .+ flails \w+ hand through the air\./
+  ).freeze
+
+  def flare_line?(line)
+    return false if line =~ NOT_A_FLARE
+
+    LodeFilters.flare_patterns.any? { |pattern| line =~ pattern }
+  end
+
+  # True when a flare names a player other than us -- a linked PC
+  # (<a exist="-..." noun="Name">) or any PC in the room whose name appears
+  # in the text.
+  def other_player_flare?(line, plain_line)
+    me = Char.name.to_s.downcase
+    names = line.scan(/<a exist="-\d+" noun="([^"]+)"/i).flatten
+    names.concat(GameObj.pcs.map { |pc| pc.noun.to_s }.select { |n| !n.empty? && plain_line =~ /\b#{Regexp.escape(n)}\b/ })
+    names.any? { |n| n.downcase != me }
+  rescue StandardError
+    false
+  end
+
+  def hide_flare?(line, plain_line)
+    case LodeFilters.flare_filter_mode
+    when "all" then true
+    when "3p" then other_player_flare?(line, plain_line)
+    else false
+    end
+  end
+
+  def cycle_combat_filter_mode!
+    modes = LodeFilters::COMBAT_FILTER_MODES
+    current = modes.include?(LodeFilters.combat_filter_mode) ? LodeFilters.combat_filter_mode : "off"
+    LodeFilters.combat_filter_mode = modes[(modes.index(current) + 1) % modes.length]
+  end
+
+  def spell_falloff_patterns
+    return @spell_falloff_patterns if @spell_falloff_patterns
+
+    @spell_falloff_patterns = []
+    down_messages =
+      if defined?(Spell) && Spell.respond_to?(:downmsgs)
+        Spell.downmsgs
+      else
+        []
+      end
+
+    Array(down_messages).each do |msg|
+      next if msg.nil? || msg.strip.empty?
+
+      source = msg.to_s
+      source = source.gsub(/\A\^/, "").gsub(/\$\z/, "")
+      begin
+        @spell_falloff_patterns << Regexp.new(source, Regexp::IGNORECASE)
+      rescue RegexpError
+        next
+      end
+    end
+    @spell_falloff_patterns
+  end
+
+  # plain is the already-stripped line when the caller has one. Each pattern
+  # is tried against the raw line and the stripped one, so when the two are
+  # the same (ordinary text with no tags) the second try is skipped.
+  def spell_falloff_line?(line, plain = nil)
+    line = line.to_s
+    plain ||= plain_text(line)
+    return false if plain.match?(/\A(?:You|Your)\b/i)
+
+    same = (plain == line)
+    matcher = proc { |regex| (line =~ regex) || (!same && plain =~ regex) }
+
+    return true if matcher.call(/The constricting bands surrounding .* shatter into nothingness\./i)
+    return true if matcher.call(/ground beneath .* suddenly calms\.?/i)
+    return true if matcher.call(/The guiding force leaves .*\./i)
+    return true if matcher.call(/.* seems to lose an aura of confidence\./i)
+    return true if matcher.call(/illuminated mantle protecting .* begins to falter.*fades away\.?/i)
+
+    spell_falloff_patterns.any? { |pattern| matcher.call(pattern) }
+  end
+
+  def extract_noun_from_line(line)
+    xml_nouns = line.scan(/noun="([^"]+)"/i).flatten
+    return xml_nouns.last if xml_nouns.any?
+
+    plain = line.gsub(/<[^>]*>/, " ").strip
+    return Regexp.last_match(1).strip if plain =~ /\b(?:a|an|the|some)\s+([a-z][a-z' -]{2,40})\b/i
+
+    nil
+  end
+
+  def hidden_player_line?(line)
+    LodeFilters.plain_text(line).match?(/\bobvious signs of someone hiding\b/i)
+  end
+
+  def room_text_state_line?(line)
+    raw = line.to_s
+    return true if raw.match?(/<(?:component|compDef) id=['"]room objs['"]>/i)
+    return true if raw.match?(/<(?:component|compDef) id=['"]room desc['"]>/i)
+    return true if raw.match?(/<style id=["']roomDesc["']/i)
+    return true if raw.match?(/\bYou also see\b/i)
+
+    false
+  end
+
+  def set_hidden_player_detected(value)
+    value = !!value
+    return if LodeFilters.hidden_player_detected == value
+
+    LodeFilters.hidden_player_detected = value
+    LodeFilters.group_dirty = true
+  end
+end

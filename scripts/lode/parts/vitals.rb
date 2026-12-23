@@ -262,7 +262,7 @@ module Lode
                 'merchant' => [234, 185, 60], 'onslaught' => [176, 108, 240], 'realm' => [174, 180, 189], 'wyrmwatch' => [216, 35, 47] }.freeze
 
   # How much wider than tall each picture is (those not named: square).
-  MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
+  MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'help' => 1.08, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
   def self.msg_w(name, h) = (h * MSG_ASPECT.fetch(name, 1.0)).round
 
   # A picture's image layer in the look drawn just now: line or icon art, full color, tinted or white.
@@ -279,6 +279,26 @@ module Lode
   end
   MSG_CHANNELS = { 'merchant' => 'merchant', 'general' => 'general', 'help' => 'help', 'wyrmwatch' => 'wyrmwatch',
                    'onslaughts' => 'onslaught', 'realm' => 'realm', 'invoker' => 'invoker' }.freeze
+  # What each feed picture stands for, shown when the mouse is over it.
+  MSG_TIPS = {
+    'general'      => 'General: the ESP channel for everyday talk with everyone',
+    'help'         => 'Help: the ESP channel for questions; other players and volunteer helpers answer',
+    'merchant'     => 'Merchant: the ESP channel for buying, selling and offering services',
+    'wyrmwatch'    => "Wyrmwatch: the players' ESP channel for wyrm hunts (ESP TUNE Wyrmwatch)",
+    'onslaught'    => 'Onslaughts: the ESP channel for Onslaught events',
+    'realm'        => 'Realm: news the game sends to the whole land, such as where the Invoker is going',
+    'invoker'      => 'Invoker: where and when the Invoker is offering spells',
+    'announcement' => 'Announcement: a notice the game sends to everyone',
+    'death'        => 'Death: an adventurer has fallen',
+    'thoughts'     => "Thoughts: someone's thoughts you heard, or an ESP channel with no picture of its own"
+  }.freeze
+
+  def self.msg_tip(pic, text)
+    return MSG_TIPS[pic] unless pic == 'thoughts' && (m = text.to_s.match(/\A\[([A-Za-z]+)\]/))
+
+    "#{m[1]}: an ESP channel (ESP TUNE #{m[1]} to follow it)"
+  end
+
   def self.msg_pic(line, src)
     t = line.to_s
     return [nil, t] if text_mode? || !src[:msg]
@@ -375,6 +395,9 @@ module Lode
       if mark.is_a?(Array)
         sz = row_px # as tall as the line of text beside it
         l << msg_image(src, mark[1], 4, y, sz)
+        if (tip = msg_tip(mark[1], text))
+          l << { kind: :region, key: "feed_pic_#{kind}_#{i}", x1: 4, y1: y, x2: 4 + msg_w(mark[1], sz), y2: y + sz, label: tip }
+        end
       elsif mark
         label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE)
       end

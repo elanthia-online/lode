@@ -2658,6 +2658,36 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    it 'draws the Help picture again over an older one, and only it, once' do
+      traced.ensure_msg(dir)
+      line = File.join(dir, 'msg1', 'line')
+      expect(png_size(File.join(line, 'help.png'))).to eq([104, 96])
+      # As an install from before drawn.txt: the lantern still there.
+      File.delete(File.join(line, 'drawn.txt'))
+      File.binwrite(File.join(line, 'help.png'), File.binread(File.join(line, 'general.png')))
+      before = File.mtime(File.join(line, 'general.png'))
+      sleep 0.05
+      traced.ensure_msg(dir)
+      expect(png_size(File.join(line, 'help.png'))).to eq([104, 96])
+      expect(File.mtime(File.join(line, 'general.png'))).to eq(before)
+      again = File.mtime(File.join(line, 'help.png'))
+      traced.ensure_msg(dir)
+      expect(File.mtime(File.join(line, 'help.png'))).to eq(again)
+    end
+
+    it 'says what each chat picture means when the mouse is over it' do
+      allow(suite).to receive_messages(text_mode?: false, full?: false, line_mode?: true, mono?: false)
+      src = { prefix: '/p/', msg: true, msg_sets: %w[line] }
+      feed = { lines: ['[Help] Quinn thinks, "How do I skin?"', '[Guild] Mara thinks, "Hello."', 'Arlen [RIP] Landing'], back: 0, total: 3 }
+      l = []
+      suite.feed_layers(l, src, 0, 600, 200, 'THOUGHTS', feed, 'none', :thoughts)
+      tips = l.select { |x| x[:kind] == :region && x[:key].start_with?('feed_pic_') }
+      expect(tips.map { |x| x[:label] }).to eq([suite::MSG_TIPS['help'], 'Guild: an ESP channel (ESP TUNE Guild to follow it)', suite::MSG_TIPS['death']])
+      expect(tips.map { |x| x[:key] }.uniq.size).to eq(3)
+      expect(tips.none? { |x| x[:activates] }).to be(true)
+      expect(suite::MSG_TIPS.keys.sort).to eq((suite::MSG_CHANNELS.values + %w[announcement death thoughts]).uniq.sort)
+    end
+
     it 'shows the line feed pictures when the icon art is not installed' do
       src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
       allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
@@ -2739,6 +2769,64 @@ RSpec.describe 'lode.lic' do
       suite.dialog_close
       expect(feed_texts(:speech).map { |x| x[:foreground] }.uniq).to eq([suite::VALUE])
       expect(suite).to have_received(:story_repaint).twice
+    end
+  end
+
+  describe 'creature health as numbers' do
+    it 'writes any mix of current, maximum and percent' do
+      hp = [150, 300]
+      expect(suite.hp_text(hp, [])).to be_nil
+      expect(suite.hp_text(hp, %w[current])).to eq('150')
+      expect(suite.hp_text(hp, %w[max])).to eq('max 300')
+      expect(suite.hp_text(hp, %w[percent])).to eq('50%')
+      expect(suite.hp_text(hp, %w[current max])).to eq('150/300')
+      expect(suite.hp_text(hp, %w[current max percent])).to eq('150/300 50%')
+      expect(suite.hp_text(nil, %w[current])).to be_nil
+    end
+
+    it 'draws all three beside the bar on the page, in rows and on the target card, and fits narrow parts' do
+      all = %w[current max percent]
+      model = spec.busy_model
+      model[:suite][:creatures] = model[:suite][:creatures].merge(hp_show: all)
+      texts = spec.layers(model).select { |x| x[:kind].to_s == 'label' }.map { |x| x[:text] }
+      expect(texts).to include('40/100 40%')
+      l = []
+      cr = model[:suite][:creatures][:list].first.merge(hp_show: all)
+      [400, 160, 90].each do |w|
+        l = []
+        suite.target_row(l, spec.art, cr, 0, w)
+        suite.creature_row(l, spec.art, cr, 60, 20, { col_w: w, hp: true, hp_show: all })
+        expect(l.select { |x| x[:w] }.map { |x| x[:w] }.min).to be >= 0, w.to_s
+      end
+      wide = []
+      suite.creature_row(wide, spec.art, cr, 0, 20, { col_w: 400, hp: true, hp_show: all })
+      num = wide.find { |x| x[:text] == '40/100 40%' }
+      name = wide.find { |x| x[:kind] == :label && x[:text].to_s.include?('troll') }
+      expect(num[:x]).to be >= name[:x] + name[:w] # beside the name, not over it
+      expect(num[:foreground]).to eq(suite.hp_color(0.4))
+    end
+
+    it 'has a switch for each in the CREATURES menu, which saves it' do
+      tree = spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view))
+      menu = tree.each.find { |c| c.props[:key] == 'l6cm_creatures' }
+      expect(menu.children.map { |c| c.props[:key] }).to include('hp_current', 'hp_max', 'hp_percent')
+      allow(suite).to receive(:save_settings)
+      suite.dialog_handle([:dialog, :creature_hp, 'percent', true])
+      expect(suite.settings['creature-hp-percent']).to be(true)
+      suite.dialog_handle([:dialog, :creature_hp, 'percent', false])
+      expect(suite.settings['creature-hp-percent']).to be(false)
+    ensure
+      suite.settings.delete('creature-hp-percent')
+    end
+
+    it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do
+      rec = Struct.new(:max_hp, :current_hp, :health, :max_health).new(120, -4, nil, nil)
+      allow(suite).to receive(:creature_record).and_return(rec)
+      expect(suite.creature_hp('1')).to eq([0, 120])
+      rec.max_hp = 0
+      rec.health = 30
+      rec.max_health = 60
+      expect(suite.creature_hp('1')).to eq([30, 60])
     end
   end
 

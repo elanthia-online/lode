@@ -112,9 +112,15 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.0.0
+  Version: 1.1.0
 
   Recently changed:
+    v1.1.0 (2026-12-23)
+      - feat: creature health as numbers beside the health bar: current, maximum and
+        percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
+      - feat: hold the mouse over a chat picture to read what the channel is.
+      - feat: the Help channel has its own picture, a raised hand.
+      - fix: a creature hit for more than it had left shows 0 health, not less.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

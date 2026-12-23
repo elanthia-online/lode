@@ -119,7 +119,7 @@ module Lode
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil)
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -157,7 +157,12 @@ module Lode
              end
       # CREATURES: the target on a row of its own, or listed with the rest.
       hero = if id == 'creatures'
-               { on: target_row != false,
+               shows = Array(hp_show)
+               { hp: CREATURE_HP_SHOWS.map do |k|
+                       on = shows.include?(k)
+                       [k, on, @style_procs[[id, :hp, k, on]] ||= proc { @style_queue << [:dialog, :creature_hp, k, !on] }]
+                     end,
+                 on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
@@ -247,6 +252,8 @@ module Lode
             divider(key: 'd_hero')
             button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
                    on: { activate: hero[:flip] })
+            divider(key: 'd_hp')
+            hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
           end
           if rtm
             divider(key: 'd_rt')

@@ -297,6 +297,17 @@ module Lode
     save_settings
   end
 
+  # CREATURES: its health as numbers, current, maximum, percent, any of them.
+  CREATURE_HP_SHOWS = %w[current max percent].freeze
+  CREATURE_HP_NAMES = { 'current' => 'HP: current', 'max' => 'HP: maximum', 'percent' => 'HP: percent' }.freeze
+
+  def self.creature_hp_set(which, on)
+    return unless CREATURE_HP_SHOWS.include?(which)
+
+    settings["creature-hp-#{which}"] = on ? true : false
+    save_settings
+  end
+
   def self.target_row_set(on)
     settings['target-row'] = on ? true : false
     save_settings

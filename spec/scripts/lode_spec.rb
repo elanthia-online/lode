@@ -1345,9 +1345,38 @@ RSpec.describe 'lode.lic' do
       $lode_spec_loads = nil
     end
 
+    # A version's file list, as its load.rb has it.
+    def list!(*names)
+      File.write(File.join(@dir, 'load.rb'), "module LodeFiles\n  ORDER = %w[#{names.join(' ')}].freeze\nend\n")
+    end
+
+    # A file that notes its own name when loaded, then runs +extra+.
+    def noting!(name, extra = '')
+      File.write(File.join(@dir, "#{name}.rb"), "($lode_spec_names ||= []) << #{name.inspect}\n#{extra}\n")
+    end
+
+    # What an update does, as code for a file to run the first time it loads:
+    # the new list, the new file, the dropped file gone, then the manifest.
+    def update_once(adds:, drops:, list:)
+      <<~RUBY
+        unless $lode_spec_updated
+          $lode_spec_updated = true
+          File.write(#{File.join(@dir, 'load.rb').inspect}, "module LodeFiles\\n  ORDER = %w[#{list.join(' ')}].freeze\\nend\\n")
+          File.write(#{File.join(@dir, "#{adds}.rb").inspect}, "$lode_spec_names << %q(#{adds})\\n")
+          File.delete(#{File.join(@dir, "#{drops}.rb").inspect})
+          File.write(#{manifest.inspect}, '{}')
+        end
+      RUBY
+    end
+
     before do
-      stub_const('LodeFiles::ORDER', %w[one])
+      list!('one')
       File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\n")
+    end
+
+    after do
+      $lode_spec_names = nil
+      $lode_spec_updated = nil
     end
 
     let(:mark) { File.join(@dir, '.installing') }
@@ -1388,6 +1417,47 @@ RSpec.describe 'lode.lic' do
       LodeFiles.load_all(@dir)
       expect(Time.now - started).to be < 2
       expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'reads the list from the folder, not the one it was started with' do
+      expect(LodeFiles::ORDER).not_to eq(%w[one])
+      LodeFiles.load_all(@dir)
+      expect($lode_spec_loads).to eq(1)
+    end
+
+    it 'loads the new list when an update added a file and dropped one after the old files loaded' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('gone', 'last')
+      noting!('gone')
+      noting!('last', update_once(adds: 'added', drops: 'gone', list: %w[last added]))
+      expect { LodeFiles.load_all(@dir) }.not_to raise_error
+      expect($lode_spec_names).to eq(%w[gone last last added])
+    end
+
+    it 'starts over when an update takes away a file the first pass still had to load' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('first', 'gone')
+      noting!('gone')
+      noting!('first', update_once(adds: 'added', drops: 'gone', list: %w[first added]))
+      expect { LodeFiles.load_all(@dir) }.not_to raise_error
+      expect($lode_spec_names).to eq(%w[first first added])
+    end
+
+    it 'still fails on a missing file when no update came in' do
+      File.write(manifest, '{}')
+      list!('one', 'absent')
+      expect { LodeFiles.load_all(@dir) }.to raise_error(LoadError)
+    end
+
+    it 'fails when the second pass cannot load either' do
+      File.write(manifest, '{}')
+      File.utime(Time.now - 600, Time.now - 600, manifest)
+      list!('one', 'absent')
+      # An update seen during every pass: the manifest gets a new time each load.
+      File.write(File.join(@dir, 'one.rb'), "$lode_spec_loads += 1\nFile.utime(Time.now, Time.now + $lode_spec_loads * 60, #{manifest.inspect})\n")
+      expect { LodeFiles.load_all(@dir) }.to raise_error(LoadError)
     end
   end
 

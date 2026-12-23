@@ -124,18 +124,38 @@ module LodeFiles
     nil
   end
 
+  # The list as the load.rb in +dir+ has it now. An update may have replaced
+  # the load.rb this module came from, and its ORDER names the old version's
+  # files. The file is read inside a module of its own, so nothing here is
+  # defined again.
+  # @param dir [String] the folder holding the files
+  # @return [Array<String>]
+  def self.order_now(dir)
+    path = File.join(dir, 'load.rb')
+    fresh = Module.new
+    fresh.module_eval(File.read(path), path, 1)
+    fresh.const_get(:LodeFiles, false).const_get(:ORDER, false)
+  end
+
   # +load+ rather than +require+, so a restart picks up changed files. An
   # update at login can land while they load: wait for one under way, and
   # load once more if one came in meanwhile, so the files of two versions
-  # are never left loaded together.
+  # are never left loaded together. Each pass reads the list again, because
+  # an update can add files and take files away. A pass that fails while an
+  # update comes in (a file it took away, a file of the new version loaded
+  # among the old) is the same case: the next pass loads the new version.
   # @param dir [String] the folder holding the files
   # @return [void]
   def self.load_all(dir = __dir__)
-    2.times do
+    2.times do |pass|
       waited = Time.now
       sleep 0.1 while installing?(dir) && Time.now - waited < BUSY_WAIT
       before = installed_at(dir)
-      ORDER.each { |file| load File.join(dir, "#{file}.rb") }
+      begin
+        order_now(dir).each { |file| load File.join(dir, "#{file}.rb") }
+      rescue StandardError, ScriptError
+        raise unless pass.zero? && (installing?(dir) || installed_at(dir) != before)
+      end
       break unless installing?(dir) || installed_at(dir) != before
     end
   end

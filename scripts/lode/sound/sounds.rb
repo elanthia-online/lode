@@ -165,12 +165,12 @@ module Lode
   # settings['alert-<kind>'] turns one on; settings['alert-<kind>-sound'] is
   # 'default' or the file name of one of the system's own sounds.
   ALERT_KINDS = { 'announce' => 'announcement', 'whispers' => 'whisper to you', 'focused' => 'focused thought',
-                  'ready' => 'hotbar button that is ready again' }.freeze
+                  'ready' => 'hotbar button that is ready again', 'calendar' => 'calendar alarm' }.freeze
   ALERT_DEFAULTS = {
     windows: { 'announce' => 'Windows Notify System Generic.wav', 'whispers' => 'Windows Notify Messaging.wav',
-               'focused' => 'Windows Notify Email.wav', 'ready' => 'Windows Notify Calendar.wav', :rest => %w[notify.wav chimes.wav ding.wav] },
-    mac: { 'announce' => 'Glass.aiff', 'whispers' => 'Ping.aiff', 'focused' => 'Submarine.aiff', 'ready' => 'Tink.aiff', :rest => %w[Pop.aiff Tink.aiff] },
-    linux: { 'announce' => 'message.oga', 'whispers' => 'message-new-instant.oga', 'focused' => 'bell.oga',
+               'focused' => 'Windows Notify Email.wav', 'ready' => 'Windows Notify Calendar.wav', 'calendar' => 'Alarm01.wav', :rest => %w[notify.wav chimes.wav ding.wav] },
+    mac: { 'announce' => 'Glass.aiff', 'whispers' => 'Ping.aiff', 'focused' => 'Submarine.aiff', 'ready' => 'Tink.aiff', 'calendar' => 'Hero.aiff', :rest => %w[Pop.aiff Tink.aiff] },
+    linux: { 'announce' => 'message.oga', 'whispers' => 'message-new-instant.oga', 'focused' => 'bell.oga', 'calendar' => 'alarm-clock-elapsed.oga',
              :rest => %w[complete.oga dialog-information.oga] }
   }.freeze
   ALERT_MAX = 200 # sounds in the list

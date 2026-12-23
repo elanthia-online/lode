@@ -97,6 +97,7 @@
     ;lode list                  - show the saved settings
     ;lode setup [macros|story|text] - settings in a window
     *lode help                  - every *lode command
+    *lode calendar [words]      - the events calendars (or *lode cal)
     *lode disarms               - the rooms you lost an item in
     *lode filter spam|animals|flares|combat [mode] - story filters
     *lode gone [words]          - the items that left you, and where
@@ -110,7 +111,7 @@
   Author: Claude Code(Creator and Feature Additions), Codex(Bug Fixes and Review), RuseofFools (Very Little)
   game: Gemstone
   Required: Lich >= 5.28.0
-  Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, webui
+  Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
   Version: 1.0.0
 
   Recently changed:

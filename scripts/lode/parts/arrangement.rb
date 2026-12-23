@@ -14,7 +14,7 @@ module Lode
     %w[speech Speech fit], %w[thoughts Thoughts fit], %w[announcements Announcements fit], %w[doll Doll zoom],
     %w[bars Bars fit], %w[buffs Buffs fit], %w[debuffs Debuffs fit], ['hands', 'Hands and feet', 'fit'],
     %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[treasure Treasure fit],
-    %w[bigshot Bigshot fit], %w[inventory Inventory fit],
+    %w[bigshot Bigshot fit], %w[calendar Calendar fit], %w[inventory Inventory fit],
     %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
     %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
   ].freeze
@@ -199,6 +199,10 @@ module Lode
                   [k, text, on, @style_procs[[id, :kind, k, on]] ||= proc { @style_queue << [:dialog, :timers_show, k, !on] }]
                 end
               end
+      # TIMERS: what it can do at once (every timer option: Settings: Timers... below).
+      tacts = if id == 'timers'
+                TIMER_ACTIONS.map { |label, words, ask| [label, ask, @style_procs[[id, :tact, words]] ||= proc { @style_queue << [:dialog, :timer_action, words] }] }
+              end
       # QUICK LINKS: add a link of your own, or take one away.
       links = if id == 'quick'
                 { add: @style_procs[[id, :ql_add]] ||= proc { @style_queue << [:quick, :open] },
@@ -208,6 +212,8 @@ module Lode
               end
       reset = (@style_procs[[id, :reset]] ||= proc { @style_queue << [:dialog, :part_reset, id] })
       hide = part_hide_proc(events, id)
+      to_settings = part_settings_proc(events, id)
+      settings_label = part_settings_label(id)
       what = ['its text style', status ? 'statuses and icon size' : nil, PART_SWITCH_NAMES[id]].compact
       ask = "Put #{l6_name({ names: names }, id)} back to its default settings (#{what.join(', ')})? Where it sits stays."
       can_reset = resets.include?(id)
@@ -219,6 +225,7 @@ module Lode
         group(key: "l6cm_#{id}#{"_#{opened[:rev]}" if here}", menu: :context, **shown) do
           button(key: 'style', label: 'Text style...', on: { activate: open })
           button(key: 'plain', label: 'Usual text style', disabled: !styled, on: { activate: clear })
+          button(key: 'settings', label: settings_label, on: { activate: to_settings })
           if status
             divider(key: 'd_status')
             what = HOT_PARTS.include?(id) ? 'Buttons' : 'Status'
@@ -279,6 +286,10 @@ module Lode
           if kinds
             divider(key: 'd_kinds')
             kinds.each { |k, text, on, flip| button(key: "tk_#{k}", label: text, indicator: :check, checked: on, on: { activate: flip }) }
+            divider(key: 'd_tacts')
+            tacts.each_with_index do |(label, ask, go), i|
+              button(key: "tact_#{i}", label: label, **(ask ? { confirm: ask } : {}), on: { activate: go })
+            end
           end
           if doll
             divider(key: 'd_doll')
@@ -332,7 +343,10 @@ module Lode
   # The command line's right-click menu (its frame's: the box you type in has the browser's own).
   def self.prompt_menu(b, events)
     hide = part_hide_proc(events, 'prompt')
+    to_settings = part_settings_proc(events, 'prompt')
+    settings_label = part_settings_label('prompt')
     b.group(key: 'l6cm_prompt', menu: :context) do
+      button(key: 'settings', label: settings_label, on: { activate: to_settings })
       button(key: 'hide', label: HIDE_PART, on: { activate: hide },
              confirm: 'Hide the command line? You could not type until you bring it back: CUSTOMIZE LAYOUT, HIDDEN, Command line.')
     end
@@ -399,7 +413,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot inventory hotbar hotmagic].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

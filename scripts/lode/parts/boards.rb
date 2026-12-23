@@ -179,7 +179,7 @@ module Lode
     return d[id] if d[id]
 
     @board_spots ||= {}
-    want = { 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'inventory' => INV_START,
+    want = { 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
              'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START }.fetch(id, [400, L6_STREAM_H])
     d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
@@ -359,6 +359,7 @@ module Lode
   L6_ROOMY_PARTS = {
     'creatures' => [150, 72], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
     'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'bigshot' => [110, 60],
+    'calendar' => [150, 90],
     'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
   }.freeze
   def self.l6_part_font(id, w, h)
@@ -439,6 +440,7 @@ module Lode
     when 'bonuses' then combat_layers(l, src, s[:combat], w, h)
     when 'rt' then rt_layers(l, src, m[:rt], w, h)
     when 'bigshot' then bigshot_layers(l, src, m[:bigshot], w, h)
+    when 'calendar' then calendar_layers(l, src, m[:calendar], w, h)
     when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
     when 'hotbar' then hotbar_layers(l, src, m[:hotbar], w)
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)

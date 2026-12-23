@@ -479,7 +479,7 @@ RSpec.describe 'lode.lic' do
       expect(keys).not_to include('display-silver', 'display-bounty', 'display-room', 'display-atp', 'display-tp', 'display-percentcap')
       whole = v[:sections].first
       expect(suite.settings_section_fields([whole]).map { |f| f[:key] }.grep(/\Astory-/)).to be_empty
-      expect(dialog_tree["dlg_stabs_#{v[:rev]}"].props[:vertical]).to be(true)
+      expect(dialog_tree["dlg_stabs_#{v[:rev]}_0"].props[:vertical]).to be(true)
     end
 
     it 'offers message formatting and the familiar speech copy as two choices' do
@@ -535,7 +535,8 @@ RSpec.describe 'lode.lic' do
       suite.l6_handle([:l6, :release, 1000, 800])
       tree = dialog_tree
       expect(box(tree, 'settings').props[:width]).to eq(suite::DIALOG_W + 100)
-      expect(tree['dlg_ss_0'].props[:height]).to eq(suite::SETTINGS_SCROLL_H + 200)
+      tabs_h = [suite::SETTINGS_SCROLL_H, (suite.dialog_view[:sections].size * suite::SETTINGS_TAB_H).round].max
+      expect(tree['dlg_ss_frontend'].props[:height]).to eq(tabs_h + 200)
       suite.dialog_close
       suite.dialog_open('settings')
       expect(suite.dialog_view[:geo]).to include(w: suite::DIALOG_W + 100, grow: 200)
@@ -581,8 +582,140 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'SETTINGS: the order of its tabs, and the Timers and Calendar tabs' do
+    let(:settings) { suite.settings }
+    let(:t) { ::LodeTimers }
+    let(:dir) { Dir.mktmpdir('lode_tm') }
+    let(:attrs) do
+      %i[tracked ignored missing_position sort_mode name_display panel_headers macros category_headers cat_offense cat_defense cat_both
+         show_bonuses manual_bonuses weapon_enchant show_totals show_bars zelnorn_bonus gemstones mystic_tattoo duration_width
+         hide_arrows trandest_rank invoker_enabled duration_position duration_format abbr_mode]
+    end
+    let(:spells) { { '101' => [101, 'Spirit Warding I'], 'spirit warding i' => [101, 'Spirit Warding I'], '107' => [107, 'Spirit Warding II'], 'spirit warding ii' => [107, 'Spirit Warding II'] } }
+
+    before do
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:voice_names).and_return([])
+      allow(suite).to receive(:full_art_installed?).and_return(false)
+      @was = attrs.to_h { |a| [a, t.public_send(a)] }
+      allow(t).to receive(:window_settings_path).and_return(File.join(dir, 'lichwindows.yaml'))
+      allow(t).to receive(:spell_lookup) { |w| (s = spells[w.to_s.strip.downcase]) && Struct.new(:num, :name).new(*s) }
+      t.load_settings!
+      t.tracked = [101]
+      @cal_was = settings.select { |k, _| k.start_with?('cal-') || k == 'settings-order' }
+    end
+
+    after do
+      suite.dialog_close
+      attrs.each { |a| t.public_send("#{a}=", @was[a]) }
+      settings.delete_if { |k, _| k.start_with?('cal-') || k == 'settings-order' }
+      settings.merge!(@cal_was)
+      FileUtils.rm_rf(dir)
+    end
+
+    def dialog_tree
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+      tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+    end
+
+    def names = suite.dialog_view[:sections].map { |s| s[:name] }
+
+    it 'keeps Frontend first and sorts the rest A-Z or Z-A, keeping the open tab and what was typed' do
+      suite.dialog_open('settings')
+      grouped = names
+      suite.dialog_handle([:dialog, :stab, 'Timers'])
+      suite.dialog_handle([:dialog, :settings_order, 'az', { 'story-times' => true }])
+      expect(names.first).to eq('Frontend')
+      expect(names.drop(1)).to eq(grouped.drop(1).sort_by(&:downcase))
+      expect(suite.dialog_view[:values]['story-times']).to be(true)
+      tree = dialog_tree
+      tabs = tree.find { |k, _| k.start_with?('dlg_stabs_') }.last
+      expect(tabs.props[:selected]).to eq(names.index('Timers'))
+      expect(tree['dlg_s_order_az'].props[:variant].to_s).to eq('primary')
+      suite.dialog_handle([:dialog, :settings_order, 'za', {}])
+      expect(names.first).to eq('Frontend')
+      expect(names.drop(1)).to eq(grouped.drop(1).sort_by(&:downcase).reverse)
+      suite.dialog_handle([:dialog, :settings_order, 'grouped', {}])
+      expect(names).to eq(grouped)
+    end
+
+    it 'makes each tab as tall as the list of tabs beside it' do
+      suite.dialog_open('settings')
+      heights = dialog_tree.select { |k, _| k.start_with?('dlg_ss_') }.map { |_, c| c.props[:height] }.uniq
+      expect(heights).to eq([(names.size * suite::SETTINGS_TAB_H).round])
+    end
+
+    it 'gives every box to type in an example, and every option a label' do
+      suite.dialog_open('settings')
+      fields = suite.settings_section_fields(suite.dialog_view[:sections])
+      fields.each { |f| expect(f[:label].to_s).not_to be_empty, f[:key] }
+      typed = fields.reject { |f| %i[checkbox select number_input].include?(f[:type]) }
+      expect(typed.map { |f| f[:key] }).to include('tm-tracked', 'tm-macros', 'tm-tattoo', 'cal-mine-text', 'background')
+      typed.each { |f| expect(f[:example] || f[:placeholder]).to be_truthy, f[:key] }
+      expect { dialog_tree }.not_to raise_error
+    end
+
+    it 'shows and saves every timer option the typed words set' do
+      suite.dialog_open('settings')
+      expect(suite.settings_value('tm-tracked')).to eq('101')
+      suite.dialog_handle([:dialog, :ok, { 'tm-tracked' => "107\nSpirit Warding I", 'tm-macros' => "107: prep 107 > cast\nnonsense",
+                                           'tm-ignored' => "Wall of Thorns\n", 'tm-gemstones' => 'Star Ruby | 10 pAS',
+                                           'tm-pinned' => 'Surge of Strength | 20 pAS', 'tm-sort' => 'name_desc', 'tm-x' => false,
+                                           'tm-bars' => true, 'tm-enchant' => 30, 'tm-tattoo' => '10 wisdom, 10 blunt weapons' }])
+      expect(t.tracked.sort).to eq([101, 107])
+      expect(t.macros).to eq(107 => 'prep 107 > cast')
+      expect(suite).to have_received(:msg).with(/'nonsense' is not a spell number/)
+      expect(t.ignored).to eq(['wall of thorns'])
+      expect(t.gemstones.values.first).to include('name' => 'Star Ruby', 'text' => '10 pAS')
+      expect(t.manual_bonuses).to eq('surge of strength' => '20 pAS')
+      expect([t.sort_mode, t.hide_arrows, t.show_bars, t.weapon_enchant]).to eq(['name_desc', true, true, 30])
+      expect(suite.settings_value('tm-tattoo')).to match(/\A10 wisdom, 10 /)
+      expect(YAML.safe_load(File.read(t.window_settings_path), permitted_classes: [Symbol])['timers']['sort_mode']).to eq('name_desc')
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'tm-tracked' => '107', 'tm-macros' => '', 'tm-gemstones' => '', 'tm-tattoo' => '' }])
+      expect([t.tracked, t.macros, t.gemstones]).to eq([[107], {}, {}])
+      expect(suite.settings_value('tm-tattoo')).to eq('')
+    end
+
+    it 'offers the timer actions and every timer option from the TIMERS right-click menu' do
+      events = []
+      allow(suite).to receive(:command_queue).and_return(events)
+      suite.instance_variable_set(:@own_timers, true)
+      suite.dialog_handle([:dialog, :timer_action, 'track all'])
+      suite.dialog_handle([:dialog, :timer_action, 'nonsense'])
+      expect(events).to eq([[:timers, '*lode track all']])
+      suite.dialog_handle([:dialog, :settings_at, 'Timers'])
+      expect(suite.dialog_view[:stab]).to eq('Timers')
+    ensure
+      suite.instance_variable_set(:@own_timers, false)
+    end
+
+    it 'turns alarms off, puts removed events back and edits your own events from the Calendar tab' do
+      settings['cal-alarms'] = [{ 'key' => 'a|2000000000', 'title' => 'Moot', 'start' => 2_000_000_000, 'fired' => [] }]
+      settings['cal-hidden'] = [{ 'key' => 'b|2000000000', 'title' => 'Fair', 'start' => 2_000_000_000, 'finish' => 2_000_003_600 }]
+      settings['cal-mine'] = [{ 'id' => 1, 'title' => 'Guild night', 'date' => '2030-01-04', 'time' => '20:00', 'minutes' => 120,
+                                'where' => 'Lich 1438', 'repeat' => 'weekly' }]
+      suite.dialog_open('settings')
+      keys = suite.settings_section_fields(suite.dialog_view[:sections]).map { |f| f[:key] }
+      al = keys.grep(/\Acal-al-/)
+      hd = keys.grep(/\Acal-hd-/)
+      expect([al.size, hd.size]).to eq([1, 1])
+      expect(suite.settings_value('cal-mine-text')).to eq('weekly 2030-01-04 20:00-22:00 Guild night @ Lich 1438')
+      suite.dialog_handle([:dialog, :ok, { al[0] => false, hd[0] => false, 'cal-warn-5' => false,
+                                           'cal-mine-text' => "weekly 2030-01-04 20:00-22:00 Guild night @ Lich 1438\ndaily tomorrow 9pm Hunt" }])
+      expect(suite.cal_alarms).to be_empty
+      expect(suite.cal_hidden).to be_empty
+      expect(suite.cal_warn_minutes).to eq([60, 45, 30, 15])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night', 'Hunt'])
+      suite.dialog_open('settings')
+      suite.dialog_handle([:dialog, :ok, { 'cal-mine-text' => 'daily tomorrow 21:00 Hunt' }])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Hunt'])
+    end
+  end
+
   describe 'the resolution layouts' do
-    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot, the inventory and the hotbars on the large ones' do
+    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot, the calendar, the inventory and the hotbars on the large ones' do
       suite::BOARDS.each do |key, _name, _kind, width, height|
         r = suite.board_defaults(key)
         board_h = height - suite::BOARD_CHROME - suite::L6_TOP
@@ -590,7 +723,7 @@ RSpec.describe 'lode.lic' do
         expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
         expect(r['rt'][0]).to eq(r['bars'][0]), key
         expect(r).not_to have_key('bigshot')
-        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot calendar inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
       end
       expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
     end
@@ -651,6 +784,352 @@ RSpec.describe 'lode.lic' do
       expect(messages).to contain_exactly(/go2 did not reach u7503259.*press the bounty button again/)
     ensure
       previous.each { |key, value| creatures.instance_variable_set(key, value) }
+    end
+  end
+
+  describe 'the CALENDAR part' do
+    let(:shown) { { rects: { 'calendar' => [0, 0, 300, 320] } } }
+    let(:stamp) { ->(t) { t.utc.strftime('%Y%m%dT%H%M%SZ') } }
+    let(:soon) { Time.at((Time.now.to_i / 3600 + 26) * 3600) } # tomorrow, on the hour
+    let(:ics) do
+      <<~ICS
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:night@x
+        SUMMARY:Rogue Guild Night
+        DTSTART:#{stamp.(soon)}
+        DTEND:#{stamp.(soon + 7200)}
+        LOCATION:Lich 1438
+        DESCRIPTION:Meet in the square (3209357).
+        END:VEVENT
+        BEGIN:VEVENT
+        UID:moot@x
+        SUMMARY:[Cysaegir] Moot
+        DTSTART:#{stamp.(soon + 3 * 86_400)}
+        DTEND:#{stamp.(soon + 3 * 86_400 + 3600)}
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+    end
+    let(:cal_keys) { suite.settings.keys.grep(/\Acal-|\Aalert-calendar/) }
+
+    before do
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:save_settings)
+      @saved = suite.settings.select { |k, _| k.start_with?('cal-') }
+      suite.settings.delete_if { |k, _| k.start_with?('cal-') }
+      suite.settings['cal-carried'] = true
+      suite.settings['cal-grouped'] = false
+      %w[prime general].each { |k| suite.settings["cal-show-#{k}"] = true }
+      (suite::CAL_KEYS - %w[prime general]).each { |k| suite.settings["cal-show-#{k}"] = false }
+      events = { 'general' => LodeCalendarEngine.parse_ics(ics.gsub("UID:moot@x\n", "UID:none@x\n").split('BEGIN:VEVENT').first(2).join('BEGIN:VEVENT') + "END:VCALENDAR\n", 'general'),
+                 'prime'   => LodeCalendarEngine.parse_ics(ics, 'prime').reject { |e| e.uid == 'night@x' } }
+      suite.instance_variable_set(:@cal_events, events)
+      suite.instance_variable_set(:@cal_loaded, true)
+      suite.instance_variable_set(:@cal_loaded_at, Time.now)
+      suite.instance_variable_set(:@cal_model, nil)
+      suite.cal_show_view('upcoming')
+    end
+
+    after do
+      suite.settings.delete_if { |k, _| k.start_with?('cal-') }
+      suite.settings.merge!(@saved)
+      %i[@cal_events @cal_loaded @cal_loaded_at @cal_model @cal_mine @cal_detail @cal_stack].each { |v| suite.instance_variable_set(v, nil) }
+      suite.cal_show_view('upcoming')
+    end
+
+    def validate(layers, w = 300, h = 320)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'cal', title: 'CAL', root_props: { bare: true })
+      tb.composite(key: 'cal', width: w, height: h, layers: layers)
+      tb.build
+    end
+
+    def drawn(w = 300, h = 320)
+      suite.l6_part_layers('calendar', { calendar: suite.calendar_state(shown) }, spec.art, w, h)
+    end
+
+    def keys(layers) = layers.select { |l| l[:kind] == :region }.map { |l| l[:key] }
+
+    it 'starts hidden and costs nothing while hidden' do
+      expect(suite.l6_default_on?('calendar')).to be(false)
+      expect(suite.calendar_state({ rects: {} })).to be_nil
+    end
+
+    it 'repeats a weekly event at its own zone\'s wall time' do
+      ev = LodeCalendarEngine.parse_ics(<<~ICS, 'general')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:w@x
+        SUMMARY:Weekly
+        DTSTART;TZID=America/New_York:20260105T200000
+        DTEND;TZID=America/New_York:20260105T210000
+        RRULE:FREQ=WEEKLY;COUNT=3
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      occs = LodeCalendarEngine.occurrences(ev, Time.utc(2026, 1, 1), Time.utc(2026, 2, 1))
+      expect(occs.map { |o| o.start.utc.strftime('%m-%d %H:%M') }).to eq(['01-06 01:00', '01-13 01:00', '01-20 01:00'])
+    end
+
+    it 'lists the next days, each entry named for its calendar, and builds' do
+      layers = drawn
+      texts = layers.select { |l| l[:kind] == :label }.map { |l| l[:text] }
+      expect(texts).to include('[General] Rogue Guild Night', '[Prime: Cysaegir] Moot')
+      expect(keys(layers)).to include('cal_v_week', 'cal_add', 'cal_refresh', a_string_matching(/\Acal_a_\h{12}_n\d+\z/),
+                                      a_string_matching(/\Acal_e_\h{12}_n\d+\z/), a_string_matching(/\Acal_h_\h{12}_n\d+\z/),
+                                      a_string_matching(/\Acal_d_\d{4}-\d\d-\d\d_n\d+\z/))
+      expect { validate(layers) }.not_to raise_error
+    end
+
+    it 'builds every view, wide and at its smallest, and one event in full' do
+      %w[upcoming week month].each do |v|
+        suite.cal_show_view(v)
+        expect { validate(drawn) }.not_to raise_error, v
+        expect { validate(drawn(150, 90), 150, 90) }.not_to raise_error, v
+      end
+      suite.cal_show_view('upcoming')
+      drawn
+      suite.cal_group(true)
+      expect(keys(drawn)).to include(a_string_matching(/\Acal_up_(prime|general)_n\d+\z/))
+      day = keys(drawn).find { |k| k.start_with?("cal_d_#{soon.getlocal.to_date.iso8601}_n") }
+      expect(day).not_to be_nil
+      suite.handle_region(day)
+      expect(suite.cal_view).to eq('day')
+      expect { validate(drawn) }.not_to raise_error
+      event = keys(drawn).find { |k| k.start_with?('cal_e_') }
+      suite.handle_region(event)
+      expect(suite.cal_view).to eq('event')
+      layers = drawn
+      expect(keys(layers)).to include('cal_back', 'cal_go_1438', 'cal_go_u3209357')
+      expect { validate(layers) }.not_to raise_error
+      suite.handle_region('cal_back')
+      expect(suite.cal_view).to eq('day')
+    end
+
+    it 'keeps every click key unique: an event over several days, and two calendars on the same day' do
+      long = LodeCalendarEngine.parse_ics(<<~ICS, 'prime')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:long@x
+        SUMMARY:[Prime] The Inquisitor
+        DTSTART:#{stamp.(soon)}
+        DTEND:#{stamp.(soon + 3 * 86_400)}
+        END:VEVENT
+        BEGIN:VEVENT
+        UID:same@x
+        SUMMARY:[Prime] Same day
+        DTSTART:#{stamp.(soon + 600)}
+        DTEND:#{stamp.(soon + 4200)}
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      suite.cal_events_by['prime'] = long
+      unique = lambda do |what|
+        suite.instance_variable_set(:@cal_model, nil)
+        layers = drawn
+        dup = keys(layers).tally.select { |_, n| n > 1 }
+        expect(dup).to be_empty, "#{what}: #{dup.inspect}"
+        expect { validate(layers) }.not_to raise_error, what
+        layers
+      end
+      suite.cal_show_view('week')
+      week = unique.('week')
+      expect(keys(week).count { |k| k.start_with?("cal_e_#{suite.cal_ref(suite.cal_visible(soon - 1, soon + 1).first)}") }).to be >= 1
+      suite.cal_group(true)
+      suite.cal_show_view('upcoming')
+      unique.('upcoming, by calendar')
+      suite.cal_group(false)
+      unique.('upcoming')
+      # A click on any copy still finds the event.
+      suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_model, nil)
+      copies = keys(drawn).grep(/\Acal_e_/)
+      suite.handle_region(copies.last)
+      expect(suite.cal_view).to eq('event')
+
+      # And on a whole board page.
+      slot = suite.l6_slot
+      saved = suite.settings[slot]
+      suite.cal_show_view('week')
+      suite.l6_save('calendar', [400, 100, 300, 320], on: true)
+      l6 = suite.l6_view
+      expect do
+        spec.build(spec.busy_model(l6: l6, styles: suite.style_view, dialog: suite.dialog_view,
+                                   suite: spec.busy_model[:suite].merge(calendar: suite.calendar_state(l6))))
+      end.not_to raise_error
+    ensure
+      suite.settings[slot] = saved if slot
+    end
+
+    it 'reads the saved calendars again once the zone gems arrive, so skipped dates stay skipped' do
+      dir = Dir.mktmpdir('cal')
+      allow(suite).to receive(:cal_dir).and_return(dir)
+      File.binwrite(File.join(dir, 'general.ics'), <<~ICS)
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:wk@x
+        SUMMARY:Weekly
+        DTSTART;TZID=America/New_York:20261202T200000
+        DTEND;TZID=America/New_York:20261202T210000
+        RRULE:FREQ=WEEKLY;COUNT=4
+        EXDATE;TZID=America/New_York:20261209T200000
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      engine = LodeCalendarEngine
+      cal = suite::CAL_FEEDS.find { |c| c[:key] == 'general' }
+      count = -> { engine.occurrences(suite.cal_events_by['general'], Time.utc(2026, 11, 30), Time.utc(2027, 1, 1)).size }
+      allow(engine).to receive(:zone).and_return(nil) # no zones: read as UTC
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 11, 1))
+      suite.cal_events_by['general'] = suite.cal_parse(File.binread(suite.cal_file(cal)), cal)
+      allow(engine).to receive(:zone).and_call_original
+      expect(count.()).to eq(4) # the skipped date no longer matches
+      suite.instance_variable_set(:@cal_zone_thread, Thread.new { :done }.tap(&:join))
+      allow(engine).to receive(:zones_again!).and_return(true)
+      suite.cal_zones_poll!
+      expect(count.()).to eq(3)
+    ensure
+      FileUtils.rm_rf(dir) if dir
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+
+    it 'sets an alarm with a click, warns before the start once each, and turns it off again' do
+      alarm = keys(drawn).find { |k| k.start_with?('cal_a_') }
+      suite.handle_region(alarm)
+      expect(suite.cal_alarms.size).to eq(1)
+      expect(drawn).to include(a_hash_including(text: suite::CAL_BELL))
+      start = suite.cal_alarms.first['start']
+      allow(Time).to receive(:now).and_return(Time.at(start - 44 * 60))
+      allow(suite).to receive(:alert)
+      suite.cal_check_alarms!
+      suite.cal_check_alarms!
+      expect(suite).to have_received(:msg).with(/\ACALENDAR ALARM: .* starts in 44 minutes/).once
+      expect(suite).to have_received(:alert).with('calendar').once
+      allow(Time).to receive(:now).and_call_original
+      suite.instance_variable_set(:@cal_model, nil)
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_a_') && k.sub(/_n\d+\z/, '') == alarm.sub(/_n\d+\z/, '') })
+      expect(suite.cal_alarms).to be_empty
+    end
+
+    it 'stays quiet for a warning minute that is switched off, and still counts it as passed' do
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_a_') })
+      start = suite.cal_alarms.first['start']
+      suite.settings['cal-warn-45'] = false
+      allow(suite).to receive(:alert)
+      allow(Time).to receive(:now).and_return(Time.at(start - 59 * 60))
+      suite.cal_check_alarms! # the hour's warning, which is on
+      allow(Time).to receive(:now).and_return(Time.at(start - 44 * 60))
+      suite.cal_check_alarms! # 45 minutes, switched off
+      expect(suite).to have_received(:msg).with(/CALENDAR ALARM/).once
+      expect(suite).to have_received(:alert).once
+      expect(suite.cal_alarms.first['fired']).to include(45, 60)
+    end
+
+    it 'does nothing at all while hidden, never loaded and with no alarms' do
+      suite.instance_variable_set(:@cal_loaded, nil)
+      suite.instance_variable_set(:@cal_part_on, false)
+      suite.instance_variable_set(:@cal_tick_at, nil)
+      allow(suite).to receive(:cal_alarms).and_return([])
+      %i[cal_load! cal_refresh! cal_poll! cal_zones_check!].each { |m| allow(suite).to receive(m) }
+      suite.calendar_tick
+      %i[cal_load! cal_refresh! cal_poll! cal_zones_check!].each { |m| expect(suite).not_to have_received(m), m.to_s }
+    end
+
+    it 'leaves out a date the calendar skips' do
+      ev = LodeCalendarEngine.parse_ics(<<~ICS, 'general')
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:skip@x
+        SUMMARY:Skipped once
+        DTSTART:20260105T200000Z
+        DTEND:20260105T210000Z
+        RRULE:FREQ=WEEKLY;COUNT=3
+        EXDATE:20260112T200000Z
+        END:VEVENT
+        END:VCALENDAR
+      ICS
+      occs = LodeCalendarEngine.occurrences(ev, Time.utc(2026, 1, 1), Time.utc(2026, 2, 1))
+      expect(occs.map { |o| o.start.utc.strftime('%m-%d') }).to eq(%w[01-05 01-19])
+    end
+
+    it 'takes an event off the calendar and brings it back' do
+      before = drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }
+      suite.handle_region(keys(drawn).find { |k| k.start_with?('cal_h_') })
+      expect(drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }).to eq(before - 1)
+      suite.cal_command('unhide all')
+      expect(drawn.count { |l| l[:kind] == :region && l[:key].start_with?('cal_e_') }).to eq(before)
+    end
+
+    it 'adds an event of your own from what is typed, and says what is wrong otherwise' do
+      expect(suite.cal_add('weekly fri 8pm-10pm Guild night @ Lich 1438')).to be_nil
+      mine = suite.cal_my_list.last
+      expect(mine).to include('title' => 'Guild night', 'time' => '20:00', 'minutes' => 120, 'where' => 'Lich 1438', 'repeat' => 'weekly')
+      expect(Date.iso8601(mine['date']).wday).to eq(5)
+      expect(suite.cal_on?('mine')).to be(true)
+      expect(suite.cal_add('someday 8pm Party')).to match(/not a date/)
+      expect(suite.cal_add('tomorrow 25pm Party')).to match(/not a time/)
+      expect(suite.cal_add_submit('tomorrow', '', 'Party', '', 'once')).to match(/date, a time and a title/)
+      expect(suite.cal_add_submit('tomorrow', 'allday', 'Party', 'the square', 'yearly')).to be_nil
+      expect(suite.cal_my_list.last).to include('title' => 'Party', 'where' => 'the square', 'repeat' => 'yearly')
+      suite.cal_delete(suite.cal_my_list.last['id'])
+      expect(suite.cal_my_list.map { |h| h['title'] }).to eq(['Guild night'])
+    end
+
+    it 'opens + ADD as a box over the page that builds' do
+      suite.handle_region('cal_add')
+      box = suite.instance_variable_get(:@quick_box)
+      expect(box).to include(cal_add: true)
+      expect { spec.build(spec.busy_model(quick_box: box)) }.not_to raise_error
+      suite.cal_add_handle([:calendar, :add, 'someday', '8pm', 'Party', '', 'once'])
+      expect(suite.instance_variable_get(:@quick_box)[:error]).to match(/not a date/)
+      suite.cal_add_handle(%i[calendar cancel])
+      expect(suite.instance_variable_get(:@quick_box)).to be_nil
+    end
+
+    it 'lets go of a removed event once it is over, from the list and from what is saved' do
+      now = Time.now.to_i
+      suite.settings['cal-hidden'] = [{ 'key' => 'old|1', 'title' => 'Past', 'start' => now - 7200, 'finish' => now - 3600 },
+                                      { 'key' => 'old|2', 'title' => 'No end kept', 'start' => now - 7200 },
+                                      { 'key' => 'on|3', 'title' => 'Still on', 'start' => now - 600, 'finish' => now + 600 }]
+      expect(suite.cal_hidden.map { |h| h['title'] }).to eq(['Still on'])
+      suite.instance_variable_set(:@cal_loaded, false)
+      allow(suite).to receive(:cal_dir).and_return(Dir.mktmpdir('cal'))
+      suite.cal_load!
+      expect(suite.settings['cal-hidden'].map { |h| h['title'] }).to eq(['Still on'])
+    end
+
+    it 'finds the room numbers the calendars write, never a year' do
+      expect(suite.cal_rooms_in('Lich 1438, then (3209357) or rn 288 (2026)')).to eq(%w[1438 288 u3209357])
+    end
+
+    it 'brings over what the calendar panel kept, once' do
+      suite.settings.delete('cal-carried')
+      old = { 'alarms' => [{ 'key' => 'a|1', 'start' => 1 }], 'hidden' => [], 'grouped' => true, 'calendars' => %w[general mine] }
+      stub_const('Lich::Common::Settings', Class.new { def self.current_script_settings(*, **) = {} })
+      allow(Lich::Common::Settings).to receive(:current_script_settings) { |_scope, script_name:| script_name == 'calendar_sagapanel' ? old : {} }
+      stub_const('Lode::CharSettings', { settings: {} }.tap { |h| h.define_singleton_method(:active_scope) { 'GSIV:Test' } })
+      suite.cal_carry_over
+      expect(suite.settings['cal-grouped']).to be(true)
+      expect(suite.settings['cal-alarms']).to eq(old['alarms'])
+      expect(suite.cal_enabled).to eq(%w[general mine])
+      suite.settings['cal-grouped'] = false
+      suite.cal_carry_over
+      expect(suite.settings['cal-grouped']).to be(false)
+    end
+
+    it 'answers *lode calendar and *lode cal, and leaves other words alone' do
+      events = []
+      suite.instance_variable_set(:@disarm_events, events)
+      suite.lode_command('*lode cal week')
+      suite.lode_command('*lode calendar')
+      expect(events).to eq([[:calendar, :command, 'week'], [:calendar, :command, '']])
+      expect('*lode cast').not_to match(suite::CAL_CMD)
+      suite.cal_command('month')
+      expect(suite.cal_view).to eq('month')
+      suite.cal_command('bogus')
+      expect(suite).to have_received(:msg).with(/'bogus' is not a calendar word/)
+    ensure
+      suite.instance_variable_set(:@disarm_events, nil)
     end
   end
 
@@ -1807,6 +2286,151 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'speech, thoughts and announcements coloured as the story is' do
+    let(:store) { { 'saga' => {} } }
+
+    before do
+      allow(suite).to receive(:settings).and_return(store)
+      allow(suite).to receive(:alert_feed)
+      allow(suite).to receive(:story_push)
+      %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    after { %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
+
+    def feed_texts(kind)
+      l = []
+      suite.feed_layers(l, {}, 0, 600, 200, 'FEED', suite.feed_state[kind], 'none', kind)
+      l.select { |x| x[:kind] == :label && x[:y] >= suite.title_px }
+    end
+
+    it 'draws a line in its preset colour, and a highlight added later recolours it' do
+      suite.feed_add(:speech, nil, [['Mallory says, ', 'speech'], ['"Hello there."', nil]])
+      speech = suite.story_rgb(suite.story_presets.dig('speech', 'color'))
+      expect(feed_texts(:speech).map { |x| [x[:text], x[:foreground]] }).to include(['Mallory says, ', speech])
+
+      store['saga'] = { 'highlights' => [{ 'src' => 'Hello', 'color' => '#ff0000' }] }
+      suite.instance_variable_set(:@story_rules, nil)
+      red = feed_texts(:speech).find { |x| x[:text] == 'Hello' }
+      expect(red && red[:foreground]).to eq(suite.rgb(255, 0, 0))
+    end
+
+    it 'colours thoughts and announcements by their highlights too' do
+      store['saga'] = { 'highlights' => [{ 'src' => 'Onslaught', 'color' => '#00ff00', 'scope' => 'line' }] }
+      suite.feed_add(:thoughts, '[General] Mallory thinks, "Onslaught soon."')
+      suite.feed_add(:announcements, 'An Onslaught begins in Icemule.')
+      green = suite.rgb(0, 255, 0)
+      expect(feed_texts(:thoughts).map { |x| x[:foreground] }.uniq).to eq([green])
+      expect(feed_texts(:announcements).map { |x| x[:foreground] }.uniq).to eq([green])
+    end
+
+    it 'keeps a plain line plain: one label in the feed colour' do
+      suite.feed_add(:thoughts, 'Nothing to colour here')
+      expect(feed_texts(:thoughts).map { |x| [x[:text], x[:foreground]] }).to eq([['Nothing to colour here', suite::VALUE]])
+    end
+
+    it 'shows a highlight being made in the Text Highlights window on the lines already there, and Cancel takes it back' do
+      suite.feed_add(:speech, 'Quinn says, "Ready."')
+      draft = { 'highlights' => [], 'presets' => suite.story_presets.transform_values(&:dup) }
+      suite.instance_variable_set(:@dialog, { kind: 'highlights', draft: draft })
+      allow(suite).to receive(:story_repaint).and_call_original
+      suite.hl_preview_sync
+      expect(suite).not_to have_received(:story_repaint) # opened: nothing to show yet
+
+      draft['highlights'] << { 'src' => 'Ready', 'color' => '#0000ff' }
+      suite.hl_preview_sync
+      expect(suite).to have_received(:story_repaint).once
+      blue = feed_texts(:speech).find { |x| x[:text] == 'Ready' }
+      expect(blue && blue[:foreground]).to eq(suite.rgb(0, 0, 255))
+      expect(store['saga']['highlights']).to be_nil # nothing saved yet
+
+      suite.dialog_close
+      expect(feed_texts(:speech).map { |x| x[:foreground] }.uniq).to eq([suite::VALUE])
+      expect(suite).to have_received(:story_repaint).twice
+    end
+  end
+
+  describe 'Settings: in every right-click menu' do
+    it 'sends every part, the map and the command line to a SETTINGS tab that exists' do
+      names = suite.settings_sections_grouped.map { |sec| sec[:name] }
+      suite::L6_PARTS.each do |id, *|
+        expect(names).to include(suite.part_settings(id)), id
+        expect(suite::PART_SETTINGS).to have_key(id), id
+      end
+      expect(suite.part_settings('cs_mystream')).to eq('Story')
+    end
+
+    it 'puts the entry in each menu on the board, and it opens that tab' do
+      tree = spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view))
+      menus = tree.each.select { |c| c.props[:key].to_s.match?(/\Al6cm_[a-z_]+\z/) && c.props[:menu].to_s == 'context' }
+      expect(menus.size).to be > 5
+      menus.each do |menu|
+        id = menu.props[:key].delete_prefix('l6cm_')
+        item = menu.children.find { |c| c.props[:key] == 'settings' }
+        expect(item&.props&.[](:label)).to eq("Settings: #{suite.part_settings(id)}..."), id
+      end
+      q = Queue.new
+      suite.part_settings_proc(q, 'creatures').call(nil)
+      expect(q.pop).to eq([:dialog, :settings_at, 'Creatures'])
+    end
+  end
+
+  describe 'calendar zones' do
+    it 'says so when tzinfo has no zone data, rather than reading the times as UTC unnoticed' do
+      engine = LodeCalendarEngine
+      engine.instance_variable_set(:@zones, nil)
+      engine.instance_variable_set(:@zoneless, nil)
+      require 'tzinfo'
+      allow(TZInfo::Timezone).to receive(:get).and_raise(TZInfo::DataSourceNotFound)
+      expect(engine.zone('America/New_York')).to be_nil
+      expect(engine.zoneless?).to be(true)
+    ensure
+      engine.instance_variable_set(:@zones, nil)
+      engine.instance_variable_set(:@zoneless, nil)
+    end
+
+    it 'installs the zone gems itself when they are missing, and says times are UTC until then' do
+      engine = LodeCalendarEngine
+      util = Module.new
+      stub_const('Lich::Util', util)
+      asked = Queue.new
+      util.define_singleton_method(:install_gem_requirements) { |gems| asked << gems }
+      suite.instance_variable_set(:@cal_zone_checked, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+      allow(suite).to receive(:msg)
+      allow(engine).to receive(:zone) { engine.instance_variable_set(:@zoneless, true) && nil }
+      suite.cal_zones_check!
+      expect(asked.pop).to eq({ 'tzinfo' => false, 'tzinfo-data' => false })
+      expect(suite.cal_zone_note).to include('install')
+      suite.instance_variable_get(:@cal_zone_thread).join
+      allow(engine).to receive(:zones_again!) { engine.instance_variable_set(:@zoneless, nil) || true }
+      suite.cal_zones_poll!
+      expect(suite).to have_received(:msg).with(/time zones installed/)
+      expect(suite.cal_zone_note).to be_nil
+    ensure
+      engine.instance_variable_set(:@zoneless, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+
+    it 'keeps saying UTC, and how to fix it, when the install fails' do
+      engine = LodeCalendarEngine
+      util = Module.new
+      stub_const('Lich::Util', util)
+      util.define_singleton_method(:install_gem_requirements) { |_| raise 'no network' }
+      suite.instance_variable_set(:@cal_zone_checked, nil)
+      allow(suite).to receive(:msg)
+      allow(engine).to receive(:zone) { engine.instance_variable_set(:@zoneless, true) && nil }
+      suite.cal_zones_check!
+      suite.instance_variable_get(:@cal_zone_thread).join
+      suite.cal_zones_poll!
+      expect(suite).to have_received(:msg).with(/no network.*gem install tzinfo tzinfo-data/)
+      expect(suite.cal_zone_note).to eq('Times are UTC: the time zone gems are missing.')
+    ensure
+      engine.instance_variable_set(:@zoneless, nil)
+      suite.instance_variable_set(:@cal_zone_state, nil)
+    end
+  end
+
   describe 'the timers counted by the browser' do
     let(:fake) do
       m = Module.new
@@ -1939,24 +2563,24 @@ RSpec.describe 'lode.lic' do
     end
   end
 
-describe 'the spells known' do
-  after { suite.instance_variable_set(:@hot_known, nil) }
+  describe 'the spells known' do
+    after { suite.instance_variable_set(:@hot_known, nil) }
 
-  it 'reads them once, and again after an infomon sync' do
-    spells = [double('Spell', num: 101, name: 'Spirit Warding I', type: 'defense', known?: true, mana_cost: 1)]
-    stub_const('Spell', double(list: spells))
-    infomon = Module.new { def self.sync = :synced }
-    stub_const('Lich::Gemstone::Infomon', infomon)
-    allow(suite).to receive(:hot_ready)
-    suite.instance_variable_set(:@hot_known, nil)
-    first = suite.hot_known([[1, 'Minor Spiritual']])
-    expect(first.first.last.first[:num]).to eq(101)
-    allow(suite).to receive(:l6_now).and_return(suite.l6_now + 3600)
-    expect(suite.hot_known([[1, 'Minor Spiritual']])).to equal(first)
-    expect(infomon.sync).to eq(:synced)
-    expect(suite.hot_known([[1, 'Minor Spiritual']])).not_to equal(first)
+    it 'reads them once, and again after an infomon sync' do
+      spells = [double('Spell', num: 101, name: 'Spirit Warding I', type: 'defense', known?: true, mana_cost: 1)]
+      stub_const('Spell', double(list: spells))
+      infomon = Module.new { def self.sync = :synced }
+      stub_const('Lich::Gemstone::Infomon', infomon)
+      allow(suite).to receive(:hot_ready)
+      suite.instance_variable_set(:@hot_known, nil)
+      first = suite.hot_known([[1, 'Minor Spiritual']])
+      expect(first.first.last.first[:num]).to eq(101)
+      allow(suite).to receive(:l6_now).and_return(suite.l6_now + 3600)
+      expect(suite.hot_known([[1, 'Minor Spiritual']])).to equal(first)
+      expect(infomon.sync).to eq(:synced)
+      expect(suite.hot_known([[1, 'Minor Spiritual']])).not_to equal(first)
+    end
   end
-end
 
   describe 'the magic hotbar between checks' do
     let(:now) { [100.0] }

@@ -87,6 +87,7 @@ module Lode
   def self.quick_box(b, events, s, scale, page_w, page_h, src: nil)
     return hot_box(b, events, s, page_w, page_h, src || {}) if s[:hot]
     return hot_key_box(b, events, s, page_w, page_h) if s[:key_for]
+    return cal_add_box(b, events, s, scale, page_w, page_h) if s[:cal_add]
 
     x, y, = s[:rect] || [0, 0]
     width = 420

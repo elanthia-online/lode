@@ -57,15 +57,16 @@ module Lode
   # The text presets in use: Saga's defaults, then what --import-saga
   # brought, then what the setup window changed.
   def self.story_presets
-    mine = settings['presets'].is_a?(Hash) ? settings['presets'] : {}
+    mine = @hl_preview ? @hl_preview[:presets] : settings['presets']
+    mine = {} unless mine.is_a?(Hash)
     got = saga['presets'].is_a?(Hash) ? saga['presets'] : {}
     STORY_PRESETS.to_h { |key, style| [key, style.merge(got[key].is_a?(Hash) ? got[key] : {}).merge(mine[key].is_a?(Hash) ? mine[key] : {})] }
   end
 
   # The imported rules, compiled once per import (or change of presets).
   def self.story_rules
-    data = saga
-    mine = settings['presets']
+    data = @hl_preview ? @hl_preview[:saga] : saga
+    mine = @hl_preview ? @hl_preview[:presets] : settings['presets']
     own = settings['windows']
     rules = @story_rules
     return rules if rules && rules[:from].equal?(data) && rules[:mine].equal?(mine) && rules[:own].equal?(own)
@@ -283,6 +284,32 @@ module Lode
     runs.each { |r| r[0].freeze }
     time ||= Time.now.to_i
     [[line_bg, runs, time, story_wire(line_bg, runs, time, base, presets.dig('links', 'color')), source].freeze, sound, toast]
+  end
+
+  # While the Text Highlights window is open its draft colours the story and
+  # the feeds, past lines too, as Saga's does: each add or change shows at
+  # once, and Cancel puts the saved ones back. Okay keeps them.
+  def self.hl_preview_sync
+    d = @dialog
+    dr = d && d[:kind] == 'highlights' ? d[:draft] : nil
+    was = @hl_preview
+    if dr.nil?
+      return unless was
+
+      @hl_preview = nil
+    else
+      sig = [dr['highlights'], dr['presets']].hash
+      return if was && was[:sig] == sig
+
+      list = Array(dr['highlights']).reject { |h| h['src'].to_s.empty? }.map(&:dup)
+      @hl_preview = { sig: sig, changed: was ? true : false, saga: saga.merge('highlights' => list),
+                      presets: dr['presets'].transform_values { |st| st.compact } }
+    end
+    @story_rules = nil
+    # Opened, or shut with nothing changed: the lines already look like this.
+    story_repaint if (@hl_preview || was)[:changed]
+  rescue StandardError
+    nil
   end
 
   # Paints every kept line again (links switched, presets changed), and

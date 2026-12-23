@@ -22,6 +22,7 @@ module LodeFiles
     parts/roundtime
     parts/combat_stats
     parts/bigshot
+    parts/calendar
     parts/inventory
     parts/inventory_manager
     parts/hotbars
@@ -54,10 +55,13 @@ module LodeFiles
     feeds/map
     feeds/char_manager
     feeds/combat_stats
+    feeds/calendar_engine
+    feeds/calendar
     session/frontend
     state/carry_over
     state/settings
     dialogs/state
+    dialogs/settings_more
     dialogs/events
     dialogs/layouts
     dialogs/styles

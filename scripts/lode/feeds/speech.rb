@@ -16,6 +16,9 @@ module Lode
   ENTITIES = { 'lt' => '<', 'gt' => '>', 'amp' => '&', 'quot' => '"', 'apos' => "'" }.freeze
 
   def self.feed_lines = (@feed ||= FEED_KINDS.to_h { |k| [k, []] })
+  # Each kept line's runs of [text, preset key], beside feed_lines, so the
+  # lines are painted by the presets and highlights in use when drawn.
+  def self.feed_sources = (@feed_src ||= FEED_KINDS.to_h { |k| [k, []] })
   # How many messages back from the newest each feed is scrolled.
   def self.feed_back = (@feed_back ||= FEED_KINDS.to_h { |k| [k, 0] })
   def self.feed_mutex = (@feed_mutex ||= Mutex.new)
@@ -57,7 +60,10 @@ module Lode
     feed_mutex.synchronize do
       list = feed_lines[kind]
       list << text
+      src = feed_sources[kind]
+      src << segs.map { |t, k| [t.freeze, k].freeze }.freeze
       list.shift while list.size > FEED_KEEP
+      src.shift while src.size > list.size
       # Scrolled back, the view stays on the same lines as new ones arrive.
       feed_back[kind] = [feed_back[kind] + 1, list.size - 1].min if feed_back[kind].positive?
     end
@@ -190,12 +196,44 @@ module Lode
 
   def self.feed_state
     # Only the lines a view can reach: those before the scroll point, enough to fill it.
-    feed_mutex.synchronize do
+    cut = feed_mutex.synchronize do
       FEED_KINDS.to_h do |kind|
         list = feed_lines[kind]
         back = feed_back[kind]
-        [kind, { lines: list[0, list.size - back].last(40), back: back, total: list.size }]
+        src = feed_sources[kind]
+        n = list.size - back
+        [kind, [list[0, n].last(40), src[[n - 40, 0].max...[n, 0].max], back, list.size]]
       end
     end
+    rules = (story_rules rescue nil)
+    cut.transform_values do |lines, srcs, back, total|
+      lead = lines.size - srcs.size # lines with no runs kept (none, unless the two lists ever part)
+      { lines: lines.each_with_index.map { |t, i| feed_painted(t, i < lead ? nil : srcs[i - lead], rules) }, back: back, total: total }
+    end
+  end
+
+  # A feed line as the story would colour it: { text:, bg:, runs: } with
+  # the runs' [text, fg, bg, bold, italic, underline] (nil fg: the feed's own
+  # colour), or the plain text when nothing colours it. Kept per line until
+  # the rules change, so a highlight added or a preset changed recolours
+  # the lines already shown.
+  def self.feed_painted(text, src, rules)
+    return text unless src && rules
+
+    @feed_paint = {}.compare_by_identity unless @feed_paint && @feed_paint_rules.equal?(rules)
+    @feed_paint_rules = rules
+    @feed_paint.clear if @feed_paint.size > 600 # lines long gone from every view
+    @feed_paint[src] ||= begin
+      line, = story_paint(src.map { |t, k| [t, k, nil, false] }, text, rules)
+      base = rules[:text]
+      runs = line[1].map { |r| [r[0], r[1] == base ? nil : r[1], r[2], r[3], r[4], r[6]] }
+      if line[0].nil? && runs.all? { |r| r[1..].none? }
+        text
+      else
+        { text: text, bg: line[0], runs: runs }.freeze
+      end
+    end
+  rescue StandardError
+    text
   end
 end

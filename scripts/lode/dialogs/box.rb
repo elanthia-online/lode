@@ -21,7 +21,7 @@ module Lode
   # The parts a panel of your own can hold: the drawn ones (the story, the
   # streams, the map and the command line are windows of their own).
   L6_PANEL_PARTS = %w[gems room compass players speech thoughts announcements doll bars buffs debuffs hands timers bonuses rt hazards
-                      creatures treasure quick bigshot hotbar hotmagic].freeze
+                      creatures treasure quick bigshot calendar hotbar hotmagic].freeze
   OWN_PANEL_RX = /\Acp_u[0-9a-z]{4,16}\z/
   # The game's streams a window of your own can show (as Wrayth's stream
   # windows do): [stream id, what it is called here].

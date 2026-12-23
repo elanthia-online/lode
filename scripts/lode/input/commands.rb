@@ -73,6 +73,8 @@ module Lode
       lode_event([:dialog, :inv_open, im[1]])
     elsif (gm = text.match(GONE_CMD))
       lode_event([:disarm, :gone, gm[1]])
+    elsif (cm = text.match(CAL_CMD))
+      lode_event([:calendar, :command, cm[1].to_s])
     elsif text.match?(DISARM_CMD)
       lode_event(%i[disarm open])
     elsif @own_timers
@@ -101,6 +103,7 @@ module Lode
     respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
     respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'
     respond '  *lode disarms                                the rooms you were disarmed or lost an item in'
+    respond '  *lode calendar [words]                       the events calendars (or *lode cal; *lode calendar help)'
     respond '  The timers\' words follow *lode directly:'
     @own_timers ? run_timer_command('*lode help') : respond('  (the timers are not running)')
   end

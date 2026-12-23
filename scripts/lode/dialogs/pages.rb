@@ -973,6 +973,7 @@ module Lode
   def self.dialog_settings(b, events, d, out)
     values = d[:values] || {}
     sections = d[:sections] || []
+    order = d[:order] || 'grouped'
     refs = {}
     field = lambda do |ui, f|
       key = "dlg_s_#{f[:key]}_#{d[:rev]}"
@@ -987,30 +988,49 @@ module Lode
                       when :number_input
                         ui.number_input(key: key, label: f[:label], value: v.to_f.clamp(f[:min], f[:max]), min: f[:min], max: f[:max],
                                         step: f[:step] || 1, **tip)
-                      else ui.text_input(key: key, label: f[:label], value: v.to_s, max_length: 200, **tip)
+                      when :textarea
+                        ui.component(:textarea, key: key, label: f[:label], value: v.to_s, rows: f[:rows] || 4, max_length: 8000, **tip)
+                      else ui.text_input(key: key, label: f[:label], value: v.to_s, max_length: 200, **tip,
+                                         **(f[:placeholder] ? { placeholder: f[:placeholder] } : {}))
                       end
+      ui.text(key: "#{key}_ex", content: "For example:\n#{f[:example]}", tone: :neutral) if f[:example]
     end
-    height = dialog_area(SETTINGS_SCROLL_H)
+    # As tall as the list of tabs beside it (taller when the grip pulls it).
+    height = dialog_area([SETTINGS_SCROLL_H, (sections.size * SETTINGS_TAB_H).round].max)
+    names = sections.map { |s| s[:name] }
+    open = names.index(d[:stab].to_s) || 0
+    sorts = {}
     b.instance_exec do
-      tabs(key: "dlg_stabs_#{d[:rev]}", names: sections.map { |s| s[:name] }, vertical: true, selected: 0, on: { select: proc {} }) do
+      stack(key: 'dlg_s_order', orientation: :horizontal, gap: 6) do
+        text(key: 'dlg_s_order_t', content: 'Order of the tabs (Frontend stays first):', tone: :neutral)
+        Lode::SETTINGS_ORDERS.each do |k, label|
+          sorts[k] = button(key: "dlg_s_order_#{k}", label: label, tooltip: Lode::SETTINGS_ORDER_TIPS[k], variant: order == k ? :primary : :default,
+                            on: { activate: proc { |ev| events << [:dialog, :settings_order, k, refs.transform_values { |r| ev.submission[r.cid] }] } })
+        end
+      end
+      tabs(key: "dlg_stabs_#{d[:rev]}_#{d[:skey].to_i}", names: names, vertical: true, selected: open,
+           on: { select: proc { |ev| events << [:dialog, :stab, names[ev.payload[:index].to_i]] } }) do
         sections.each_with_index do |s, i|
-          group(key: "dlg_sg_#{i}", slot: s[:name]) do
-            scroll(key: "dlg_ss_#{i}", height: height) do
-              stack(key: "dlg_sst_#{i}", gap: 10) do
+          slug = Lode.settings_slug(s[:name])
+          group(key: "dlg_sg_#{slug}", slot: s[:name]) do
+            scroll(key: "dlg_ss_#{slug}", height: height) do
+              stack(key: "dlg_sst_#{slug}", gap: 10) do
                 text(key: "dlg_sa_#{i}", content: s[:about], tone: :neutral) if s[:about]
                 s[:fields].each { |f| field.(self, f) }
-                Array(s[:more]).each_with_index do |(heading, list), j|
-                  divider(key: "dlg_sx_#{i}_#{j}")
-                  text(key: "dlg_sh_#{i}_#{j}", content: heading, emphasis: :strong)
+                Array(s[:more]).each_with_index do |(heading, list, about), j|
+                  divider(key: "dlg_sx_#{slug}_#{j}")
+                  text(key: "dlg_sh_#{slug}_#{j}", content: heading, emphasis: :strong)
+                  text(key: "dlg_sm_#{slug}_#{j}", content: about, tone: :neutral) if about
                   list.each { |f| field.(self, f) }
                 end
-                text(key: "dlg_sn_#{i}", content: s[:note], tone: :neutral) if s[:note]
+                text(key: "dlg_sn_#{slug}", content: s[:note], tone: :neutral) if s[:note]
               end
             end
           end
         end
       end
       text(key: 'dlg_s_hint', content: 'Pick a part of the window on the left to see its options.', tone: :neutral)
+      sorts.each_value { |btn| submit(btn, refs.values) } unless refs.empty?
     end
     out[:refs] = refs
   end

@@ -124,6 +124,8 @@ module Lode
     return rt_set(args[0], args[1]) if action == :rt_set
     return combat_set(args[0], args[1]) if action == :combat_set
     return timers_show(args[0], args[1]) if action == :timers_show
+    return timer_action(args[0].to_s) if action == :timer_action
+    return settings_at(args[0].to_s) if action == :settings_at
     return hot_stance_set(args[0], args[1]) if action == :hot_stance
     if action == :tile_open
       style_open(args[0])
@@ -147,6 +149,8 @@ module Lode
     return inv_find_event(*args) if action == :inv && d[:kind] == 'inventory'
 
     case action
+    when :stab then d[:stab] = args[0].to_s
+    when :settings_order then settings_reorder(args[0].to_s, args[1] || {})
     when :cancel then dialog_close
     when :ok then dialog_ok(args[0] || {})
     when :tab
@@ -480,7 +484,7 @@ module Lode
       settings['saga'] = saga.merge('highlights' => keep.(dr['highlights']), 'ignores' => keep.(dr['ignores']))
       settings['presets'] = dr['presets'].transform_values { |st| st.compact }
       %w[ignores-off room-brackets mono-presets bold-over-highlights].each { |k| settings[k] = dr[k] }
-      @story_rules = @saga_slow = nil
+      @story_rules = @saga_slow = @hl_preview = nil
       story_repaint rescue nil
     when 'triggers'
       settings['triggers'] = dr['lines'].join("\n")

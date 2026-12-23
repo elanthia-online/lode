@@ -269,6 +269,7 @@ module Lode
     props = { key: mv[:menu_key], menu: :context, on: { dismiss: pr[:dismiss] } }
     props.merge!(open: true, popup_position: pos) if mv[:menu_open] && pos
     file = mv[:file]
+    to_settings = Lode.part_settings_proc(events, 'map')
     b.instance_exec do
       check = ->(key, text, on, *a) { button(key: key, label: text, indicator: :check, checked: on ? true : false, on: { activate: act.(*a) }) }
       pick = ->(key, text, on, *a) { button(key: key, label: text, indicator: :radio, checked: on ? true : false, on: { activate: act.(*a) }) }
@@ -345,6 +346,7 @@ module Lode
           button(key: 'reset', label: 'Reset map settings', confirm: 'Put every map setting back to its default?', on: { activate: act.(:reset) })
         end
         divider(key: 'd5')
+        button(key: 'settings', label: Lode.part_settings_label('map'), on: { activate: to_settings })
         button(key: 'hide', label: Lode::HIDE_PART, on: { activate: act.(:hide) })
       end
     end

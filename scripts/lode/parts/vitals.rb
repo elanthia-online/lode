@@ -293,6 +293,55 @@ module Lode
     [nil, t]
   end
 
+  # Each wrapped part's characters' styles ([fg, bg, bold, italic,
+  # underline]), found in the painted line in order: the picture's channel
+  # tag, a leading emoji and the spaces at the wraps are left out of the
+  # parts, never moved. nil when the runs are not the line's.
+  def self.feed_part_styles(runs, raw, parts)
+    per = runs.flat_map { |r| [r[1..].freeze] * r[0].length }
+    return unless per.size == raw.length
+
+    j = 0
+    parts.map do |part|
+      part.each_char.map do |c|
+        j += 1 while j < raw.length && raw[j] != c
+        (j < raw.length ? per[j] : nil).tap { j += 1 }
+      end
+    end
+  end
+
+  # One row of feed text: one label when it is all one style, else a label
+  # for each run, side by side as the feed's font measures them.
+  def self.feed_text(l, x, y, room, text, styles)
+    st = styles&.first
+    if !styles || (styles.uniq.size <= 1 && !st&.at(1) && !st&.at(4)) # one colour, no background or underline: one label
+      label(l, x, y, room, row_px, text, story_rgb(st&.first) || VALUE, size: BODY_SIZE, strong: st&.at(2) ? true : false)
+      l.last[:font_style] = :italic if st&.at(3)
+      return
+    end
+
+    right = x + room
+    text.each_char.zip(styles).chunk_while { |a, b| a[1] == b[1] }.each do |group|
+      piece = group.map(&:first).join
+      fg, bg, bold, ital, under = group[0][1]
+      wide = text_w(piece, BODY_SIZE, strong: bold)
+      room_left = right - x
+      break if room_left <= 0
+
+      color = story_rgb(fg) || VALUE
+      (c = story_rgb(bg)) && l << { kind: :rectangle, mode: :fill, x: x.floor, y: y, w: [wide.ceil, room_left.floor].min, h: row_px, color: c }
+      unless piece.strip.empty?
+        label(l, x.round, y, [wide.ceil + 2, room_left.floor].min, row_px, piece, color, size: BODY_SIZE, strong: bold ? true : false)
+        l.last[:font_style] = :italic if ital
+        if under
+          l << { kind: :rectangle, mode: :fill, x: x.floor, y: y + row_px - 2, w: [text_w(piece.rstrip, BODY_SIZE, strong: bold).ceil, room_left.floor].min,
+                 h: 1, color: color }
+        end
+      end
+      x += wide
+    end
+  end
+
   def self.feed_layers(l, src, y0, w, h, title, feed, none, kind = :feed)
     feed = { lines: feed || [], back: 0, total: (feed || []).size } unless feed.is_a?(Hash)
     lines = feed[:lines] || []
@@ -305,25 +354,29 @@ module Lode
     slot = 4 + (BODY_SIZE * 1.45 * font_scale).ceil
     text_w_max = w - 12 # the scroll bar keeps the last 6 pixels
     rows = []
-    lines.reverse_each do |line|
-      pic, line = msg_pic(line, src)
+    lines.reverse_each do |entry|
+      painted = entry.is_a?(Hash) ? entry : nil # coloured by the presets and highlights (feed_painted)
+      raw = painted ? painted[:text].to_s : entry.to_s
+      pic, line = msg_pic(raw, src)
       mark = pic ? [:pic, pic] : line.to_s[LEAD_EMOJI, 1]
       x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
       parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
-      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part] } + rows
+      styles = painted && feed_part_styles(painted[:runs], raw, parts)
+      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg]] } + rows
       break if rows.size >= room
     end
     rows = rows.last(room)
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if rows.empty?
-    rows.each_with_index do |(mark, x, text), i|
+    rows.each_with_index do |(mark, x, text, styles, line_bg), i|
       y = y0 + title_px + row_px * i
+      (c = story_rgb(line_bg)) && l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: text_w_max + 2, h: row_px, color: c }
       if mark.is_a?(Array)
         sz = row_px # as tall as the line of text beside it
         l << msg_image(src, mark[1], 4, y, sz)
       elsif mark
         label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE)
       end
-      label(l, x, y, [text_w_max - x, 0].max, row_px, text, VALUE, size: BODY_SIZE)
+      feed_text(l, x, y, [text_w_max - x, 0].max, text, styles)
     end
     return unless total > room / 2 || back.positive?
 

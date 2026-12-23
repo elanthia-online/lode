@@ -125,6 +125,7 @@ module Lode
     @l6_drag = nil if @l6_drag && @l6_drag[:id] == 'dlg'
     @dialog_live = nil
     @dialog = nil
+    hl_preview_sync # a highlights draft not kept: the saved colours again
     prompt_refocus rescue nil
   end
 
@@ -213,6 +214,8 @@ module Lode
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
       yes_no.('bigshot-restart', 'Picking a profile while bigshot hunts stops it and starts it again with that profile'),
       yes_no.('bigshot-start', 'Start hunting as soon as I pick a profile (when bigshot is not running)'),
+      *CAL_LIST.map { |c| yes_no.("cal-show-#{c[:key]}", "The #{c[:name]} calendar") },
+      yes_no.('cal-grouped', 'A section for each calendar (off: every calendar in one list)'),
       yes_no.('item-drag', 'Drag items between containers (an item is never put on the ground)'),
       pick.('hot-stance-1', 'First stance button', HOT_STANCE_NAMES), pick.('hot-stance-2', 'Second stance button', HOT_STANCE_NAMES),
       yes_no.('reconnect', 'Log me back in when the connection to the game drops'),
@@ -236,7 +239,9 @@ module Lode
   # has options of its own. Each shows its everyday choices first, then the
   # rest under a heading or two. [{ name:, about:, fields:, more:
   # [[heading, fields]], note: }]
-  def self.settings_sections
+  def self.settings_sections(order = settings_order) = settings_sorted(settings_sections_grouped, order)
+
+  def self.settings_sections_grouped
     c = settings_catalog
     f = ->(key, label = nil) { label ? c.fetch(key).merge(label: label) : c.fetch(key) }
     restyle = 'Its font and colors: right-click it in the window, then Text style...'
@@ -245,7 +250,7 @@ module Lode
         fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
                  f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('full-art'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
-                                 f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)')]],
+                                 f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
                           f.('part-dividers', 'Show the thin grey lines inside parts'), f.('part-outlines', 'Draw an outline around each part'),
                           f.('wheel-scroll', 'The mouse wheel scrolls parts whose contents do not fit')]],
@@ -281,7 +286,7 @@ module Lode
         more: [['Experience', [f.('display-loudxp', 'Say each experience pulse in the story')]]], note: restyle },
       { name: 'Doll', about: 'The figure that shows your wounds and scars.',
         fields: [f.('doll', 'Doll picture (right-click the doll to change it too)')],
-        more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})")]]] },
+        more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})").merge(placeholder: OS_KIND == :windows ? 'e.g. C:\Pictures\my doll.png' : 'e.g. ~/Pictures/my doll.png')]]] },
       { name: 'Creatures', about: 'The creatures in the room with you.',
         fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
                  f.('creatures-bottom')],
@@ -293,14 +298,13 @@ module Lode
         fields: [f.('effect-icons', 'Icon size (pixels)'), f.('buffs-fill', 'Buffs fill order'), f.('debuffs-fill', 'Debuffs fill order'),
                  f.('buffs-bottom', 'Buffs start from the bottom and fill upward'), f.('debuffs-bottom', 'Debuffs start from the bottom and fill upward')],
         note: restyle },
-      { name: 'Timers', about: 'Your spells, cooldowns and missing spells, with the time each has left.',
-        fields: [f.('timers-fill')], note: 'The kinds it shows: right-click it in the window. ' + restyle },
+      timer_settings_section(f),
       { name: 'Roundtime', about: 'How long until you can act again.', fields: [f.('rt-style'), f.('rt-layout'), f.('rt-cast')] },
       { name: 'AS/CS/DS/TD', about: 'Your attack and defense numbers for the stance you are in.',
         fields: [f.('combat-show'), f.('combat-order')], note: restyle },
       { name: 'Communication', about: 'Speech, whispers, thoughts and announcements.',
         fields: [f.('messaging'), f.('familiar-speech'), f.('feed-pictures', 'Pictures before each line (off: select, copy, find and links instead)')],
-        more: [['Sound alerts', (ALERT_KINDS.keys - ['ready']).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
+        more: [['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
         note: "Formatting shortens recognized death, login and logout notices and marks announcements.\n" \
               "\"Arlen just bit the dust!\" becomes \"Arlen #{LodeMessaging::DEATH_MARKER} Wehnimer's Landing\". " \
               "\"Arlen joins the adventure.\" becomes \"Arlen On\" and \"Arlen has disconnected.\" becomes \"Arlen Off\".\n" \
@@ -311,6 +315,7 @@ module Lode
               "#{' (.wav or .mp3)' if OS_KIND == :windows}. " \
               'Whispers to the group or aloud, and focused thoughts you send, play nothing. ' + restyle },
       { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command')] },
+      calendar_settings_section(f),
       { name: 'Bigshot', about: 'Your saved bigshot profiles: click one to hunt with it. HUNT, STOP and SETUP are in the part.',
         fields: [f.('bigshot-restart'), f.('bigshot-start')],
         note: "Profiles are made and changed in bigshot's own setup window (SETUP in the part): Save Current Settings as... " \
@@ -363,12 +368,14 @@ module Lode
 
   # Every field the sections show, in order.
   def self.settings_section_fields(sections)
-    sections.flat_map { |s| s[:fields] + Array(s[:more]).flat_map(&:last) }
+    sections.flat_map { |s| s[:fields] + Array(s[:more]).flat_map { |m| m[1] } }
   end
 
   # An option's value as SETTINGS shows it: each as the rest of the suite
   # reads it, so a box shows what is in effect.
   def self.settings_value(key)
+    return special_setting_value(key) if special_setting?(key)
+
     case key
     when 'saga-import-now' then false
     when 'full-art' then full_art_installed?
@@ -379,6 +386,7 @@ module Lode
     when 'combat-order' then combat_order
     when *FILL_PARTS.keys.map { |id| "#{id}-fill" } then fill_setting(key.delete_suffix('-fill'), settings[key])
     when *L6_OPTION_KEYS then l6_option_on?(key)
+    when /\Acal-show-(\w+)\z/ then cal_on?(Regexp.last_match(1))
     else settings[key]
     end
   end
@@ -405,6 +413,8 @@ module Lode
           end
       next if k == 'background' && !hex_rgb(v)
       next if v == settings_value(k)
+      next changed << k if special_setting?(k) && special_setting_save(k, v)
+      next if special_setting?(k)
 
       settings[k] = v
       changed << k
@@ -529,7 +539,7 @@ module Lode
     return nil unless d
 
     dr = d[:draft]
-    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
+    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort, :stab, :skey).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
     v[:prompt] = d[:prompt].merge(item: dialog_prompt_item) if d[:prompt]
     case d[:kind]
     when 'highlights'
@@ -583,7 +593,7 @@ module Lode
     when 'advanced'
       v.merge!(fields: dr['fields'], values: dr['values'])
     else
-      v.merge!(sections: dr['sections'], values: dr['values'])
+      v.merge!(sections: dr['sections'], values: dr['values'], order: settings_order)
     end
     v[:geo] = dialog_geo(d[:kind])
     v

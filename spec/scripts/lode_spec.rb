@@ -2806,17 +2806,50 @@ RSpec.describe 'lode.lic' do
       expect(num[:foreground]).to eq(suite.hp_color(0.4))
     end
 
-    it 'has a switch for each in the CREATURES menu, which saves it' do
-      tree = spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view))
-      menu = tree.each.find { |c| c.props[:key] == 'l6cm_creatures' }
-      expect(menu.children.map { |c| c.props[:key] }).to include('hp_current', 'hp_max', 'hp_percent')
+    it 'has a switch for each in the CREATURES menu that turns it on and off again' do
       allow(suite).to receive(:save_settings)
-      suite.dialog_handle([:dialog, :creature_hp, 'percent', true])
-      expect(suite.settings['creature-hp-percent']).to be(true)
-      suite.dialog_handle([:dialog, :creature_hp, 'percent', false])
-      expect(suite.settings['creature-hp-percent']).to be(false)
+      all = suite::CREATURE_HP_SHOWS
+      events = Queue.new
+      # Click a menu switch through its real callback; returns whether it showed checked.
+      click = lambda do |key|
+        model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
+        model[:suite][:creatures] = model[:suite][:creatures].merge(hp_show: all.select { |k| suite.settings["creature-hp-#{k}"] == true })
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                          root_props: { bare: true, theme: :dark, size: [1500, 900] })
+        suite.render(tb, { window: [1500, 900] }.merge(model), spec.art, events)
+        btn = tb.build.each.find { |c| c.props[:key] == key }
+        tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+        suite.dialog_handle(events.pop(true))
+        btn.props[:checked]
+      end
+      all.each { |k| suite.settings["creature-hp-#{k}"] = false }
+      all.each do |k|
+        expect(click.call("hp_#{k}")).to be(false)
+        expect(suite.settings["creature-hp-#{k}"]).to be(true), k
+      end
+      all.each do |k| # each one off again, with the others still on
+        expect(click.call("hp_#{k}")).to be(true)
+        expect(suite.settings["creature-hp-#{k}"]).to be(false), k
+      end
     ensure
-      suite.settings.delete('creature-hp-percent')
+      all.each { |k| suite.settings.delete("creature-hp-#{k}") }
+    end
+
+    it 'gives each TIMERS kind a switch that flips that kind, not the last one listed' do
+      kinds = suite::TIMER_KIND_NAMES.map(&:first)
+      events = Queue.new
+      hidden = [kinds.first]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.style_menus(tb, events, ['timers'], {}, timers: { hide: hidden })
+      tree = tb.build
+      binds = tb.instance_variable_get(:@bindings)
+      kinds.each do |k|
+        btn = tree.each.find { |c| c.props[:key] == "tk_#{k}" }
+        expect(btn.props[:checked]).to be(!hidden.include?(k)), k.to_s
+        binds.find { |(cid, _), _| cid == btn.cid }.last.call
+        expect(events.pop(true)).to eq([:dialog, :timers_show, k, hidden.include?(k)]), k.to_s
+      end
     end
 
     it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do

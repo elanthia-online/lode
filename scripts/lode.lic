@@ -121,6 +121,8 @@
       - feat: hold the mouse over a chat picture to read what the channel is.
       - feat: the Help channel has its own picture, a raised hand.
       - fix: a creature hit for more than it had left shows 0 health, not less.
+      - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
+        followed the last one listed.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

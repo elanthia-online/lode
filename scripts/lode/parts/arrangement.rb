@@ -158,7 +158,7 @@ module Lode
       # CREATURES: the target on a row of its own, or listed with the rest.
       hero = if id == 'creatures'
                shows = Array(hp_show)
-               { hp: CREATURE_HP_SHOWS.map do |k|
+               { hp: CREATURE_HP_SHOWS.map do |k; on|
                        on = shows.include?(k)
                        [k, on, @style_procs[[id, :hp, k, on]] ||= proc { @style_queue << [:dialog, :creature_hp, k, !on] }]
                      end,
@@ -199,7 +199,7 @@ module Lode
                end
       # TIMERS: each kind shown or hidden. [name, shown, its flip]
       kinds = if id == 'timers'
-                TIMER_KIND_NAMES.map do |k, text|
+                TIMER_KIND_NAMES.map do |k, text; on|
                   on = !Array((timers || {})[:hide]).include?(k)
                   [k, text, on, @style_procs[[id, :kind, k, on]] ||= proc { @style_queue << [:dialog, :timers_show, k, !on] }]
                 end

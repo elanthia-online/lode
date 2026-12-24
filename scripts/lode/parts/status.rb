@@ -79,7 +79,9 @@ module Lode
   BOTTOM_PARTS = %w[creatures players buffs debuffs].freeze
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
-  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full' }, 'treasure' => { 'treasure-names' => 'full' },
+  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
+                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false' },
+                    'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
                     'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
                     'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
@@ -92,7 +94,8 @@ module Lode
                   .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
-  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN', 'treasure' => 'NAME or NOUN', 'rt' => 'its look and gauges',
+  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row and the health numbers', 'treasure' => 'NAME or NOUN',
+                        'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
                         'hotmagic' => 'what it shows, its keys, and the buttons you added, customized, moved or removed',
                         'hotfav' => 'what it shows, and which buttons are favorites and their order' }

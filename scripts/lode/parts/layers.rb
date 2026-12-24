@@ -15,9 +15,12 @@ module Lode
     up ? FONT_STEPS.find { |v| v > now + 0.001 } || FONT_STEPS.last : FONT_STEPS.reverse.find { |v| v < now - 0.001 } || FONT_STEPS.first
   end
 
+  # The WebUI takes text from 6 to 96 pixels; a page with any outside is refused.
+  LABEL_PX = [6, 96].freeze
+
   def self.label(layers, x, y, w, h, text, color, align: :start, size: 11, strong: false, fixed: false)
     # All text follows A- / A+ except the toolbar's own buttons (fixed).
-    size = [(size * font_scale).round(2), 6].max unless fixed
+    size = (fixed ? size : (size * font_scale).round(2)).clamp(*LABEL_PX)
     layers << { kind: :label, x: x, y: y, w: w, h: h, text: text.to_s, align: align, font_unit: :px,
                 font_size: size, font_family: FONT, foreground: color, emphasis: strong ? :strong : :normal }
   end

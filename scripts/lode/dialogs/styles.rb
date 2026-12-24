@@ -80,6 +80,7 @@ module Lode
     settings['styles'] = styles.empty? ? nil : styles
     hot_key_drop(*hot_keys.values.select { |r| hot_bar_of(r) == id }) if HOT_BARS.include?(id)
     PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v, v) }
+    @looks_wanted = true if id == 'doll' # its looks are back on: draw them, as the menu's switch does
     # Text style open: its draft forgets the part too, so Okay keeps the reset.
     if @dialog && @dialog[:kind] == 'style'
       @dialog[:draft]['styles'].delete(id)

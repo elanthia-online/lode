@@ -437,6 +437,11 @@ module Lode
       settings[k] = v
       changed << k
     end
+    # The saved window size would win over the new scale next time (as --scale does it).
+    if changed.include?('scale') && settings['window'].is_a?(Hash)
+      at = settings['window']['position']
+      settings['window'] = at ? { 'position' => at } : nil
+    end
     @macro_sets = @macro_bindings = nil if changed.include?('macro-set')
     @trigger_rules = nil if changed.include?('triggers-on')
     @story_menu = nil if changed.include?('links')

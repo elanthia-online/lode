@@ -108,7 +108,7 @@ module Lode
     last_check = Time.now
     auto = settings['auto-resize']
     saved = settings['window'] if auto
-    @window = saved && [saved['width'].to_i, saved['height'].to_i]
+    @window = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
     self.model = snapshot
     props = { bare: true, theme: :dark, size: @window || page_size(model) }
     props[:position] = saved['position'] if saved && saved['position']

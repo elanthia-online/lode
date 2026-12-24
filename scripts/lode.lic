@@ -123,6 +123,14 @@
       - fix: a creature hit for more than it had left shows 0 health, not less.
       - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
         followed the last one listed.
+      - fix: a very tall ROUNDTIME part no longer freezes the window: its captions
+        grew past the largest text the window takes.
+      - fix: Reset to default settings also puts back the CREATURES target row and
+        health numbers, and the doll and your looks on it.
+      - fix: clicking a TIMERS row just as it changes never runs another row's
+        command.
+      - fix: a new window size in SETTINGS takes effect when the window opens again.
+      - fix: a narrow CALENDAR puts each event's title on a line of its own.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

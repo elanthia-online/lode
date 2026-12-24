@@ -77,7 +77,8 @@ module Lode
 
         msg "scale changing from #{settings['scale']} to #{v} (the window opens at that size again)"
         settings['scale'] = v
-        settings['window'] = nil
+        at = settings['window'].is_a?(Hash) ? settings['window']['position'] : nil
+        settings['window'] = at ? { 'position' => at } : nil
       when 'background'
         color = value.to_s.start_with?('#') ? value.to_s : "##{value}"
         raise '--background takes a color like #1b212d' unless hex_rgb(color)

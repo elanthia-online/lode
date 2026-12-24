@@ -185,12 +185,15 @@ module Lode
     t = timer_module
     return { live: false } unless t
 
-    cmds = []
+    # Each click is keyed by its command, so a click on a row that changed
+    # (or went) as the page was drawn again runs nothing, never the row now there.
+    cmds = {}
     cmd = lambda do |c|
       next nil if c.to_s.empty?
 
-      cmds << c.to_s
-      cmds.size - 1
+      id = Zlib.crc32(c.to_s).to_s(36)
+      cmds[id] = c.to_s
+      id
     end
     rows = []
     clock = timer_clock_format(t)
@@ -276,8 +279,8 @@ module Lode
 
   # A timer row clicked: *lode commands run here; anything else (incant, ;go2)
   # is sent as if typed.
-  def self.timer_click(index)
-    c = (@timer_cmds || [])[index]
+  def self.timer_click(id)
+    c = (@timer_cmds || {})[id.to_s]
     return unless c
     return command_queue << [:timers, c] if c.match?(TIMER_CMD) && @own_timers
 

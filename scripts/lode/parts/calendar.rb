@@ -211,6 +211,8 @@ module Lode
     end
   end
 
+  CAL_TITLE_MIN = 40 # narrowest an event's title is put beside its time
+
   def self.cal_lines_layers(l, lines, y, w)
     rh = row_px
     time_w = text_w('12:00 PM', BODY_SIZE).ceil + 6
@@ -246,14 +248,25 @@ module Lode
                  label: ln[:alarm] ? 'Alarm set: click to turn it off' : 'Set an alarm', activates: true }
         end
         x += mark_w + 2
-        label(l, x, y, time_w, rh, ln[:time], CAPTION, size: BODY_SIZE)
+        rx = w - mark_w - 4
+        label(l, x, y, [[time_w, rx - x - 2].min, 1].max, rh, ln[:time], CAPTION, size: BODY_SIZE)
         x += time_w
         room = w - x - mark_w - 6
+        # Too narrow for the title beside the time: it goes on the line under.
+        if room < CAL_TITLE_MIN
+          label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
+          l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+          y += rh
+          x = 8
+          room = [w - 12, 1].max
+          narrow = true
+        end
         label(l, x, y, room, rh, clip_w(ln[:title], room, BODY_SIZE), VALUE, size: BODY_SIZE)
         l << { kind: :region, key: "cal_e_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + room, y2: y + rh, label: ln[:title], activates: true }
-        rx = w - mark_w - 4
-        label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
-        l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+        unless narrow
+          label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
+          l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+        end
         y += rh
       end
     end

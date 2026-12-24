@@ -959,6 +959,20 @@ RSpec.describe 'lode.lic' do
       expect(suite.cal_view).to eq('day')
     end
 
+    it 'puts an event title on a line of its own when CALENDAR is too narrow, never a backward region' do
+      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[General] Moot', alarm: false }
+      (60..400).step(5).each do |w|
+        l = []
+        suite.cal_lines_layers(l, [ln], 0, w)
+        l.select { |x| x[:kind] == :region }.each { |r| expect(r[:x2]).to be > r[:x1], "#{w} #{r[:key]}" }
+        l.select { |x| x[:kind].to_s == 'label' }.each { |x| expect(x[:w]).to be_positive, "#{w} #{x[:text]}" }
+        title = l.find { |x| x[:kind] == :region && x[:key].start_with?('cal_e_') }
+        expect(title[:x2] - title[:x1]).to be >= 40, w.to_s
+        expect(title[:y1]).to eq(suite.row_px), w.to_s if w == 60
+        expect(title[:y1]).to eq(0), w.to_s if w == 400
+      end
+    end
+
     it 'keeps every click key unique: an event over several days, and two calendars on the same day' do
       long = LodeCalendarEngine.parse_ics(<<~ICS, 'prime')
         BEGIN:VCALENDAR
@@ -2490,6 +2504,17 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings).not_to have_key('full-art')
     end
 
+    it 'opens the window at a new SETTINGS size, keeping where it was' do
+      was = suite.settings.slice('scale', 'window')
+      allow(suite).to receive(:save_settings)
+      suite.settings['window'] = { 'width' => 800, 'height' => 600, 'position' => [10, 20] }
+      field = suite.settings_catalog.fetch('scale')
+      suite.settings_save({ 'scale' => suite.settings['scale'].to_f + 0.5 }, [field])
+      expect(suite.settings['window']).to eq('position' => [10, 20])
+    ensure
+      was.each { |k, v| suite.settings[k] = v }
+    end
+
     it 'acts on the SETTINGS box only when the player changed it' do
       installed = false
       allow(suite).to receive(:full_art_installed?) { installed }
@@ -2852,6 +2877,26 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    it 'puts the health numbers, the target row and the doll back with Reset to default settings' do
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      keys = %w[creature-names target-row creature-hp-current creature-hp-max creature-hp-percent doll doll-looks]
+      was = keys.to_h { |k| [k, suite.settings[k]] }
+      suite.settings.merge!('creature-names' => 'full', 'target-row' => true, 'creature-hp-current' => false,
+                            'creature-hp-max' => false, 'creature-hp-percent' => false, 'doll' => 'auto', 'doll-looks' => true)
+      expect(suite.part_resets & %w[creatures doll]).to eq([])
+      suite.settings.merge!('creature-hp-max' => true, 'target-row' => false)
+      expect(suite.part_resets).to include('creatures') # offered, with only these changed
+      suite.part_reset('creatures')
+      expect(suite.settings.values_at('creature-hp-max', 'target-row')).to eq([false, true])
+      suite.settings.merge!('doll' => 'male', 'doll-looks' => false)
+      expect(suite.part_resets).to include('doll')
+      suite.part_reset('doll')
+      expect(suite.settings.values_at('doll', 'doll-looks')).to eq(['auto', true])
+    ensure
+      was&.each { |k, v| v.nil? ? suite.settings.delete(k) : suite.settings[k] = v }
+    end
+
     it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do
       rec = Struct.new(:max_hp, :current_hp, :health, :max_health).new(120, -4, nil, nil)
       allow(suite).to receive(:creature_record).and_return(rec)
@@ -2864,6 +2909,15 @@ RSpec.describe 'lode.lic' do
   end
 
   describe 'Settings: in every right-click menu' do
+    it 'never draws text larger than the WebUI takes, however large a part is' do
+      model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
+      layers = suite.l6_part_layers('rt', model, spec.art, 1600, 1000)
+      expect(layers.select { |x| x[:kind] == :label }.map { |x| x[:font_size] }.max).to be <= suite::LABEL_PX[1]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1700, 1100] })
+      tb.instance_exec { composite(key: 'rt', width: 1600, height: 1000, scale: 1.0, clip_layers: true, layers: layers) }
+      expect { tb.build }.not_to raise_error # a page with larger text is refused, and the window freezes
+    end
+
     it 'sends every part, the map and the command line to a SETTINGS tab that exists' do
       names = suite.settings_sections_grouped.map { |sec| sec[:name] }
       suite::L6_PARTS.each do |id, *|
@@ -2972,6 +3026,22 @@ RSpec.describe 'lode.lic' do
     end
 
     def rows = suite.timers_state[:rows].select { |r| r[:kind] == :row }
+
+    it 'runs nothing for a click on a row that went as the page was drawn again, never the row now there' do
+      missing = [[401, 'Elemental Defense I'], [402, 'Presence']]
+      fake.define_singleton_method(:missing_entries) { missing }
+      fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      first = suite.timers_state[:rows].find { |r| r[:missing] }
+      missing = [[402, 'Presence']] # 401 came up before the click was handled
+      suite.timers_state
+      suite.handle_region("tmc_#{first[:cmd]}")
+      expect(sent).to be_empty
+      now = suite.timers_state[:rows].find { |r| r[:missing] }
+      suite.handle_region("tmc_#{now[:cmd]}")
+      expect(sent).to eq(['incant 402'])
+    end
 
     it 'scrolls the one-column list to its very end in a short part, headers and all' do
       suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])

@@ -77,6 +77,7 @@ module Lode
 
   # @return [Boolean] true when there was art to take away
   def self.full_art_remove(dir = full_art_dir)
+    full_art_sweep(dir) # an install cut short: its old folders, and what is yours in them
     had = FULL_ART_DIRS.select { |d| File.directory?(File.join(dir, d)) }
     had.each do |d|
       place = File.join(dir, d)
@@ -168,7 +169,7 @@ module Lode
   # Your own files in a folder set aside (old) go into the one in its place.
   # Copied, not moved: a run cut short still finds them in the old folder.
   def self.full_art_keep(old, place, d)
-    owned = full_art_owned(old, d) || []
+    owned = full_art_owned(old, d) or return # no list: every file in it was the pack's
     pack = File.file?(File.join(place, FULL_ART_LIST)) ? full_art_owned(place, d) : []
     Dir.children(place).grep(FULL_ART_PART).each { |n| FileUtils.rm_f(File.join(place, n)) }
     Dir.children(old).each do |n|

@@ -691,7 +691,8 @@ def LodeFilters.downstream_proc
       # or went, then the prompt. A line in that gap naming one of them is
       # their movement message, however it is worded (spells, prestige
       # walks, new effects). Hiding and coming out of hiding change the list
-      # too; those stay shown. The line is theirs when the first player in
+      # too; those stay shown, and are all the list change was about: what
+      # that player does next is not movement. The line is theirs when the first player in
       # it is one of them: not what someone else does to a newcomer, nor a
       # thing that shares their name (players' links have negative ids).
       # (Speech never gets this far: it went through above.) A stun or its
@@ -700,8 +701,8 @@ def LodeFilters.downstream_proc
       # nothing more of theirs is taken for movement: they are here and
       # fighting. The room's player list sent again is not their line either.
       movers = line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.map(&:capitalize) if @pw_moved
-      @pw_moved -= movers if @pw_moved && line.include?('<pushBold/>')
-      if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bhid(?:e|es|ing|den)\b|\bstun|from the shadows/i) &&
+      @pw_moved -= movers if @pw_moved && (line.include?('<pushBold/>') || plain_line =~ /\bhid(?:e|es|ing|den)\b|from the shadows/i)
+      if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bstun/i) &&
          !line.match?(/<comp(?:onent|Def) id=['"]room players/) &&
          @pw_moved.include?(movers.first) && !(named = movers & @pw_moved).empty?
         LodeFilters.debug_filter("MOVEMENT (#{named.join(', ')})", line)

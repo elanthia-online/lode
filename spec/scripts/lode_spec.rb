@@ -2539,6 +2539,11 @@ RSpec.describe 'lode.lic' do
         out = shown.(who('Rose', 'Ann'), stun, who('Rose', 'Ann'), "#{link('Rose')} just arrived.", prompt)
         expect(out).to include(stun) # and the list sent again is not her line
         expect(out).not_to include('just arrived')
+        # Out of hiding: that was the list change, so what she does next is shown.
+        wave = "#{link('Tirelsa')} waves."
+        out = shown.(who('Rose', 'Ann', 'Tirelsa'), "#{link('Tirelsa')} comes out of hiding.", wave, prompt)
+        expect(out).to include('comes out of hiding', wave)
+        shown.(who('Rose', 'Ann'), prompt)
         # Out of the shadows and into a fight: every line of it is shown.
         out = shown.(who('Ann', 'Rose', 'Pel'), "#{link('Pel')} emerges from the shadows!", prompt)
         expect(out).to include('emerges')
@@ -3166,6 +3171,37 @@ RSpec.describe 'lode.lic' do
       File.binwrite(File.join(old, 'other.png'), mine)
       suite.full_art_sweep(dir)
       expect(Dir.children(doll).sort).to eq(%w[cut.png other.kept.png other.png pack2.kept.png same.png])
+    end
+
+    it 'takes none of an older pack for yours when the art was installed before it kept a list' do
+      (suite::FULL_ART_DIRS - ['doll']).each do |d|
+        FileUtils.mkdir_p(File.join(dir, d))
+        %w[stun.png dropped.png].each { |n| File.binwrite(File.join(dir, d, n), 'the older pack') }
+      end
+      FileUtils.mkdir_p(File.join(dir, 'doll'))
+      %w[male.png female.png custom-line-art.png].each { |n| File.binwrite(File.join(dir, 'doll', n), 'older') }
+      body = pack(whole)
+      pinned(body)
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      expect(Dir.glob(File.join(dir, '**', '*.kept.png'))).to be_empty
+      expect(Dir.glob(File.join(dir, '**', 'dropped.png'))).to be_empty
+      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq('older')
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(Dir.glob(File.join(dir, '**', '*')).select { |p| File.file?(p) }).to eq([File.join(dir, 'doll', 'custom-line-art.png')])
+      expect(suite.full_art_installed?(dir)).to be(false)
+    end
+
+    it 'finishes an install that was cut short before removing, so your picture stays and the old pack goes' do
+      body = pack(whole)
+      pinned(body)
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), 'mine')
+      calls = 0
+      allow(FileUtils).to receive(:cp).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
+      expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt)
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(Dir.glob(File.join(dir, '**', '*'), File::FNM_DOTMATCH).select { |p| File.file?(p) }).to eq([File.join(dir, 'doll', 'custom-line-art.png')])
+      expect(Dir.glob(File.join(dir, '**', '*.old.*'))).to be_empty
     end
 
     it 'leaves your own doll pictures when removing art installed before it kept a list' do

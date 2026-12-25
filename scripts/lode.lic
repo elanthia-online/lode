@@ -149,9 +149,12 @@
         is run again, every byte of them, even when it stopped part way through one.
         Where a picture of that name is already there and differs, yours goes beside
         it as name.kept.png.
+      - fix: ;lode art remove after an install that was cut short clears what it left
+        and keeps doll pictures of your own in place.
       - fix: what someone does to a player who just walked in, or a thing that shares
         their name, is no longer taken for that player's movement. Nor is that
-        player shaking off a stun, or a line of their fight with a creature.
+        player shaking off a stun, a line of their fight with a creature, or what
+        they do after coming out of hiding.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

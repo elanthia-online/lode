@@ -1021,6 +1021,45 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    it 'folds its buttons behind MENU when narrow, beside BACK, so the event shows' do
+      d = { ref: 'aaaaaaaaaaaa', title: '[Prime] Crimson Legion - Drill', when: 'Thu Dec 24, 2026, 8:00 PM - 9:00 PM CST', where: 'Town square',
+            calendar: 'Prime', alarm: false, mine: nil, rooms: [], description: [] }
+      m = { view: 'event', back: true, nav: false, group_chip: false, heading: 'Event', status: '8:21 PM CST, updated 3 min ago', detail: d }
+      draw = lambda do |w, model|
+        l = []
+        suite.calendar_layers(l, spec.art, model, w, 300)
+        l.select { |x| x[:kind] == :region }.to_h { |x| [x[:key], x] }
+      end
+      [false, true].each do |big|
+        Thread.current[:lode_chip] = big
+        wide = draw.(600, m)
+        expect(wide.keys).to include('cal_v_upcoming', 'cal_refresh', 'cal_options', 'cal_back'), big.to_s
+        expect(wide.keys).not_to include('cal_tools', 'cal_status')
+        narrow = draw.(120, m)
+        expect(narrow.keys).to include('cal_tools', 'cal_back', 'cal_status', 'cal_h_aaaaaaaaaaaa')
+        expect(narrow.keys).not_to include('cal_v_upcoming', 'cal_options')
+        expect(narrow['cal_back'][:y1]).to eq(narrow['cal_tools'][:y1])
+        expect(narrow['cal_status'][:label]).to eq(m[:status])
+        opened = draw.(120, m.merge(tools_open: true))
+        expect(opened.keys).to include('cal_tools', 'cal_v_upcoming', 'cal_refresh', 'cal_options', 'cal_back')
+        expect(opened['cal_tools'][:activates]).to be(true)
+      end
+      allow(suite).to receive(:cal_changed)
+      allow(suite).to receive(:cal_back!)
+      suite.instance_variable_set(:@cal_tools_open, nil)
+      suite.cal_click('cal_tools')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(true)
+      suite.cal_click('cal_back')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(false)
+      expect(suite).to have_received(:cal_back!)
+      suite.cal_click('cal_tools')
+      suite.cal_click('cal_tools')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(false)
+    ensure
+      Thread.current[:lode_chip] = nil
+      suite.instance_variable_set(:@cal_tools_open, nil)
+    end
+
     it 'draws the onslaught picture either side of its name, and none in a text window' do
       ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[Onslaught] Next Empyrean Attack (in 10m)', note: ' (in 10m)',
              art: 'portal.onslaught', alarm: nil }

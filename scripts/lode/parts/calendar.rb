@@ -32,7 +32,7 @@ module Lode
              end
     m = { view: view, grouped: cal_grouped?, nav: %w[week month day].include?(view), back: %w[day event].include?(view),
           group_chip: %w[upcoming week day].include?(view), downloading: @cal_downloading ? true : false,
-          status: "#{now.strftime('%-I:%M %p')} #{cal_zone(now)}, #{status}", zone_note: cal_zone_note, lines: [], rev: @cal_rev.to_i }
+          status: "#{now.strftime('%-I:%M %p')} #{cal_zone(now)}, #{status}", zone_note: cal_zone_note, lines: [], rev: @cal_rev.to_i, tools_open: @cal_tools_open ? true : false }
     m[:back] = false if view == 'day' && (@cal_stack || []).empty?
     case view
     when 'week' then cal_build_week(m)
@@ -169,6 +169,21 @@ module Lode
   # --- drawn -----------------------------------------------------------------------
 
   # Chips left to right, onto the next row when one does not fit. @return the y under them
+  # How many rows cal_chips takes for list at width w.
+  def self.cal_chip_rows(list, w)
+    x = 4
+    rows = 1
+    list.each do |text, *|
+      cw = chip_width(text) + 6
+      if x > 4 && x + cw > w - 4
+        x = 4
+        rows += 1
+      end
+      x += cw + 4
+    end
+    rows
+  end
+
   def self.cal_chips(l, src, y, w, list)
     x = 4
     list.each do |text, key, tip, lit|
@@ -191,17 +206,30 @@ module Lode
     rh = row_px
     view = m[:view]
     views = CAL_VIEWS.map { |v| [v.upcase, "cal_v_#{v}", "The #{v} view", v == view] }
-    y = cal_chips(l, src, y, w, views + [['+ ADD', 'cal_add', 'Add an event of your own'],
-                                         [m[:downloading] ? 'UPDATING' : 'REFRESH', 'cal_refresh', 'Download the calendars again now'],
-                                         ['OPTIONS', 'cal_options', 'Which calendars show, alarms, removed events and your own events']])
+    tools = views + [['+ ADD', 'cal_add', 'Add an event of your own'],
+                     [m[:downloading] ? 'UPDATING' : 'REFRESH', 'cal_refresh', 'Download the calendars again now'],
+                     ['OPTIONS', 'cal_options', 'Which calendars show, alarms, removed events and your own events']]
     nav = []
     nav << ['BACK', 'cal_back', 'Back to where you were'] if m[:back]
     nav.concat([['<', 'cal_prev', 'Back one'], %w[TODAY cal_today Today], ['>', 'cal_next', 'On one']]) if m[:nav]
     nav << ['BY CALENDAR', m[:grouped] ? 'cal_combine' : 'cal_group', m[:grouped] ? 'All calendars in one list' : 'A section for each calendar', m[:grouped]] if m[:group_chip]
-    y = cal_chips(l, src, y, w, nav) unless nav.empty?
+    # Too narrow for the buttons in two rows: they fold behind MENU, which
+    # shares a row with BACK and the others, so the events show.
+    if cal_chip_rows(tools, w) > 2
+      menu = ['MENU', 'cal_tools', m[:tools_open] ? 'Fold the views, + ADD, REFRESH and OPTIONS away' : 'The views, + ADD, REFRESH and OPTIONS', m[:tools_open]]
+      y = cal_chips(l, src, y, w, [menu] + (m[:tools_open] ? tools : nav))
+      y = cal_chips(l, src, y, w, nav) if m[:tools_open] && !nav.empty?
+    else
+      y = cal_chips(l, src, y, w, tools)
+      y = cal_chips(l, src, y, w, nav) unless nav.empty?
+    end
     label(l, 4, y, w - 8, rh, clip_w(m[:heading].to_s, w - 8, BODY_SIZE, strong: true), VALUE, size: BODY_SIZE, strong: true)
     y += rh
-    label(l, 4, y, w - 8, rh, clip_w(m[:status].to_s, w - 8, CAP_SIZE), CAPTION, size: CAP_SIZE)
+    status = m[:status].to_s
+    # Where it does not fit, the clock stays and the rest shows on the mouse.
+    shown = text_w(status, CAP_SIZE) > w - 8 ? status.split(', ').first.to_s : status
+    label(l, 4, y, w - 8, rh, clip_w(shown, w - 8, CAP_SIZE), CAPTION, size: CAP_SIZE)
+    l << { kind: :region, key: 'cal_status', x1: 4, y1: y, x2: w - 4, y2: y + rh, label: status } if shown != status
     y += rh
     if m[:zone_note]
       label(l, 4, y, w - 8, rh, clip_w(m[:zone_note], w - 8, CAP_SIZE), GOLD, size: CAP_SIZE)
@@ -358,7 +386,13 @@ module Lode
 
   # A click in the part.
   def self.cal_click(region)
-    case region.to_s.sub(/_n\d+\z/, '')
+    key = region.to_s.sub(/_n\d+\z/, '')
+    # MENU opens and folds; any other button folds it again.
+    if key == 'cal_tools' || @cal_tools_open
+      @cal_tools_open = key == 'cal_tools' && !@cal_tools_open
+      cal_changed
+    end
+    case key
     when /\Acal_v_(\w+)\z/ then cal_show_view(Regexp.last_match(1)) if CAL_VIEWS.include?(Regexp.last_match(1))
     when 'cal_prev' then cal_step(-1)
     when 'cal_next' then cal_step(1)

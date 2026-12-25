@@ -140,6 +140,8 @@
         runs another row's command.
       - fix: a new window size in SETTINGS takes effect when the window opens again.
       - fix: a narrow CALENDAR puts each event's title on a line of its own.
+      - fix: a narrow CALENDAR folds its buttons behind MENU, beside BACK, so the events
+        show without scrolling; its status line keeps the clock, the rest on the mouse.
       - fix: the optional art keeps doll pictures of your own when it is installed again
         or removed.
       - fix: Help shows its raised hand with the optional icon art too.

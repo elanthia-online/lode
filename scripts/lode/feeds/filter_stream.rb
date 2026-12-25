@@ -694,9 +694,15 @@ def LodeFilters.downstream_proc
       # too; those stay shown. The line is theirs when the first player in
       # it is one of them: not what someone else does to a newcomer, nor a
       # thing that shares their name (players' links have negative ids).
-      # (Speech never gets this far: it went through above.)
+      # (Speech never gets this far: it went through above.) A stun or its
+      # end is shown, with their movement line still to come. So is a line
+      # with a creature in it (an attack, a creature's spell), and after it
+      # nothing more of theirs is taken for movement: they are here and
+      # fighting. The room's player list sent again is not their line either.
       movers = line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.map(&:capitalize) if @pw_moved
-      if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bhid(?:e|es|ing|den)\b/i) &&
+      @pw_moved -= movers if @pw_moved && line.include?('<pushBold/>')
+      if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bhid(?:e|es|ing|den)\b|\bstun|from the shadows/i) &&
+         !line.match?(/<comp(?:onent|Def) id=['"]room players/) &&
          @pw_moved.include?(movers.first) && !(named = movers & @pw_moved).empty?
         LodeFilters.debug_filter("MOVEMENT (#{named.join(', ')})", line)
         # One line each: what a newcomer does next (a wave, a bow) is shown.
@@ -738,7 +744,8 @@ def LodeFilters.downstream_proc
           @pw_pending_leavers = []
         end
 
-        @pw_moved    = self_movement ? nil : (current_players - @pw_last_seen_players) | (@pw_last_seen_players - current_players)
+        # With whoever an earlier list in this gap brought and no line has shown yet.
+        @pw_moved    = self_movement ? nil : @pw_moved.to_a | (current_players - @pw_last_seen_players) | (@pw_last_seen_players - current_players)
         @pw_moved_at = Time.now
         @pw_last_seen_players    = current_players
         @pw_recent_self_movement = false

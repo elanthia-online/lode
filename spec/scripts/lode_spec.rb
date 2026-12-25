@@ -2532,6 +2532,21 @@ RSpec.describe 'lode.lic' do
         expect(shown.(who('Ann', 'Rose', 'Corvan', 'Tulip', 'Merith'), hi, prompt)).to include(hi)
       end
 
+      it 'shows what a newcomer does that is not travel, and still hides the line that brought them' do
+        shown = ->(*lines) { lines.map { |l| filter.call(l, '') }.compact.join }
+        shown.(who('Ann'), prompt)
+        stun = "#{link('Rose')} shakes off her stunned state."
+        out = shown.(who('Rose', 'Ann'), stun, who('Rose', 'Ann'), "#{link('Rose')} just arrived.", prompt)
+        expect(out).to include(stun) # and the list sent again is not her line
+        expect(out).not_to include('just arrived')
+        # Out of the shadows and into a fight: every line of it is shown.
+        out = shown.(who('Ann', 'Rose', 'Pel'), "#{link('Pel')} emerges from the shadows!", prompt)
+        expect(out).to include('emerges')
+        swing = %(#{link('Brim')} swings a mace at <pushBold/>a <a exist="77" noun="golem">frost golem</a><popBold/>!)
+        flare = "** Dark energy from #{link('Brim')}'s mace flares up momentarily! **"
+        expect(shown.(who('Ann', 'Rose', 'Pel', 'Brim'), swing, flare, prompt)).to include(swing, flare)
+      end
+
       it 'says where a known player went, or only that they left' do
         filters.instance_variable_set(:@pw_confirmed_players, %w[Merith Tirelsa])
         filter.call(who('Merith', 'Tirelsa', 'Halvek'), '')
@@ -3084,12 +3099,73 @@ RSpec.describe 'lode.lic' do
       body = pack(whole)
       pinned(body)
       calls = 0
-      allow(FileUtils).to receive(:cp_r).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
+      allow(FileUtils).to receive(:cp).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
       expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt)
       expect(Dir.glob(File.join(dir, 'doll.old.*', 'custom-line-art.png')).size).to eq(1) # the new folder is in place without it
       expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
       expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq('mine')
       expect(Dir.children(dir).grep(/\.old\.|\.part\z/)).to be_empty
+    end
+
+    it 'keeps every byte of your picture when its copy is cut off part way, and again while putting that right' do
+      mine = (0..255).to_a.pack('C*') * 64
+      FileUtils.mkdir_p(File.join(dir, 'doll', 'sub'))
+      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), mine)
+      File.binwrite(File.join(dir, 'doll', 'sub', 'deep.png'), mine.reverse)
+      body = pack(whole)
+      pinned(body)
+      cut = 2
+      allow(IO).to receive(:copy_stream).and_wrap_original do |m, src, dst, *rest|
+        next m.call(src, dst, *rest) unless cut.positive? && File.basename(src.path) == 'custom-line-art.png'
+
+        cut -= 1
+        m.call(src, dst, 1024)
+        raise Interrupt
+      end
+      2.times { expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt) }
+      expect(File.exist?(File.join(dir, 'doll', 'custom-line-art.png'))).to be(false) # never a part of it under its name
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq(mine)
+      expect(File.binread(File.join(dir, 'doll', 'sub', 'deep.png'))).to eq(mine.reverse)
+      expect(Dir.children(File.join(dir, 'doll')).sort).to eq(%w[.lode-pack.txt custom-line-art.png male.png sub x.png])
+      expect(Dir.children(dir).grep(/\.old\.|\.part\z/)).to be_empty
+    end
+
+    it 'puts your whole picture back over a cut-short copy an older install left, and beside one that differs' do
+      mine = 'my own picture, every byte of it'
+      old = File.join(dir, 'doll.old.777')
+      FileUtils.mkdir_p(old)
+      File.binwrite(File.join(old, '.lode-pack.txt'), "male.png\n")
+      %w[male.png cut.png same.png other.png pack1.png pack2.png].each { |n| File.binwrite(File.join(old, n), mine) }
+      File.binwrite(File.join(old, '.lode-keep.777.tmp'), 'part')
+      FileUtils.mkdir_p(File.join(dir, 'doll'))
+      # The new pack has two names that were yours: one the same picture, one not.
+      File.binwrite(File.join(dir, 'doll', '.lode-pack.txt'), "male.png\npack1.png\npack2.png\n")
+      File.binwrite(File.join(dir, 'doll', 'male.png'), 'new')
+      File.binwrite(File.join(dir, 'doll', 'pack1.png'), mine)
+      File.binwrite(File.join(dir, 'doll', 'pack2.png'), mine[0, 9])
+      File.binwrite(File.join(dir, 'doll', 'cut.png'), mine[0, 9])
+      File.binwrite(File.join(dir, 'doll', 'same.png'), mine)
+      File.binwrite(File.join(dir, 'doll', 'other.png'), 'a newer picture of mine')
+      File.binwrite(File.join(dir, 'doll', '.lode-keep.42.tmp'), 'part')
+      2.times { suite.full_art_sweep(dir) }
+      doll = File.join(dir, 'doll')
+      expect(Dir.children(doll).sort).to eq(%w[.lode-pack.txt cut.png male.png other.kept.png other.png pack1.png pack2.kept.png pack2.png same.png])
+      expect(File.binread(File.join(doll, 'pack2.png'))).to eq(mine[0, 9])
+      expect(File.binread(File.join(doll, 'pack2.kept.png'))).to eq(mine)
+      expect(File.binread(File.join(doll, 'cut.png'))).to eq(mine)
+      expect(File.binread(File.join(doll, 'other.png'))).to eq('a newer picture of mine')
+      expect(File.binread(File.join(doll, 'other.kept.png'))).to eq(mine)
+      expect(File.binread(File.join(doll, 'male.png'))).to eq('new')
+      expect(File.directory?(old)).to be(false)
+      # Set aside again with the copy beside it already there: no second copy.
+      File.rename(doll, old)
+      FileUtils.mkdir_p(doll)
+      File.binwrite(File.join(doll, 'other.png'), 'a newer picture of mine')
+      File.binwrite(File.join(doll, 'other.kept.png'), mine)
+      File.binwrite(File.join(old, 'other.png'), mine)
+      suite.full_art_sweep(dir)
+      expect(Dir.children(doll).sort).to eq(%w[cut.png other.kept.png other.png pack2.kept.png same.png])
     end
 
     it 'leaves your own doll pictures when removing art installed before it kept a list' do

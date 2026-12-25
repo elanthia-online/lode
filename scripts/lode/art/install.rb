@@ -162,15 +162,70 @@ module Lode
     FULL_ART_LEGACY[d]
   end
 
+  # A copy on its way into a folder, until it is whole.
+  FULL_ART_PART = /\A\.lode-keep\.\d+\.tmp\z/
+
   # Your own files in a folder set aside (old) go into the one in its place.
   # Copied, not moved: a run cut short still finds them in the old folder.
   def self.full_art_keep(old, place, d)
     owned = full_art_owned(old, d) || []
+    pack = File.file?(File.join(place, FULL_ART_LIST)) ? full_art_owned(place, d) : []
+    Dir.children(place).grep(FULL_ART_PART).each { |n| FileUtils.rm_f(File.join(place, n)) }
     Dir.children(old).each do |n|
-      next if n == FULL_ART_LIST || owned.include?(n) || File.exist?(File.join(place, n))
+      next if n == FULL_ART_LIST || owned.include?(n) || FULL_ART_PART.match?(n)
 
-      FileUtils.cp_r(File.join(old, n), File.join(place, n), preserve: true)
+      full_art_keep_one(File.join(old, n), File.join(place, n), pack.include?(n))
     end
+  end
+
+  # One file or folder of yours. A file arrives under another name and takes
+  # its own only when every byte is there, so a copy cut short is never
+  # taken for the picture. One already in place stays, and yours goes beside
+  # it (name.kept.png) when the two differ; the start of yours and no more
+  # is a copy an older run left cut short, and yours replaces it.
+  def self.full_art_keep_one(from, to, packs = false)
+    if File.directory?(from)
+      return full_art_keep_one(from, full_art_beside(from, to)) if File.exist?(to) && !File.directory?(to)
+
+      FileUtils.mkdir_p(to)
+      Dir.children(to).grep(FULL_ART_PART).each { |n| FileUtils.rm_f(File.join(to, n)) }
+      return Dir.children(from).each { |n| full_art_keep_one(File.join(from, n), File.join(to, n)) unless FULL_ART_PART.match?(n) }
+    end
+    if File.exist?(to)
+      return if File.file?(to) && FileUtils.identical?(from, to)
+
+      to = full_art_beside(from, to) unless !packs && full_art_cut_short?(from, to)
+      return unless to
+    end
+    part = File.join(File.dirname(to), ".lode-keep.#{Process.pid}.tmp")
+    FileUtils.cp(from, part, preserve: true)
+    File.rename(part, to)
+  end
+
+  # @return [Boolean] whether to holds the start of from and no more
+  def self.full_art_cut_short?(from, to)
+    File.file?(to) && File.binread(from, File.size(to)) == File.binread(to)
+  end
+
+  # @return [String, nil] a free name beside to for from, nil with a copy there
+  def self.full_art_beside(from, to)
+    ext = File.extname(to)
+    (1..).each do |i|
+      name = "#{to.delete_suffix(ext)}.kept#{i if i > 1}#{ext}"
+      return name unless File.exist?(name)
+      return nil if File.file?(name) && File.file?(from) && FileUtils.identical?(from, name)
+      return name if File.directory?(name) && File.directory?(from)
+    end
+  end
+
+  # A folder set aside, once what is yours in it is safe. Its list goes
+  # last: without it a run cut short here would take the old pack's
+  # pictures for yours.
+  def self.full_art_drop(old)
+    return unless File.directory?(old)
+
+    (Dir.children(old) - [FULL_ART_LIST]).each { |n| FileUtils.rm_rf(File.join(old, n)) }
+    FileUtils.rm_rf(old)
   end
 
   def self.full_art_swap(stage, dir)
@@ -190,7 +245,7 @@ module Lode
       File.rename(File.join(stage, d), place)
     end
     moved.each { |place, old, d| full_art_keep(old, place, d) if File.directory?(old) }
-    moved.each { |_place, old, _d| FileUtils.rm_rf(old) }
+    moved.each { |_place, old, _d| full_art_drop(old) }
   rescue SystemCallError
     moved.each do |place, old, _d|
       FileUtils.rm_rf(place) # the new folder, where it got that far
@@ -211,7 +266,7 @@ module Lode
         next File.rename(old, place) unless File.directory?(place)
 
         full_art_keep(old, place, d)
-        FileUtils.rm_rf(old)
+        full_art_drop(old)
       end
     end
   end

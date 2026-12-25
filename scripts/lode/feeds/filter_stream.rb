@@ -691,9 +691,13 @@ def LodeFilters.downstream_proc
       # or went, then the prompt. A line in that gap naming one of them is
       # their movement message, however it is worded (spells, prestige
       # walks, new effects). Hiding and coming out of hiding change the list
-      # too; those stay shown.
+      # too; those stay shown. The line is theirs when the first player in
+      # it is one of them: not what someone else does to a newcomer, nor a
+      # thing that shares their name (players' links have negative ids).
+      # (Speech never gets this far: it went through above.)
+      movers = line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.map(&:capitalize) if @pw_moved
       if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bhid(?:e|es|ing|den)\b/i) &&
-         !(named = line.scan(/noun="([^"]+)"/).flatten.map(&:capitalize) & @pw_moved).empty?
+         @pw_moved.include?(movers.first) && !(named = movers & @pw_moved).empty?
         LodeFilters.debug_filter("MOVEMENT (#{named.join(', ')})", line)
         # One line each: what a newcomer does next (a wave, a bow) is shown.
         @pw_moved -= named

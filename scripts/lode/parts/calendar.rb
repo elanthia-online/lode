@@ -214,8 +214,9 @@ module Lode
     nav.concat([['<', 'cal_prev', 'Back one'], %w[TODAY cal_today Today], ['>', 'cal_next', 'On one']]) if m[:nav]
     nav << ['BY CALENDAR', m[:grouped] ? 'cal_combine' : 'cal_group', m[:grouped] ? 'All calendars in one list' : 'A section for each calendar', m[:grouped]] if m[:group_chip]
     # Too narrow for the buttons in two rows: they fold behind MENU, which
-    # shares a row with BACK and the others, so the events show.
-    if cal_chip_rows(tools, w) > 2
+    # shares a row with BACK and the others, so the events show. Measured
+    # with UPDATING, the wider word, so a download does not fold them.
+    if cal_chip_rows(tools.map { |t| t[1] == 'cal_refresh' ? ['UPDATING'] : t }, w) > 2
       menu = ['MENU', 'cal_tools', m[:tools_open] ? 'Fold the views, + ADD, REFRESH and OPTIONS away' : 'The views, + ADD, REFRESH and OPTIONS', m[:tools_open]]
       y = cal_chips(l, src, y, w, [menu] + (m[:tools_open] ? tools : nav))
       y = cal_chips(l, src, y, w, nav) if m[:tools_open] && !nav.empty?

@@ -1060,6 +1060,28 @@ RSpec.describe 'lode.lic' do
       suite.instance_variable_set(:@cal_tools_open, nil)
     end
 
+    it 'keeps or folds its buttons the same whether or not the calendars are downloading' do
+      tools = ->(word) { suite::CAL_VIEWS.map { |v| [v.upcase] } + [['+ ADD'], [word], ['OPTIONS']] }
+      w = (60..400).find { |x| suite.cal_chip_rows(tools.('REFRESH'), x) <= 2 && suite.cal_chip_rows(tools.('UPDATING'), x) > 2 }
+      expect(w).not_to be_nil
+      m = { view: 'upcoming', back: false, nav: false, group_chip: false, heading: 'Upcoming', status: 'now', lines: [] }
+      [false, true].each do |downloading|
+        l = []
+        suite.calendar_layers(l, spec.art, m.merge(downloading: downloading), w, 300)
+        expect(l.map { |x| x[:key] }).to include('cal_tools'), downloading.to_s
+      end
+    end
+
+    it 'says in its help what --onslaught does now' do
+      said = []
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:respond) { |t = ''| said << t.to_s }
+      suite.help
+      line = said.find { |t| t.include?('--onslaught') }
+      expect(line).to include('calendar')
+      expect(line).not_to include('every minute')
+    end
+
     it 'draws the onslaught picture either side of its name, and none in a text window' do
       ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[Onslaught] Next Empyrean Attack (in 10m)', note: ' (in 10m)',
              art: 'portal.onslaught', alarm: nil }
@@ -2490,6 +2512,26 @@ RSpec.describe 'lode.lic' do
         expect(said).to eq([])
       end
 
+      it 'hides only the line that is the newcomer\'s own: not what others say or do to them, nor a thing of their name' do
+        shown = ->(*lines) { lines.map { |l| filter.call(l, '') }.compact.join }
+        shown.(who('Ann'), prompt)
+        hello = %(#{link('Ann')} <preset id='speech'>says</preset>, "Hello #{link('Rose')}!")
+        out = shown.(who('Ann', 'Rose'), hello, "#{link('Rose')} just arrived.", prompt)
+        expect(out).to include(hello)
+        expect(out).not_to include('just arrived')
+        wave = "#{link('Ann')} waves to #{link('Corvan')}."
+        out = shown.(who('Ann', 'Rose', 'Corvan'), wave, "#{link('Corvan')} just arrived.", prompt)
+        expect(out).to include(wave)
+        expect(out).not_to include('just arrived')
+        rose = %(#{link('Ann')} picks <a exist="555" noun="tulip">a red tulip</a> from the bush.)
+        out = shown.(who('Ann', 'Rose', 'Corvan', 'Tulip'), rose, "#{link('Tulip')} just arrived.", prompt)
+        expect(out).to include(rose)
+        expect(out).not_to include('just arrived')
+        # The newcomer's own first words are shown too.
+        hi = %(#{link('Merith')} <preset id='speech'>says</preset>, "Hi.")
+        expect(shown.(who('Ann', 'Rose', 'Corvan', 'Tulip', 'Merith'), hi, prompt)).to include(hi)
+      end
+
       it 'says where a known player went, or only that they left' do
         filters.instance_variable_set(:@pw_confirmed_players, %w[Merith Tirelsa])
         filter.call(who('Merith', 'Tirelsa', 'Halvek'), '')
@@ -3034,6 +3076,20 @@ RSpec.describe 'lode.lic' do
       expect(suite.full_art_remove(dir)).to be(true)
       expect(Dir.children(File.join(dir, 'doll'))).to eq(%w[custom-line-art.png])
       expect(File.directory?(File.join(dir, 'full1line'))).to be(false)
+    end
+
+    it 'keeps your own pictures when an install is cut off mid-swap and run again' do
+      FileUtils.mkdir_p(File.join(dir, 'doll'))
+      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), 'mine')
+      body = pack(whole)
+      pinned(body)
+      calls = 0
+      allow(FileUtils).to receive(:cp_r).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
+      expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt)
+      expect(Dir.glob(File.join(dir, 'doll.old.*', 'custom-line-art.png')).size).to eq(1) # the new folder is in place without it
+      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq('mine')
+      expect(Dir.children(dir).grep(/\.old\.|\.part\z/)).to be_empty
     end
 
     it 'leaves your own doll pictures when removing art installed before it kept a list' do

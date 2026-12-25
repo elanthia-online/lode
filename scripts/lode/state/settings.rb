@@ -99,7 +99,7 @@ module Lode
         msg "text size is now #{(settings['font-scale'] * 100).round}%"
       when 'onslaught'
         settings['onslaught'] = BOOLEAN.fetch(value.to_s.downcase, true)
-        msg "the onslaught timer is now #{settings['onslaught'] ? 'on' : 'off'} (restart the suite to apply)"
+        msg "asking the game about the Gem Onslaught is now #{settings['onslaught'] ? 'on' : 'off'} (restart the suite to apply)"
       when 'messaging'
         settings['messaging'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "the death, arrival and channel markers are now #{settings['messaging'] ? 'on' : 'off'} (restart the suite to apply)"
@@ -301,7 +301,7 @@ module Lode
     respond '  --part-titles=on|off                 each part\'s title (CREATURES, TREASURE...)'
     respond '  --part-dividers=on|off               the parts\' thin grey divider lines'
     respond '  --part-outlines=on|off               an outline around each part'
-    respond '  --onslaught=on|off                   ask the game for the next onslaught every minute'
+    respond '  --onslaught=on|off                   ask the game about the Gem Onslaught, for the calendar'
     respond '  --messaging=on|off                   death, arrival and channel markers in the story, familiar speech in Speech'
     respond '  --story-split=on|off                 scrolling the story back splits it, the live lines below'
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'

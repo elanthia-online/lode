@@ -72,7 +72,7 @@
     ;lode --map-command=on|off  - ;map opens the suite's map
     ;lode --messaging=on|off    - death/arrival markers in story
     ;lode --on-top=on|off       - keep it above other windows
-    ;lode --onslaught=on|off    - check the next onslaught
+    ;lode --onslaught=on|off    - the Gem Onslaught in the calendar
     ;lode --part-dividers=on|off - divider lines between parts
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
@@ -145,6 +145,10 @@
       - fix: the optional art keeps doll pictures of your own when it is installed again
         or removed.
       - fix: Help shows its raised hand with the optional icon art too.
+      - fix: an optional art install cut short keeps doll pictures of your own when it
+        is run again.
+      - fix: what someone does to a player who just walked in, or a thing that shares
+        their name, is no longer taken for that player's movement.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

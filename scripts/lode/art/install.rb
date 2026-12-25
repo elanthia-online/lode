@@ -162,6 +162,17 @@ module Lode
     FULL_ART_LEGACY[d]
   end
 
+  # Your own files in a folder set aside (old) go into the one in its place.
+  # Copied, not moved: a run cut short still finds them in the old folder.
+  def self.full_art_keep(old, place, d)
+    owned = full_art_owned(old, d) || []
+    Dir.children(old).each do |n|
+      next if n == FULL_ART_LIST || owned.include?(n) || File.exist?(File.join(place, n))
+
+      FileUtils.cp_r(File.join(old, n), File.join(place, n), preserve: true)
+    end
+  end
+
   def self.full_art_swap(stage, dir)
     moved = []
     made = [] # the folders (msg1) made to hold one
@@ -178,17 +189,7 @@ module Lode
       File.write(File.join(stage, d, FULL_ART_LIST), "#{Dir.children(File.join(stage, d)).sort.join("\n")}\n")
       File.rename(File.join(stage, d), place)
     end
-    moved.each do |place, old, d|
-      next unless File.directory?(old)
-
-      owned = full_art_owned(old, d) || []
-      Dir.children(old).each do |n|
-        next if n == FULL_ART_LIST || owned.include?(n) || File.exist?(File.join(place, n))
-
-        # Copied, not moved: a swap cut short still finds it in the old folder.
-        FileUtils.cp_r(File.join(old, n), File.join(place, n), preserve: true)
-      end
-    end
+    moved.each { |place, old, d| full_art_keep(old, place, d) if File.directory?(old) }
     moved.each { |_place, old, _d| FileUtils.rm_rf(old) }
   rescue SystemCallError
     moved.each do |place, old, _d|
@@ -200,13 +201,17 @@ module Lode
   end
 
   # What a run stopped part way left: its unpacked pictures, and any old
-  # folder it had set aside, which goes back if its place is empty.
+  # folder it had set aside, which goes back if its place is empty. With a
+  # new folder already in its place, your own files in it are kept first.
   def self.full_art_sweep(dir)
     Dir.glob(File.join(dir, '.full-art.*.part')).each { |p| FileUtils.rm_rf(p) }
     FULL_ART_DIRS.each do |d|
       place = File.join(dir, d)
       Dir.glob("#{place}.old.*").sort.each do |old|
-        File.directory?(place) ? FileUtils.rm_rf(old) : File.rename(old, place)
+        next File.rename(old, place) unless File.directory?(place)
+
+        full_art_keep(old, place, d)
+        FileUtils.rm_rf(old)
       end
     end
   end

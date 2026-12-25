@@ -799,7 +799,67 @@ end
 # optional (days/hours/minutes for the countdown, hours/minutes/seconds
 # for the active-remaining line) since the game only includes the units
 # that are actually nonzero.
+# The skyships are the game's own word that an Onslaught began; the
+# groaning metal (seen once, as one ended) that it is over. Either one
+# asks the game again shortly, for the region and the time left or the
+# next start. Nothing else announces an Onslaught.
+LodeCreatures::ONSLAUGHT_ARRIVE = /\AFar above (.+?), three immense blue-grey skyships cut across the sky/.freeze
+LodeCreatures::ONSLAUGHT_LEAVE = /\AFaint vibrations roll through the space around you, punctuated by weary metallic groans\./.freeze
+LodeCreatures::ONSLAUGHT_LENGTH = 4 * 3600 # how long one runs; the game answers 3:59 left just after a start
+LodeCreatures::ONSLAUGHT_SAFETY = 3 * 3600 # asked at least this often, in case a GM moves one
+LodeCreatures::ONSLAUGHT_MIN_GAP = 60 # never asked more often than this
+LodeCreatures::ONSLAUGHT_AFTER = 60 # asked this long after the start or end time passes
+
+def LodeCreatures.onslaught_minute(time) = Time.at((time.to_f / 60).round * 60)
+
+def LodeCreatures.onslaught_heard(plain)
+  if (m = plain.match(LodeCreatures::ONSLAUGHT_ARRIVE))
+    @cw_onslaught_town = m[1].strip
+    # The start the game gave, when this is that one; else now.
+    planned = @cw_onslaught_next_at
+    # (A start still ahead is not this one: it began early, and now, to the
+    # minute gone by, is the start.)
+    @cw_onslaught_started_at ||= planned && planned <= Time.now + 60 && Time.now - planned < 3600 ? planned : Time.at(Time.now.to_i / 60 * 60)
+    @cw_onslaught_active = true # on now, until the game says where and for how long
+    @cw_onslaught_ask_at = Time.now + 20
+  elsif plain.match?(LodeCreatures::ONSLAUGHT_LEAVE)
+    @cw_onslaught_ask_at = Time.now + 20
+  end
+end
+
+# When to send "gem onslaught" again: on the first pass, soon after the
+# skyships come or go, a minute after the start or end time passes, and
+# every LodeCreatures::ONSLAUGHT_SAFETY otherwise. Once known, the time is good until then.
+def LodeCreatures.onslaught_ask_due?(now, last)
+  return false if last && now - last < LodeCreatures::ONSLAUGHT_MIN_GAP
+  return true if last.nil? || last.to_i.zero? || now - last >= LodeCreatures::ONSLAUGHT_SAFETY
+  # A time set to ask again (after the skyships, or a missed answer) rules,
+  # so a start or end gone by waits for it too: 2, 4, 8 minutes, not every minute.
+  return now >= @cw_onslaught_ask_at if @cw_onslaught_ask_at
+  return true if @cw_onslaught_active && @cw_onslaught_end_at && now >= @cw_onslaught_end_at + LodeCreatures::ONSLAUGHT_AFTER
+  return true if @cw_onslaught_active == false && @cw_onslaught_next_at && now >= @cw_onslaught_next_at + LodeCreatures::ONSLAUGHT_AFTER
+
+  false
+end
+
+# [start, finish, where] for the calendar, or nil before the game answered.
+def LodeCreatures.onslaught_event
+  if @cw_onslaught_active
+    finish = @cw_onslaught_end_at || ((@cw_onslaught_started_at || Time.now) + LodeCreatures::ONSLAUGHT_LENGTH)
+    start = @cw_onslaught_started_at || (finish - LodeCreatures::ONSLAUGHT_LENGTH)
+    where = [@cw_onslaught_location, @cw_onslaught_town && "over #{@cw_onslaught_town}"].compact.join(', ')
+    [start, finish, where]
+  elsif @cw_onslaught_active == false && @cw_onslaught_next_at
+    [@cw_onslaught_next_at, @cw_onslaught_next_at + LodeCreatures::ONSLAUGHT_LENGTH, '']
+  end
+end
+
+def LodeCreatures.onslaught_active? = @cw_onslaught_active == true
+
+def LodeCreatures.onslaught_signature = [@cw_onslaught_active, *Array(LodeCreatures.onslaught_event).map(&:to_s)]
+
 def LodeCreatures.parse_onslaught_text(text)
+  @cw_onslaught_ask_at = nil
   if text =~ /There is no Onslaught currently active\./i
     # Only an active->inactive transition resets the counters -- not every
     # poll while it's already inactive, and not the very first poll (where
@@ -808,19 +868,29 @@ def LodeCreatures.parse_onslaught_text(text)
     @cw_onslaught_active = false
     @cw_onslaught_location = nil
     @cw_onslaught_remaining = nil
+    @cw_onslaught_end_at = nil
+    @cw_onslaught_started_at = nil
+    @cw_onslaught_town = nil
     LodeCreatures.reset_empyrean_counts! if became_inactive
     m = text.match(/\(\s*(?:(\d+)\s*days?,?\s*)?(?:(\d+)\s*hours?,?\s*)?(?:(\d+)\s*minutes?,?\s*)?(?:(\d+)\s*seconds?)?\s*from now\)/i)
     if m
       total = (m[1].to_i * 86400) + (m[2].to_i * 3600) + (m[3].to_i * 60) + m[4].to_i
-      @cw_onslaught_next_at = Time.now + total if total > 0
+      @cw_onslaught_next_at = LodeCreatures.onslaught_minute(Time.now + total) if total > 0
     end
   elsif text =~ /There is currently an Onslaught active somewhere around (.+?)\./i
+    # The start: the time the game had given, when that was this one's;
+    # else when the skyships were seen; else worked back from the end.
+    scheduled = @cw_onslaught_next_at
+    # (Not a time still ahead: then it began early, and the end says when.)
+    @cw_onslaught_started_at ||= scheduled if scheduled && scheduled <= Time.now + 60 && Time.now - scheduled < LodeCreatures::ONSLAUGHT_LENGTH
     @cw_onslaught_active = true
     @cw_onslaught_location = Regexp.last_match(1)
     @cw_onslaught_next_at = nil
     m = text.match(/active for\s*(?:(\d+)\s*hours?,?\s*)?(?:(\d+)\s*minutes?,?\s*)?(?:(\d+)\s*seconds?)?\./i)
     if m
       @cw_onslaught_remaining = (m[1].to_i * 3600) + (m[2].to_i * 60) + m[3].to_i
+      @cw_onslaught_end_at = LodeCreatures.onslaught_minute(Time.now + @cw_onslaught_remaining)
+      @cw_onslaught_started_at ||= @cw_onslaught_end_at - LodeCreatures::ONSLAUGHT_LENGTH
     end
   end
 end
@@ -838,29 +908,36 @@ def LodeCreatures.refresh_onslaught!
   hook_id = "lode_onslaught_capture"
   DownstreamHook.remove(hook_id) rescue nil
   DownstreamHook.add(hook_id, proc do |server_string|
-    plain = server_string.gsub(/<[^>]*>/, '')
-    # Both answers start their line, so a player who says the words is not taken for one.
-    if !seen_status && plain =~ /\A\s*There is (?:no Onslaught currently active|currently an Onslaught active)/i
-      LodeCreatures.parse_onslaught_text(plain)
-      seen_status = true
-      next(nil)
-    # "gem onslaught" always answers with exactly these two lines, the
-    # status line above followed immediately by this one -- confirmed
-    # against real logs. Without also swallowing it, this poll (every
-    # ONSLAUGHT_POLL_SECONDS while *cwonslaught timer is on) leaked
-    # "Codices found this week: N/10" into the player's main window every
-    # single time, since the hook used to remove itself the instant it saw
-    # the status line, before this second line ever arrived. The match is
-    # anchored at the start of the tag-stripped line and left open at the
-    # end: a \z anchor broke on a stray trailing byte, and an unanchored
-    # match let a player who SAYs the phrase swallow a line and end the
-    # poll. Keep the \A on both answers.
-    elsif seen_status && plain =~ /\A\s*Codices found this week: \d+\/\d+/i
-      DownstreamHook.remove(hook_id)
-      done = true
-      next(nil)
+    # Line by line: a story line LODE held back (a player's possible spell
+    # prep) can come glued in front of the answer.
+    pieces = server_string.split(/(?<=\n)/)
+    kept = pieces.reject do |piece|
+      plain = piece.gsub(/<[^>]*>/, '')
+      # Both answers start their line, so a player who says the words is not taken for one.
+      if !seen_status && plain =~ /\A\s*There is (?:no Onslaught currently active|currently an Onslaught active)/i
+        LodeCreatures.parse_onslaught_text(plain)
+        seen_status = true
+      # "gem onslaught" always answers with exactly these two lines, the
+      # status line above followed immediately by this one -- confirmed
+      # against real logs. Without also swallowing it, this poll (see
+      # onslaught_ask_due?) leaked
+      # "Codices found this week: N/10" into the player's main window every
+      # single time, since the hook used to remove itself the instant it saw
+      # the status line, before this second line ever arrived. The match is
+      # anchored at the start of the tag-stripped line and left open at the
+      # end: a \z anchor broke on a stray trailing byte, and an unanchored
+      # match let a player who SAYs the phrase swallow a line and end the
+      # poll. Keep the \A on both answers.
+      elsif seen_status && plain =~ /\A\s*Codices found this week: \d+\/\d+/i
+        done = true
+      else
+        false
+      end
     end
-    server_string
+    DownstreamHook.remove(hook_id) if done
+    next server_string if kept.size == pieces.size
+
+    kept.empty? ? nil : kept.join
   end)
   silence_me
   put "gem onslaught"
@@ -870,43 +947,16 @@ def LodeCreatures.refresh_onslaught!
   # never emits the Codices line) must not hang the main loop forever.
   deadline = Time.now + 5
   sleep 0.1 until done || Time.now >= deadline
+  # No answer (a lag spike, the character busy): asked again in 2 minutes,
+  # then 4, 8 and so on to half an hour, not only at the 3-hour check.
+  if seen_status
+    @cw_onslaught_misses = 0
+  else
+    @cw_onslaught_misses = @cw_onslaught_misses.to_i + 1
+    @cw_onslaught_ask_at = Time.now + [120 * (2**(@cw_onslaught_misses - 1)), 1800].min
+  end
 rescue StandardError => e
   echo "LODE onslaught refresh error: #{e.message}"
 ensure
   DownstreamHook.remove(hook_id) rescue nil
-end
-
-# [header, detail] text for *cwonslaught timer -- shared by *cwcustom1's
-# own layout and the normal (non-custom1) panel, so both render the exact
-# same thing. [nil, nil] whenever the toggle is off, or on but @cw_onslaught_*
-# hasn't been polled yet (nil until the first refresh_onslaught! -- see
-# ONSLAUGHT_POLL_SECONDS in the main loop, which now polls regardless of
-# *cwcustom1, only gated on this same toggle).
-#
-# No explicit timezone conversion needed for the "next onslaught" time
-# despite the game's own message being Elanthian/Eastern-flavored text
-# ("Day of the Huntress, Phoenatos 28th at 18:43 elven time") -- that
-# absolute clock string is never parsed. refresh_onslaught! only reads the
-# RELATIVE countdown in the same sentence ("... from now)") and adds those
-# seconds to Time.now, which is already this system's local time regardless
-# of what zone the server itself runs on, the same way a stopwatch reads
-# correctly no matter what timezone you're in. Per the user, displayed as
-# 12-hour clock time, not military.
-def LodeCreatures.onslaught_texts
-  return [nil, nil] unless LodeCreatures.onslaught_timer_enabled
-
-  if @cw_onslaught_active
-    header = "#{@cw_onslaught_location} Onslaught"
-    detail = nil
-    if @cw_onslaught_remaining
-      hours = @cw_onslaught_remaining / 3600
-      minutes = (@cw_onslaught_remaining % 3600) / 60
-      detail = hours > 0 ? "Active for #{hours}h #{minutes}m" : "Active for #{minutes}m"
-    end
-    [header, detail]
-  elsif @cw_onslaught_active == false
-    ["Next Onslaught", @cw_onslaught_next_at ? @cw_onslaught_next_at.strftime("%-I:%M %p on %a %-m/%-d") : nil]
-  else
-    [nil, nil]
-  end
 end

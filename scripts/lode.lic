@@ -120,6 +120,15 @@
         percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
       - feat: hold the mouse over a chat picture to read what the channel is.
       - feat: the Help channel has its own picture, a raised hand.
+      - feat: players coming and going are shown by what happened, not by a list of
+        wordings, so a new way of moving is filtered too.
+      - feat: a spell prep no list knows is learned once that player's own cast has
+        followed it a few times, then filtered with the others.
+      - feat: corpse and gear decay is filtered by what just left the room, with no list
+        of decay messages to keep up.
+      - feat: the Gem Onslaught is in the CALENDAR, its picture either side of the name.
+        LODE asks the game when a start or end comes due, when the skyships come or go,
+        and every few hours, and an alarm on it moves with its start.
       - fix: a creature hit for more than it had left shows 0 health, not less.
       - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
         followed the last one listed.
@@ -127,10 +136,13 @@
         grew past the largest text the window takes.
       - fix: Reset to default settings also puts back the CREATURES target row and
         health numbers, and the doll and your looks on it.
-      - fix: clicking a TIMERS row just as it changes never runs another row's
-        command.
+      - fix: clicking a TIMERS row just as it changes, or as you hide its kind, never
+        runs another row's command.
       - fix: a new window size in SETTINGS takes effect when the window opens again.
       - fix: a narrow CALENDAR puts each event's title on a line of its own.
+      - fix: the optional art keeps doll pictures of your own when it is installed again
+        or removed.
+      - fix: Help shows its raised hand with the optional icon art too.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

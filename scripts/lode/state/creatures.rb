@@ -5,8 +5,6 @@ module Lode
     lines = []
     action = nil
     if cw
-      head, detail = cw.onslaught_texts
-      lines << ["#{head}#{" - #{detail}" if detail}", :gold, 'portal.onslaught'] if head
       task = cw.bounty_task_line.to_s
       status = cw.bounty_status_line.to_s
       text = [task, status].reject(&:empty?).join(' - ')
@@ -55,19 +53,20 @@ module Lode
   end
 
   # [current, max]: the game's own numbers when it sends them, else Lich's
-  # estimate from the creature's kind and the damage it has taken (as
-  # creaturewindow showed). Overkill shows as 0.
+  # estimate from the creature's kind (its template) and the damage it has
+  # taken, as creaturewindow showed. Nothing when Lich knows neither: its
+  # max_hp then guesses (400), which would read as exact. Overkill shows as 0.
   def self.creature_hp(id)
     rec = creature_record(id)
     return unless rec
 
-    if rec.respond_to?(:max_hp) && rec.respond_to?(:current_hp)
-      max = rec.max_hp.to_i
-      return [[rec.current_hp.to_i, 0].max, max] if max.positive?
+    if rec.respond_to?(:health) && rec.health.is_a?(Integer) && rec.max_health.is_a?(Integer) && rec.max_health.positive?
+      return [[rec.health, 0].max, rec.max_health]
     end
-    return unless rec.respond_to?(:health) && rec.health && rec.max_health.to_i.positive?
+    kind_max = rec.respond_to?(:template) ? rec.template&.max_hp.to_i : 0
+    return unless kind_max.positive? && rec.respond_to?(:current_hp)
 
-    [[rec.health.to_i, 0].max, rec.max_health.to_i]
+    [[rec.current_hp.to_i, 0].max, kind_max]
   rescue StandardError
     nil
   end

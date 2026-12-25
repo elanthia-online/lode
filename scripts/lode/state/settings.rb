@@ -77,6 +77,7 @@ module Lode
 
         msg "scale changing from #{settings['scale']} to #{v} (the window opens at that size again)"
         settings['scale'] = v
+        @scale_changed = true
         at = settings['window'].is_a?(Hash) ? settings['window']['position'] : nil
         settings['window'] = at ? { 'position' => at } : nil
       when 'background'

@@ -656,7 +656,7 @@ module Lode
     when /\Aget(f?)_(-?\d+)\z/ then put "get ##{Regexp.last_match(2)}"
     when /\Afeed_newest_(\w+)\z/ then feed_scroll(Regexp.last_match(1).to_sym, nil)
     when /\Astory_newest_(\w+)\z/ then story_scroll(Regexp.last_match(1), nil)
-    when /\Atmc_([0-9a-z]+)\z/ then timer_click(Regexp.last_match(1))
+    when /\Atmc_([0-9a-z_]+)\z/ then timer_click(Regexp.last_match(1))
     when 'timers_top' then timers_scroll(nil)
     when 'bonuses_top' then bonus_scroll(nil)
     when 'combat_refresh'

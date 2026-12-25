@@ -44,11 +44,14 @@ module Lode
     m
   end
 
+  # A calendar whose events have a picture either side of the name.
+  CAL_ART = { 'onslaught' => 'portal.onslaught' }.freeze
+
   def self.cal_event_line(occ, date = nil)
     @cal_shown << occ
     note = date.nil? || date == Date.today ? cal_until(occ) : ''
-    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: cal_title(occ.event) + note,
-      alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil }
+    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: cal_title(occ.event) + note, note: note,
+      art: CAL_ART[occ.event.cal], alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil }
   end
 
   def self.cal_day_line(date)
@@ -138,7 +141,7 @@ module Lode
   # calendar says now (moved, changed or gone).
   def self.cal_build_event(m)
     saved = @cal_detail
-    source = saved && (saved.event.cal == 'mine' ? cal_my_events : Array(cal_events_by[saved.event.cal]))
+    source = saved && Array(cal_source(saved.event.cal))
     series = Array(source).select { |event| event.uid == saved.event.uid }
     occ = saved && cal_find_occurrence(series, saved.start.to_i, cal_recurrence_start(saved))
     m[:heading] = 'Event'
@@ -207,13 +210,13 @@ module Lode
     y += 2
     if m[:month] then cal_month_layers(l, m[:month], y, w)
     elsif m[:detail] then cal_detail_layers(l, src, m[:detail], y, w)
-    else cal_lines_layers(l, m[:lines], y, w)
+    else cal_lines_layers(l, m[:lines], y, w, src)
     end
   end
 
   CAL_TITLE_MIN = 40 # narrowest an event's title is put beside its time
 
-  def self.cal_lines_layers(l, lines, y, w)
+  def self.cal_lines_layers(l, lines, y, w, src = nil)
     rh = row_px
     time_w = text_w('12:00 PM', BODY_SIZE).ceil + 6
     mark_w = (rh * 0.9).round
@@ -261,13 +264,40 @@ module Lode
           room = [w - 12, 1].max
           narrow = true
         end
-        label(l, x, y, room, rh, clip_w(ln[:title], room, BODY_SIZE), VALUE, size: BODY_SIZE)
+        if ln[:art] && src && src[:prefix] && !text_mode? && (tag = ln[:title][/\A\[[^\]]*\] /])
+          cal_art_title(l, src, ln, tag, x, y, room, rh)
+        else
+          label(l, x, y, room, rh, clip_w(ln[:title], room, BODY_SIZE), VALUE, size: BODY_SIZE)
+        end
         l << { kind: :region, key: "cal_e_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + room, y2: y + rh, label: ln[:title], activates: true }
         unless narrow
           label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
           l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
         end
         y += rh
+      end
+    end
+  end
+
+  # [Onslaught] (picture) Next Empyrean Attack (picture) (in 2h): as much as fits in room.
+  def self.cal_art_title(l, src, ln, tag, x, y, room, rh)
+    note = ln[:note].to_s
+    name = ln[:title][tag.size...(ln[:title].size - note.size)].to_s.strip
+    px = [rh - 2, 4].max
+    tx = x
+    [tag.rstrip, ln[:art], name, ln[:art], note.strip].each_with_index do |part, i|
+      left = x + room - tx
+      if i.odd?
+        break if left < px
+
+        icon(l, src, part, tx + 1, y + (rh - px) / 2, px)
+        tx += px + 3
+      elsif !part.empty?
+        break if left < 8
+
+        text = clip_w(part, left, BODY_SIZE)
+        label(l, tx, y, left, rh, text, VALUE, size: BODY_SIZE)
+        tx += text_w(text, BODY_SIZE).ceil + 3
       end
     end
   end

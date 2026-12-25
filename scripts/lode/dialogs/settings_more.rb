@@ -273,7 +273,7 @@ module Lode
   CAL_ABOUT = { 'prime' => 'Prime: events on GemStone IV Prime', 'premium' => 'Premium: events for Premium members',
                 'platinum' => 'Platinum: events on GemStone IV Platinum', 'general' => 'General: events for every instance',
                 'houses' => 'Houses: events run by the player houses (CHEs)', 'mho' => 'MHOs: events run by Meeting Hall Organizations',
-                'towncrier' => 'TownCrier: the player-run GS calendar (gstowncrier.com)', 'mine' => 'Mine: the events you add yourself' }.freeze
+                'towncrier' => 'TownCrier: the player-run GS calendar (gstowncrier.com)', 'onslaught' => 'Onslaught: the next Gem Onslaught, from the game itself', 'mine' => 'Mine: the events you add yourself' }.freeze
 
   def self.cal_hex(text) = Digest::SHA256.hexdigest(text.to_s)[0, 10]
 

@@ -272,7 +272,15 @@ module Lode
     set = 'icons' if set.empty? || !sets.include?(set)
     # Without the icon art, the drawn line art stands in for it.
     set = 'line' if set == 'icons' && !sets.include?('icons') && sets.include?('line')
+    # The optional pack (art-2) predates Help's raised hand and still has the
+    # lantern in its icon art and color: Help is the drawn hand there, in
+    # its own colour when the look is in color.
+    if name == 'help' && set != 'line' && sets.include?('line')
+      hand = set.start_with?('full')
+      set = 'line'
+    end
     l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set}/#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
+    return l.merge(tint: rgb(*MSG_TINTS.fetch(name))) if hand
     return l if set.start_with?('full')
 
     l.merge(tint: mono? || full? ? MONO_INK : rgb(*MSG_TINTS.fetch(name, [240, 243, 248])))
@@ -384,18 +392,18 @@ module Lode
       x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
       parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
       styles = painted && feed_part_styles(painted[:runs], raw, parts, line.to_s)
-      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg]] } + rows
+      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg], line] } + rows
       break if rows.size >= room
     end
     rows = rows.last(room)
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if rows.empty?
-    rows.each_with_index do |(mark, x, text, styles, line_bg), i|
+    rows.each_with_index do |(mark, x, text, styles, line_bg, whole), i|
       y = y0 + title_px + row_px * i
       (c = story_rgb(line_bg)) && l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: text_w_max + 2, h: row_px, color: c }
       if mark.is_a?(Array)
         sz = row_px # as tall as the line of text beside it
         l << msg_image(src, mark[1], 4, y, sz)
-        if (tip = msg_tip(mark[1], text))
+        if (tip = msg_tip(mark[1], whole))
           l << { kind: :region, key: "feed_pic_#{kind}_#{i}", x1: 4, y1: y, x2: 4 + msg_w(mark[1], sz), y2: y + sz, label: tip }
         end
       elsif mark

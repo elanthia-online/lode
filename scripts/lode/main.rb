@@ -1,6 +1,14 @@
 # The page's model, and the main loop.
 
 module Lode
+  # The window's size and place, to open at next time. After a new scale
+  # (SETTINGS Size, --scale) only the place, until LODE starts again: the
+  # size the window has now is the old scale's, and would win over the new.
+  def self.remember_window(g)
+    at = g[:position].to_a
+    settings['window'] = @scale_changed ? { 'position' => at } : { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => at }
+  end
+
   def self.snapshot
     s = settings
     mind = XMLData.mind_text.to_s
@@ -154,7 +162,7 @@ module Lode
           next unless g[:width].to_i >= 50 && g[:height].to_i >= 50
 
           @window = [g[:width].to_i, g[:height].to_i]
-          settings['window'] = { 'width' => @window[0], 'height' => @window[1], 'position' => g[:position].to_a }
+          remember_window(g)
           geometry_dirty ||= Time.now
           self.model = snapshot
           redraw(page)

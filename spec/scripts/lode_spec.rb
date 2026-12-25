@@ -379,6 +379,15 @@ RSpec.describe 'lode.lic' do
         expect { validate(rt_layers(rt.merge(style: style))) }.not_to raise_error, style
       end
     end
+
+    it 'never draws text larger than the WebUI takes, however large a part is' do
+      model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
+      layers = suite.l6_part_layers('rt', model, spec.art, 1600, 1000)
+      expect(layers.select { |x| x[:kind] == :label }.map { |x| x[:font_size] }.max).to be <= suite::LABEL_PX[1]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1700, 1100] })
+      tb.instance_exec { composite(key: 'rt', width: 1600, height: 1000, scale: 1.0, clip_layers: true, layers: layers) }
+      expect { tb.build }.not_to raise_error # a page with larger text is refused, and the window freezes
+    end
   end
 
   describe 'buff and debuff rings' do
@@ -579,6 +588,21 @@ RSpec.describe 'lode.lic' do
       expect(suite.story_presets['exits']['color']).to eq('#3366cc')
     ensure
       settings.delete('presets')
+    end
+
+    it 'opens the window at a new SETTINGS size, keeping where it was' do
+      was = suite.settings.slice('scale', 'window')
+      allow(suite).to receive(:save_settings)
+      suite.settings['window'] = { 'width' => 800, 'height' => 600, 'position' => [10, 20] }
+      field = suite.settings_catalog.fetch('scale')
+      suite.settings_save({ 'scale' => suite.settings['scale'].to_f + 0.5 }, [field])
+      expect(suite.settings['window']).to eq('position' => [10, 20])
+      # Moved or resized before closing: still only its place is kept.
+      suite.remember_window(width: 800, height: 600, position: [30, 40])
+      expect(suite.settings['window']).to eq('position' => [30, 40])
+    ensure
+      suite.instance_variable_set(:@scale_changed, nil)
+      was.each { |k, v| suite.settings[k] = v }
     end
   end
 
@@ -782,6 +806,245 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the Gem Onslaught in the calendar' do
+    let(:cw) { LodeCreatures }
+    let(:t0) { Time.utc(2026, 12, 23, 18, 11, 41) }
+    let(:ivars) { %i[@cw_onslaught_active @cw_onslaught_location @cw_onslaught_remaining @cw_onslaught_next_at @cw_onslaught_end_at @cw_onslaught_started_at @cw_onslaught_town @cw_onslaught_ask_at] }
+
+    def at(time) = allow(Time).to receive(:now).and_return(time)
+
+    around do |example|
+      saved = ivars.to_h { |v| [v, cw.instance_variable_get(v)] }
+      ivars.each { |v| cw.instance_variable_set(v, nil) }
+      shown = suite.settings['cal-show-onslaught']
+      example.run
+    ensure
+      saved.each { |v, x| cw.instance_variable_set(v, x) }
+      suite.settings['cal-show-onslaught'] = shown
+    end
+
+    before { allow(cw).to receive(:reset_empyrean_counts!) }
+
+    it 'turns the next start into one event, the same one whenever the game is asked again' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      ev = suite.cal_onslaught_events.first
+      expect(ev.summary).to eq('Next Empyrean Attack')
+      expect(LodeCalendarEngine.to_time(ev.start)).to eq(Time.utc(2026, 12, 23, 18, 22))
+      expect(ev.finish).to eq(4 * 3600)
+      at(t0 + 61)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (9 minutes, 19 seconds from now).')
+      expect(suite.cal_onslaught_events.first.uid).to eq(ev.uid)
+    end
+
+    it 'keeps the start once it begins, and ends it when the game says' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      at(Time.utc(2026, 12, 23, 18, 23, 8))
+      cw.onslaught_heard("Far above Kharag 'doth Dzulthu, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.")
+      at(Time.utc(2026, 12, 23, 18, 23, 24))
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      ev = suite.cal_onslaught_events.first
+      expect(LodeCalendarEngine.to_time(ev.start)).to eq(Time.utc(2026, 12, 23, 18, 22))
+      expect(LodeCalendarEngine.to_time(ev.start) + ev.finish).to eq(Time.utc(2026, 12, 23, 22, 23))
+      expect(ev.location).to eq("The Hive, over Kharag 'doth Dzulthu")
+    end
+
+    it 'takes an early start as now, in either order, and drops its alarm' do
+      sched = 'There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (30 minutes, 19 seconds from now).'
+      ships = 'Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.'
+      on = 'There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.'
+      [[ships, on], [on, ships]].each do |first, second|
+        ivars.each { |v| cw.instance_variable_set(v, nil) }
+        at(t0)
+        cw.parse_onslaught_text(sched)
+        [[first, t0 + 10], [second, t0 + 26]].each do |line, time|
+          at(time)
+          line == ships ? cw.onslaught_heard(line) : cw.parse_onslaught_text(line)
+          expect(cw.onslaught_event.first).to be <= time
+        end
+      end
+    end
+
+    it 'drops the alarm on a start still ahead once the skyships come early and the game says it is on' do
+      at(t0)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      was = suite.settings['cal-alarms']
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (30 minutes, 19 seconds from now).')
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ)]
+      suite.onslaught_seen
+      cw.onslaught_heard('Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.')
+      at(t0 + 16)
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      suite.onslaught_seen
+      expect(suite.cal_alarms).to be_empty
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'waits out a retry after a missed answer even when the start or end has gone by' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      start = Time.utc(2026, 12, 23, 18, 22)
+      cw.instance_variable_set(:@cw_onslaught_ask_at, start + 220) # missed at start + 100
+      expect(cw.onslaught_ask_due?(start + 160, start + 100)).to be(false)
+      expect(cw.onslaught_ask_due?(start + 221, start + 100)).to be(true)
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 1 minute, 0 seconds.')
+      finish = cw.onslaught_event[1]
+      cw.instance_variable_set(:@cw_onslaught_ask_at, finish + 300)
+      expect(cw.onslaught_ask_due?(finish + 200, finish + 100)).to be(false)
+      expect(cw.onslaught_ask_due?(finish + 301, finish + 100)).to be(true)
+    end
+
+    it 'asks the game only when something is due' do
+      at(t0)
+      expect(cw.onslaught_ask_due?(t0, Time.at(0))).to be(true) # LODE just started
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      expect(cw.onslaught_ask_due?(t0 + 300, t0)).to be(false) # the time is known
+      expect(cw.onslaught_ask_due?(t0 + 30, t0)).to be(false)
+      start = Time.utc(2026, 12, 23, 18, 22)
+      expect(cw.onslaught_ask_due?(start + 30, t0)).to be(false)
+      expect(cw.onslaught_ask_due?(start + 61, t0)).to be(true) # a minute after it should have begun
+      # The skyships: ask soon, but never twice within a minute.
+      at(t0 + 400)
+      cw.onslaught_heard('Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.')
+      expect(cw.onslaught_ask_due?(t0 + 425, t0 + 380)).to be(false)
+      expect(cw.onslaught_ask_due?(t0 + 445, t0 + 380)).to be(true)
+      # Nothing due at all: the safety check after three hours.
+      cw.instance_variable_set(:@cw_onslaught_ask_at, nil)
+      cw.instance_variable_set(:@cw_onslaught_next_at, t0 + 86_400)
+      expect(cw.onslaught_ask_due?(t0 + 3 * 3600 - 1, t0)).to be(false)
+      expect(cw.onslaught_ask_due?(t0 + 3 * 3600, t0)).to be(true)
+    end
+
+    it 'reads its answer with a held story line glued in front, and asks again soon when none came' do
+      hooks = {}
+      stub_const('DownstreamHook', Class.new do
+        define_singleton_method(:add) { |name, action| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end)
+      seen = []
+      cw.define_singleton_method(:silence_me) { nil }
+      cw.define_singleton_method(:echo) { |*| nil }
+      cw.define_singleton_method(:sleep) { |*| nil }
+      cw.define_singleton_method(:put) do |_|
+        hook = hooks['lode_onslaught_capture']
+        seen << hook.call("<a exist=\"-1\" noun=\"Pel\">Pel</a> nods.\r\nThere is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).\r\n")
+        seen << hook.call("Codices found this week: 3/10\r\n")
+      end
+      Thread.current[:t72] = t0
+      allow(Time).to receive(:now) { Thread.current[:t72] += 0.01 }
+      cw.refresh_onslaught!
+      expect(seen).to eq(["<a exist=\"-1\" noun=\"Pel\">Pel</a> nods.\r\n", nil])
+      expect(cw.onslaught_event.first).to eq(Time.utc(2026, 12, 23, 18, 22))
+      # No answer: asked again in two minutes, not three hours.
+      cw.define_singleton_method(:put) { |_| nil }
+      allow(Time).to receive(:now) { Thread.current[:t72] += 1 }
+      cw.refresh_onslaught!
+      expect(cw.onslaught_ask_due?(t0 + 200, t0 + 10)).to be(true)
+    ensure
+      %i[silence_me echo sleep put].each { |m| cw.singleton_class.send(:remove_method, m) if cw.singleton_methods(false).include?(m) }
+      cw.instance_variable_set(:@cw_onslaught_misses, nil)
+    end
+
+    it 'moves an alarm with the start when the game gives another, and drops it when it began' do
+      at(t0)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      was = suite.settings['cal-alarms']
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ), { 'key' => 'a|2000000000', 'calendar' => 'mine', 'title' => 'Moot', 'start' => 2_000_000_000, 'fired' => [] }]
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 15:22 (1 hour, 10 minutes, 19 seconds from now).')
+      suite.onslaught_seen
+      moved = suite.cal_alarms.find { |a| a['calendar'] == 'onslaught' }
+      expect(moved['start']).to eq(Time.utc(2026, 12, 23, 19, 22).to_i)
+      now = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      expect(suite.cal_alarm?(now)).to be(true)
+      expect(suite.cal_alarms.map { |a| a['title'] }).to include('Moot')
+      # It began early: the alarm is done.
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      suite.onslaught_seen
+      expect(suite.cal_alarms.map { |a| a['title'] }).to eq(['Moot'])
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'still follows one that is on to its end with its calendar hidden' do
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      expect(cw.onslaught_active?).to be(true)
+      suite.settings['cal-show-onslaught'] = false
+      kept = %i[@own_creatures @creature_clock].to_h { |k| [k, suite.instance_variable_get(k)] }
+      suite.instance_variable_set(:@own_creatures, true)
+      suite.instance_variable_set(:@creature_clock, { bounty: Time.now, onslaught: Time.at(0) })
+      allow(cw).to receive_messages(dead_creatures_now: [], onslaught_timer_enabled: true)
+      %i[assign_sequence_numbers! update_target_kills reset_kill_metrics_if_inactive track_owned_room_kills track_empyrean_kills].each { |m| allow(cw).to receive(m) }
+      allow(suite).to receive(:onslaught_seen)
+      allow(suite).to receive(:quiet_job) { |&b| b.call }
+      allow(cw).to receive(:refresh_onslaught!).and_return(true)
+      allow(suite).to receive(:debug) { |m| raise m }
+      stub_const('GameObj', Module.new.tap { |m| m.define_singleton_method(:targets) { [] } })
+      stub_const('Script', Module.new.tap { |m| m.define_singleton_method(:running?) { |_| false } })
+      suite.creatures_tick
+      expect(cw).to have_received(:refresh_onslaught!)
+      kept.each { |k, v| suite.instance_variable_set(k, v) }
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      expect(cw).to have_received(:reset_empyrean_counts!)
+      expect(cw.onslaught_active?).to be(false)
+    end
+
+    it 'shows on the calendar, and no longer above the creatures' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      suite.settings['cal-show-onslaught'] = true
+      expect(suite.cal_events.map(&:cal)).to include('onslaught')
+      suite.settings['cal-show-onslaught'] = false
+      expect(suite.cal_events.map(&:cal)).not_to include('onslaught')
+      allow(cw).to receive_messages(bounty_task_line: 'Hunt wargs', bounty_status_line: '', bounty_complete?: false, bounty_action_line: nil, bounty_action_cmd: nil)
+      lines, = suite.bounty_lines(cw)
+      expect(lines.map(&:first).join).not_to match(/onslaught/i)
+    end
+
+    it 'puts an event title on a line of its own when CALENDAR is too narrow, never a backward region' do
+      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[General] Moot', alarm: false }
+      (60..400).step(5).each do |w|
+        l = []
+        suite.cal_lines_layers(l, [ln], 0, w)
+        l.select { |x| x[:kind] == :region }.each { |r| expect(r[:x2]).to be > r[:x1], "#{w} #{r[:key]}" }
+        l.select { |x| x[:kind].to_s == 'label' }.each { |x| expect(x[:w]).to be_positive, "#{w} #{x[:text]}" }
+        title = l.find { |x| x[:kind] == :region && x[:key].start_with?('cal_e_') }
+        expect(title[:x2] - title[:x1]).to be >= 40, w.to_s
+        expect(title[:y1]).to eq(suite.row_px), w.to_s if w == 60
+        expect(title[:y1]).to eq(0), w.to_s if w == 400
+      end
+    end
+
+    it 'draws the onslaught picture either side of its name, and none in a text window' do
+      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[Onslaught] Next Empyrean Attack (in 10m)', note: ' (in 10m)',
+             art: 'portal.onslaught', alarm: nil }
+      l = []
+      suite.cal_lines_layers(l, [ln], 0, 600, spec.art)
+      pics = l.select { |x| x[:kind].to_s == 'image' }
+      texts = l.select { |x| x[:kind].to_s == 'label' }
+      expect(texts.map { |x| x[:text] }).to include('[Onslaught]', 'Next Empyrean Attack', '(in 10m)')
+      name = texts.find { |x| x[:text] == 'Next Empyrean Attack' }
+      expect(pics.map { |x| x[:x] <=> name[:x] }).to eq([-1, 1])
+      expect(pics.map { |x| x[:src] }.uniq.size).to eq(1)
+      l = []
+      suite.cal_lines_layers(l, [ln.merge(art: nil)], 0, 600, spec.art)
+      expect(l.count { |x| x[:kind].to_s == 'image' }).to eq(0)
+      expect(l.map { |x| x[:text] }).to include('[Onslaught] Next Empyrean Attack (in 10m)')
+      l = []
+      Thread.current[:lode_status] = 'text'
+      suite.cal_lines_layers(l, [ln], 0, 600, spec.art)
+      expect(l.count { |x| x[:kind].to_s == 'image' }).to eq(0)
+    ensure
+      Thread.current[:lode_status] = nil
+    end
+  end
+
   describe 'bounty button navigation' do
     let(:creatures) { LodeCreatures }
     let(:commands) { [] }
@@ -957,20 +1220,6 @@ RSpec.describe 'lode.lic' do
       expect { validate(layers) }.not_to raise_error
       suite.handle_region('cal_back')
       expect(suite.cal_view).to eq('day')
-    end
-
-    it 'puts an event title on a line of its own when CALENDAR is too narrow, never a backward region' do
-      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[General] Moot', alarm: false }
-      (60..400).step(5).each do |w|
-        l = []
-        suite.cal_lines_layers(l, [ln], 0, w)
-        l.select { |x| x[:kind] == :region }.each { |r| expect(r[:x2]).to be > r[:x1], "#{w} #{r[:key]}" }
-        l.select { |x| x[:kind].to_s == 'label' }.each { |x| expect(x[:w]).to be_positive, "#{w} #{x[:text]}" }
-        title = l.find { |x| x[:kind] == :region && x[:key].start_with?('cal_e_') }
-        expect(title[:x2] - title[:x1]).to be >= 40, w.to_s
-        expect(title[:y1]).to eq(suite.row_px), w.to_s if w == 60
-        expect(title[:y1]).to eq(0), w.to_s if w == 400
-      end
     end
 
     it 'keeps every click key unique: an event over several days, and two calendars on the same day' do
@@ -2158,6 +2407,265 @@ RSpec.describe 'lode.lic' do
       filters.filter_spam = was
     end
 
+    describe 'movement, known by the room-players list rather than by wording' do
+      let(:said) { [] }
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        allow(filters).to receive(:respond) { |text| said << text }
+        filters.downstream_proc
+      end
+      let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+
+      def who(*names)
+        "<component id='room players'>Also here: " +
+          names.map { |n| %(<a exist="-1#{n.size}" noun="#{n}">#{n}</a>) }.join(', ') + '</component>'
+      end
+
+      def link(name) = %(<a exist="-1#{name.size}" noun="#{name}">#{name}</a>)
+
+      before { stub_const("Char", Module.new.tap { |m| m.define_singleton_method(:name) { "Tester" } }) }
+
+      around do |example|
+        was = [filters.show_movement, filters.filter_spam]
+        filters.show_movement = filters.filter_spam = true
+        %i[@pw_pending_joins @pw_confirmed_players @pw_pending_leavers @pw_last_seen_players @pw_moved
+           @pw_recent_self_movement].each { |v| filters.remove_instance_variable(v) if filters.instance_variable_defined?(v) }
+        example.run
+      ensure
+        filters.show_movement, filters.filter_spam = was
+      end
+
+      it 'hides an arrival and a departure worded in a way no list knew' do
+        filter.call(who('Sorel'), '')
+        filter.call(prompt, '')
+        expect(filter.call(who('Pel', 'Sorel'), '')).to be_nil
+        strides = "Mischievous #{link('Pel')} strides in with fluid grace, each footstep leaving behind a " \
+                  "faintly glowing, misty green imprint of a panther's paw on the ground behind #{link('Pel')}."
+        expect(filter.call(strides, '')).to be_nil
+        filter.call(prompt, '')
+        filter.call(who('Sorel'), '')
+        prints = "A trail of faintly glowing, misty green paw-shaped prints follows Mischievous #{link('Pel')} " \
+                 "as he moves <d cmd='go east'>east</d>."
+        expect(filter.call(prints, '')).to be_nil
+        # Pel was only passing through: never announced, so no leave line either.
+        expect(said).to eq([])
+      end
+
+      it 'says where a known player went, or only that they left' do
+        filters.instance_variable_set(:@pw_confirmed_players, %w[Merith Tirelsa])
+        filter.call(who('Merith', 'Tirelsa', 'Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Merith', 'Halvek'), '')
+        went = "#{link('Tirelsa')} just went through a <a exist=\"-495692\" noun=\"shop\">squat shop</a> with a faded gemstone on its sign."
+        expect(filter.call(went, '')).to be_nil
+        filter.call(prompt, '')
+        filter.call(who('Halvek'), '')
+        wisps = "Wisps of red light rise above #{link('Merith')} forming a semi-circular pattern.  The wisps " \
+                'solidify into a single ray and then expand into a rainbow of light.'
+        expect(filter.call(wisps, '')).to be_nil
+        expect(said).to eq(['Tirelsa leaves squat shop.', 'Merith leaves.'])
+      end
+
+      it 'keeps hiding, other players, and the newcomer once the prompt has passed' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Halvek', 'Pel'), '')
+        stand = "#{link('Halvek')} stands up."
+        # A player line goes out with the next one (see the spell prep learning).
+        expect([filter.call(stand, ''), filter.call(prompt, '')].join).to eq("#{stand}\r\n#{prompt}")
+        filter.call(who('Pel'), '')
+        hide = "#{link('Halvek')} slips into hiding."
+        expect([filter.call(hide, ''), filter.call(prompt, '')].join).to eq(hide + prompt) # never held
+        waves = "#{link('Pel')} waves."
+        expect([filter.call(waves, ''), filter.call(prompt, '')].join).to eq("#{waves}\r\n#{prompt}")
+      end
+
+      it 'shows what a newcomer does after the line that brought them' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Halvek', 'Pel'), '')
+        arrives = "#{link('Pel')} just arrived."
+        expect(filter.call(arrives, '')).to be_nil
+        waves = "#{link('Pel')} waves."
+        expect([filter.call(waves, ''), filter.call(prompt, '')].join).to eq("#{waves}\r\n#{prompt}")
+      end
+
+      it 'treats nothing as movement when you are the one who moved' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call("<nav rm='29906'/>", '')
+        filter.call(who('Brim'), '')
+        nods = "#{link('Brim')} nods to you."
+        expect([filter.call(nods, ''), filter.call(prompt, '')].join).to eq("#{nods}\r\n#{prompt}")
+      end
+    end
+
+    describe 'corpse decay, known by the room objects rather than by wording' do
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        allow(filters).to receive(:respond)
+        filters.downstream_proc
+      end
+      let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+      let(:troll) { %(<a exist="501" noun="troll">hulking troll</a>) }
+      let(:spear) { %(<a exist="502" noun="spear">heavy spear</a>) }
+
+      def objs(*parts) = "<component id='room objs'>You also see #{parts.join(', ')}.</component>"
+      def corpse = %(<crtrStatus exist="501" dead="1"/><pushBold/>a <a exist="501" noun="troll">hulking troll</a><popBold/>)
+      def living = %(<crtrStatus exist="501"/><pushBold/>a <a exist="501" noun="troll">hulking troll</a><popBold/>)
+
+      before { stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } }) }
+
+      around do |example|
+        was = filters.filter_spam
+        filters.filter_spam = true
+        filters.decay_moved
+        %i[@decay_dead @decay_creatures @decay_shapes].each { |v| filters.remove_instance_variable(v) if filters.instance_variable_defined?(v) }
+        example.run
+      ensure
+        filters.filter_spam = was
+      end
+
+      # The room as it stood, then the update that comes with the line.
+      def burst(before, after, line)
+        filter.call(objs(*before), '')
+        filter.call(prompt, '')
+        filter.call(objs(*after), '')
+        filter.call(line, '')
+      end
+
+      it 'hides a corpse rotting away, and dead gear crumbling, in words no list knew' do
+        rots = "Violet-tinged shadows writhe around a #{troll}'s corpse as it succumbs to decay."
+        expect(burst([corpse, "a #{spear}"], ["a #{spear}"], rots)).to be_nil
+        expect(burst(["a #{spear}"], [], "The #{spear} crumbles and decays away.")).to be_nil
+      end
+
+      it 'lets a find through: coins on the searched body, and an item picked up' do
+        coins = %(<a exist="501" noun="troll">He</a> had 450 silvers on <a exist="501" noun="troll">him</a>.)
+        expect(burst([corpse], [], coins)).to eq(coins)
+        expect(burst(["a #{spear}"], [], "a #{spear}")).to eq("a #{spear}")
+        loot = "As you go to loot the #{troll}, you see a gigas artifact fragment lying nearby."
+        expect(burst([corpse], [], loot)).to eq(loot)
+      end
+
+      it 'lets someone taking a thing through, though only the thing is linked' do
+        took = "Someone picks up a #{spear}."
+        expect(burst(["a #{spear}"], [], took)).to eq(took)
+        grab = "A shadowy figure grabs a #{spear}."
+        expect(burst(["a #{spear}"], [], grab)).to eq(grab)
+      end
+
+      it 'lets a living creature walk out, and one that got back up' do
+        walks = "A #{troll} walks <d cmd='go west'>west</d>."
+        expect(burst([living], [], walks)).to eq(walks)
+        bold = %(<pushBold/>a <a exist="503" noun="rat">rat</a><popBold/>) # no status sent with it
+        scurries = %(A <a exist="503" noun="rat">rat</a> scurries off.)
+        expect(burst([bold], [], scurries)).to eq(scurries)
+        filter.call(%(<crtrStatus exist="501" dead="1"/>), '')
+        filter.call(%(<crtrStatus exist="501"/>), '')
+        expect(burst([living], [], walks)).to eq(walks)
+      end
+
+      it "falls back on Lich's creature templates when the room update comes after the text" do
+        allow(filters).to receive(:decay_shapes).and_return(Regexp.new("\\A(?:#{filters.decay_shape('An Agresh bear decays into compost.', 'agresh bear')})\\z", Regexp::IGNORECASE))
+        filter.call(objs(corpse), '')
+        expect(filter.call("A grizzled #{troll} decays into compost.", '')).to be_nil
+        dies = "A plaintive look passes across a #{troll}'s eyes as he goes still in death."
+        allow(filters).to receive(:combat_death_line?).and_return(false) # its own NOUN DIES aside
+        expect(filter.call(dies, '')).to eq(dies) # a death, not decay
+      end
+
+      it 'no longer hides a container listing' do
+        pack = %(In the <a exist="9" noun="pack">pack</a>: some bluish silver rhimar-bloom.)
+        expect(filter.call(pack, '')).to eq(pack)
+      end
+    end
+
+    describe 'spell preps, learned from the cast line that follows them' do
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        filters.downstream_proc
+      end
+      let(:dir) { Dir.mktmpdir }
+      let(:prompt) { "<prompt time=\"1\">&gt;</prompt>\r\n" }
+
+      def pc(name) = %(<a exist="-1#{name.size}" noun="#{name}">#{name}</a>)
+      def pro(name, word) = %(<a exist="-1#{name.size}" noun="#{name}">#{word}</a>)
+
+      # Every line through the filter, as the client gets them.
+      def run(*lines) = lines.map { |l| filter.call(l, l) }.compact.join
+
+      before do
+        stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } })
+        allow(filters).to receive(:learned_preps_file).and_return(File.join(dir, 'lode', 'learned_preps2.txt'))
+      end
+
+      around do |example|
+        was = filters.filter_spam
+        filters.filter_spam = true
+        filters.remove_instance_variable(:@learned_preps) if filters.instance_variable_defined?(:@learned_preps)
+        filters.instance_variable_set(:@prep_counts, nil)
+        example.run
+      ensure
+        filters.filter_spam = was
+        filters.remove_instance_variable(:@learned_preps) if filters.instance_variable_defined?(:@learned_preps)
+      end
+
+      it 'hides a prep no list knows once its cast has followed it a few times, and learns it for next time' do
+        prep = "#{pc('Corvan')} murmurs a chant as a shadowy film darkens #{pro('Corvan', 'his')} eyes.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) } # not yet sure (the cast line is spam either way)
+        out = run(prep, cast, prompt)
+        expect(out).to eq(prompt)
+        expect(File.read(File.join(dir, 'lode', 'learned_preps2.txt'))).to eq("@ murmurs a chant as a shadowy film darkens ~ eyes.\n")
+        # Another caster, a title, a separate CAST later: still hidden.
+        later = "Mischievous #{pc('Pel')} murmurs a chant as a shadowy film darkens #{pro('Pel', 'his')} eyes.\r\n"
+        expect(run(later, prompt)).to eq(prompt)
+      end
+
+      it 'still sends the timing riding on a prep it learns and hides, once and in order' do
+        rt = '<roundTime value="1700000005"/>'
+        prep = "#{rt}#{pc('Corvan')} murmurs a chant as a shadowy film darkens #{pro('Corvan', 'his')} eyes.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) }
+        expect(run(prep, cast, prompt)).to eq(rt + prompt) # the threshold: the prep goes, the timing stays
+        expect(run(prep, cast, prompt).scan(rt).size).to eq(1) # learned
+      end
+
+      it 'holds a player line only until the next one, then sends both as they came' do
+        nod = "#{pc('Corvan')} nods.\r\n"
+        expect(filter.call(nod, nod)).to be_nil
+        expect(filter.call(prompt, prompt)).to eq(nod + prompt)
+        # Someone else casting next does not make it a prep.
+        wave = "#{pc('Pel')} waves.\r\n"
+        expect(run(wave, "#{pc('Corvan')} gestures.\r\n", prompt)).to start_with(wave)
+        expect(File.exist?(File.join(dir, 'lode', 'learned_preps2.txt'))).to be(false)
+      end
+
+      it 'never learns an action that happened to come before a cast' do
+        nod = "#{pc('Corvan')} nods.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        6.times { expect(run("#{pc('Pel')} nods.\r\n", prompt)).to start_with("#{pc('Pel')} nods.") }
+        4.times { expect(run(nod, cast, prompt)).to eq(nod + prompt) }
+        expect(File.exist?(File.join(dir, 'lode', 'learned_preps2.txt'))).to be(false)
+        # Nor a line about someone else whose cast came next.
+        poke = "#{pc('Pel')} pokes #{pc('Corvan')}.\r\n"
+        4.times { expect(run(poke, cast, prompt)).to eq(poke + prompt) }
+      end
+
+      it 'never takes hiding for a prep' do
+        out = "#{pc('Corvan')} comes out of hiding.\r\n"
+        expect(run(out, "#{pc('Corvan')} gestures.\r\n", prompt)).to start_with(out)
+      end
+
+      it 'now matches listed preps whose pronoun the game sends as a link' do
+        snap = "#{pc('Pel')} snaps #{pro('Pel', 'his')} fingers, releasing a lively shower of dancing golden motes.\r\n"
+        expect(run(snap, prompt)).to eq(prompt)
+        gather = "Shadows gather close to #{pc('Pel')}, softening #{pro('Pel', 'his')} edges.\r\n"
+        expect(run(gather, prompt)).to eq(prompt)
+      end
+    end
+
     it 'leaves what players say out of a training answer' do
       hooks = {}
       hook_class = Class.new do
@@ -2472,6 +2980,33 @@ RSpec.describe 'lode.lic' do
       expect(suite.full_art_installed?(dir)).to be(false)
     end
 
+    it 'keeps pictures of your own in its folders through an install, a second install and a remove' do
+      FileUtils.mkdir_p(File.join(dir, 'doll'))
+      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), "mine\x00")
+      File.binwrite(File.join(dir, 'doll', 'male.png'), 'old pack')
+      body = pack(whole)
+      pinned(body)
+      2.times do
+        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
+        expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq("mine\x00")
+        expect(File.binread(File.join(dir, 'doll', 'male.png'))).to eq('d')
+      end
+      expect(Dir.children(File.join(dir, 'doll')).sort).to eq(%w[.lode-pack.txt custom-line-art.png male.png x.png])
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(Dir.children(File.join(dir, 'doll'))).to eq(%w[custom-line-art.png])
+      expect(File.directory?(File.join(dir, 'full1line'))).to be(false)
+    end
+
+    it 'leaves your own doll pictures when removing art installed before it kept a list' do
+      FileUtils.mkdir_p(File.join(dir, 'doll'))
+      %w[male.png female.png custom-full-color.png].each { |n| File.binwrite(File.join(dir, 'doll', n), n) }
+      FileUtils.mkdir_p(File.join(dir, 'full1line'))
+      File.binwrite(File.join(dir, 'full1line', 'stun.png'), 'a')
+      expect(suite.full_art_remove(dir)).to be(true)
+      expect(Dir.children(File.join(dir, 'doll'))).to eq(%w[custom-full-color.png])
+      expect(File.directory?(File.join(dir, 'full1line'))).to be(false)
+    end
+
     it 'installs nothing from a download that does not match' do
       body = pack(whole)
       expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
@@ -2502,17 +3037,6 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings_value('full-art')).to be(false)
       suite.settings_save({ 'full-art' => true }, [field])
       expect(suite.settings).not_to have_key('full-art')
-    end
-
-    it 'opens the window at a new SETTINGS size, keeping where it was' do
-      was = suite.settings.slice('scale', 'window')
-      allow(suite).to receive(:save_settings)
-      suite.settings['window'] = { 'width' => 800, 'height' => 600, 'position' => [10, 20] }
-      field = suite.settings_catalog.fetch('scale')
-      suite.settings_save({ 'scale' => suite.settings['scale'].to_f + 0.5 }, [field])
-      expect(suite.settings['window']).to eq('position' => [10, 20])
-    ensure
-      was.each { |k, v| suite.settings[k] = v }
     end
 
     it 'acts on the SETTINGS box only when the player changed it' do
@@ -2698,6 +3222,17 @@ RSpec.describe 'lode.lic' do
       again = File.mtime(File.join(line, 'help.png'))
       traced.ensure_msg(dir)
       expect(File.mtime(File.join(line, 'help.png'))).to eq(again)
+      # A drawn.txt cut short: missing pictures are drawn again, and it is whole after.
+      File.write(File.join(line, 'drawn.txt'), "general\nhel")
+      File.delete(File.join(line, 'help.png'))
+      expect { traced.ensure_msg(dir) }.not_to raise_error
+      expect(File.file?(File.join(line, 'help.png'))).to be(true)
+      expect(File.read(File.join(line, 'drawn.txt')).lines.size).to eq(traced::MSG.size)
+      expect(Dir.children(line).grep(/\.tmp\z/)).to be_empty
+      # With nothing to draw, the next start leaves it as it is.
+      allow(File).to receive(:write).and_call_original
+      traced.ensure_msg(dir)
+      expect(File).not_to have_received(:write)
     end
 
     it 'says what each chat picture means when the mouse is over it' do
@@ -2710,6 +3245,13 @@ RSpec.describe 'lode.lic' do
       expect(tips.map { |x| x[:label] }).to eq([suite::MSG_TIPS['help'], 'Guild: an ESP channel (ESP TUNE Guild to follow it)', suite::MSG_TIPS['death']])
       expect(tips.map { |x| x[:key] }.uniq.size).to eq(3)
       expect(tips.none? { |x| x[:activates] }).to be(true)
+      # Narrow, the message wraps before its ] : the tip still names the channel.
+      [60, 160].each do |w|
+        l = []
+        suite.feed_layers(l, src, 0, w, 400, 'THOUGHTS', { lines: ['[Guild] Mara thinks, "Hello."'], back: 0, total: 1 }, 'none', :thoughts)
+        tip = l.find { |x| x[:kind] == :region && x[:key].start_with?('feed_pic_') }
+        expect(tip[:label]).to eq('Guild: an ESP channel (ESP TUNE Guild to follow it)'), w.to_s
+      end
       expect(suite::MSG_TIPS.keys.sort).to eq((suite::MSG_CHANNELS.values + %w[announcement death thoughts]).uniq.sort)
     end
 
@@ -2718,6 +3260,26 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
       expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
       expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
+    end
+
+    it 'shows Help as the raised hand in color too, since the color pack still has the lantern' do
+      src = { prefix: '/p/', msg: true, msg_sets: %w[icons line full fullline] }
+      allow(suite).to receive_messages(full?: true, line_mode?: false, mono?: false)
+      help = suite.msg_image(src, 'help', 0, 0, 16)
+      expect(help[:src]).to eq('/p/msg1/line/help.png')
+      expect(help[:tint]).to eq(suite.rgb(*suite::MSG_TINTS['help']))
+      expect(suite.msg_image(src, 'general', 0, 0, 16)[:src]).to eq('/p/msg1/full/general.png')
+    end
+
+    it 'shows Help as the raised hand in the icon art and full color line art too' do
+      src = { prefix: '/p/', msg: true, msg_sets: %w[icons line full fullline] }
+      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
+      expect(suite.msg_image(src, 'help', 0, 0, 16)[:src]).to eq('/p/msg1/line/help.png')
+      expect(suite.msg_image(src, 'general', 0, 0, 16)[:src]).to eq('/p/msg1/icons/general.png')
+      allow(suite).to receive_messages(full?: true, line_mode?: true)
+      help = suite.msg_image(src, 'help', 0, 0, 16)
+      expect(help[:src]).to eq('/p/msg1/line/help.png')
+      expect(help[:tint]).to eq(suite.rgb(*suite::MSG_TINTS['help']))
     end
   end
 
@@ -2891,33 +3453,32 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings.values_at('creature-hp-max', 'target-row')).to eq([false, true])
       suite.settings.merge!('doll' => 'male', 'doll-looks' => false)
       expect(suite.part_resets).to include('doll')
+      suite.instance_variable_set(:@looks_wanted, nil)
       suite.part_reset('doll')
       expect(suite.settings.values_at('doll', 'doll-looks')).to eq(['auto', true])
+      expect(suite.instance_variable_get(:@looks_wanted)).to be(true) # your looks drawn again
     ensure
       was&.each { |k, v| v.nil? ? suite.settings.delete(k) : suite.settings[k] = v }
     end
 
     it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do
-      rec = Struct.new(:max_hp, :current_hp, :health, :max_health).new(120, -4, nil, nil)
+      kind = Struct.new(:max_hp).new(120)
+      rec = Struct.new(:template, :max_hp, :current_hp, :health, :max_health).new(kind, 120, -4, nil, nil)
       allow(suite).to receive(:creature_record).and_return(rec)
       expect(suite.creature_hp('1')).to eq([0, 120])
-      rec.max_hp = 0
       rec.health = 30
       rec.max_health = 60
-      expect(suite.creature_hp('1')).to eq([30, 60])
+      expect(suite.creature_hp('1')).to eq([30, 60]) # the game's own numbers first
+      # Neither: Lich's max_hp guesses 400, which is no health to show.
+      rec.template = nil
+      rec.max_hp = 400
+      rec.current_hp = 400
+      rec.health = rec.max_health = nil
+      expect(suite.creature_hp('1')).to be_nil
     end
   end
 
   describe 'Settings: in every right-click menu' do
-    it 'never draws text larger than the WebUI takes, however large a part is' do
-      model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
-      layers = suite.l6_part_layers('rt', model, spec.art, 1600, 1000)
-      expect(layers.select { |x| x[:kind] == :label }.map { |x| x[:font_size] }.max).to be <= suite::LABEL_PX[1]
-      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1700, 1100] })
-      tb.instance_exec { composite(key: 'rt', width: 1600, height: 1000, scale: 1.0, clip_layers: true, layers: layers) }
-      expect { tb.build }.not_to raise_error # a page with larger text is refused, and the window freezes
-    end
-
     it 'sends every part, the map and the command line to a SETTINGS tab that exists' do
       names = suite.settings_sections_grouped.map { |sec| sec[:name] }
       suite::L6_PARTS.each do |id, *|
@@ -3026,6 +3587,51 @@ RSpec.describe 'lode.lic' do
     end
 
     def rows = suite.timers_state[:rows].select { |r| r[:kind] == :row }
+
+    it 'gives two rows with the same command keys of their own, so the page is never refused' do
+      spell = Struct.new(:num).new(140)
+      fake.define_singleton_method(:category_entries) { |_c| [['Wall of Force', '4:55', 295.3], ['Wall of Force (140)', '4:50', 290.0]] }
+      fake.define_singleton_method(:spell_lookup) { |_n| spell }
+      fake.define_singleton_method(:macros) { { 140 => 'incant 140' } }
+      tm = suite.timers_state
+      ids = tm[:rows].filter_map { |r| r[:cmd] }
+      expect(ids.size).to eq(2)
+      expect(ids.uniq.size).to eq(2)
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 260, 200)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't', root_props: { bare: true })
+      tb.composite(key: 'timers', width: 260, height: 200, layers: l)
+      expect { tb.build }.not_to raise_error
+      expect(suite.instance_variable_get(:@timer_cmds).values_at(*ids)).to eq(['*lode run 140'] * 2) # either one recasts it
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      own = suite.instance_variable_get(:@own_timers)
+      suite.instance_variable_set(:@own_timers, nil)
+      suite.handle_region("tmc_#{ids.last}") # the _2 one
+      expect(sent).to eq(['*lode run 140'])
+    ensure
+      suite.instance_variable_set(:@own_timers, own)
+    end
+
+    it 'runs nothing for a click on a row whose kind was hidden meanwhile' do
+      fake.define_singleton_method(:missing_entries) { [[101, 'Spirit Defense']] }
+      fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      was = suite.settings['timers-hide']
+      suite.settings['timers-hide'] = ''
+      row = suite.timers_state[:rows].find { |r| r[:missing] }
+      suite.settings['timers-hide'] = 'missing'
+      suite.timers_state
+      suite.handle_region("tmc_#{row[:cmd]}")
+      expect(sent).to be_empty
+      suite.settings['timers-hide'] = ''
+      suite.timers_state
+      suite.handle_region("tmc_#{row[:cmd]}")
+      expect(sent).to eq(['incant 101'])
+    ensure
+      suite.settings['timers-hide'] = was
+    end
 
     it 'runs nothing for a click on a row that went as the page was drawn again, never the row now there' do
       missing = [[401, 'Elemental Defense I'], [402, 'Presence']]

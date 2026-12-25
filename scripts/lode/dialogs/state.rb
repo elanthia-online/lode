@@ -213,7 +213,7 @@ module Lode
       yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
-      yes_no.('onslaught', 'Ask the game when the next onslaught is, every minute'),
+      yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
       yes_no.('messaging', 'Format game notices and channel messages'),
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
@@ -297,7 +297,7 @@ module Lode
                  f.('creatures-bottom')],
         more: [['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
-               ['Onslaught', [f.('onslaught', 'Ask the game when the next onslaught is, every minute (when LODE starts)')]]], note: restyle },
+               ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')], note: restyle },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
@@ -438,6 +438,7 @@ module Lode
       changed << k
     end
     # The saved window size would win over the new scale next time (as --scale does it).
+    @scale_changed = true if changed.include?('scale')
     if changed.include?('scale') && settings['window'].is_a?(Hash)
       at = settings['window']['position']
       settings['window'] = at ? { 'position' => at } : nil

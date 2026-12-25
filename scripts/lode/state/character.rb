@@ -165,6 +165,7 @@ module Lode
         if @own_creatures
           cw.push_recent_line(line.to_s.strip)
           cw.track_panic_line(line.to_s)
+          cw.onslaught_heard(line.to_s.gsub(/<[^>]*>/, '').strip) if line.to_s.include?('Far above') || line.to_s.include?('Faint vibrations')
           if line.to_s.match?(/captain|(?:captai|capta|capt|cap|ca|c)</i)
             plain = line.to_s.gsub(/<[^>]*>/, '')
             cw.reset_empyrean_since_captain_count! if plain =~ cw::CAPTAIN_FLEE_PATTERN || plain =~ cw::CAPTAIN_DEFEATED_PATTERN
@@ -181,7 +182,8 @@ module Lode
   end
 
   # ecreature's main loop, for the built-in copy: kill counts every pass,
-  # the bounty every second and "gem onslaught" every minute, but neither
+  # the bounty every second and "gem onslaught" when it is due (see
+  # LodeCreatures.onslaught_ask_due?), but neither
   # while a turn-in runs (it owns the bounty and the connection) or go2 walks.
   def self.creatures_tick
     return unless @own_creatures
@@ -210,12 +212,17 @@ module Lode
       cw.capture_bounty_origin_context if cw.bounty_origin_npc_id.nil?
       clock[:bounty] = Time.now
     end
-    return unless cw.onslaught_timer_enabled && !Script.running?('go2') && !LodeCharManager.open?
-    return unless Time.now - clock[:onslaught] > cw::ONSLAUGHT_POLL_SECONDS
+    # With its calendar hidden, one known to be on is still asked about until
+    # it ends: the Empyrean kill counts start again then.
+    return unless cw.onslaught_timer_enabled && (cal_on?('onslaught') || cw.onslaught_active?) &&
+                  !Script.running?('go2') && !LodeCharManager.open?
+    return unless cw.onslaught_ask_due?(Time.now, clock[:onslaught])
 
     clock[:onslaught] = Time.now if quiet_job { cw.refresh_onslaught! }
   rescue StandardError => e
     debug "creatures tick: #{e.message}"
+  ensure
+    onslaught_seen if @own_creatures
   end
 
   # The bounty button: the turn-in runs here on a thread of its own, one at a time.

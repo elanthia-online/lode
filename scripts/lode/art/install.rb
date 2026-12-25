@@ -78,7 +78,14 @@ module Lode
   # @return [Boolean] true when there was art to take away
   def self.full_art_remove(dir = full_art_dir)
     had = FULL_ART_DIRS.select { |d| File.directory?(File.join(dir, d)) }
-    had.each { |d| FileUtils.rm_rf(File.join(dir, d)) }
+    had.each do |d|
+      place = File.join(dir, d)
+      owned = full_art_owned(place, d)
+      next FileUtils.rm_rf(place) unless owned
+
+      (owned + [FULL_ART_LIST]).each { |n| FileUtils.rm_f(File.join(place, File.basename(n))) }
+      Dir.rmdir(place) if Dir.empty?(place)
+    end
     full_art_refresh(dir)
     msg(had.empty? ? 'The optional art was not installed.' : 'The optional art is removed. Icon art shows the line art, and full color the color line art.')
     !had.empty?
@@ -139,6 +146,22 @@ module Lode
     FileUtils.rm_rf(stage) if stage
   end
 
+  # Each folder's list of the pictures the pack put there. Anything else in
+  # the folder (a doll picture of your own) is yours: kept by an install and
+  # left by a remove.
+  FULL_ART_LIST = '.lode-pack.txt'
+  # An install from before the list: the pictures the pack had in a folder
+  # you may have added your own to.
+  FULL_ART_LEGACY = { 'doll' => %w[male.png female.png] }.freeze
+
+  # @return [Array<String>, nil] the pack's file names in place, nil for every file
+  def self.full_art_owned(place, d)
+    list = File.join(place, FULL_ART_LIST)
+    return File.read(list).split("\n").reject(&:empty?) if File.file?(list)
+
+    FULL_ART_LEGACY[d]
+  end
+
   def self.full_art_swap(stage, dir)
     moved = []
     made = [] # the folders (msg1) made to hold one
@@ -146,17 +169,29 @@ module Lode
       place = File.join(dir, d)
       old = "#{place}.old.#{Process.pid}"
       File.rename(place, old) if File.directory?(place)
-      moved << [place, old]
+      moved << [place, old, d]
       parent = File.dirname(place)
       unless File.directory?(parent)
         FileUtils.mkdir_p(parent)
         made << parent
       end
+      File.write(File.join(stage, d, FULL_ART_LIST), "#{Dir.children(File.join(stage, d)).sort.join("\n")}\n")
       File.rename(File.join(stage, d), place)
     end
-    moved.each { |_place, old| FileUtils.rm_rf(old) }
+    moved.each do |place, old, d|
+      next unless File.directory?(old)
+
+      owned = full_art_owned(old, d) || []
+      Dir.children(old).each do |n|
+        next if n == FULL_ART_LIST || owned.include?(n) || File.exist?(File.join(place, n))
+
+        # Copied, not moved: a swap cut short still finds it in the old folder.
+        FileUtils.cp_r(File.join(old, n), File.join(place, n), preserve: true)
+      end
+    end
+    moved.each { |_place, old, _d| FileUtils.rm_rf(old) }
   rescue SystemCallError
-    moved.each do |place, old|
+    moved.each do |place, old, _d|
       FileUtils.rm_rf(place) # the new folder, where it got that far
       File.rename(old, place) if File.directory?(old)
     end

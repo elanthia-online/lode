@@ -52,12 +52,6 @@ module LodeCreatures
   }.freeze
   BOUNTY_POLL_SECONDS = 1
   BOUNTY_WORKFLOW_STOP_SCRIPTS = %w[bigshot go2 eloot hunt3_v2].freeze
-  # "gem onslaught" has no passively-tracked Lich-core field the way
-  # checkbounty does -- it has to be actively sent and its plain-text
-  # response captured, so this polls far less often than bounty (a
-  # session lasts ~tens of minutes and the next-one countdown spans hours,
-  # so 60s is still plenty fresh without spamming the command).
-  ONSLAUGHT_POLL_SECONDS = 60
 
   # *cwtargetnext cycles through these modes in order:
   #   off        - original behavior: current target floats to its own row at the top

@@ -280,7 +280,8 @@ ART
     # later LODE): drawn.txt keeps a check of the shapes each was drawn from.
     def self.ensure_msg(dir)
       list = File.join(dir, 'msg1', 'line', 'drawn.txt')
-      drawn = File.file?(list) ? File.read(list).lines.to_h { |ln| ln.split(' ', 2).map(&:strip) } : {}
+      # A line that is not "name check" (a write cut short) counts as not drawn.
+      drawn = File.file?(list) ? File.read(list).lines.filter_map { |ln| (pair = ln.split).size == 2 ? pair : nil }.to_h : {}
       MSG.each do |name, (w, h, text)|
         path = File.join(dir, 'msg1', 'line', "#{name}.png")
         sum = Zlib.crc32(text).to_s(16)
@@ -291,7 +292,13 @@ ART
         ink = bytes(text, w, h)
         Art.png(path, w, h) { |x, y| [255, 255, 255, ink[y * w + x]] }
       end
-      File.write(list, MSG.map { |name, (_, _, text)| "#{name} #{Zlib.crc32(text).to_s(16)}\n" }.join)
+      body = MSG.map { |name, (_, _, text)| "#{name} #{Zlib.crc32(text).to_s(16)}\n" }.join
+      return if File.file?(list) && File.read(list) == body
+
+      # Whole or not at all: written aside, then put in place.
+      part = "#{list}.#{Process.pid}.tmp"
+      File.write(part, body)
+      File.rename(part, list)
     end
   end
 end

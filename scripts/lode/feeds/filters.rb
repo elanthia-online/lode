@@ -143,7 +143,7 @@ module LodeFilters
   end
 
   def claim_label
-    defined?(Lich::Claim) && Lich::Claim.mine? ? "True" : "False"
+    LodeCreatures.claim_owned_room? ? "True" : "False"
   rescue StandardError
     "False"
   end

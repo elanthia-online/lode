@@ -1310,6 +1310,7 @@ RSpec.describe 'lode.lic' do
         layers
       end
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       week = unique.('week')
       expect(keys(week).count { |k| k.start_with?("cal_e_#{suite.cal_ref(suite.cal_visible(soon - 1, soon + 1).first)}") }).to be >= 1
       suite.cal_group(true)
@@ -1319,6 +1320,7 @@ RSpec.describe 'lode.lic' do
       unique.('upcoming')
       # A click on any copy still finds the event.
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       suite.instance_variable_set(:@cal_model, nil)
       copies = keys(drawn).grep(/\Acal_e_/)
       suite.handle_region(copies.last)
@@ -1328,6 +1330,7 @@ RSpec.describe 'lode.lic' do
       slot = suite.l6_slot
       saved = suite.settings[slot]
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       suite.l6_save('calendar', [400, 100, 300, 320], on: true)
       l6 = suite.l6_view
       expect do
@@ -1505,6 +1508,7 @@ RSpec.describe 'lode.lic' do
       suite.instance_variable_set(:@cal_events, { 'general' => LodeCalendarEngine.parse_ics(ics.sub('Rogue Guild Night', long), 'general') })
       %w[upcoming week].each do |view|
         suite.cal_show_view(view)
+        suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
         suite.instance_variable_set(:@cal_model, nil)
         layers = drawn
         labels = layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }
@@ -4378,6 +4382,43 @@ RSpec.describe 'lode.lic' do
       expect(suite::AppIcon.page_icon?).to be(false)
       stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {}, icon: {} } }))
       expect(suite::AppIcon.page_icon?).to be(true)
+    end
+  end
+
+  describe 'whose room it is, in a room that never finishes arriving (the character manager)' do
+    let(:creatures) { Object.const_get(:LodeCreatures) }
+    let(:claim) do
+      Module.new do
+        const_set(:Lock, Mutex.new)
+        @mine = true
+        def self.mine? = self::Lock.synchronize { @mine }
+      end
+    end
+
+    before { stub_const('Lich::Claim', claim) }
+
+    it 'answers at once while Lich holds the claim, and rightly once it lets go' do
+      expect(creatures.claim_owned_room?).to be(true)
+      release = Queue.new
+      held = Queue.new
+      holder = Thread.new { claim::Lock.synchronize { held << 1; release.pop } }
+      held.pop
+      asked = Thread.new { creatures.claim_owned_room? }
+      done = asked.join(2)
+      asked.kill
+      release << 1
+      holder.join
+      expect(done).not_to be_nil
+      expect(asked.value).to be(false)
+      expect(creatures.claim_owned_room?).to be(true)
+      expect(claim::Lock.locked?).to be(false)
+    end
+
+    it 'asks Lich for it nowhere else, where it would wait' do
+      files = Dir[File.expand_path('../../scripts/lode/**/*.rb', __dir__)]
+      waits = files.select { |f| File.readlines(f).any? { |l| l !~ /^\s*#/ && l.match?(/Claim\.(?:mine|current|checked)\?/) } }
+      expect(files.size).to be > 50
+      expect(waits).to be_empty
     end
   end
 end

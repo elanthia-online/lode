@@ -155,6 +155,8 @@
         their name, is no longer taken for that player's movement. Nor is that
         player shaking off a stun, a line of their fight with a creature, or what
         they do after coming out of hiding.
+      - fix: CHECK IN at an inn no longer freezes the window: the character manager's
+        menu takes what you type.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

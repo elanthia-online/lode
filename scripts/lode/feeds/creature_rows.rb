@@ -583,7 +583,7 @@ def LodeCreatures.creature_status_icon_row_xml(id, status, is_target, left, top,
 end
 
 def LodeCreatures.claim_label
-  defined?(Lich::Claim) && Lich::Claim.mine? ? "True" : "False"
+  LodeCreatures.claim_owned_room? ? "True" : "False"
 rescue StandardError
   "False"
 end

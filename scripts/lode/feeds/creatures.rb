@@ -589,8 +589,19 @@ def LodeCreatures.reset_kill_metrics_if_inactive(dead_creatures, inactivity_seco
   @cw_last_kill_activity_at = nil
 end
 
+# Whether Lich counts this room as yours. Never waits: Lich holds the claim's
+# lock from a room's <nav/> until its exits, and the character manager (CHECK
+# IN) sends the first without the second. Lich::Claim.mine? waited there for
+# good, and the window with it: nothing typed went out. A held lock is a room
+# still arriving, so not yours yet.
 def LodeCreatures.claim_owned_room?
-  defined?(Lich::Claim) && Lich::Claim.mine?
+  return false unless defined?(Lich::Claim) && Lich::Claim::Lock.try_lock
+
+  begin
+    Lich::Claim.instance_variable_get(:@mine) == true
+  ensure
+    Lich::Claim::Lock.unlock
+  end
 rescue StandardError
   false
 end

@@ -549,7 +549,7 @@ module Lode
                      else
                        'Each list ticked is the file\'s, and yours go; so do your layouts, Custom 1 included. '
                      end) +
-                    'Text presets, fonts and preferences are the file\'s. Before anything changes, what is here is saved ' \
+                    'The window, text presets, fonts and preferences are the file\'s. Before anything changes, what is here is saved ' \
                     'in lode-backups, listed above to bring back.')
     end
     picked = rows.select { |r| r[:can] && r[:on] }

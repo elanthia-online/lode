@@ -4,6 +4,7 @@ module Lode
   # --- IMPORT/EXPORT (1.40.0) --------------------------------------------------
   # A settings file holds these, in the dialog's order: [key, name, what].
   TRANSFER_CATS = [
+    ['window', 'Window', 'Its size, and where it is on the screen'],
     ['layout', 'Layouts', 'Custom 1, your own layouts and the boards you changed'],
     ['streams', 'Custom streams', 'Story windows of your own, and Saga\'s custom streams'],
     ['modules', 'Custom modules', 'Parts you picked, together in one'],
@@ -20,15 +21,17 @@ module Lode
   # Each category's keys (saga.x: settings['saga']['x']). Layout adds the
   # saved arrangements (l6, board-*); Preferences is everything else.
   TRANSFER_KEYS = {
+    'window' => %w[window],
     'layout' => %w[design layouts], 'streams' => %w[windows saga.streams], 'modules' => %w[panels],
     'highlights' => %w[saga.highlights], 'ignores' => %w[saga.ignores ignores-off], 'triggers' => %w[triggers triggers-on],
     'macros' => %w[macros macro-set macros-on macros-numlock],
     'text' => %w[presets saga.presets saga.text room-brackets mono-presets bold-over-highlights],
     'styles' => %w[styles font-scale background]
   }.freeze
-  # Never in a file: the last import's notes, the window's place, the migrations.
+  # Never among the preferences: the last import's notes, the window (its own
+  # category), the migrations.
   TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen].freeze
-  TRANSFER_ORDER = %w[prefs styles text highlights ignores triggers macros streams modules layout].freeze # layout last: its places win
+  TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout].freeze # layout last: its places win
   TRANSFER_FORMAT = 'lode-settings'.freeze
   TRANSFER_FORMATS = [TRANSFER_FORMAT, 'ubersuite-settings'].freeze # read; the first is written
   TRANSFER_BACKUPS = 10 # kept for each character
@@ -59,6 +62,8 @@ module Lode
   # What is here now, as a file has it: { cat => { key => value } }, copies.
   def self.transfer_collect(cats = TRANSFER_CATS.map(&:first))
     cats.to_h do |cat|
+      next [cat, { 'window' => window_now || settings['window'] }] if cat == 'window'
+
       [cat, transfer_keys(cat).to_h { |k| [k, JSON.parse(JSON.generate([k.start_with?('saga.') ? saga[k[5..]] : settings[k]]))[0]] }]
     end
   end
@@ -68,6 +73,11 @@ module Lode
     data ||= {}
     size = ->(k) { data[k].is_a?(Array) || data[k].is_a?(Hash) ? data[k].size : 0 }
     case cat
+    when 'window'
+      w = window_clean(data['window'])
+      return [0, 'none'] if w == :bad
+
+      [1, "#{w['width']} x #{w['height']}#{w['position'] ? " at #{w['position'].join(', ')}" : ''}"]
     when 'layout'
       slots = data.select { |k, v| transfer_slot?(k) && v.is_a?(Hash) && !v.empty? }.keys
       own = slots.count { |k| CUSTOM_RX.match?(k) }
@@ -110,6 +120,7 @@ module Lode
   def self.transfer_value(key, v)
     rules = ->(list) { Array(list).select { |r| transfer_rule?(r) } }
     case key
+    when 'window' then window_clean(v)
     when 'windows'
       Array(v).select { |w| w.is_a?(Hash) && w['id'].to_s.match?(OWN_WINDOW_RX) }.map { |w| w.merge('rules' => rules.(w['rules'])) }
     when 'panels'

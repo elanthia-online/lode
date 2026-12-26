@@ -187,8 +187,8 @@ module Lode
   end
 
   # The file's categories picked over these. merge: the lists merge (Keep
-  # and merge); else each is the file's (Clear and overwrite). Layout, text
-  # presets, fonts and preferences are the file's either way.
+  # and merge); else each is the file's (Clear and overwrite). Window, layout,
+  # text presets, fonts and preferences are the file's either way.
   # @return [Array<String>] the categories brought in
   def self.transfer_apply(file, picks, merge:)
     done = []
@@ -283,7 +283,7 @@ module Lode
     row = lambda do |(cat, name, about), counts, on|
       n, more = counts && counts[cat]
       says = if n.nil? then name
-             elsif cat == 'layout' then "#{name} (#{more})"
+             elsif %w[layout window].include?(cat) then "#{name} (#{more})"
              elsif n.zero? then "#{name} (none)"
              else "#{name} (#{n}#{more ? "; #{more}" : ''})"
              end
@@ -345,10 +345,13 @@ module Lode
         save_settings
         raise
       end
+      moved = window_go(settings['window']) if done.include?('window')
       dialog_close
       text = "Imported from #{File.basename(file[:path])}: #{names.(done)}#{dr['merge'] ? ' (lists merged)' : ''}. " \
              "What was here before is in lode-backups\\#{File.basename(backup)}: IMPORT/EXPORT brings it back."
-      text += ' The window size and on-top take effect when the suite restarts.' if done.include?('prefs')
+      text += ' The window goes to the file\'s size and place.' if moved == :now
+      text += ' The window takes the file\'s size and place when LODE starts again.' if moved == :later
+      text += ' On-top takes effect when LODE starts again.' if done.include?('prefs')
       text += ' Placed in CUSTOMIZE LAYOUT.' if (done & %w[streams modules]).any? && !done.include?('layout')
       if done.include?('layout') && dr['merge']
         got = @layouts_added.to_i

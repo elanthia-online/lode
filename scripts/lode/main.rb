@@ -4,7 +4,10 @@ module Lode
   # The window's size and place, to open at next time. After a new scale
   # (SETTINGS Size, --scale) only the place, until LODE starts again: the
   # size the window has now is the old scale's, and would win over the new.
+  # An imported window waiting for the next start is kept too.
   def self.remember_window(g)
+    return if @window_kept
+
     at = g[:position].to_a
     settings['window'] = @scale_changed ? { 'position' => at } : { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => at }
   end
@@ -132,10 +135,11 @@ module Lode
     geometry_dirty = nil
     # The title names the suite, so Task Manager (expand the browser) and the
     # taskbar tell this window from an ordinary browser one.
-    page = Lich::API.webui_page(owner: owner, id: 'lode', title: "#{Char.name} - LODE",
+    page = Lich::API.webui_page(owner: owner, id: 'lode', title: window_title,
                                 props: props, on: handlers) do |ui|
       Lode.render(ui, Lode.model, Lode.art, events)
     end
+    @suite_page = page
     Lich::API.webui_refresh(page)
     Lich::API.webui_start
     unless Lich::API.webui_open(page: page)
@@ -150,6 +154,7 @@ module Lode
 
     loop do
       safely('map centre', nil) { map_push(page) }
+      safely('window', nil) { window_goal_tick }
       ev = events.pop(timeout: 0.25)
       if ev
         if ev[0] == :close

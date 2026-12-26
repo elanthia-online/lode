@@ -157,6 +157,8 @@
         they do after coming out of hiding.
       - fix: CHECK IN at an inn no longer freezes the window: the character manager's
         menu takes what you type.
+      - fix: IMPORT/EXPORT saves the window's size and place on the screen, and an
+        import takes the window there. Files from before do not have them.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

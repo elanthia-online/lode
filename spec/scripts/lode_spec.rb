@@ -4421,4 +4421,118 @@ RSpec.describe 'lode.lic' do
       expect(waits).to be_empty
     end
   end
+
+  describe 'the window in IMPORT/EXPORT' do
+    let(:mover) { suite::WindowMover }
+    let(:page) { Struct.new(:window_geometry).new({ width: 1200, height: 800, position: [10, 20] }) }
+    let(:saved) { { 'width' => 1900, 'height' => 1000, 'position' => [-1920, 5] } }
+    let(:told) { [] }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      %i[@suite_page @window_goal @window_kept @scale_changed].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    before do
+      suite.instance_variable_set(:@suite_page, page)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |t| told << t }
+      allow(mover).to receive(:ready?).and_return(true)
+      stub_const('Lode::Char', double(name: 'Tester'))
+    end
+
+    def tick(times) = (1..times).each { |i| suite.window_goal_tick(Time.now + i * 10) }
+
+    it 'writes the size and place the window has now, and reads them back' do
+      Dir.mktmpdir do |dir|
+        suite.settings['window'] = { 'position' => [1, 1] } # as after a new Size
+        file = File.join(dir, 'x.json')
+        suite.transfer_export(file, ['window'])
+        got = suite.transfer_read(file)
+        expect(got[:cats]).to eq('window' => { 'window' => { 'width' => 1200, 'height' => 800, 'position' => [10, 20] } })
+        expect(got[:counts]['window']).to eq([1, '1200 x 800 at 10, 20'])
+      end
+    end
+
+    it 'is a choice of its own, never part of the preferences' do
+      expect(suite.transfer_keys('prefs')).not_to include('window')
+      expect(suite.transfer_clean('prefs', { 'window' => saved })).to be_empty
+      expect(suite.transfer_count('window', nil)).to eq([0, 'none'])
+    end
+
+    it 'takes only a window that could be one' do
+      expect(suite.window_clean(saved)).to eq(saved)
+      expect(suite.window_clean(saved.merge('position' => [1, 'x'], 'more' => 1))).to eq('width' => 1900, 'height' => 1000)
+      [nil, [], {}, saved.merge('width' => 5), saved.merge('height' => 1e9), { 'position' => [1, 2] }].each do |bad|
+        expect(suite.window_clean(bad)).to eq(:bad), bad.inspect
+      end
+    end
+
+    it 'goes there from OK in the dialog, and stops once the page says it is there' do
+      moves = []
+      allow(mover).to receive(:nudge) do |_title, x, y, w, h|
+        moves << [x, y, w, h]
+        g = page.window_geometry
+        # The first move lands short, as between screens of different scales.
+        k = moves.size == 1 ? 0.5 : 1
+        page.window_geometry = { width: g[:width] + (w * k).to_i, height: g[:height] + (h * k).to_i,
+                                 position: [g[:position][0] + (x * k).to_i, g[:position][1] + (y * k).to_i] }
+        :moved
+      end
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil, story_repaint: nil)
+      file = { path: 'x.json', kind: 'lode', cats: { 'window' => { 'window' => saved } }, counts: { 'window' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['window'], 'merge' => true } })
+      suite.transfer_ok({})
+      expect(told.last).to include('goes to the file\'s size and place')
+      tick(5)
+      expect(moves.size).to eq(2)
+      expect(suite.window_now).to eq(saved)
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'gives up on a window that will not go' do
+      calls = 0
+      allow(mover).to receive(:nudge) { calls += 1; :moved }
+      suite.window_go(saved)
+      tick(20)
+      expect(calls).to eq(suite::WINDOW_TRIES)
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+    end
+
+    it 'uses only the size where no screen shows that place' do
+      seen = []
+      allow(mover).to receive(:nudge) { |_t, *m| seen << m; seen.size == 1 ? :away : :moved }
+      suite.window_go(saved)
+      tick(2)
+      expect(seen).to eq([[-1930, -15, 700, 200], [0, 0, 700, 200]])
+      expect(told.last).to include('a screen this computer does not have')
+    end
+
+    it 'keeps it for the next start where the window cannot be moved' do
+      allow(mover).to receive(:ready?).and_return(false)
+      expect(suite.window_go(saved)).to eq(:later)
+      suite.remember_window(width: 700, height: 700, position: [0, 0])
+      expect(suite.settings['window']).to eq(saved)
+
+      suite.instance_variable_set(:@window_kept, nil)
+      allow(mover).to receive_messages(ready?: true, nudge: nil)
+      expect(suite.window_go(saved)).to eq(:now)
+      tick(1)
+      suite.remember_window(width: 700, height: 700, position: [0, 0])
+      expect(suite.settings['window']).to eq(saved)
+      expect(told.last).to include('when LODE starts again')
+    end
+
+    it 'keeps the imported size over a new Size not used yet' do
+      suite.instance_variable_set(:@scale_changed, true)
+      suite.window_go(saved)
+      suite.remember_window(width: 1900, height: 1000, position: [-1920, 5])
+      expect(suite.settings['window']).to eq(saved)
+    end
+  end
 end

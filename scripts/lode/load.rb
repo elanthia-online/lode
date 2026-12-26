@@ -91,6 +91,7 @@ module LodeFiles
     import/transfer
     import/wrayth
     import/files
+    import/window
     main
   ].freeze
 

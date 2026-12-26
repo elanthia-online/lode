@@ -72,7 +72,7 @@
     ;lode --map-command=on|off  - ;map opens the suite's map
     ;lode --messaging=on|off    - death/arrival markers in story
     ;lode --on-top=on|off       - keep it above other windows
-    ;lode --onslaught=on|off    - check the next onslaught
+    ;lode --onslaught=on|off    - the Gem Onslaught in the calendar
     ;lode --part-dividers=on|off - divider lines between parts
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
@@ -112,9 +112,51 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.0.0
+  Version: 1.1.0
 
   Recently changed:
+    v1.1.0 (2026-12-23)
+      - feat: creature health as numbers beside the health bar: current, maximum and
+        percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
+      - feat: hold the mouse over a chat picture to read what the channel is.
+      - feat: the Help channel has its own picture, a raised hand.
+      - feat: players coming and going are shown by what happened, not by a list of
+        wordings, so a new way of moving is filtered too.
+      - feat: a spell prep no list knows is learned once that player's own cast has
+        followed it a few times, then filtered with the others.
+      - feat: corpse and gear decay is filtered by what just left the room, with no list
+        of decay messages to keep up.
+      - feat: the Gem Onslaught is in the CALENDAR, its picture either side of the name.
+        LODE asks the game when a start or end comes due, when the skyships come or go,
+        and every few hours, and an alarm on it moves with its start.
+      - fix: a creature hit for more than it had left shows 0 health, not less.
+      - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
+        followed the last one listed.
+      - fix: a very tall ROUNDTIME part no longer freezes the window: its captions
+        grew past the largest text the window takes.
+      - fix: Reset to default settings also puts back the CREATURES target row and
+        health numbers, and the doll and your looks on it.
+      - fix: clicking a TIMERS row just as it changes, or as you hide its kind, never
+        runs another row's command.
+      - fix: a new window size in SETTINGS takes effect when the window opens again.
+      - fix: a narrow CALENDAR puts each event's title on a line of its own.
+      - fix: a narrow CALENDAR folds its buttons behind MENU, beside BACK, so the events
+        show without scrolling; its status line keeps the clock, the rest on the mouse.
+      - fix: the optional art keeps doll pictures of your own when it is installed again
+        or removed.
+      - fix: Help shows its raised hand with the optional icon art too.
+      - fix: an optional art install cut short keeps doll pictures of your own when it
+        is run again, every byte of them, even when it stopped part way through one.
+        Where a picture of that name is already there and differs, yours goes beside
+        it as name.kept.png.
+      - fix: ;lode art remove after an install that was cut short clears what it left
+        and keeps doll pictures of your own in place.
+      - fix: what someone does to a player who just walked in, or a thing that shares
+        their name, is no longer taken for that player's movement. Nor is that
+        player shaking off a stun, a line of their fight with a creature, or what
+        they do after coming out of hiding.
+      - fix: CHECK IN at an inn no longer freezes the window: the character manager's
+        menu takes what you type.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

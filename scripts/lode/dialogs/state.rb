@@ -208,9 +208,12 @@ module Lode
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
+      yes_no.('creature-hp-current', 'HP: current (150), when the game reports it'),
+      yes_no.('creature-hp-max', 'HP: maximum (300; with current, 150/300)'),
+      yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
-      yes_no.('onslaught', 'Ask the game when the next onslaught is, every minute'),
+      yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
       yes_no.('messaging', 'Format game notices and channel messages'),
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
@@ -292,7 +295,9 @@ module Lode
       { name: 'Creatures', about: 'The creatures in the room with you.',
         fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
                  f.('creatures-bottom')],
-        more: [['Onslaught', [f.('onslaught', 'Ask the game when the next onslaught is, every minute (when LODE starts)')]]], note: restyle },
+        more: [['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
+                'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
+               ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')], note: restyle },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
@@ -431,6 +436,12 @@ module Lode
 
       settings[k] = v
       changed << k
+    end
+    # The saved window size would win over the new scale next time (as --scale does it).
+    @scale_changed = true if changed.include?('scale')
+    if changed.include?('scale') && settings['window'].is_a?(Hash)
+      at = settings['window']['position']
+      settings['window'] = at ? { 'position' => at } : nil
     end
     @macro_sets = @macro_bindings = nil if changed.include?('macro-set')
     @trigger_rules = nil if changed.include?('triggers-on')

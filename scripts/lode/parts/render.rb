@@ -497,7 +497,7 @@ module Lode
       # The map's menu sits outside the board: a menu places itself.
       Lode.map_menu(self, events, m[:map], map_at) if map_at && !arrange && m[:map]
       # Each part's right-click menu (Text style...).
-      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers]) unless menus.empty?
+      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers], hp_show: ((m[:suite] || {})[:creatures] || {})[:hp_show]) unless menus.empty?
       Lode.prompt_menu(self, events) if !arrange && order.include?('prompt')
       Lode.hot_button_menu(self, events, m[:hot_menu]) if m[:hot_menu] && m[:hot_menu][:region] && !arrange
       Lode.hot_button_menu(self, events, m[:hot_menu][:from]) if m[:hot_menu] && m[:hot_menu][:from] && !arrange

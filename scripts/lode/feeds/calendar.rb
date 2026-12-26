@@ -20,7 +20,8 @@ module Lode
     { key: 'houses',    name: 'Houses',    id: 'n058u7qetmcm2p49p7s650v5e0', tag: 'CHEs',     same: /\bches?\b/i },
     { key: 'mho',       name: 'MHO',       id: 'j92j2chtbqu5bob9scv0u2hlfo', tag: 'MHOs',     same: /\bmhos?\b/i },
     { key: 'towncrier', name: 'TownCrier', id: 'eg1304nmvgiad028n96rnqqb2c', tag: 'TC',       same: /\A(tc|towncrier)\z/i },
-    { key: 'mine',      name: 'Mine',      id: nil, local: true,             tag: 'Mine',     same: /\Amine\z/i }
+    { key: 'onslaught', name: 'Onslaught', id: nil, local: true,             tag: 'Onslaught', same: /\Aonslaughts?\z/i },
+    { key: 'mine',      name: 'Mine',      id: nil, local: true,             tag: 'Mine', same: /\Amine\z/i }
   ].freeze
   CAL_KEYS = CAL_LIST.map { |c| c[:key] }.freeze
   CAL_FEEDS = CAL_LIST.reject { |c| c[:local] }.freeze # the calendars that are downloaded
@@ -366,7 +367,61 @@ module Lode
     items.size < 2 ? items.join : "#{items[0..-2].join(', ')} and #{items[-1]}"
   end
 
-  def self.cal_events = cal_enabled.flat_map { |k| k == 'mine' ? cal_my_events : (cal_events_by[k] || []) }
+  def self.cal_events = cal_enabled.flat_map { |k| cal_source(k) }
+
+  # A calendar's events: your own, the Onslaught the game reports, or a downloaded feed.
+  def self.cal_source(key)
+    case key
+    when 'mine' then cal_my_events
+    when 'onslaught' then cal_onslaught_events
+    else cal_events_by[key] || []
+    end
+  end
+
+  # The Gem Onslaught, from what the game said (LodeCreatures). There is
+  # only ever the one ahead, so its uid stays the same when the game moves
+  # its start (see cal_onslaught_alarms!).
+  def self.cal_onslaught_events
+    times = defined?(LodeCreatures) && LodeCreatures.onslaught_event
+    return [] unless times
+
+    start, finish, where = times
+    [LodeCalendarEngine::Event.new('onslaught', 'onslaught', 'Next Empyrean Attack',
+                                   'From the game itself (GEM ONSLAUGHT), asked when LODE starts, when the skyships come or go, and every few hours.',
+                                   where.to_s, [:utc, start.getutc], (finish - start).to_i, false, nil, nil, [], nil, false)]
+  end
+
+  # The Onslaught changed (a new answer, the skyships): the calendar is drawn again.
+  def self.onslaught_seen
+    sig = defined?(LodeCreatures) ? LodeCreatures.onslaught_signature : nil
+    return if sig == @cal_onslaught_sig
+
+    @cal_onslaught_sig = sig
+    cal_onslaught_alarms!
+    cal_changed
+  end
+
+  # An alarm on the Onslaught ahead follows its start when the game gives
+  # another (or goes, when it began early). Before the game has answered,
+  # it stays as it is.
+  def self.cal_onslaught_alarms!
+    now = Time.now
+    list = cal_alarms
+    return if list.none? { |a| a['calendar'] == 'onslaught' && a['start'] > now.to_i }
+
+    occ = LodeCalendarEngine.occurrences(cal_onslaught_events, now - 86_400, now + 60 * 86_400).first
+    return unless occ
+
+    updated = list.filter_map do |a|
+      next a unless a['calendar'] == 'onslaught' && a['start'] > now.to_i
+      next if occ.start <= now
+
+      moved = occ.start.to_i != a['start']
+      msg "Calendar: the Onslaught moved to #{cal_alarm_when('start' => occ.start.to_i)}. Its alarm moved with it." if moved
+      cal_alarm_record(occ, moved ? [] : a['fired'])
+    end.uniq { |a| a['key'] }
+    cal_save_alarms(updated) if updated != list
+  end
 
   # Something the part shows changed: it is drawn again.
   def self.cal_changed = (@cal_rev = @cal_rev.to_i + 1)
@@ -649,7 +704,7 @@ module Lode
   def self.cal_alarm_record(occ, fired = [])
     record = { 'key' => cal_alarm_key(occ), 'calendar' => occ.event.cal, 'uid' => occ.event.uid,
                'recurrence_start' => cal_recurrence_start(occ), 'title' => cal_title(occ.event), 'start' => occ.start.to_i, 'fired' => fired }
-    record['utc'] = true if LodeCalendarEngine.zoneless? && occ.event.cal != 'mine'
+    record['utc'] = true if LodeCalendarEngine.zoneless? && !%w[mine onslaught].include?(occ.event.cal)
     record
   end
 

@@ -63,6 +63,7 @@ def LodeFilters.downstream_proc
 
   downstream_proc = proc { |line, _server_string|
     line = line.to_s # Ensure line is always a String.
+    LodeFilters.decay_marks(line)
     flare_hit = nil # flare_line? result, once it has been checked for this line
 
     # READ: written text ("In the Common language, it reads:" and what follows)
@@ -86,6 +87,9 @@ def LodeFilters.downstream_proc
       # The "second line" of a cast or item use comes before the prompt; a flag
       # still set here would hide some unrelated later line instead.
       @pw_skip_next_line = false
+      # A movement message comes before the prompt that follows its room-players update.
+      @pw_moved = nil
+      LodeFilters.decay_prompt
       # One attacker: the attack line above already says who. More than one
       # (two players fighting before the same prompt): name each total.
       # A flare can land with no attacker known yet (no attack line since the
@@ -254,6 +258,7 @@ def LodeFilters.downstream_proc
        line =~ %r{^(<nav rm=["']|<d cmd=["']go )}i
       if line =~ %r{^(<nav rm=["']|<d cmd=["']go )}i
         @pw_recent_self_movement = true
+        LodeFilters.decay_moved
         @pw_pending_joins&.clear
         @pw_pending_leavers&.clear
         LodeFilters.set_hidden_player_detected(false)
@@ -270,6 +275,7 @@ def LodeFilters.downstream_proc
     # The animal filter already let them through this way; the hidden-player
     # check below the filters now runs here for them too.
     if line =~ /<(component|compDef) id='(room name|room desc|room objs)'/i
+      LodeFilters.decay_room_objs(line) if line.include?("id='room objs'")
       LodeFilters.set_hidden_player_detected(LodeFilters.hidden_player_line?(line)) if LodeFilters.room_text_state_line?(line)
       next line
     end
@@ -403,8 +409,9 @@ def LodeFilters.downstream_proc
       next nil
     end
 
-    # Looting - Decay Message (raw XML-safe, snippet style)
-    if line =~ LodeFilters.fast(/goes still in death|immense form decays away into a mound of|crumbles and decays away\.|sublimates rapidly into luminous mist that swiftly disperses into the air|seep into the ground and vanish|collapsing into a lightless sphere that erupts soundlessly\, bathing the area in momentary darkness|falls away to reveal only crumbling bones|quickly decays away|flesh crumbles to reveal the corpse of|Traceries of mold race to reclaim|Rivulets of golden light blush beneath the skin of|Shadows coil around the broken form of|body rots away\, leaving only a small stain on the ground|decays away, leaving behind little more than dust|finally stops twitching and decays away|body\, leaving little behind\.|corpse succumbs to rot|^Creeping decay races across|collapses into a pile of tangled wool and huge bones|remnants rapidly dissolving into the air\.|dissolve away\, leaving nothing behind\.|decays into compost\.|quickly scattering and dissolving out of sight\.|body crumbles until only a pile of rubble marks|then fades from view like a dissipating phantom|decays into a pile|bony form as fingers of rust race to consume|collapses into blanched powder and blows away\.|dance before drifting away\.|leaving little but brittle bones\.|breaking into fine black powder\.|yellowing bones and stinking effluvia\.|the remaining folds of skin\.|into shards of inert ice\.|ruined meat and patchy bristles\.|and soon nothing more than a grim| pile of reddish\-black grit\.|surrenders to decay\.|erupts into a cloud of dust\!|fades into nothingness\,|body crumbles|then fades from view like a dissipating phantom\.|decays into a pile|\, leaving nothing behind\.|leaves no corpse behind\.|body is engulfed by shimmers of luminous color|^Colors race over the still form of|exoskeleton cracks and dries\, collapsing in upon itself in places|naught but glittering black dust left to mark|sags inward\, the caustic fluids within (?:<[^>]*>)*(?:him|her|it)(?:<[^>]*>)* eating away at flesh and bone until only a grisly smudge remains|vast abdomen deflates\, oozing fluids as (?:<[^>]*>)*the (?:<[^>]*>)*ravager(?:<[^>]*>)* succumbs to rapid decay|the corpse of .+? is no longer where it was lying|Scales flake to the ground in an iridescent cascade|leaving only glowing green cinders behind\.|flesh crumbles away until only bones remain\.|dissipating until .+? is no more\.|consumed in a cloud of corrosive yellow smoke\./i)
+    # Looting - Decay Message: the corpse or gear that rots away leaves the
+    # room objects in the same burst (LodeFilters.decay_line?).
+    if LodeFilters.decay_line?(line)
       LodeFilters.debug_filter("Decay Message (loot)", line)
       next nil
     end
@@ -511,9 +518,11 @@ def LodeFilters.downstream_proc
       next nil
     end
 
-    # CUSTOM SPELL PREP (2026) -- ahead of the "You" pass-through so the
+    # CUSTOM SPELL PREP (2026) and learned preps (LodeFilters.learn_prep), matched
+    # on the text without tags: written against plain text, the lists missed
+    # every prep whose pronoun the game sends as a link. Ahead of the "You" pass-through so the
     # hidden-caster "You hear a faint muttering" variant is caught too
-    if line =~ LodeFilters.fast(LodeFilters::CUSTOM_SPELL_PREPS_2026)
+    if LodeFilters.prep_text(line) =~ LodeFilters.fast(LodeFilters::CUSTOM_SPELL_PREPS_2026) || LodeFilters.learned_prep?(line)
       LodeFilters.debug_filter("CUSTOM SPELL PREP 2026 (...)", line)
       next nil
     end
@@ -557,8 +566,8 @@ def LodeFilters.downstream_proc
       next nil
     end
 
-    # CUSTOM SPELL PREP
-    if line =~ LodeFilters.fast(/rips the ethereal image asunder\, the motes coalescing at the tips of|rests a hand on .* chest\, eyes closed\, as a faint hum slowly builds in the air nearby\.|begins to make sinuous gestures with both hands\.|^Weaving .* hands in a complicated pattern\,|murmurs words of power into the air, summoning the elements to do .* bidding\.|intones a mystical orison, petitioning for the aid of .* patron\.|murmurs soft words into the air, the liquid syllables summoning the spirits to .* aid\.|traces a burning rune into the air, melding the spiritual and elemental powers by sheer force of will\.|whispers quietly into the wind, summoning the forces of nature to .* call\.|raises .* voice in rhythmic song, commanding the aid of the elements\.|lifts .* voice in a rallying cry, calling confidently on the power of .* patron for aid\.|weaves .* hands through the air, streamers of elemental mana twisting between .* fingers\.|raises .* clasped hands, fervently calling on the guidance of .* patron\.|outlines a luminous rune in the air, summoning the spirits to .* aid\.|scribes a hazy, dark sigil into the air, fusing elemental and spiritual power\.|casts .* voice into the air, causing the spirits to swirl around (?:him|her|them) with a sound like rustling leaves\.|lifts .* voice in song, skillfully twining elemental mana into .* harmony\.|traces .* patron's holy symbol in the air, using it to focus .* invocation\.|quickly intones a battle chant, imploring .* patron to lend (?:him|her|them) aid\.|melds a climactic chord into .* melody, .* voice rising in a crescendo\.|murmurs a twisting phrase, commanding both the elements and spirits together\.|invokes a short blessing, .* hands clasped in prayer\.|chants a short phrase, embers leaping from .* fingertips, as .* clenches .* hand into a smoke-shrouded fist\.|intones a mystical phrase, .* words flowing in a burst of speed, as .* hands move rapidly\.|chants a reverent prayer, imploring .* patron for aid in restoring the fallen to life\.|whispers a mystical phrase, as a nebulous haze shimmers into view around .* hands, casting them in murky shadows\.|whispers a mystical phrase, as pearlescent energy builds around .* hands, casting them in an opalescent silhouette\.|utters a sharp phrase, tiny thorns rippling across .* arms in a wave that moves toward .* hands\.|tucks .* hand behind .* back for a moment before moving it back to .* side\.|shower of sparks cascade from .* hands as .* intones a few words\.|gallimaufry of sounds pours from .* mouth as .* stumbles over some words\.|utters a plaintive plea to .*\.|lips move soundlessly\.|whispers a short prayer to .* followed by a soft incantation\.|fingertips momentarily glow a deep sanguine red as .* murmurs a few words\.|Looking bored, .* drones out a few words in a monotone\.|steeples .* fingers together and touches .* forehead to .* thumbs as .* prepares a spell\.|makes small, intricately twisting movements with .* hands at .* chest before projecting them outward abruptly\.|Inky shadows and twinkling lights commix around .* in a hypnotic eddy\.|rasps out a few words as tendrils of white smoke slither from .* mouth\.|Seven phantom tentacles sprout from the base of .* spine, wrapping .* in a binding embrace\.|gestures and quietly utters a phrase of magic\.|whispers something softly, and a whirlwind of flower petals envelops (?:him|her|them) before fading away into nothingness\.|Crystalline snowflakes drift softly down upon .* as .* says a few words\.|The scent of mournblooms fills the air as .* speaks a few words\.|A loud ticking sound emanates from .* as .* murmurs a short phrase\.|invokes the fury of a storm as .* prepares a spell\.|Anguished whispers amplify into a cacophony of sound that nearly drowns out .* attempts to prepare a spell\.|sketches a tart symbol and mutters an invocation to an unintelligible arkati followed by cheerful recitation\.|As .* slowly chants, swirls of tea-scented steam twist about .* before fading to nothingness\.|hands over the ground\, and a sudden chill fills the air as shadows rise to|chants in an arcane language which causes|face suddenly darkens as a ghostly death mask pinches|calling the forces of nature to aid|A swarm of ethereal crimson butterflies circle around|Polychromatic tentacles wrap about .* as .* chants a magical phrase\.|wrists and condenses into thrice\-wrapped coils as|face twisted with pain as if .* very bones are aflame|upturned palms and drift upwards as they build in intensity|traces a series of glowing runes along|whispers a quiet invocation\.|intones a sonorous mantra and shifts|Reciting the mystical phrases of|skin is suffused with a subtle gold glow as|pulses with a white-blue light\!|murmurs a brief incantation with a casual gesture\.|A soft\, white glow briefly surrounds|A strange cracking noise cuts across|hums an ancient hymnal that causes the shadows to strectch towards|intones a soft prayer and the patterns, which now dance like eels beneath waves|Calling out to the powers of chaos and life|Mystical phrases fill the air|whispers and a strawberry-hued wisp is summoned, flitting around|sending the cat back down its awkward perch as it accepts its bounty|murmurs a prayer to the spirits of the|eyes to the heavens as the fading image of Liabo appears behind|quickly growing in size as numerous sinuous misty tentacles reach out from within their untold depths|Someone begins singing|As someone sings|Someone unseen begins singing|eyes in concentration\, the runes on|murmurs a prayer to the dead that is an entreaty for aid|renews .* songs|stops singing\.|shaped vortex of air moves|releases upon .* a flurry of abjurations|Suddenly, a small bolt of energy arcs between them|eyes, looking slightly drained\.|strains, but nothing happens\.|The powerful look leaves|The light blue glow leaves|The very powerful look leaves|The white light leaves|The deep blue glow leaves|an eerie white glow blurring the outline of the bones beneath|Grating out an incomprehensible phrase|asking to be empassioned and have his desires fulfilled\.|fingers weave gossamer threads of energy into a weblike sigil\.|quickly intones a battle chant\, imploring|beseeches a reverent phrase while manifesting the elements\.|beseeches a reverent phrase while manifesting the elements\.|eyes flare and then emanate an amalgamation of elemental energy|With a sudden burst of enthusiasm, the sparks jump into .*? seems to glow with power\.|A vibrant stream of rainbow colors burst forth\, streaming alongside .*? motions before dispersing into an imperceptible mist\.|languidly traces a rune in the air\.|patron as sunlit gold radiance begins to take form\, swirling violently around|removes one of the chords from .*? harmony while maintaining the symmetry of those that remain\.|fingers\.\.\. but little else happens\.|gestures discreetly while murmuring a quiet incantation|stirring fingers through the ephemeral wings on|plucks two illusory strands out of the air and knots them together\.|gestures and utters a phrase of magic\.|prepares to sing\.|skillfully begins to weave another verse into|sings\, a squall of wind briefly swirls about|gestures while calling upon the lesser spirits for aid|A caliginous power manifests around|completes several complex gestures while an incantation tumbles from|intonation carrying a somber but determined quality\.|hums an ancient hymnal that causes the shadows to stretch towards|A salty sea breeze stirs as .* chants an old sailor's ditty|invokes the spirits of the harvest|sings a melody\, directing the sound of|hums a nearly inaudible tune\.|hand through the air\, cutting invisible runes\.|skillfully weaves another verse into|hisses a magical phrase at an incomprehensibly rapid pace\.|^Flickers of verdant green light emanate from|whispers arcane incantations\, and the air about|eyes glow crimson as a swarm of ethereal crimson\-eyed scarabs envelop|invokes the virtues of the stars, swirls of constellations appearing momentarily beneath|^The branches of .* sprout fresh green leaves in harmony with .* magical incantations\.|^The folds of .* float for a moment\, drifting in the currents of a phantom wind as .* calls the spirits to his aid\.|^As .* begins .* incantations\, the .* encircling .* begin to brighten as the fire lashes out\, engulfing|head\, reciting a quiet prayer of reverence as divine energy radiates from|^A vereri mirage briefly materializes to embrace|ripples with multihued elemental mana\, slowly unfurling into wispy tendrils of colorful light|liltingly begins to sing a sea chanty|you hear a number of ingredients being listed with a count of outstretched fingers|Wisps of .* light begin to swirl around|the drifting grains briefly sketching runes in the air\.|whispers something softly\, and a whirlwind of flower petals envelops|hands like effervescent cyclones before abruptly popping in unison\.|releases an audible breath of air\, something between a gasp and a sigh\.|^Rivulets of glowing mana trickle from|knuckles\, causing an ethereal coin of mana to appear\.|rattles off an incantation in an eager, breathless rush\.|chirps a merry little tune that rings with melodically through the air\./i)
+    # CUSTOM SPELL PREP (on the text without tags, as above)
+    if LodeFilters.prep_text(line) =~ LodeFilters.fast(/rips the ethereal image asunder\, the motes coalescing at the tips of|rests a hand on .* chest\, eyes closed\, as a faint hum slowly builds in the air nearby\.|begins to make sinuous gestures with both hands\.|^Weaving .* hands in a complicated pattern\,|murmurs words of power into the air, summoning the elements to do .* bidding\.|intones a mystical orison, petitioning for the aid of .* patron\.|murmurs soft words into the air, the liquid syllables summoning the spirits to .* aid\.|traces a burning rune into the air, melding the spiritual and elemental powers by sheer force of will\.|whispers quietly into the wind, summoning the forces of nature to .* call\.|raises .* voice in rhythmic song, commanding the aid of the elements\.|lifts .* voice in a rallying cry, calling confidently on the power of .* patron for aid\.|weaves .* hands through the air, streamers of elemental mana twisting between .* fingers\.|raises .* clasped hands, fervently calling on the guidance of .* patron\.|outlines a luminous rune in the air, summoning the spirits to .* aid\.|scribes a hazy, dark sigil into the air, fusing elemental and spiritual power\.|casts .* voice into the air, causing the spirits to swirl around (?:him|her|them) with a sound like rustling leaves\.|lifts .* voice in song, skillfully twining elemental mana into .* harmony\.|traces .* patron's holy symbol in the air, using it to focus .* invocation\.|quickly intones a battle chant, imploring .* patron to lend (?:him|her|them) aid\.|melds a climactic chord into .* melody, .* voice rising in a crescendo\.|murmurs a twisting phrase, commanding both the elements and spirits together\.|invokes a short blessing, .* hands clasped in prayer\.|chants a short phrase, embers leaping from .* fingertips, as .* clenches .* hand into a smoke-shrouded fist\.|intones a mystical phrase, .* words flowing in a burst of speed, as .* hands move rapidly\.|chants a reverent prayer, imploring .* patron for aid in restoring the fallen to life\.|whispers a mystical phrase, as a nebulous haze shimmers into view around .* hands, casting them in murky shadows\.|whispers a mystical phrase, as pearlescent energy builds around .* hands, casting them in an opalescent silhouette\.|utters a sharp phrase, tiny thorns rippling across .* arms in a wave that moves toward .* hands\.|tucks .* hand behind .* back for a moment before moving it back to .* side\.|shower of sparks cascade from .* hands as .* intones a few words\.|gallimaufry of sounds pours from .* mouth as .* stumbles over some words\.|utters a plaintive plea to .*\.|lips move soundlessly\.|whispers a short prayer to .* followed by a soft incantation\.|fingertips momentarily glow a deep sanguine red as .* murmurs a few words\.|Looking bored, .* drones out a few words in a monotone\.|steeples .* fingers together and touches .* forehead to .* thumbs as .* prepares a spell\.|makes small, intricately twisting movements with .* hands at .* chest before projecting them outward abruptly\.|Inky shadows and twinkling lights commix around .* in a hypnotic eddy\.|rasps out a few words as tendrils of white smoke slither from .* mouth\.|Seven phantom tentacles sprout from the base of .* spine, wrapping .* in a binding embrace\.|gestures and quietly utters a phrase of magic\.|whispers something softly, and a whirlwind of flower petals envelops (?:him|her|them) before fading away into nothingness\.|Crystalline snowflakes drift softly down upon .* as .* says a few words\.|The scent of mournblooms fills the air as .* speaks a few words\.|A loud ticking sound emanates from .* as .* murmurs a short phrase\.|invokes the fury of a storm as .* prepares a spell\.|Anguished whispers amplify into a cacophony of sound that nearly drowns out .* attempts to prepare a spell\.|sketches a tart symbol and mutters an invocation to an unintelligible arkati followed by cheerful recitation\.|As .* slowly chants, swirls of tea-scented steam twist about .* before fading to nothingness\.|hands over the ground\, and a sudden chill fills the air as shadows rise to|chants in an arcane language which causes|face suddenly darkens as a ghostly death mask pinches|calling the forces of nature to aid|A swarm of ethereal crimson butterflies circle around|Polychromatic tentacles wrap about .* as .* chants a magical phrase\.|wrists and condenses into thrice\-wrapped coils as|face twisted with pain as if .* very bones are aflame|upturned palms and drift upwards as they build in intensity|traces a series of glowing runes along|whispers a quiet invocation\.|intones a sonorous mantra and shifts|Reciting the mystical phrases of|skin is suffused with a subtle gold glow as|pulses with a white-blue light\!|murmurs a brief incantation with a casual gesture\.|A soft\, white glow briefly surrounds|A strange cracking noise cuts across|hums an ancient hymnal that causes the shadows to strectch towards|intones a soft prayer and the patterns, which now dance like eels beneath waves|Calling out to the powers of chaos and life|Mystical phrases fill the air|whispers and a strawberry-hued wisp is summoned, flitting around|sending the cat back down its awkward perch as it accepts its bounty|murmurs a prayer to the spirits of the|eyes to the heavens as the fading image of Liabo appears behind|quickly growing in size as numerous sinuous misty tentacles reach out from within their untold depths|Someone begins singing|As someone sings|Someone unseen begins singing|eyes in concentration\, the runes on|murmurs a prayer to the dead that is an entreaty for aid|renews .* songs|stops singing\.|shaped vortex of air moves|releases upon .* a flurry of abjurations|Suddenly, a small bolt of energy arcs between them|eyes, looking slightly drained\.|strains, but nothing happens\.|The powerful look leaves|The light blue glow leaves|The very powerful look leaves|The white light leaves|The deep blue glow leaves|an eerie white glow blurring the outline of the bones beneath|Grating out an incomprehensible phrase|asking to be empassioned and have his desires fulfilled\.|fingers weave gossamer threads of energy into a weblike sigil\.|quickly intones a battle chant\, imploring|beseeches a reverent phrase while manifesting the elements\.|beseeches a reverent phrase while manifesting the elements\.|eyes flare and then emanate an amalgamation of elemental energy|With a sudden burst of enthusiasm, the sparks jump into .*? seems to glow with power\.|A vibrant stream of rainbow colors burst forth\, streaming alongside .*? motions before dispersing into an imperceptible mist\.|languidly traces a rune in the air\.|patron as sunlit gold radiance begins to take form\, swirling violently around|removes one of the chords from .*? harmony while maintaining the symmetry of those that remain\.|fingers\.\.\. but little else happens\.|gestures discreetly while murmuring a quiet incantation|stirring fingers through the ephemeral wings on|plucks two illusory strands out of the air and knots them together\.|gestures and utters a phrase of magic\.|prepares to sing\.|skillfully begins to weave another verse into|sings\, a squall of wind briefly swirls about|gestures while calling upon the lesser spirits for aid|A caliginous power manifests around|completes several complex gestures while an incantation tumbles from|intonation carrying a somber but determined quality\.|hums an ancient hymnal that causes the shadows to stretch towards|A salty sea breeze stirs as .* chants an old sailor's ditty|invokes the spirits of the harvest|sings a melody\, directing the sound of|hums a nearly inaudible tune\.|hand through the air\, cutting invisible runes\.|skillfully weaves another verse into|hisses a magical phrase at an incomprehensibly rapid pace\.|^Flickers of verdant green light emanate from|whispers arcane incantations\, and the air about|eyes glow crimson as a swarm of ethereal crimson\-eyed scarabs envelop|invokes the virtues of the stars, swirls of constellations appearing momentarily beneath|^The branches of .* sprout fresh green leaves in harmony with .* magical incantations\.|^The folds of .* float for a moment\, drifting in the currents of a phantom wind as .* calls the spirits to his aid\.|^As .* begins .* incantations\, the .* encircling .* begin to brighten as the fire lashes out\, engulfing|head\, reciting a quiet prayer of reverence as divine energy radiates from|^A vereri mirage briefly materializes to embrace|ripples with multihued elemental mana\, slowly unfurling into wispy tendrils of colorful light|liltingly begins to sing a sea chanty|you hear a number of ingredients being listed with a count of outstretched fingers|Wisps of .* light begin to swirl around|the drifting grains briefly sketching runes in the air\.|whispers something softly\, and a whirlwind of flower petals envelops|hands like effervescent cyclones before abruptly popping in unison\.|releases an audible breath of air\, something between a gasp and a sigh\.|^Rivulets of glowing mana trickle from|knuckles\, causing an ethereal coin of mana to appear\.|rattles off an incantation in an eager, breathless rush\.|chirps a merry little tune that rings with melodically through the air\./i)
       LodeFilters.debug_filter("CUSTOM SPELL PREP (...)", line)
       next nil
     end
@@ -677,12 +686,32 @@ def LodeFilters.downstream_proc
     @pw_last_seen_players    ||= []   # remember who was here last
 
     if LodeFilters.show_movement
-      # drop fluff movement descriptions
-      if line =~ LodeFilters.fast(/just arrived\.|just left\.|Motes of .*? light flow in and resolve into|A softly scented breeze begins to swirl around|figure partially obscured by the flickering form|the shadows retreat back into the surroundings|belongings into a pile of dust that is swiftly borne away on the wind|tied to a red ribbon jingling follows|the door slams shut and vanishes\, leaving no traces of its existence|slowly fades into view with a gasp of breath and a slightly disoriented look|just moved quietly .*? group following closely\.|flounces in amidst a diffuse cloud of .*? glitter\.|The unmistakable scents of sulphur\, ether\, and brimstone rise from the ground near you\.|The faint sound of .*? tied to a red ribbon jingling touts|body grows more and more translucent until you realize|leaving a fading trail of multicolored footprints behind\.|suddenly appears out of nowhere\, one hand moving away from|You see a blur out of the corner of your eye|dissolves into motes of .*? light that flow|suddenly appears in a flash of .*? light\./)
-        LodeFilters.debug_filter("MOVEMENT (...)", line)
-        if @pw_pending_leavers.any?
-          respond "#{@pw_pending_leavers.first} leaves."
-          @pw_pending_leavers.clear
+      # Movement messages, by what happened rather than by wording: the game
+      # sends the room-players list first, then the message for whoever came
+      # or went, then the prompt. A line in that gap naming one of them is
+      # their movement message, however it is worded (spells, prestige
+      # walks, new effects). Hiding and coming out of hiding change the list
+      # too; those stay shown, and are all the list change was about: what
+      # that player does next is not movement. The line is theirs when the first player in
+      # it is one of them: not what someone else does to a newcomer, nor a
+      # thing that shares their name (players' links have negative ids).
+      # (Speech never gets this far: it went through above.) A stun or its
+      # end is shown, with their movement line still to come. So is a line
+      # with a creature in it (an attack, a creature's spell), and after it
+      # nothing more of theirs is taken for movement: they are here and
+      # fighting. The room's player list sent again is not their line either.
+      movers = line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.map(&:capitalize) if @pw_moved
+      @pw_moved -= movers if @pw_moved && (line.include?('<pushBold/>') || plain_line =~ /\bhid(?:e|es|ing|den)\b|from the shadows/i)
+      if @pw_moved && Time.now - @pw_moved_at < 2 && !(plain_line =~ /\bstun/i) &&
+         !line.match?(/<comp(?:onent|Def) id=['"]room players/) &&
+         @pw_moved.include?(movers.first) && !(named = movers & @pw_moved).empty?
+        LodeFilters.debug_filter("MOVEMENT (#{named.join(', ')})", line)
+        # One line each: what a newcomer does next (a wave, a bow) is shown.
+        @pw_moved -= named
+        if (leaver = (named & @pw_pending_leavers).first)
+          way = line[/<d cmd='go (\w+)'>/, 1] || line[/through an? <a [^>]*>(.*?)<\/a>/, 1]&.downcase
+          respond(way ? "#{leaver} leaves #{way}." : "#{leaver} leaves.")
+          @pw_pending_leavers.delete(leaver)
         end
         next nil
       end
@@ -716,6 +745,9 @@ def LodeFilters.downstream_proc
           @pw_pending_leavers = []
         end
 
+        # With whoever an earlier list in this gap brought and no line has shown yet.
+        @pw_moved    = self_movement ? nil : @pw_moved.to_a | (current_players - @pw_last_seen_players) | (@pw_last_seen_players - current_players)
+        @pw_moved_at = Time.now
         @pw_last_seen_players    = current_players
         @pw_recent_self_movement = false
         LodeFilters.debug_filter("ROOM PLAYERS (...)", line)
@@ -800,6 +832,7 @@ def LodeFilters.downstream_proc
   # <pushBold/> ever arriving, or vice versa). Widened to preserve those
   # too, for the same reason <output> already was.
 
+  @pw_prep_held = nil
   downstream_proc_filtered = downstream_proc
   downstream_proc = proc { |line, server_string|
     result = downstream_proc_filtered.call(line, server_string)
@@ -822,6 +855,40 @@ def LodeFilters.downstream_proc
 
     preserved = line.to_s.to_enum(:scan, LodeFilters::PRESERVED_ON_DROP).map { Regexp.last_match[0] }.join
     preserved.empty? ? nil : preserved
+  }
+
+  # Learning preps (see LodeFilters.learn_prep): a line that could be a
+  # player's prep waits for the next line, which comes in the same packet a
+  # few milliseconds later (at worst the prompt). If that is the same
+  # player's cast line, it counts toward the line being their prep
+  # (LodeFilters.prep_seen): learned and dropped once that is clear, else
+  # it goes out just ahead of the next line, unchanged.
+  # Lich parsed both before any hook ran, so game state never waits.
+  downstream_proc_kept = downstream_proc
+  downstream_proc = proc { |line, server_string|
+    held = @pw_prep_held
+    @pw_prep_held = nil
+    if held && (caster = line.to_s[LodeFilters::PREP_CAST_LINE, 1]) && held[:who].first == caster &&
+       LodeFilters.prep_seen(held[:key], cast: true)
+      LodeFilters.debug_filter("LEARNED SPELL PREP (...)", held[:line])
+      LodeFilters.learn_prep(held[:key])
+      # The prep goes, but not the timing, prompt or stream tags riding on
+      # it: those still go out, once and in order, ahead of the cast.
+      kept = held[:line].to_s.to_enum(:scan, LodeFilters::PRESERVED_ON_DROP).map { Regexp.last_match[0] }.join
+      held = kept.empty? ? nil : { line: kept, tags: true }
+    end
+    result = downstream_proc_kept.call(line, server_string)
+    if LodeFilters.filter_spam && result.is_a?(String) && result == line.to_s && (who = LodeFilters.prep_candidate(line))
+      key = LodeFilters.prep_key(result)
+      LodeFilters.prep_seen(key)
+      @pw_prep_held = { line: result, who: who, key: key }
+      result = nil
+    end
+    next result unless held
+
+    out = held[:line]
+    out = "#{out}\r\n" unless held[:tags] || out.end_with?("\n")
+    result ? out + result : out
   }
   downstream_proc
 end

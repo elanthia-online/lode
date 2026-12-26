@@ -77,8 +77,16 @@ module Lode
 
   # @return [Boolean] true when there was art to take away
   def self.full_art_remove(dir = full_art_dir)
+    full_art_sweep(dir) # an install cut short: its old folders, and what is yours in them
     had = FULL_ART_DIRS.select { |d| File.directory?(File.join(dir, d)) }
-    had.each { |d| FileUtils.rm_rf(File.join(dir, d)) }
+    had.each do |d|
+      place = File.join(dir, d)
+      owned = full_art_owned(place, d)
+      next FileUtils.rm_rf(place) unless owned
+
+      (owned + [FULL_ART_LIST]).each { |n| FileUtils.rm_f(File.join(place, File.basename(n))) }
+      Dir.rmdir(place) if Dir.empty?(place)
+    end
     full_art_refresh(dir)
     msg(had.empty? ? 'The optional art was not installed.' : 'The optional art is removed. Icon art shows the line art, and full color the color line art.')
     !had.empty?
@@ -139,6 +147,88 @@ module Lode
     FileUtils.rm_rf(stage) if stage
   end
 
+  # Each folder's list of the pictures the pack put there. Anything else in
+  # the folder (a doll picture of your own) is yours: kept by an install and
+  # left by a remove.
+  FULL_ART_LIST = '.lode-pack.txt'
+  # An install from before the list: the pictures the pack had in a folder
+  # you may have added your own to.
+  FULL_ART_LEGACY = { 'doll' => %w[male.png female.png] }.freeze
+
+  # @return [Array<String>, nil] the pack's file names in place, nil for every file
+  def self.full_art_owned(place, d)
+    list = File.join(place, FULL_ART_LIST)
+    return File.read(list).split("\n").reject(&:empty?) if File.file?(list)
+
+    FULL_ART_LEGACY[d]
+  end
+
+  # A copy on its way into a folder, until it is whole.
+  FULL_ART_PART = /\A\.lode-keep\.\d+\.tmp\z/
+
+  # Your own files in a folder set aside (old) go into the one in its place.
+  # Copied, not moved: a run cut short still finds them in the old folder.
+  def self.full_art_keep(old, place, d)
+    owned = full_art_owned(old, d) or return # no list: every file in it was the pack's
+    pack = File.file?(File.join(place, FULL_ART_LIST)) ? full_art_owned(place, d) : []
+    Dir.children(place).grep(FULL_ART_PART).each { |n| FileUtils.rm_f(File.join(place, n)) }
+    Dir.children(old).each do |n|
+      next if n == FULL_ART_LIST || owned.include?(n) || FULL_ART_PART.match?(n)
+
+      full_art_keep_one(File.join(old, n), File.join(place, n), pack.include?(n))
+    end
+  end
+
+  # One file or folder of yours. A file arrives under another name and takes
+  # its own only when every byte is there, so a copy cut short is never
+  # taken for the picture. One already in place stays, and yours goes beside
+  # it (name.kept.png) when the two differ; the start of yours and no more
+  # is a copy an older run left cut short, and yours replaces it.
+  def self.full_art_keep_one(from, to, packs = false)
+    if File.directory?(from)
+      return full_art_keep_one(from, full_art_beside(from, to)) if File.exist?(to) && !File.directory?(to)
+
+      FileUtils.mkdir_p(to)
+      Dir.children(to).grep(FULL_ART_PART).each { |n| FileUtils.rm_f(File.join(to, n)) }
+      return Dir.children(from).each { |n| full_art_keep_one(File.join(from, n), File.join(to, n)) unless FULL_ART_PART.match?(n) }
+    end
+    if File.exist?(to)
+      return if File.file?(to) && FileUtils.identical?(from, to)
+
+      to = full_art_beside(from, to) unless !packs && full_art_cut_short?(from, to)
+      return unless to
+    end
+    part = File.join(File.dirname(to), ".lode-keep.#{Process.pid}.tmp")
+    FileUtils.cp(from, part, preserve: true)
+    File.rename(part, to)
+  end
+
+  # @return [Boolean] whether to holds the start of from and no more
+  def self.full_art_cut_short?(from, to)
+    File.file?(to) && File.binread(from, File.size(to)) == File.binread(to)
+  end
+
+  # @return [String, nil] a free name beside to for from, nil with a copy there
+  def self.full_art_beside(from, to)
+    ext = File.extname(to)
+    (1..).each do |i|
+      name = "#{to.delete_suffix(ext)}.kept#{i if i > 1}#{ext}"
+      return name unless File.exist?(name)
+      return nil if File.file?(name) && File.file?(from) && FileUtils.identical?(from, name)
+      return name if File.directory?(name) && File.directory?(from)
+    end
+  end
+
+  # A folder set aside, once what is yours in it is safe. Its list goes
+  # last: without it a run cut short here would take the old pack's
+  # pictures for yours.
+  def self.full_art_drop(old)
+    return unless File.directory?(old)
+
+    (Dir.children(old) - [FULL_ART_LIST]).each { |n| FileUtils.rm_rf(File.join(old, n)) }
+    FileUtils.rm_rf(old)
+  end
+
   def self.full_art_swap(stage, dir)
     moved = []
     made = [] # the folders (msg1) made to hold one
@@ -146,17 +236,19 @@ module Lode
       place = File.join(dir, d)
       old = "#{place}.old.#{Process.pid}"
       File.rename(place, old) if File.directory?(place)
-      moved << [place, old]
+      moved << [place, old, d]
       parent = File.dirname(place)
       unless File.directory?(parent)
         FileUtils.mkdir_p(parent)
         made << parent
       end
+      File.write(File.join(stage, d, FULL_ART_LIST), "#{Dir.children(File.join(stage, d)).sort.join("\n")}\n")
       File.rename(File.join(stage, d), place)
     end
-    moved.each { |_place, old| FileUtils.rm_rf(old) }
+    moved.each { |place, old, d| full_art_keep(old, place, d) if File.directory?(old) }
+    moved.each { |_place, old, _d| full_art_drop(old) }
   rescue SystemCallError
-    moved.each do |place, old|
+    moved.each do |place, old, _d|
       FileUtils.rm_rf(place) # the new folder, where it got that far
       File.rename(old, place) if File.directory?(old)
     end
@@ -165,13 +257,17 @@ module Lode
   end
 
   # What a run stopped part way left: its unpacked pictures, and any old
-  # folder it had set aside, which goes back if its place is empty.
+  # folder it had set aside, which goes back if its place is empty. With a
+  # new folder already in its place, your own files in it are kept first.
   def self.full_art_sweep(dir)
     Dir.glob(File.join(dir, '.full-art.*.part')).each { |p| FileUtils.rm_rf(p) }
     FULL_ART_DIRS.each do |d|
       place = File.join(dir, d)
       Dir.glob("#{place}.old.*").sort.each do |old|
-        File.directory?(place) ? FileUtils.rm_rf(old) : File.rename(old, place)
+        next File.rename(old, place) unless File.directory?(place)
+
+        full_art_keep(old, place, d)
+        full_art_drop(old)
       end
     end
   end

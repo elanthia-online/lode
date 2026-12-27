@@ -23,6 +23,7 @@ module LodeFiles
     parts/combat_stats
     parts/bigshot
     parts/calendar
+    parts/inventory_live
     parts/inventory
     parts/inventory_manager
     parts/hotbars

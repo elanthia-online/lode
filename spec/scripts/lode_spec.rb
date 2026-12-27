@@ -4535,4 +4535,165 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings['window']).to eq(saved)
     end
   end
+
+  describe 'what you carry, followed from the game' do
+    item = Struct.new(:id, :relation, :parent_item, :name, :contents, :shut) do
+      def noun = name.split.last
+      def long = nil
+      def container? = %w[sack harness box].include?(noun)
+      def closed? = shut == :closed
+      def locked? = shut == :locked
+      def total_weight = 1
+    end
+    snapshot = Struct.new(:all, :room_id, :at_feet) { def [](id) = all.find { |it| it.id == id } }
+
+    let(:live) { suite::InvLive.new }
+    let(:snap) do
+      sack = item.new('1', 'worn', nil, 'a leather sack', [])
+      harness = item.new('2', 'worn', nil, 'a plain harness', [])
+      sword = item.new('3', 'righthand', nil, 'a steel sword', [])
+      gem = item.new('4', 'in', sack, 'a blue gem', [])
+      sack.contents << gem
+      rock = item.new('9', 'room', nil, 'a grey rock', [])
+      snapshot.new([sack, harness, sword, gem, rock], '100', [])
+    end
+    def where = live.view.all.to_h { |it| [it.name, it.parent_id || it.relation] }
+
+    link = ->(id, name) { "<a exist=\"#{id}\" noun=\"#{name.split.last}\">#{name}</a>" }
+    box = lambda do |key, id, name, *things|
+      "<clearContainer id=\"#{key}\"/><inv id='#{key}'>In the #{link.(id, name)}:</inv>" + things.map { |i, n| "<inv id='#{key}'> a #{link.(i, n)}</inv>" }.join
+    end
+
+    it 'starts from a snapshot, without what is on the ground' do
+      expect(live.view).to be_nil
+      live.start(snap)
+      expect(where).to eq('a leather sack' => 'worn', 'a plain harness' => 'worn', 'a steel sword' => 'righthand', 'a blue gem' => '1')
+      expect(live.view).to equal(live.view)
+    end
+
+    it 'follows a container the game lists again, by its id or as the stow container' do
+      live.start(snap)
+      live.feed(box.('1', '1', 'sack', ['5', 'red gem']))
+      expect(live.view['1'].contents.map(&:name)).to eq(['a red gem'])
+      live.feed(box.('stow', '1', 'sack', ['5', 'red gem'], ['6', 'coin']))
+      expect(live.view['1'].contents.map(&:id)).to eq(%w[5 6])
+      live.feed(box.('1', '1', 'sack'))
+      expect(live.view['1'].contents).to be_empty
+    end
+
+    it 'follows the hands and the worn list' do
+      live.start(snap)
+      live.feed('<right>Empty</right><left exist="4" noun="gem">blue gem</left>')
+      expect(where).to include('a blue gem' => 'lefthand')
+      expect(where).not_to have_key('a steel sword')
+      live.feed("<pushStream id='inv'/>Your worn items are:\n")
+      live.feed("  a #{link.('1', 'leather sack')}\n")
+      live.feed("  a #{link.('3', 'steel sword')} with a red hilt\n")
+      live.feed('<popStream/>')
+      expect(where).to eq('a leather sack' => 'worn', 'a steel sword' => 'worn', 'a blue gem' => 'lefthand')
+    end
+
+    it 'reads where a thing went from the line when the game does not list the container' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("You hang the #{link.('3', 'steel sword')} from one of the straps on your #{link.('2', 'plain harness')}.")
+      expect(where['a steel sword']).to eq('2')
+      live.feed('<right exist="3" noun="sword">steel sword</right>')
+      live.feed("You draw the #{link.('3', 'steel sword')} from your #{link.('2', 'plain harness')}.")
+      expect(where['a steel sword']).to eq('righthand')
+    end
+
+    it 'keeps no item that was sold, or made part of a bundle' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("You add your #{link.('3', 'steel sword')} to your bundle of #{link.('8', 'swords')} inside your #{link.('1', 'leather sack')}.")
+      expect(where).not_to have_key('a steel sword')
+    end
+
+    it 'lists a new bundle in place of what it was made of' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("As you place your #{link.('3', 'steel sword')} inside your #{link.('1', 'leather sack')}, you notice another #{link.('4', 'blue gem')} " \
+                "inside the #{link.('1', 'sack')} and carefully arrange the two #{link.('8', 'steel swords')} into a neat bundle.")
+      expect(live.view['1'].contents.map(&:name)).to eq(['a blue gem', 'steel swords'])
+    end
+
+    it 'goes by the lines sent while a snapshot was read, not the older snapshot' do
+      live.asking
+      live.feed(box.('1', '1', 'sack'))
+      live.start(snap)
+      expect(live.view['1'].contents).to be_empty
+    end
+
+    it 'says so when something it knows nothing about is put on' do
+      live.start(snap)
+      worn = ->(*ids) { "<pushStream id='inv'/>#{ids.map { |i| "a #{link.(i, 'thing')}\n" }.join}<popStream/>" }
+      live.feed(worn.('1', '2'))
+      expect(live.unsure).to be_nil
+      live.feed(worn.('1', '2', '7'))
+      expect(live.unsure).not_to be_nil
+    end
+
+    describe 'asking the game' do
+      let(:feed) do
+        Class.new do
+          attr_reader :asked, :current
+
+          def initialize(snap) = (@snap = snap) && (@asked = 0)
+          def feed_available? = true
+
+          def refresh
+            @asked += 1
+            @current = @snap.dup
+          end
+        end.new(snap)
+      end
+
+      before do
+        %i[@inv_live @inv_thread @inv_next @inv_probe @inv_ask @inv_told].each { |v| suite.instance_variable_set(v, nil) }
+        @now = 1000.0
+        allow(suite).to receive(:l6_now) { @now }
+        allow(suite).to receive(:inv_feed).and_return(feed)
+      end
+
+      after { %i[@inv_live @inv_thread @inv_next @inv_probe @inv_ask @inv_told].each { |v| suite.instance_variable_set(v, nil) } }
+
+      def tick(still: 60, force: false)
+        @now += 60
+        allow(suite.inv_live).to receive(:still).and_return(still)
+        suite.inv_refresh(suite.inv_feed, force: force)
+        suite.instance_variable_get(:@inv_thread)&.join
+      end
+
+      it 'asks once, and not again while boxes are opened and hands change' do
+        tick
+        expect(feed.asked).to eq(1)
+        5.times do |i|
+          suite.inv_line(box.('1', '1', 'sack', [(20 + i).to_s, 'red gem']))
+          suite.inv_line("<left exist=\"#{40 + i}\" noun=\"box\">iron box</left>")
+          tick
+        end
+        expect(feed.asked).to eq(1)
+        expect(suite.inv_view(feed)['1'].contents.map(&:id)).to eq(['24'])
+      end
+
+      it 'asks for REFRESH, and after INVENTORY QUANTITY once nothing is moving' do
+        tick
+        tick(force: true)
+        expect(feed.asked).to eq(2)
+        suite.inv_line("You are carrying 12 items.\n")
+        tick(still: 0)
+        expect(feed.asked).to eq(2)
+        2.times { tick }
+        expect(feed.asked).to eq(3)
+      end
+
+      it 'takes the last one Lich had for no answer' do
+        tick
+        same = feed.current
+        allow(feed).to receive(:refresh).and_return(same)
+        expect(suite.inv_read(feed)).to be_nil
+      end
+    end
+  end
 end

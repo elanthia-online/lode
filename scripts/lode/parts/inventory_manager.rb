@@ -98,7 +98,7 @@ module Lode
     return { status: 'The inventory needs Lich 5.27 or later', rows: [] } unless inv
 
     inv_refresh(inv)
-    snap = inv.current
+    snap = inv_view(inv)
     entries = snap && inv_find_index(snap)
     unless entries
       none = snap || inv.feed_available? ? 'Reading your inventory...' : 'Nothing yet: start the session as LODE, then press Refresh'
@@ -163,7 +163,7 @@ module Lode
   # Asks the game about one item, quietly. An item reached through a
   # container that only opens by a command of its own names that container.
   def self.inv_view_ask(id)
-    item = inv_feed&.current&.[](id)
+    item = inv_view(inv_feed)&.[](id)
     return unless item && id.match?(INV_ID)
     return @inv_view = { exist: id, state: :failed } if LodeCharManager.open?
 

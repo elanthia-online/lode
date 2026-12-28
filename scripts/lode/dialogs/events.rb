@@ -115,6 +115,7 @@ module Lode
     return style_clear(args[0]) if action == :style_clear
     return part_reset(args[0]) if action == :part_reset
     return part_hide(args[0]) if action == :part_hide
+    return tab_menu_event(*args) if action == :tab && args[0].is_a?(Symbol) # (a dialog's own tabs are numbers)
     return doll_pick(args[0]) if action == :doll_pick
     return doll_looks_set(args[0]) if action == :doll_looks
     return (@looks_wanted = true) if action == :doll_looks_again
@@ -128,9 +129,9 @@ module Lode
     return timer_action(args[0].to_s) if action == :timer_action
     return settings_at(args[0].to_s) if action == :settings_at
     return hot_stance_set(args[0], args[1]) if action == :hot_stance
-    if action == :tile_open
+    if %i[tile_open bg_open].include?(action)
       style_open(args[0])
-      @dialog[:target] = 'tile' if @dialog && @dialog[:kind] == 'style'
+      @dialog[:target] = action == :tile_open ? 'tile' : 'bg' if @dialog && @dialog[:kind] == 'style'
       return
     end
     return status_window_mode(args[0], args[1]) if action == :status_mode
@@ -194,7 +195,7 @@ module Lode
       dialog_prompt_open('set_name', :add)
     when :delete then dialog_delete
     when :target
-      d[:target] = if d[:kind] == 'style' then %w[link tile].include?(args[0].to_s) ? args[0].to_s : 'color'
+      d[:target] = if d[:kind] == 'style' then %w[link tile bg].include?(args[0].to_s) ? args[0].to_s : 'color'
                    else args[0] == 'background' ? 'background' : 'color'
                    end
     when :style_part then style_open(args[0])

@@ -153,7 +153,8 @@ module Lode
     stop_saga_panels
 
     loop do
-      safely('map centre', nil) { map_push(page) }
+      safely('map window', nil) { map_page_tick(events, owner) }
+      safely('map centre', nil) { map_push(map_page || page) }
       safely('window', nil) { window_goal_tick }
       ev = events.pop(timeout: 0.25)
       if ev
@@ -279,6 +280,13 @@ module Lode
           redraw(page)
           next
         end
+        if ev[0] == :map_win
+          next unless safely('map window', false) { map_page_event(ev) }
+
+          self.model = snapshot
+          redraw(page)
+          next
+        end
         if ev[0] == :map
           safely('map', nil) { LodeMap.handle(ev) }
           self.model = snapshot
@@ -341,12 +349,14 @@ module Lode
   ensure
     reconnect_end rescue nil
     stop_commands rescue nil
+    script_stop(quiet: true) rescue nil
     @quiet_job&.kill rescue nil
     @friends_thread&.kill rescue nil
     @friends_due = nil
     LodeCharManager.stop rescue nil
     LodeCombatStats.stop rescue nil
     voice_shutdown rescue nil
+    map_page_close rescue nil
     LodeMap.stop rescue nil
     DownstreamHook.remove(FEET_HOOK) rescue nil
     stop_disarms rescue nil

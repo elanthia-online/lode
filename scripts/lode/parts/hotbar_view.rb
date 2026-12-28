@@ -39,9 +39,9 @@ module Lode
     list = hot_list(bar, :favorites)
     adding = !list.include?(region)
     hot_list_save(bar, :favorites, adding ? list + [region] : list - [region])
-    return unless adding && board?(settings['design']) && !part_shown?(l6_view, 'hotfav')
+    return unless adding && board?(settings['design']) && !part_on_board?(l6_view, 'hotfav')
 
-    rects, = l6_layout # where nothing shown is just now
+    rects, = l6_framed(arrange: true) # where nothing shown is just now
     l6_save('hotfav', l6_free_spot(rects, *HOTFAV_START), on: true)
     @hot_fav_on = true
     msg 'Your favorites are on the Favorites hotbar now: drag it where you like in CUSTOMIZE LAYOUT.'

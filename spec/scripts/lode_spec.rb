@@ -104,6 +104,42 @@ module LodeSpec
   end
 end
 
+# Invented settings, shaped as Saga writes them.
+module LodeSpec
+  def self.saga_export(**over)
+    panel = ->(*tabs) { { 'tabIds' => tabs, 'activeTabId' => tabs[0] } }
+    cell = ->(i, x, y, w, h) { { 'i' => i, 'x' => x, 'y' => y, 'w' => w, 'h' => h } }
+    {
+      'character'         => 'tester|GSIV',
+      'globals'           => { 'display' => { 'reconnectAutomatically' => false } },
+      'characterSettings' => {
+        'layout' => {
+          'gridCols' => 200, 'hiddenTabs' => %w[death room], 'mapDetached' => false,
+          'panels' => { 'a' => panel.('story'), 'b' => panel.('command'), 'c' => panel.('thoughts', 'speech', 'death', 'room'), 'd' => panel.('canvas:1'),
+                        'e' => panel.('popup:x'), 'f' => panel.('almanac'), 'g' => panel.('popup:odd'), 'h' => panel.('combotimers') },
+          'gridLayout' => [cell.('a', 50, 0, 100, 90), cell.('b', 50, 90, 100, 10), cell.('c', 150, 0, 50, 80), cell.('d', 0, 50, 50, 50),
+                           cell.('e', 0, 0, 50, 25), cell.('h', 0, 25, 50, 25), cell.('g', 150, 80, 50, 20)],
+          'rightPullGridLayout' => [cell.('f', 0, 0, 200, 40)], 'rightPullWidthFrac' => 0.4,
+          'panelBgOverrides' => { 'c' => '#102030ff' }
+        },
+        'customPanels' => { 'canvas:1' => { 'canvasWidth' => 400, 'widgets' => [
+          { 'widgetId' => 'doll', 'x' => 0, 'y' => 0, 'w' => 10, 'h' => 11 }, { 'widgetId' => 'compass', 'x' => 0, 'y' => 10, 'w' => 10, 'h' => 10 },
+          { 'widgetId' => 'vital:health', 'x' => 10, 'y' => 0, 'w' => 10, 'h' => 2 }, { 'widgetId' => 'vital:mana', 'x' => 10, 'y' => 2, 'w' => 10, 'h' => 2 },
+            { 'widgetId' => 'loadout:right', 'x' => 10, 'y' => 3, 'w' => 10, 'h' => 5 }
+        ] } },
+        'permanentPopups' => { 'popup:x' => { 'title' => 'Creatures here' }, 'popup:odd' => { 'title' => 'Moon phases' } },
+        'fontPrefs' => { 'propFamily' => "Lora, 'Georgia', serif", 'propSize' => 18, 'propColor' => '#ffeedd', 'infoFamily' => 'Verdana', 'infoSize' => 12,
+                         'infoColor' => '#aabbcc', 'monoFamily' => 'Consolas, monospace', 'panelBg' => '#0a0b0c80', 'linksEnabled' => false },
+        'streamFontOverrides' => { 'speech' => { 'standard' => { 'color' => '#00ff00', 'size' => 24 } } },
+        'displayPrefs' => { 'combineTimers' => true, 'timersShowBuffs' => false, 'hideStatusPrompt' => true, 'ignoresEnabled' => false },
+        'macros' => {}, 'aliases' => [{}, {}],
+        'scripts' => [{ 'name' => 'Greet someone', 'alias' => 'greet', 'body' => "put bow %1\nput smile" }],
+        'scriptVariables' => { 'sack' => 'green sack', 'bad name' => 'x' }, 'scriptSignifier' => '.'
+      }.merge(over)
+    }
+  end
+end
+
 RSpec.describe 'lode.lic' do
   before { skip 'needs a lich-5 checkout with WebUI (LICH5_PATH)' unless LodeSpec::WEBUI }
 
@@ -564,6 +600,89 @@ RSpec.describe 'lode.lic' do
         # Taller too: its list or box by the 300 pixels, or blank room above the buttons.
         tall = tree.values.any? { |c| c.type.to_s == 'scroll' && c.props[:height].to_i >= 300 }
         expect(tall || tree['dlg_spacer']&.props&.dig(:height) == 300).to be(true), kind
+      end
+    end
+
+    describe 'the Training list' do
+      let(:abilities) do
+        suite.training_rows(["  Agility                   agility         0/40  Passive        Common          Stat",
+                             "  Arcane Symbols            arcanesymbols   0/50  Passive        Common          Skill",
+                             "  Arcane Scribe             arcanescribe    0/50  Passive        Elite           Artificer",
+                             "  Arcane Archer             arcanearcher    0/3   Passive        Elite           Arcane Archer",
+                             "  Transcend Destiny         trandest        4/10  Passive        Elite           Other",
+                             "  Something New             somethingnew    0/5   Passive        Elite           Other"])
+      end
+
+      before do
+        suite.training_data['ascension'] = { 'state' => :ready, 'rows' => abilities, 'points' => 60, 'at' => suite.l6_now }
+        suite.dialog_open('training')
+        suite.dialog_handle([:dialog, :tab, suite::TRAINING_SYSTEMS.index { |v, _| v == 'ascension' }])
+        suite.dialog_handle([:dialog, :tr, :clear])
+      end
+
+      after { suite.training_data.delete('ascension') }
+
+      def row(name) = suite.dialog_view[:tr][:rows].find { |r| r[:name] == name }
+
+      def click(region)
+        q = Queue.new
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+        tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+        drawn = tb.build.each.find { |c| c.props[:layers].to_a.any? { |l| l[:key].to_s == region } } or raise "no #{region}"
+        tb.bindings.find { |(cid, event), _| cid == drawn.cid && event.to_s == 'region_activate' }.last
+          .call(Struct.new(:payload).new({ region: region }))
+        suite.dialog_handle(q.pop) until q.empty?
+      end
+
+      it 'prices Elite abilities, Transcend Destiny among them' do
+        costs = (1..10).map { |k| suite.training_cost('ascension', abilities[4], k) }
+        expect(costs).to eq([10, 20, 30, 40, 50, 50, 50, 50, 50, 50])
+        expect([5, 6, 50].map { |k| suite.training_cost('ascension', abilities[2], k) }).to eq([1, 2, 10])
+        expect(suite.training_cost('ascension', abilities[3], 3)).to eq(15)
+        expect(suite.training_cost('ascension', abilities[0], 11)).to eq(3)
+        expect(suite.training_cost('ascension', abilities[5], 1)).to be_nil # not listed: the game says
+        expect(row('Transcend Destiny')).to include(cost: '50', total: '100')
+        expect(row('Agility')).to include(cost: '1', total: '0')
+      end
+
+      it 'adds 1 and 10 ranks from the row, never past the most, and picks the row' do
+        3.times { click('add1_0') }
+        click('add10_0')
+        expect(row('Agility')).to include(goal: '13', cost: '3', total: '24', sel: true)
+        click('add10_3')
+        expect(row('Arcane Archer')).to include(goal: '3', cost: '', total: '30', full: true, warn: false)
+        expect { click('add1_3') }.to raise_error(/no add1_3/)
+      end
+
+      it 'takes 1 and 10 ranks off from the row, never below none, and totals what is left' do
+        click('add10_0')
+        click('sub1_0')
+        expect(row('Agility')).to include(goal: '9', cost: '2', total: '13')
+        click('sub10_0')
+        expect(row('Agility')).to include(goal: '0', cost: '1', total: '0')
+        expect { click('sub1_0') }.to raise_error(/no sub1_0/)
+        click('sub1_4')
+        expect(row('Transcend Destiny')).to include(goal: '3', dir: :down, cost: '40', total: '60')
+        click('add1_5')
+        expect(row('Something New')).to include(goal: '1', total: '0+?')
+      end
+
+      it 'warns of what an Elite ability needs' do
+        click('add1_2')
+        expect(row('Arcane Scribe')[:warn]).to be(true)
+        2.times { click('add10_1') }
+        expect(row('Arcane Scribe')[:warn]).to be(false)
+      end
+
+      it 'sorts by a column, and a goal then changed leaves the rows where they are' do
+        names = -> { suite.dialog_view[:tr][:rows].map { |r| r[:name] } }
+        click('sort_ranks')
+        click('sort_ranks')
+        expect(names.call.first).to eq('Transcend Destiny')
+        click('sort_goal')
+        order = names.call
+        click('add10_0')
+        expect(names.call).to eq(order)
       end
     end
 
@@ -3045,6 +3164,317 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the map in a window of its own' do
+    let(:map) { ::LodeMap }
+    let(:events) { Queue.new }
+    let(:said) { [] }
+    let(:opened) { [] }
+    let(:page) { double('map page') }
+    let(:view) do
+      { detached: true, follow: true, zoom: 1.0, title: 'Town', room: 7, file: 'town.png', src: '/files/t/town.png', size: [400, 300], canvas: [800, 600],
+        offset: [200, 150], opacity: 1.0, marker: [380, 280, 58, 58, 4], links: [], notes: [], menu: { scale: 1.0, opacity: 1.0 }, menu_key: 'map_menu_1' }
+    end
+    let(:vars) { %i[@settings @model @l6_geometry @map_page @map_page_view @map_page_token @map_page_size @map_page_place @map_page_moved @map_page_first @map_page_keys @map_page_keys_at] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+    end
+
+    before do
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'map' => map::DEFAULTS.merge('detached' => true)))
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+      allow(suite).to receive(:art).and_return(spec.art)
+      stub_const('Char', double(name: 'Tester'))
+      stub_const('Lich::API', Module.new)
+      Lich::API.define_singleton_method(:webui_page) { |**| nil }
+      Lich::API.define_singleton_method(:webui_refresh) { |_page| nil }
+      Lich::API.define_singleton_method(:webui_open) { |**| true }
+      allow(Lich::API).to receive(:webui_page) do |**args, &block|
+        opened << args.merge(block: block)
+        page
+      end
+      allow(Lich::WebUI).to receive(:close)
+      stub_const('DATA_DIR', spec::ART_DIR)
+      suite.model = spec.fresh_model(map: view)
+    end
+
+    def draw(which = view, size: [700, 500], scale: 1.5)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'map', title: 'map')
+      suite.map_page_render(tb, { map: which, scale: scale, size: size, background: '#1b212d', font: 1.0 }, spec.art, events)
+      tb.build.each.to_a
+    end
+
+    def regions(tree) = tree.flat_map { |c| Array(c.props[:layers]).filter_map { |l| l[:key] if l[:kind].to_s == 'region' } }
+
+    it 'leaves the board while detached, keeps its place there and still counts as shown' do
+      out = suite.l6_view
+      expect(out[:rects]).not_to have_key('map')
+      expect(out[:hidden]).not_to include('map')
+      expect(out[:map_out]).to be(true)
+      place = suite.l6_layout[0]['map']
+      suite.settings['map']['detached'] = false
+      expect(suite.l6_view).to include(map_out: false)
+      expect(suite.l6_view[:rects]['map']).to eq(place)
+    end
+
+    it 'is not out while it is hidden' do
+      suite.settings['l6'] = { 'map' => [0, 0, 300, 200, false] }
+      expect(suite.l6_view).to include(map_out: false)
+      expect(suite.l6_view[:hidden]).to include('map')
+    end
+
+    it 'opens once, at the size and place it had, and closes when attached' do
+      suite.settings['map']['window'] = { 'width' => 640, 'height' => 480, 'position' => [-900, 40] }
+      3.times { suite.map_page_tick(events, :owner) }
+      expect(opened.size).to eq(1)
+      expect(opened[0]).to include(owner: :owner, id: 'lode_map')
+      expect(opened[0][:props]).to include(size: [640, 480], position: [-900, 40])
+      suite.model = spec.fresh_model(map: view.merge(detached: false))
+      suite.map_page_tick(events, :owner)
+      expect(Lich::WebUI).to have_received(:close).with(page).once
+      expect(suite.map_page).to be_nil
+    end
+
+    it 'draws the map through the block Lich runs on its own builder' do
+      suite.map_page_tick(events, :owner)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'map', title: 'map')
+      tb.instance_exec(tb, &opened[0][:block])
+      expect(regions(tb.build.each.to_a)).to include('map_detach')
+    end
+
+    it 'redraws only for a change it shows' do
+      suite.map_page_tick(events, :owner)
+      expect(Lich::API).to receive(:webui_refresh).with(page).once
+      suite.model = spec.fresh_model(map: view, health: [1, 2])
+      suite.map_page_tick(events, :owner)
+      suite.model = spec.fresh_model(map: view.merge(room: 8))
+      suite.map_page_tick(events, :owner)
+    end
+
+    it 'keeps its size and place, and a move alone does not redraw the suite' do
+      suite.map_page_tick(events, :owner)
+      token = suite.instance_variable_get(:@map_page_token)
+      moved = ->(w, h, at) { suite.map_page_event([:map_win, :configure, token, { width: w, height: h, position: at }]) }
+      expect(moved.(760, 560, [5, 6])).to be(true)
+      expect(moved.(760, 560, [50, 60])).to be(false)
+      expect(moved.(800, 560, [50, 60])).to be(true)
+      expect(moved.(0, 0, [-32_000, -32_000])).to be(false)
+      suite.map_page_close
+      expect(suite.settings['map']['window']).to eq('width' => 800, 'height' => 560, 'position' => [50, 60])
+    end
+
+    it 'hides the map when its window is closed, but not for a window closed before' do
+      suite.map_page_tick(events, :owner)
+      expect(suite.map_page_event([:map_win, :closed, Object.new])).to be(false)
+      expect(map.shown?).to be(true)
+      expect(suite.map_page_event([:map_win, :closed, suite.instance_variable_get(:@map_page_token)])).to be(true)
+      expect(map.shown?).to be(false)
+      expect(suite.settings['map']['detached']).to be(true)
+    end
+
+    it 'goes back in the suite when no window opens' do
+      allow(Lich::API).to receive(:webui_open).and_return(false)
+      suite.map_page_tick(events, :owner)
+      expect(suite.settings['map']['detached']).to be(false)
+      expect(said.join).to include('back in this one')
+      expect(suite.map_page).to be_nil
+    end
+
+    it 'draws the strip and the map, with ATTACH and no size grip, at any size' do
+      [[700, 500], [2400, 1300], [200, 120], [60, 60]].each { |size| expect { draw(size: size, scale: 3.0) }.not_to raise_error }
+      tree = draw
+      expect(regions(tree)).to include('map_detach', 'map_follow', 'map_menu', 'map_close')
+      expect(regions(tree)).not_to include('map_grip')
+      box = tree.find { |c| c.type.to_s == 'scroll' }
+      expect(box.props[:width]).to be_between(690, 700)
+      expect(box.props[:height]).to be_between(460, 485)
+      expect { draw(view.merge(src: nil, note: 'No map for this room')) }.not_to raise_error
+      expect { draw(view.merge(dialog: { kind: :find, rev: 3 })) }.not_to raise_error
+    end
+
+    it 'switches by its button and its menu, and has an on-top choice of its own' do
+      map.click('map_detach')
+      expect(map.detached?).to be(false)
+      map.menu_action(:on_top)
+      expect(suite.settings['on-top']).to be(true)
+      map.menu_action(:detached)
+      expect(map.detached?).to be(true)
+      map.menu_action(:on_top)
+      expect(suite.settings['map']['window_on_top']).to be(true)
+      expect(suite.settings['on-top']).to be(true)
+    end
+  end
+
+  describe 'modules attached as tabs' do
+    let(:said) { [] }
+    let(:places) { { 'story' => [0, 100, 600, 400, true], 'cs_u0000a' => [700, 0, 200, 150, true], 'cs_u0000b' => [700, 200, 200, 150, true], 'doll' => [950, 0, 94, 182, true], 'prompt' => [0, 520, 600, 24, true] } }
+    let(:vars) { %i[@settings @tab_drag @tab_menu @tab_seen @l6_arrange @l6_drag @l6_motion @story_serial @l6_geometry @style_procs] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+    end
+
+    before do
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      hidden = suite::L6_IDS.to_h { |id| [id, [0, 0, 200, 150, false]] }
+      suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => hidden.merge(places),
+                                                                            'windows' => [{ 'id' => 'cs_u0000a', 'name' => 'Alpha', 'rules' => [] }, { 'id' => 'cs_u0000b', 'name' => 'Beta', 'rules' => [] }]))
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+    end
+
+    def view = suite.l6_view
+    def ids = suite.tab_groups.map { |g| g[:ids] }
+
+    def page(events = Queue.new, **more)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: view, styles: suite.style_view, story_native: true, story: {}, **more)), spec.art, events)
+      tb.build.each.to_a
+    end
+
+    def keys(tree) = tree.map { |c| c.cid.to_s[%r{[^:/]+\z}] }
+
+    it 'puts one part behind the other in its place, the open one staying open' do
+      suite.tab_attach('cs_u0000a', 'story')
+      expect(view[:rects].keys).to match_array(%w[story cs_u0000b doll prompt])
+      expect(view[:rects]['story']).to eq([0, 116, 600, 384])
+      expect(view[:tabs]).to match([include(ids: %w[story cs_u0000a], on: 'story', host: 'story', rect: [0, 100, 600, 400], h: 16)])
+      suite.tab_select('cs_u0000a')
+      expect(view[:rects]['cs_u0000a']).to eq([0, 116, 600, 384])
+      expect(view[:rects]).not_to have_key('story')
+      expect(said.last).to include('Alpha is a tab on Story')
+    end
+
+    it 'separates each again: the attached one back where it was, the host where the group is' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.l6_save('story', [40, 100, 500, 300])
+      suite.tab_out('cs_u0000a')
+      expect(view).to include(tabs: [])
+      expect(view[:rects]).to include('cs_u0000a' => [700, 0, 200, 150], 'story' => [40, 100, 500, 300])
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'cs_u0000a')
+      expect(ids).to eq([%w[story cs_u0000a cs_u0000b]])
+      suite.tab_out('story')
+      expect(ids).to eq([%w[cs_u0000a cs_u0000b]])
+      expect(view[:rects]).to include('story' => [40, 100, 500, 300], 'cs_u0000a' => [700, 16, 200, 134])
+    end
+
+    it 'moves a part from one group to another, the rest staying where they are' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'story')
+      suite.tab_attach('story', 'doll')
+      expect(ids).to contain_exactly(%w[cs_u0000a cs_u0000b], %w[doll story])
+      expect(view[:tabs].find { |g| g[:ids].include?('cs_u0000a') }[:rect]).to eq([0, 100, 600, 400])
+    end
+
+    it 'takes only parts that are shown, never the command line, and nothing to itself' do
+      [%w[cs_u0000a prompt], %w[prompt story], %w[cs_u0000a cs_u0000a], %w[cs_u0000a map], %w[map story], %w[cs_u0000a nope]].each { |a, b| suite.tab_attach(a, b) }
+      expect(ids).to eq([])
+      suite.tab_menu_open('cs_u0000a')
+      expect(view[:attach]).to include(name: 'Alpha', list: [%w[story Story], %w[cs_u0000b Beta], %w[doll Doll]])
+    end
+
+    it 'is no tab once hidden, and comes back separate' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.part_hide('cs_u0000a')
+      expect(ids).to eq([])
+      suite.l6_save('cs_u0000a', on: true)
+      expect(ids).to eq([])
+      expect(view[:rects]['cs_u0000a']).to eq([700, 0, 200, 150])
+    end
+
+    it 'opens the part the others are attached to when the open one leaves' do
+      %w[cs_u0000a cs_u0000b].each { |id| suite.tab_attach(id, 'story') }
+      suite.tabs_save([suite.tab_groups[0].merge(ids: %w[cs_u0000b story cs_u0000a], on: 'cs_u0000a')])
+      suite.tab_out('cs_u0000a')
+      expect(suite.tab_groups).to eq([{ ids: %w[cs_u0000b story], host: 'story', on: 'story' }])
+    end
+
+    it 'marks a tab with lines that came while it was behind, until it is opened' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.story_serial['cs_u0000a'] = 5
+      expect(view[:tabs][0][:news]).to eq([])
+      suite.story_serial['cs_u0000a'] = 6
+      suite.story_serial['story'] = 9
+      expect(view[:tabs][0][:news]).to eq(%w[cs_u0000a])
+      suite.tab_select('cs_u0000a')
+      expect(view[:tabs][0][:news]).to eq([])
+    end
+
+    it 'opens a tab with a click and moves it with a drag' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'story')
+      press = ->(id, x, button = 1) { suite.l6_handle([:l6, :press, id, :tab, x, 5, 1.0, button]) }
+      press.('cs_u0000b', 100)
+      expect(suite.l6_handle([:l6, :release, 102, 5])).to eq(:saved)
+      expect(view[:tabs][0]).to include(on: 'cs_u0000b', ids: %w[story cs_u0000a cs_u0000b])
+      press.('cs_u0000b', 100)
+      suite.l6_motion(Queue.new, -200, 5)
+      expect(suite.l6_handle(%i[l6 motion])).to eq(:view)
+      expect(view[:tabs][0]).to include(ids: %w[cs_u0000b story cs_u0000a], drag: { id: 'cs_u0000b', x: -300 })
+      expect(ids).to eq([%w[story cs_u0000a cs_u0000b]])
+      expect { page }.not_to raise_error
+      expect(suite.l6_handle([:l6, :release, -200, 5])).to eq(:saved)
+      expect(ids).to eq([%w[cs_u0000b story cs_u0000a]])
+      expect(press.('story', 100, 3)).to be_nil
+      expect(suite.instance_variable_get(:@tab_drag)).to be_nil
+    end
+
+    it 'draws the strip, the open part under it without a title, and the menus' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_select('cs_u0000a')
+      suite.tab_menu_open('cs_u0000a')
+      seen = keys(page)
+      expect(seen).to include('l6t_story', 'l6t_cs_u0000a', 'l6tm_story', 'l6n_cs_u0000a', 'to_cs_u0000b')
+      expect(seen).not_to include('l6n_story', 'l6p_cs_u0000a', 'to_story')
+      suite.tab_out('cs_u0000a')
+      expect(keys(page)).not_to include('l6t_story')
+    end
+
+    it 'draws any part as a tab, at every text size and in a small place' do
+      suite.settings['l6'].transform_values! { |x, y, w, h, _| [x, y, w, h, true] }
+      suite.settings['l6']['story'] = [0, 0, 60, 30, true]
+      all = suite.l6_ids - %w[prompt story]
+      all.each { |id| suite.tab_attach(id, 'story') }
+      expect(ids[0].size).to eq(all.size + 1)
+      [1.0, 3.0].each do |font|
+        suite.settings['font-scale'] = font
+        (all + ['story']).each do |id|
+          suite.tab_select(id)
+          expect { page(font: font) }.not_to raise_error
+        end
+      end
+    end
+
+    it 'is one frame for the group while arranging, named for all of it' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_select('cs_u0000a')
+      suite.instance_variable_set(:@l6_arrange, true)
+      expect(view[:rects]).to include('story' => [0, 100, 600, 400])
+      expect(view[:rects]).not_to have_key('cs_u0000a')
+      words = page.flat_map { |c| Array(c.props[:layers]).filter_map { |l| l[:text] } }
+      expect(words).to include('STORY + ALPHA')
+    end
+
+    it 'keeps the groups in a copy of the layout and through a file, and leaves out what is not one' do
+      suite.tab_attach('cs_u0000a', 'story')
+      group = { 'ids' => %w[story cs_u0000a], 'host' => 'story', 'on' => 'story' }
+      expect(suite.layout_copy('l6')['tabs']).to eq([group])
+      expect(suite.transfer_value('l6', suite.settings['l6'])['tabs']).to eq([group])
+      odd = [group, group, 3, { 'ids' => 'x' }, { 'ids' => ['doll'] }, { 'ids' => ['doll', 7, 'map'], 'host' => 'zz' }]
+      expect(suite.transfer_value('l6', { 'tabs' => odd })).to eq('tabs' => [group, { 'ids' => %w[doll map], 'host' => 'doll', 'on' => 'doll' }])
+      expect(suite.transfer_value('l6', { 'tabs' => 'x' })).to eq({})
+    end
+  end
+
   describe 'the full color line art download' do
     let(:said) { [] }
     let(:dir) { Dir.mktmpdir('lode-art') }
@@ -3529,7 +3959,9 @@ RSpec.describe 'lode.lic' do
       suite.feed_add(:announcements, 'An Onslaught begins in Icemule.')
       green = suite.rgb(0, 255, 0)
       expect(feed_texts(:thoughts).map { |x| x[:foreground] }.uniq).to eq([green])
-      expect(feed_texts(:announcements).map { |x| x[:foreground] }.uniq).to eq([green])
+      time, *said = feed_texts(:announcements)
+      expect(said.map { |x| x[:foreground] }.uniq).to eq([green])
+      expect(time[:foreground]).to eq(suite::CAPTION)
     end
 
     it 'colours a whole name that starts as its channel\'s tag does, the picture in the tag\'s place' do
@@ -3542,6 +3974,58 @@ RSpec.describe 'lode.lic' do
       expect(red).to eq(['Mara'])
       # With the tag left in (no pictures), as before.
       expect(feed_texts(:thoughts).select { |x| x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }).to eq(['Mara'])
+    end
+
+    describe 'the time in ANNOUNCEMENTS' do
+      before { suite.instance_variable_set(:@feed_at, nil) }
+      after { suite.instance_variable_set(:@feed_at, nil) }
+
+      def draw(w, src = {})
+        l = []
+        suite.feed_layers(l, src, 0, w, 200, 'FEED', suite.feed_state[:announcements], 'none', :announcements)
+        l
+      end
+
+      def say(at, text)
+        allow(Time).to receive(:now).and_return(at)
+        suite.feed_add(:announcements, text)
+        allow(Time).to receive(:now).and_call_original
+      end
+
+      it 'is before each one, its wrapped text beside it' do
+        say(Time.local(2026, 12, 26, 19, 40, 5), "The portal opens at the top of the hour. #{'More words here. ' * 8}")
+        say(Time.local(2026, 12, 27, 0, 5), 'Closing soon.')
+        got = feed_texts(:announcements)
+        expect(got.first[:text]).to eq('7:40 PM')
+        expect(got[-2, 2].map { |x| x[:text] }).to eq(['12:05 AM', 'Closing soon.'])
+        words = got.reject { |x| x[:text].match?(/\A\d+:\d\d [AP]M\z/) }
+        expect(words.size).to be > 2
+        expect(words.map { |x| x[:x] }.uniq.size).to eq(1)
+        expect(words.first[:x]).to be > got.first[:x] + suite.text_w('12:05 AM', suite::BODY_SIZE)
+      end
+
+      it 'has a row of its own where the part is narrow, after the picture' do
+        allow(suite).to receive(:text_mode?).and_return(false)
+        say(Time.local(2026, 12, 26, 19, 40), '[Announcement] The portal opens soon.')
+        l = draw(150, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] })
+        time = l.find { |x| x[:text] == '7:40 PM' }
+        pics = l.select { |x| x[:kind] == :image }
+        words = l.select { |x| x[:kind] == :label && x[:y] > time[:y] }
+        expect(pics.map { |x| x[:y] }).to eq([time[:y]])
+        expect(time[:x]).to be > pics[0][:x] + pics[0][:w]
+        expect(words.map { |x| x[:text] }.join(' ')).to eq('The portal opens soon.')
+      end
+
+      it 'stays with its line scrolled back, and no other feed has one' do
+        60.times { |i| say(Time.local(2026, 12, 26, 1, i), "Notice #{i}") }
+        suite.feed_scroll(:announcements, -4)
+        state = suite.feed_state[:announcements]
+        expect(state[:lines].last).to eq('Notice 47')
+        expect(Time.at(state[:times].last).min).to eq(47)
+        expect(state[:times].size).to eq(state[:lines].size)
+        suite.feed_add(:thoughts, 'Hm.')
+        expect(suite.feed_state[:thoughts]).not_to have_key(:times)
+      end
     end
 
     it 'keeps a plain line plain: one label in the feed colour' do
@@ -4422,6 +4906,462 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'a background of its own for a part' do
+    let(:navy) { '#102040' }
+    let(:rgb) { { r: 16, g: 32, b: 64, a: 1.0 } }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    before { allow(suite).to receive(:save_settings) }
+
+    def board(**more)
+      spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view, **more))
+    end
+
+    def canvases(tree)
+      tree.each.select { |c| c.props[:key].to_s.start_with?('l6p_') }.to_h { |c| [c.props[:key].delete_prefix('l6p_'), c.props[:layers]] }
+    end
+
+    it 'is behind every part that has a text style, and the others keep the window\'s' do
+      suite.style_choices.each { |id, _| (suite.settings['styles'] ||= {})[id] = { 'bg' => navy } }
+      drawn = canvases(board)
+      styled = suite.style_choices.map(&:first) & drawn.keys
+      expect(styled.size).to be > 10
+      styled.each { |id| expect(drawn[id].first[:color]).to include(rgb.slice(:r, :g, :b)), id }
+      (drawn.keys - styled).each { |id| expect(drawn[id].first[:color]).to eq(suite::BG), id }
+    end
+
+    it 'is behind Lich\'s own story window too' do
+      suite.settings['styles'] = { 'story' => { 'bg' => navy } }
+      stories = board(story_native: true).each.select { |c| c.type.to_s == 'story' }.to_h { |c| [c.props[:key], c.props[:background]] }
+      expect(stories['l6n_story']).to include(rgb.slice(:r, :g, :b))
+      expect(stories.except('l6n_story').values).to all(eq(suite::BG))
+    end
+
+    it 'keeps its color in black and white, and leaves the next part\'s tracks alone' do
+      suite.settings['styles'] = { 'creatures' => { 'bg' => '#602010' } }
+      drawn = canvases(board(icon_color: 'bw'))
+      expect(drawn['creatures'].first[:color]).to include(r: 96, g: 32, b: 16)
+      drawn = canvases(board)
+      expect(drawn['creatures'].map { |l| l[:color] }).to include(suite.track_for({ r: 96, g: 32, b: 16 }))
+      others = drawn.except('creatures').values.flatten.map { |l| l[:color] }
+      expect(others).not_to include(suite.track_for({ r: 96, g: 32, b: 16 }))
+      expect(Thread.current[:lode_back]).to be_nil
+    end
+
+    it 'is picked from the right-click menu, shown at once, and taken back by Cancel or Usual text style' do
+      events = Queue.new
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, styles: {}, dialog: nil)), spec.art, events)
+      menu = tb.build.each.find { |c| c.props[:key] == 'l6cm_room' }
+      item = menu.children.find { |c| c.props[:key] == 'back' }
+      tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == item.cid }.last.call
+      suite.dialog_handle(events.pop(true))
+      expect(suite.dialog_view.values_at(:part, :target)).to eq(%w[room bg])
+      suite.dialog_handle([:dialog, :pick, navy])
+      expect(suite.style_view['room']).to eq('bg' => navy)
+      expect { board }.not_to raise_error
+      suite.dialog_handle([:dialog, :cancel])
+      expect(suite.style_view['room'].to_h).to be_empty
+
+      suite.settings['styles'] = { 'room' => { 'bg' => navy } }
+      expect(suite.part_resets).to include('room')
+      allow(suite).to receive(:msg)
+      suite.style_clear('room')
+      expect(suite.settings['styles']).to be_nil
+    end
+  end
+
+  describe 'a font of its own for a part' do
+    after { Thread.current[:lode_face] = nil }
+
+    it 'leaves room for its wider capitals, and measures ours as always' do
+      usual = suite.text_w('CREATURES', 10, strong: true)
+      Thread.current[:lode_face] = suite.face_caps('Georgia')
+      expect(suite.text_w('CREATURES', 10, strong: true)).to be > usual * 1.2
+      expect(suite.text_w('troll 12', 10)).to eq(48.0)
+      expect(suite.face_caps('Some Font')).to eq(suite::FACE_CAPS_OTHER)
+      ['', nil, 'Fira Code', 'Consolas', 'DejaVu Sans Mono'].each { |f| expect(suite.face_caps(f)).to be_nil, f.inspect }
+    end
+
+    it 'moves what is beside a title, in that part alone' do
+      # The caption and what follows it, by part, with and without the font.
+      at = lambda do |styles|
+        v = suite.l6_view
+        tree = LodeSpec.build(LodeSpec.busy_model(l6: v, styles: styles))
+        Thread.current[:lode_face].nil? or raise 'left set'
+        %w[creatures hands].to_h do |id|
+          part = tree.each.find { |c| c.type.to_s == 'composite' && c.props[:layers].to_s.include?(id == 'hands' ? 'steel broadsword' : 'CREATURES') }
+          words = part.props[:layers].select { |l| l[:kind].to_s == 'label' }
+          [id, words.find { |l| l[:text].to_s.match?(id == 'hands' ? /steel broadsword/ : /\ANAME|\ANOUN/) }[:x]]
+        end
+      end
+      plain = at.({})
+      wide = at.({ 'creatures' => { 'font' => 'Georgia' } })
+      at.(suite::L6_IDS.to_h { |id| [id, { 'font' => 'Georgia' }] }) # nothing left over from the last part
+      expect(wide['creatures']).to be > plain['creatures']
+      expect(wide['hands']).to eq(plain['hands'])
+    end
+  end
+
+  describe 'a Saga file in IMPORT/EXPORT' do
+    let(:raw) { LodeSpec.saga_export }
+    let(:dir) { Dir.mktmpdir('lode_saga') }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@saga_scripts, nil)
+      %i[@macro_sets @macro_bindings @story_rules @saga_slow @trigger_rules].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    before do
+      allow(suite).to receive_messages(save_settings: nil, story_repaint: nil, scripts_path: File.join(dir, 'scripts.json'),
+                                       window_now: { 'width' => 2000, 'height' => 1000, 'position' => [0, 0] })
+      stub_const('Lode::Char', double(name: 'Tester'))
+    end
+
+    after { FileUtils.remove_entry(dir) }
+
+    def read(data)
+      File.write(File.join(dir, 'saga-settings.json'), JSON.generate(data))
+      suite.transfer_read(File.join(dir, 'saga-settings.json'))
+    end
+
+    def bring(data, merge: true)
+      file = read(data)
+      suite.transfer_apply(file, file[:counts].select { |_, (n, _)| n.positive? }.keys, merge: merge)
+      file
+    end
+
+    def shown(key = suite.settings['design']) = suite.settings[key].select { |_, r| r[4] }
+
+    it 'opens Saga\'s layout: every panel where it was, in a layout of its own' do
+      mine = Marshal.load(Marshal.dump(suite.settings['l6']))
+      bring(raw)
+      expect(suite.layout_name(suite.settings['design'])).to eq('Saga Tester')
+      expect(suite.settings['l6']).to eq(mine)
+      at = shown
+      expect(at.keys).to contain_exactly('story', 'prompt', 'thoughts', 'speech', 'doll', 'compass', 'bars', 'hands', 'creatures', 'timers')
+      wide = at.values.map { |x, _, w, _| x + w }.max
+      expect(wide).to eq(1600) # 400 pixels were a quarter of it
+      expect(at['story'][0, 3]).to eq([400, 0, 800])
+      expect(at['prompt'][0]).to eq(400)
+      expect(at['prompt'][1]).to be >= at['story'][1] + at['story'][3]
+      # Two tabs of one panel, one above the other, the open one first; a hidden tab stays out.
+      expect(at['thoughts'][0]).to eq(1200)
+      expect(at['speech'][1]).to eq(at['thoughts'][1] + at['thoughts'][3])
+      # Down over the panel LODE has nothing for.
+      expect(at['speech'][1] + at['speech'][3]).to eq(at['prompt'][1] + at['prompt'][3])
+    end
+
+    it 'lays no part over another, though the pieces of a Saga panel may' do
+      bring(raw)
+      at = shown.to_a
+      at.combination(2) do |(a, (ax, ay, aw, ah)), (b, (bx, by, bw, bh))|
+        clear = ax + aw <= bx + 1 || bx + bw <= ax + 1 || ay + ah <= by + 1 || by + bh <= ay + 1
+        expect(clear).to be(true), "#{a} and #{b}"
+      end
+    end
+
+    it 'cuts a part that laps a little over the next, and only then' do
+      expect(suite.saga_apart({ 'a' => [0, 0, 100, 110], 'b' => [0, 100, 100, 100], 'c' => [95, 0, 50, 90] }))
+        .to eq('a' => [0, 0, 95, 100], 'b' => [0, 100, 100, 100], 'c' => [95, 0, 50, 90])
+      over = { 'a' => [0, 0, 100, 100], 'b' => [20, 20, 20, 20] }
+      expect(suite.saga_apart(over.dup)).to eq(over)
+    end
+
+    it 'builds as a page, both layouts' do
+      bring(raw)
+      suite.layout_list.each do |key, _|
+        suite.settings['design'] = key
+        expect { LodeSpec.build(LodeSpec.busy_model(l6: suite.l6_view, design: key, styles: suite.settings['styles'])) }.not_to raise_error
+      end
+    end
+
+    it 'makes a side drawer a layout its key opens and closes' do
+      bring(raw)
+      main = suite.settings['design']
+      suite.drawer_toggle('right')
+      open = shown
+      expect(suite.settings['design']).not_to eq(main)
+      expect(open).to include('calendar', 'story')
+      expect(open['calendar'][0]).to eq(960) # the right 0.4 of it
+      expect(open['calendar'][3]).to eq(open['prompt'][1] + open['prompt'][3]) # all of its height
+      expect(open['story'][0] + open['story'][2]).to be <= 960
+      expect(open).not_to include('thoughts')
+      suite.drawer_toggle('right')
+      expect(suite.settings['design']).to eq(main)
+      suite.drawer_toggle('left')
+      expect(suite.settings['design']).to eq(main)
+      expect(suite.take_macro_note).to eq('This layout has no left drawer')
+    end
+
+    it 'brings fonts, sizes and colors, each part\'s own over the usual' do
+      bring(raw)
+      st = suite.settings['styles']
+      expect(st['story']).to eq('font' => 'Georgia', 'fixed' => 'Consolas', 'size' => 150)
+      expect(suite.saga['text']).to eq('#ffeedd')
+      expect(st['speech']).to include('font' => 'Georgia', 'size' => 200, 'color' => '#00ff00')
+      expect(st['creatures']).to eq('font' => 'Verdana', 'color' => '#aabbcc')
+      expect(st['bars']).to eq('color' => '#aabbcc') # its words need letters of one width
+      expect(st['thoughts']['bg']).to eq('#102030')
+      expect(suite.settings['background']).to eq('#0a0b0c')
+    end
+
+    it 'sets the switches both have' do
+      bring(raw)
+      expect(suite.settings.slice('links', 'story-prompt', 'reconnect', 'timers-hide'))
+        .to eq('links' => false, 'story-prompt' => false, 'reconnect' => false, 'timers-hide' => 'buffs')
+    end
+
+    it 'says what has no place here' do
+      file = read(raw)
+      expect(file[:notes].join("\n")).to include('Not shown in LODE: Moon phases.', '2 aliases stay in Saga', 'does not save its window')
+    end
+
+    it 'replaces its own layout when brought in again, not yours' do
+      suite.settings['layouts'] = [{ 'key' => 'custom5', 'name' => 'Mine' }]
+      suite.settings['custom5'] = { 'story' => [1, 2, 300, 400, true] }
+      allow(suite).to receive(:l6_ids).and_return(suite.l6_ids + ['cs_mine'])
+      2.times { bring(raw) }
+      expect(suite.settings[suite.settings['design']]['cs_mine'][4]).to be(false) # a stream of yours starts hidden there
+      expect(suite.layout_list.map(&:last)).to eq(['Mine', 'Saga Tester', 'Saga Tester, right drawer'])
+      expect(suite.settings['custom5']).to eq('story' => [1, 2, 300, 400, true])
+      bring(raw, merge: false)
+      expect(suite.layout_list.map(&:last)).to include('Mine')
+    end
+
+    it 'leaves alone what the file was saved without' do
+      suite.settings['saga'] = { 'highlights' => [{ 'src' => 'x', 'flags' => '', 'scope' => 'match' }] }
+      bring(raw, merge: false)
+      expect(suite.saga['highlights'].size).to eq(1)
+    end
+
+    it 'brings scripts and variables, and an export takes them along' do
+      bring(raw)
+      expect(suite.saga_scripts.map { |s| s['alias'] }).to eq(['greet'])
+      expect(suite.script_vars).to eq('sack' => 'green sack')
+      out = File.join(dir, 'out.json')
+      suite.transfer_export(out, ['scripts'])
+      expect(suite.transfer_read(out)[:counts]['scripts']).to eq([2, '1 script, 1 variable'])
+    end
+
+    it 'takes the rest of a file whose layout makes no sense' do
+      l = raw['characterSettings']['layout']
+      [[], { 'gridLayout' => 7 }, { 'gridLayout' => [nil, 3, { 'i' => 'a', 'x' => 'q' }] }, l.merge('panels' => []),
+       l.merge('gridCols' => 'x', 'gridLayout' => l['gridLayout'].map { |g| g.merge('w' => 0) }),
+       l.merge('gridLayout' => [{ 'i' => 'a', 'x' => 1e300, 'y' => 0, 'w' => 1, 'h' => 1 }])].each do |bad|
+        file = read(LodeSpec.saga_export('layout' => bad))
+        expect(file[:cats]).to include('scripts'), bad.inspect
+        expect(file[:cats]).not_to include('layout'), bad.inspect
+      end
+      bad = { 'customPanels' => { 'canvas:1' => { 'widgets' => [1, { 'widgetId' => nil }] } }, 'permanentPopups' => [], 'displayPrefs' => 3,
+              'fontPrefs' => { 'propSize' => 'big', 'propColor' => 4 }, 'streamFontOverrides' => [], 'scripts' => [3, { 'body' => 4 }], 'scriptVariables' => [] }
+      expect(read(LodeSpec.saga_export(**bad).merge('globals' => { 'display' => 3, 'savedLayouts' => { 'x' => 3 } }))[:cats]).to include('layout')
+      expect(read(raw.merge('globals' => 3))[:cats]).to include('layout')
+    end
+
+    it 'warns of keys and triggers that run Ruby' do
+      file = read(LodeSpec.saga_export('triggers' => [{ 'pattern' => 'a', 'command' => ',e exit' }, { 'pattern' => 'b', 'command' => ';go2 bank' }]))
+      expect(file[:notes].join).to include('1 trigger in it runs Ruby code')
+      expect(read(raw)[:notes].join).not_to include('Ruby')
+    end
+  end
+
+  describe 'scripts and variables from Saga' do
+    let(:sent) { Queue.new }
+    let(:told) { Queue.new }
+    let(:hooks) { {} }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.script_stop(quiet: true)
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@saga_scripts, nil)
+    end
+
+    before do
+      log = sent
+      list = hooks
+      suite::ScriptRun.define_method(:do_client) { |command| log << command }
+      suite.define_singleton_method(:do_client) { |command| log << command }
+      stub_const('DownstreamHook', Module.new do
+        define_singleton_method(:add) { |name, action| list[name] = action }
+        define_singleton_method(:remove) { |name| list.delete(name) }
+      end)
+      allow(suite).to receive_messages(save_settings: nil, script_roundtime: 0.0)
+      allow(suite).to receive(:msg) { |t| log && told << t }
+      suite.settings['variables'] = { 'sack' => 'green sack', 'a' => 'apple' }
+    end
+
+    after do
+      suite::ScriptRun.send(:remove_method, :do_client)
+      suite.singleton_class.send(:remove_method, :do_client)
+    end
+
+    def game(text) = hooks.values.each { |h| h.call(text) }
+
+    def scripts(**bodies) = suite.instance_variable_set(:@saga_scripts, bodies.map { |n, b| { 'name' => n.to_s, 'alias' => n.to_s, 'body' => b } })
+
+    def start(line, **bodies)
+      scripts(**bodies)
+      suite.script_command(line)
+    end
+
+    # The next command sent, or nil.
+    def out = sent.pop(timeout: 3)
+
+    def ended
+      sleep 0.01 until (@tries = @tries.to_i + 1) > 300 || !suite.script_running?
+      !suite.script_running?
+    end
+
+    it 'fills in %variables% and leaves other percent signs' do
+      expect(suite.vars_expand('look in my %sack')).to eq('look in my green sack')
+      expect(suite.vars_expand('put %a% in %sack%.')).to eq('put apple in green sack.')
+      expect(suite.vars_expand('say 100% sure, %nothing%')).to eq('say 100% sure, %nothing%')
+    end
+
+    it 'keeps setvariable and deletevariable typed here' do
+      expect(suite.script_command('setvariable foe big troll')).to be_nil
+      expect(suite.script_vars['foe']).to eq('big troll')
+      suite.script_command('deletevariable foe')
+      expect(suite.script_vars).not_to have_key('foe')
+      expect(suite.script_command('look %a')).to eq('look apple')
+    end
+
+    it 'sends a line that names no script to the game' do
+      scripts(greet: 'put bow')
+      expect(suite.script_command('.other')).to eq('.other')
+      expect(suite.script_command('greet')).to eq('greet')
+      expect(suite.script_running?).to be(false)
+    end
+
+    it 'runs a script with what was typed after its name' do
+      start('.greet troll "old man"', greet: "# a note\nput bow %1\nput wave %2\nif_3 put never\nshift\nput nod %1 %%\nhighlight\nput late")
+      expect([out, out, out]).to eq(['bow troll', 'wave old man', 'nod old man %'])
+      expect(told.pop(timeout: 3)).to include('started')
+      expect(told.pop(timeout: 3)).to include('line 7', 'highlight is not a script command')
+      expect(ended).to be(true)
+      expect(hooks).to be_empty
+    end
+
+    it 'waits for the game, and goes where a match says' do
+      body = "again:\nmatch again roundtime\nmatchre done /You (\\w+) it/i got\nput get gem\nmatchwait\nput never\ndone:\nput ok %got\nwaitfor All done\nput bye\nexit\nput never"
+      start('.loot', loot: body)
+      expect(out).to eq('get gem')
+      game("...wait 1 second roundtime\n")
+      expect(out).to eq('get gem')
+      game("<b>You grab it</b>\n")
+      expect(out).to eq('ok grab')
+      game("all done here\n")
+      expect(sent.pop(timeout: 0.2)).to be_nil
+      game("<prompt time='1'>&gt;</prompt>\n")
+      expect(out).to eq('bye')
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+    end
+
+    it 'moves room by room, and counts' do
+      start('.go', go: "counter set 5\ncounter add\ncounter multiply 2\nmove north\nput at %c")
+      expect(out).to eq('north')
+      game("a line\n<prompt time='1'>&gt;</prompt>\n")
+      expect(sent.pop(timeout: 0.2)).to be_nil
+      game("<nav rm='12'/>\n")
+      expect(out).to eq('at 12')
+      start('.next', next: "put west\nnextroom\nput there")
+      expect(out).to eq('west')
+      sleep 0.1
+      game("<nav rm='13'/>\n")
+      expect(out).to eq('there')
+    end
+
+    it 'never sends Ruby to Lich, however it is written' do
+      [';e exit', ',e exit', '; exec exit', '<c>;eq exit', ';execname x exit', ';alias add q=;e exit', ';alias add q = , e exit'].each do |bad|
+        start('.bad', bad: "put #{bad}\nput after")
+        expect(ended).to be(true), bad
+        expect(sent).to be_empty, bad
+      end
+      suite.settings['variables'] = { 'x' => "look\n;e exit" }
+      start('.bad', bad: 'put %x')
+      expect(out).to eq('look ;e exit') # one line of the game's, no command of Lich's
+      expect(suite.vars_clean('x' => "look\n;e exit")).to eq('x' => 'look ;e exit')
+      start('.fine', fine: 'put ;go2 bank')
+      expect(out).to eq(';go2 bank')
+    end
+
+    it 'never lets what the game said start a command' do
+      start('.hear', hear: "waitforre /says, \"(.*)\"/ said\nput %said")
+      game("Mallory says, \"; .;killall\"\n<prompt time='1'>&gt;</prompt>\n")
+      expect(out).to eq('killall')
+      scripts(greet: 'put bow')
+      suite.instance_variable_set(:@trigger_budget, 9)
+      suite.trigger_send('$1', /says, "(.*)"/.match('Mallory says, ".greet"'))
+      expect(out).to eq('.greet')
+      suite.trigger_send('.greet', nil)
+      expect(out).to eq('bow')
+    end
+
+    it 'stops one that goes round without waiting, on Esc, and when another starts' do
+      start('.round', round: "a:\ngoto a")
+      expect(ended).to be(true)
+      told.pop
+      expect(told.pop(timeout: 3)).to include('goes round without ever waiting')
+
+      start('.long', long: "put one\npause 60\nput two", other: "put three\npause 60")
+      expect(out).to eq('one')
+      suite.script_command('.other')
+      expect(out).to eq('three')
+      expect(hooks.size).to eq(1)
+      suite.macro_func('clear')
+      expect(ended).to be(true)
+      sleep 0.05
+      expect(hooks).to be_empty
+    end
+
+    it 'pauses and goes on' do
+      start('.wait', wait: "put one\nwaitfor go\nput two")
+      expect(out).to eq('one')
+      suite.script_pause
+      game("go\n<prompt time='1'>&gt;</prompt>\n")
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      suite.script_pause
+      expect(out).to eq('two')
+    end
+
+    it 'starts from a macro too, its variables filled in' do
+      scripts(greet: 'put bow %1')
+      suite.macro_run('look in my %sack', true)
+      expect(out).to eq('look in my green sack')
+      suite.macro_run('.greet %a', true)
+      expect(out).to eq('bow apple')
+      got = suite.macro_parse('F5 => {right drawer}')
+      expect(got[:func]).to eq('right drawer')
+      expect(suite).to receive(:drawer_toggle).with('right')
+      suite.macro_func(got[:func])
+    end
+
+    it 'passes the game\'s text on untouched, whatever a script does with it' do
+      start('.wait', wait: "put one\nwaitfor never")
+      out
+      text = "<b>x</b>\n" * 1500
+      expect(hooks.values.first.call(text)).to equal(text)
+      expect(hooks.values.first.call(nil)).to be_nil
+    end
+  end
+
   describe 'the window in IMPORT/EXPORT' do
     let(:mover) { suite::WindowMover }
     let(:page) { Struct.new(:window_geometry).new({ width: 1200, height: 800, position: [10, 20] }) }
@@ -4535,7 +5475,6 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings['window']).to eq(saved)
     end
   end
-
   describe 'what you carry, followed from the game' do
     item = Struct.new(:id, :relation, :parent_item, :name, :contents, :shut) do
       def noun = name.split.last
@@ -4694,6 +5633,35 @@ RSpec.describe 'lode.lic' do
         allow(feed).to receive(:refresh).and_return(same)
         expect(suite.inv_read(feed)).to be_nil
       end
+    end
+  end
+
+  describe "every container opened or shut at once" do
+    box = Struct.new(:id, :contents, :lock) do
+      def container? = true
+      def locked? = lock == true
+    end
+    thing = Struct.new(:id) { def container? = false }
+    snap_of = Struct.new(:worn) { def [](_id) = nil }
+
+    before { suite.inv_open.clear }
+    after { suite.inv_open.clear }
+
+    it "opens the ones inside others too, leaves locked ones, and shuts them all again" do
+      inner = box.new("3", [thing.new("4")])
+      chest = box.new("5", [], true)
+      sack = box.new("1", [thing.new("2"), inner, chest])
+      allow(suite).to receive_messages(inv_feed: :feed, inv_view: snap_of.new([sack, box.new("6", [])]), inv_hands: {})
+      expect(suite.inv_click({ kind: :open_all })).not_to be(false)
+      expect(suite.inv_open).to eq("1" => true, "3" => true, "6" => true)
+      suite.inv_click({ kind: :shut_all })
+      expect(suite.inv_open).to be_empty
+    end
+
+    it "does nothing before the inventory is read" do
+      allow(suite).to receive_messages(inv_feed: nil, inv_view: nil)
+      suite.inv_click({ kind: :open_all })
+      expect(suite.inv_open).to be_empty
     end
   end
 end

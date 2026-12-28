@@ -162,7 +162,7 @@ module LodeCreatures
   #     colors engulf her form and wink away" -- always "captain" +
   #     "portal" + a disappear/vanish/wink-away/dive-into-it verb
   #   - is killed, which is itself TWO separate messages several real
-  #     seconds apart (confirmed against Daena's own XML log -- 35 seconds
+  #     seconds apart (confirmed against an XML log -- 35 seconds
   #     between them in one fight, with unrelated combat/spell/dialog text
   #     in between): an immediate defeat line ("A look of surprise crosses
   #     a battle-worn Empyrean captain's face, utter disbelief at his own

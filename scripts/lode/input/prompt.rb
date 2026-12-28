@@ -44,7 +44,7 @@ module Lode
       @end_session = @quit_typed = true
       return
     end
-    do_client(text)
+    (line = script_command(text)) && do_client(line.dup)
   rescue StandardError => e
     msg "Could not send that: #{e.message}"
   end

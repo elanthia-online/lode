@@ -34,9 +34,13 @@ module Lode
   MACRO_FUNCS = {
     'clear' => 'systemEscape', 'repeat last' => 'repeatLast', 'repeat second' => 'repeatSecondToLast',
     'return or repeat' => 'returnOrRepeatLast', 'links' => 'toggleLinks', 'toasts' => 'toggleToasts',
-    'next set' => 'nextMacroSet', 'previous set' => 'prevMacroSet',
+    'next set' => 'nextMacroSet', 'previous set' => 'prevMacroSet', 'pause script' => 'pauseScript',
+    'left drawer' => 'toggleLeftPull', 'right drawer' => 'toggleRightPull', 'top drawer' => 'togglePulldown', 'map' => 'toggleMinimap',
+    'edit highlights' => 'openHighlights', 'edit macros' => 'openMacros', 'import' => 'openImport',
     **(0..9).to_h { |i| ["set #{i}", "macroSet#{i}"] }
   }.freeze
+  MACRO_FUNC_ALSO = { 'toggleMap' => 'map' }.freeze # other Saga functions one of these does
+  MACRO_DIALOGS = { 'edit highlights' => 'highlights', 'edit macros' => 'macros', 'import' => 'transfer' }.freeze
   # These work from any set, unless the set gives the key something else (as in Saga).
   MACRO_SYSTEM = ['clear', 'next set', 'previous set', *(0..9).map { |i| "set #{i}" }].freeze
   MACRO_MAX_SENDS = 20 # commands one macro sends
@@ -242,6 +246,7 @@ module Lode
     h = prompt_history
     case name
     when 'clear'
+      script_stop
       @macro_ask = nil
       prompt_set('')
     when 'repeat last' then macro_send(h[-1]) if h[-1]
@@ -251,6 +256,10 @@ module Lode
       elsif h[-1] then macro_send(h[-1])
       end
     when 'links' then links_toggle
+    when 'pause script' then script_pause
+    when 'map' then map_toggle
+    when /\A(left|right|top) drawer\z/ then drawer_toggle(Regexp.last_match(1))
+    when *MACRO_DIALOGS.keys then dialog_open(MACRO_DIALOGS[name])
     when 'toasts'
       settings['toasts'] = settings['toasts'] == false
       save_settings
@@ -286,7 +295,9 @@ module Lode
 
   def self.macro_send(text)
     text = text.to_s.strip
-    do_client(text.dup) unless text.empty?
+    return if text.empty?
+
+    script_named(text) ? script_start(text) : do_client(text.dup)
   end
 
   # Your target's name for \a ("" with none), as Saga gives it.
@@ -305,7 +316,7 @@ module Lode
   # A sending macro ends with an Enter; one that does not leaves its text in
   # the command line, the caret at its @.
   def self.macro_run(cmd, send, answer = nil)
-    text = cmd.to_s
+    text = vars_expand(cmd.to_s)
     text = text.gsub('\a') { macro_target } if text.include?('\a')
     if text.include?('\?')
       if answer.nil?
@@ -455,7 +466,7 @@ module Lode
     sets = [{ 'id' => 'default', 'name' => 'Default', 'macros' => Array(c['macros']) }] if sets.empty? && c['macros'].is_a?(Array)
     return nil if sets.empty?
 
-    funcs = MACRO_FUNCS.invert
+    funcs = MACRO_FUNCS.invert.merge(MACRO_FUNC_ALSO)
     count = 0
     skipped = 0 # kept, turned off: they need Saga
     dropped = 0 # Saga's window functions (its own scrolling, panels...) and keys with no name here

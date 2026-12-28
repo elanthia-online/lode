@@ -127,6 +127,8 @@ module Lode
     end
     rects.each { |id, r| out[id] = r.map(&:to_i) + [true] }
     out['toolbar'] = saved['toolbar'] if saved['toolbar'].is_a?(Array)
+    tabs = tabs_clean(saved['tabs'], rects.keys)
+    out['tabs'] = tabs unless tabs.empty?
     out
   ensure
     if raw && slot
@@ -135,7 +137,7 @@ module Lode
     settings['design'] = was
   end
 
-  def self.layout_shown(key) = layout_copy(key).count { |id, r| id != 'toolbar' && r[4] }
+  def self.layout_shown(key) = layout_copy(key).count { |id, r| !%w[toolbar tabs].include?(id) && r[4] }
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
@@ -149,7 +151,7 @@ module Lode
   # moved on top) and the hidden ones in L6_PARTS order.
   def self.l6_layout
     slot = l6_slot
-    saved = settings[slot].is_a?(Hash) ? settings[slot] : {}
+    saved = settings[slot].is_a?(Hash) ? settings[slot].except('tabs') : {}
     rects = {}
     hidden = []
     # Parts never moved first, then the saved ones as they were saved.
@@ -266,6 +268,7 @@ module Lode
     rects, = l6_layout
     old = all[id].is_a?(Array) && all[id].size == 5 ? all[id][0, 4] : nil
     all.delete(id) # saved last, so drawn on top
+    all['tabs'] = tabs_without(all['tabs'], id) if !on && all['tabs'] # hidden, it is no tab either
     all[id] = (rect || rects[id] || old || l6_default(id)).map(&:to_i) + [on]
     settings[slot] = all
     save_settings
@@ -275,12 +278,16 @@ module Lode
   def self.l6_view
     return nil unless board?(settings['design'])
 
-    rects, hidden = l6_layout
+    raw, hidden = l6_layout
+    rects, tabs = l6_framed(raw)
+    # In a window of its own the map keeps its place here, but nothing is drawn there.
+    map_out = LodeMap.detached? && raw.key?('map') ? true : false
+    rects = rects.except('map') if map_out
     d = @l6_drag
     names = custom_names
     s = @l6_size
     size = s && @l6_arrange && rects[s[:id]] ? s.merge(rect: rects[s[:id]], name: l6_name({ names: names }, s[:id])) : nil
-    { arrange: @l6_arrange ? true : false, rects: rects, hidden: hidden, names: names, bar: l6_bar_rect,
+    { arrange: @l6_arrange ? true : false, map_out: map_out, tabs: tabs_view(tabs), attach: tab_menu_view(raw, names), rects: rects, hidden: hidden, names: names, bar: l6_bar_rect,
       own: (own_windows + own_panels).map { |w| w['id'] }, resets: part_resets,
       panels: own_panels.to_h { |p| [p['id'], { parts: Array(p['parts']), across: p['across'] == true }] },
       menu: @l6_menu && @l6_arrange && !hidden.empty? ? true : false, dlg_menu: @dlg_menu ? true : false,
@@ -311,6 +318,8 @@ module Lode
   # One drag event. @return [Symbol, nil] :view to redraw the frames, :saved
   # when the arrangement changed, nil when there is nothing to draw.
   def self.l6_handle(ev)
+    return tab_handle(ev) if ev[3] == :tab || (@tab_drag && %i[motion release].include?(ev[1]))
+
     case ev[1]
     when :press
       _l6, _press, id, kind, x, y, scale, cw, ch, clicks = ev
@@ -463,7 +472,7 @@ module Lode
     dx = (x.to_i - d[:x0]) / d[:scale]
     dy = (y.to_i - d[:y0]) / d[:scale]
     fx, fy, fw, fh = d[:from]
-    rects, = l6_layout
+    rects, = l6_framed(arrange: true)
     others = rects.reject { |id, _| id == d[:id] }.values
     xs = [0] + others.flat_map { |ox, _, ow, _| [ox, ox + ow] }
     ys = [0] + others.flat_map { |_, oy, _, oh| [oy, oy + oh] }
@@ -553,7 +562,7 @@ module Lode
       @l6_arrange = !@l6_arrange
       @l6_menu = false
       @l6_options = false
-      @l6_drag = @l6_size = @l6_click = nil
+      @l6_drag = @l6_size = @l6_click = @tab_drag = @tab_menu = nil
       # The board keeps this size while arranging, so the page does not rescale under the mouse.
       @l6_frozen = @l6_arrange ? l6_board({ l6: l6_view.merge(frozen: nil) }) : nil
     when 'l6_reset'

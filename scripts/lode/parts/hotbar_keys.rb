@@ -39,7 +39,7 @@ module Lode
 
   def self.hot_keys_on?
     l6 = l6_view
-    HOT_PARTS.any? { |bar| part_shown?(l6, bar) }
+    HOT_PARTS.any? { |bar| part_on_board?(l6, bar) }
   end
 
   # The keymap entries of the buttons' keys.

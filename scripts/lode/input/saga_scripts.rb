@@ -1,0 +1,393 @@
+# Saga's (and Wrayth's) scripts and %variables%, run here.
+
+module Lode
+  # --- scripts: .name in the command line, a macro or a trigger ----------------
+  # A Saga script is text: put, wait, match, goto and a few more, a step to a
+  # line. LODE reads it itself and only ever sends commands. Lich can run
+  # such files too, but it turns them into Ruby, and one from another player
+  # could then do anything.
+  SCRIPT_STEPS = 5000 # steps in a row with no wait: a script going round and round
+  SCRIPT_HOOK = 'lode_script_lines'.freeze
+  SCRIPT_MAX_LINES = 1000 # of the game's kept for a step that reads them later
+  # Steps that need Saga: passed over.
+  SCRIPT_SKIP = /\A(?:addto|deletefrom)(?:highlight\w*|ignores)\z|\A(?:#class|sound|playsound|playtheme|logline|debug|exportsettings|importsettings)\z/
+  # A script may send Lich commands (; or , starts one), but not Ruby to run,
+  # nor hand it to another command to run later (;alias add x=;e ...).
+  SCRIPT_LICH = /\A(?:<c>)?\s*[;,]/i
+  SCRIPT_RUBY = /[;,]\s*(?:e|eq|en|enq|exec|execq|execname|execnameq|eval)(?:\s|\z)/i
+
+  # Whether a line would run Ruby in Lich.
+  def self.script_ruby?(text) = text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY)
+
+  # Kept in a file of its own: scripts are large, and the settings are saved often.
+  def self.scripts_path
+    who = "#{(XMLData.game rescue '')}-#{transfer_who}".gsub(/[^A-Za-z0-9-]/, '')
+    File.join(defined?(DATA_DIR) ? DATA_DIR : lich_folder, "lode-scripts-#{who}.json")
+  end
+
+  # [{ 'name', 'alias', 'body' }]
+  def self.saga_scripts
+    @saga_scripts ||= begin
+      File.file?(scripts_path) ? scripts_clean(JSON.parse(File.read(scripts_path, encoding: 'UTF-8'))) : []
+    rescue StandardError
+      []
+    end
+  end
+
+  def self.scripts_save(list)
+    list = scripts_clean(list)
+    File.binwrite(scripts_path, JSON.generate(list)) if list.any? || File.file?(scripts_path)
+    @saga_scripts = list
+  end
+
+  def self.scripts_clean(list)
+    Array(list).filter_map do |s|
+      next unless s.is_a?(Hash) && s['body'].is_a?(String) && !s['body'].strip.empty?
+
+      called = s['alias'].to_s.strip.empty? ? s['name'].to_s.strip : s['alias'].to_s.strip
+      { 'name' => s['name'].to_s[0, 80], 'alias' => called[0, 40], 'body' => s['body'][0, 500_000] } if called.match?(/\A\S+\z/)
+    end.first(1000)
+  end
+
+  def self.script_vars = settings['variables'].is_a?(Hash) ? settings['variables'] : {}
+  def self.script_sign = settings['script-sign'].to_s.empty? ? '.' : settings['script-sign'].to_s
+
+  def self.vars_clean(vars)
+    (vars.is_a?(Hash) ? vars : {}).select { |k, v| k.match?(/\A[^%\s]{1,60}\z/) && (v.is_a?(String) || v.is_a?(Numeric)) }
+                                  .first(2000).to_h { |k, v| [k, v.to_s.gsub(/[[:cntrl:]]+/, ' ')[0, 500]] }
+  end
+
+  # %name% (the last % may be left off) as its value; any other % stays.
+  # args: a script's %1, %c and %s too, with anything but a small letter after them.
+  def self.vars_expand(text, more = nil, args: false)
+    return text unless text.to_s.include?('%')
+
+    vars = more || script_vars
+    text.gsub(/%([^%\s]+)%?/) do |all|
+      name = Regexp.last_match(1)
+      next vars[name] if vars.key?(name)
+      next vars[name[0]].to_s + all[2..] if args && name.match?(/\A[0-9cs][^a-z]/)
+
+      # %cloak, or %1.: the longest name it starts with, ending where a word does.
+      cut = (name.size - 1).downto(1).find { |n| !name[n].match?(/\w/) && vars.key?(name[0, n]) }
+      cut ? vars[name[0, cut]] + all[(cut + 1)..] : all
+    end
+  end
+
+  # A command about to go out: a script's name starts it, setvariable and
+  # deletevariable are kept here, and %names% are filled in.
+  # @return [String, nil] what to send, nil when nothing is left to
+  def self.script_command(text)
+    line = text.to_s.strip
+    case line
+    when /\Asetvariable\s+(\S+)(?:\s+(.*))?\z/i
+      script_var_set(Regexp.last_match(1), Regexp.last_match(2).to_s)
+      msg "%#{Regexp.last_match(1)} is now #{Regexp.last_match(2)}"
+      return nil
+    when /\Adeletevariable\s+(\S+)\z/i
+      script_var_set(Regexp.last_match(1), nil)
+      msg "%#{Regexp.last_match(1)} is gone"
+      return nil
+    end
+    line = vars_expand(text.to_s)
+    script_named(line) ? script_start(line) : line
+  end
+
+  def self.script_var_set(name, value)
+    vars = script_vars.dup
+    value.nil? ? vars.delete(name) : vars[name] = value.to_s[0, 500]
+    settings['variables'] = vars
+    save_settings
+  end
+
+  # The script a line names, or nil: such a line goes to the game.
+  def self.script_named(line)
+    sign = script_sign
+    line = line.to_s.strip
+    return nil unless line.start_with?(sign)
+
+    name = line[sign.size..].split(/\s/, 2).first.to_s.downcase
+    name.empty? ? nil : saga_scripts.find { |s| s['alias'].downcase == name }
+  end
+
+  # Starts it in place of one running. @return [nil]
+  def self.script_start(line)
+    line = line.strip
+    script = script_named(line)
+    args = line[script_sign.size..].split(/\s/, 2)[1].to_s
+    script_stop(quiet: true)
+    run = ScriptRun.new(script['alias'], script['body'], args)
+    @script_run = run
+    msg "Script #{script['alias']} started: Esc stops it."
+    run.start
+    nil
+  end
+
+  def self.script_running? = @script_run&.alive? ? true : false
+
+  # @return [Boolean] whether one was running
+  def self.script_stop(quiet: false)
+    run = @script_run
+    return false unless run&.alive?
+
+    @script_run = nil
+    run.stop
+    msg "Script #{run.name} stopped." unless quiet
+    true
+  end
+
+  def self.script_pause
+    run = @script_run
+    return unless run&.alive?
+
+    msg "Script #{run.name} #{run.pause ? 'paused' : 'goes on'}."
+  end
+
+  # One script as it runs, on a thread of its own.
+  class ScriptRun
+    LABEL = /\A([^\s:]+):\z/
+    Failed = Class.new(StandardError)
+
+    attr_reader :name
+
+    def initialize(name, body, args)
+      @name = name
+      @lines = body.split(/\r?\n/).map(&:strip)
+      @labels = {}
+      @lines.each_with_index { |l, i| (m = l.match(LABEL)) && (@labels[m[1].downcase] ||= i) }
+      words = args.scan(/"([^"]*)"|(\S+)/).map { |q, w| (q || w).tr('_.', '  ') }
+      @args = [args, *words]
+      @counter = 0
+      @matches = []
+      @watching = false
+      @events = Queue.new
+      @at = 0
+    end
+
+    def alive? = @thread&.alive? ? true : false
+
+    def start
+      hook = "#{SCRIPT_HOOK}_#{object_id}"
+      events = @events
+      DownstreamHook.add(hook, proc { |text| ScriptRun.watch(events, text) })
+      @thread = Thread.new do
+        run
+      rescue Failed => e
+        Lode.msg "Script #{@name} stopped, line #{@at}: #{e.message}"
+      rescue StandardError => e
+        Lode.msg "Script #{@name} failed, line #{@at}: #{e.class} - #{e.message}"
+      ensure
+        DownstreamHook.remove(hook) rescue nil
+      end
+    end
+
+    def stop = @thread&.kill
+
+    # @return [Boolean] whether it is paused now
+    def pause = (@paused = !@paused)
+
+    # What the game sent, as steps see it: lines, prompts and new rooms.
+    def self.watch(events, text)
+      text.to_s.each_line do |raw|
+        events << [:room] if raw.match?(/<nav\b/)
+        plain = raw.gsub(/<[^>]*>/, '').gsub('&lt;', '<').gsub('&gt;', '>').gsub('&quot;', '"').gsub('&apos;', "'").gsub('&amp;', '&').strip
+        prompt = raw.include?('<prompt')
+        events << [:line, plain] unless plain.empty? || prompt
+        events << [:prompt] if prompt
+        (events.pop(true) rescue nil) if events.size > SCRIPT_MAX_LINES # never waits: this is the game's own thread
+      end
+      text
+    rescue StandardError
+      text
+    end
+
+    def run
+      steps = 0
+      while @at < @lines.size
+        hold
+        line = @lines[@at]
+        @at += 1
+        next if line.empty? || line.start_with?('#') || line.match?(LABEL)
+
+        raise Failed, 'it goes round without ever waiting' if (steps += 1) > SCRIPT_STEPS
+
+        case step(fill(line))
+        when :exit then return
+        when :waited then steps = 0
+        end
+      end
+    end
+
+    private
+
+    def hold = (sleep 0.1 while @paused)
+
+    # %1 to %9, %0 (all of them), %c, %s and the named ones; %% is a percent sign.
+    def fill(line)
+      vars = Lode.script_vars.merge('c' => @counter.to_s, 's' => ScriptRun.saved, **(0..9).to_h { |i| [i.to_s, @args[i].to_s] })
+      line.split('%%', -1).map { |part| Lode.vars_expand(part, vars, args: true) }.join('%')
+    end
+
+    class << self
+      # SAVE's text outlives the script, as in Saga.
+      def saved = (@saved ||= '')
+      attr_writer :saved
+    end
+
+    # @return [Symbol, nil] :exit to end, :waited when it gave the game time
+    def step(line)
+      if (m = line.match(/\Aif_([0-9])\s+(.*)\z/i))
+        return @args.size - 1 >= [m[1].to_i, 1].max ? step(m[2].strip) : nil
+      end
+
+      word, rest = line.split(/\s/, 2)
+      rest = rest.to_s
+      case word.downcase
+      when 'put' then put(rest)
+      when 'echo' then respond(rest)
+      when 'pause' then nap(rest.strip.empty? ? 1 : rest.to_f)
+      when 'wait' then rest.to_f.positive? ? nap(rest.to_f) : wait_for(:prompt)
+      when 'waitfor' then wait_line { |t| t.downcase.include?(rest.downcase) }
+      when 'waitforre'
+        rx, names = pattern(rest)
+        wait_line { |t| (md = rx.match(t)) && (capture(md, names) || true) }
+      when 'move'
+        send_line(rest)
+        wait_for(:room)
+      when 'nextroom'
+        @events.clear
+        wait_for(:room)
+      when 'goto' then go(rest.split.first.to_s)
+      when 'match', 'matchre' then add_match(word.downcase, rest)
+      when 'matchwait' then match_wait
+      when 'counter' then count(rest)
+      when 'save' then ScriptRun.saved = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
+      when 'setvariable'
+        m = rest.match(/\A(?:"([^"]+)"|(\S+))\s?(.*)\z/) or raise Failed, 'setvariable needs a name'
+        Lode.script_var_set(m[1] || m[2], m[3])
+      when 'deletevariable' then Lode.script_var_set(rest.delete('"').strip, nil)
+      when 'shift'
+        @args.delete_at(1)
+        @args[0] = @args.drop(1).join(' ')
+      when 'exit' then return :exit
+      when SCRIPT_SKIP then nil
+      else raise Failed, "#{word} is not a script command"
+      end
+      %w[put pause wait waitfor waitforre move nextroom matchwait].include?(word.downcase) ? :waited : nil
+    end
+
+    def put(text)
+      if Lode.script_named(text)
+        # Another script takes this one's place, from outside this thread.
+        Thread.new { Lode.script_start(text) }
+        sleep
+      end
+      send_line(text)
+    end
+
+    def send_line(text)
+      text = text.gsub(/[[:cntrl:]]+/, ' ').strip # one line: Lich reads a command at the start of any
+      return if text.empty?
+      raise Failed, 'a script may not send Ruby to Lich' if Lode.script_ruby?(text)
+
+      until (left = Lode.script_roundtime) <= 0
+        sleep([left, 0.25].min.clamp(0.05, 0.25))
+      end
+      hold
+      unless @watching && @matches.any?
+        @events.clear
+        @watching = @matches.any?
+      end
+      do_client(text.dup)
+    end
+
+    def nap(secs)
+      sleep(secs.clamp(0, 86_400))
+      return if @matches.any?
+
+      @events.clear
+    end
+
+    # The next thing the game sent, waiting for it.
+    def take
+      hold
+      @events.pop
+    end
+
+    def wait_for(kind)
+      loop { break if take[0] == kind }
+    end
+
+    def wait_line
+      loop do
+        ev = take
+        break if ev[0] == :line && yield(ev[1])
+      end
+      wait_for(:prompt)
+    end
+
+    def label(name)
+      name = name.sub(/:.*\z/, '').downcase
+      return name if @labels.key?(name)
+      return 'labelerror' if @labels.key?('labelerror')
+
+      raise Failed, "there is no #{name}: in it"
+    end
+
+    def go(name) = (@at = @labels[label(name)] + 1)
+
+    def add_match(kind, rest)
+      m = rest.match(/\A([^\s:]+):?\s+(\S.*)\z/) or raise Failed, "#{kind} needs a label and the text to look for"
+      to = label(m[1])
+      @watching = false if @matches.empty?
+      if kind == 'match'
+        want = m[2].downcase
+        @matches << [to, ->(t) { t.downcase.include?(want) }]
+      else
+        rx, names = pattern(m[2])
+        @matches << [to, ->(t) { (md = rx.match(t)) && (capture(md, names) || true) }]
+      end
+    end
+
+    def match_wait
+      loop do
+        ev = take
+        next unless ev[0] == :line && (hit = @matches.find { |_, test| test.(ev[1]) })
+
+        @matches = []
+        @watching = false
+        return go(hit[0])
+      end
+    end
+
+    # /pattern/i name name: what its groups catch goes in those variables.
+    def pattern(text)
+      m = text.strip.match(%r{\A/(.*)/(i?)(?:\s+(\S.*))?\z}) or raise Failed, 'a pattern goes between slashes: /text/ or /text/i'
+      [Lode.saga_regexp(m[1], m[2]), m[3].to_s.split.map { |n| n.delete_prefix('%') }]
+    rescue RegexpError => e
+      raise Failed, "that pattern cannot be read: #{e.message}"
+    end
+
+    def capture(match, names)
+      # Another player may have written it: it never starts a Lich command or a script.
+      names.each_with_index { |n, i| Lode.script_var_set(n, match[i + 1].to_s.sub(/\A(?:[\s;,]|#{Regexp.escape(Lode.script_sign)})+/, '')) }
+      nil
+    end
+
+    def count(rest)
+      m = rest.strip.match(/\A(set|add|subtract|multiply|divide)(?:\s+(\S+))?\z/i) or raise Failed, 'counter takes set, add, subtract, multiply or divide'
+      n = m[2] ? m[2].to_i : 1
+      raise Failed, 'counter cannot divide by zero' if n.zero? && m[1].casecmp?('divide')
+
+      @counter = case m[1].downcase
+                 when 'set' then n
+                 when 'add' then @counter + n
+                 when 'subtract' then @counter - n
+                 when 'multiply' then @counter * n
+                 else @counter.fdiv(n).truncate
+                 end
+    end
+  end
+
+  def self.script_roundtime = (checkrt rescue 0).to_f
+end

@@ -39,9 +39,10 @@ module Lode
   # since 2021's PSM3), checked against the game's own quotes. 0 is a rank
   # that comes with another (Cheapshots' set). [costs, what it needs, [[mnemonic, rank]] of those here].
   # Ascension's common abilities cost a point a rank for ranks 1 to 5, two
-  # for 6 to 10, and so on (training_cost). What the game quotes wins.
+  # for 6 to 10, and so on (training_cost); its Elite ones are listed, nil
+  # for those that follow the same rule. What the game quotes wins.
   TRAINING_COSTS = {
-    'cman'   => {
+    'cman'      => {
       'acrobatsleap' => [[10]],
       'asp'          => [[3, 6, 9]],
       'bearhug'      => [[2, 4, 6, 8, 10]],
@@ -123,7 +124,7 @@ module Lode
       'vaultkick'    => [[2, 4, 6, 8, 10]],
       'wspec'        => [[2, 4, 6, 8, 10], "a weapon type to specialize in"],
     },
-    'armor'  => {
+    'armor'     => {
       'blessing'      => [[10, 15, 20, 25, 30]],
       'casting'       => [[10, 15, 20, 25, 30]],
       'crush'         => [[10, 15, 20, 25, 30], "Warrior Guild specialized armor fittings"],
@@ -136,7 +137,7 @@ module Lode
       'stealth'       => [[10, 15, 20, 25, 30]],
       'support'       => [[10, 15, 20, 25, 30]],
     },
-    'shield' => {
+    'shield'    => {
       'bash'            => [[2, 4, 6, 8, 10]],
       'blockelements'   => [[6, 12, 18]],
       'brawler'         => [[6, 8, 10, 12, 14], "Any Shield Focus rank 3"],
@@ -170,6 +171,26 @@ module Lode
       'tortoise'        => [[3, 6, 9], "Block Specialization rank 2"],
       'trample'         => [[2, 4, 6, 8, 10]],
     },
+    'ascension' => {
+      'accessorize'     => [[5], 'Eldritch Charge rank 25', [['eldritchcharge', 25]]],
+      'arcanearcher'    => [[5, 10, 15], 'Elemental Arrows rank 5', [['elemarrows', 5]]],
+      'arcanecollector' => [nil, 'Magic Item Use rank 20', [['magicitemuse', 20]]],
+      'arcanepercept'   => [[5], 'Arcane Collector rank 5, Arcane Scribe rank 5 and Perception rank 20',
+                            [['arcanecollector', 5], ['arcanescribe', 5], ['perception', 20]]],
+      'arcanescribe'    => [nil, 'Arcane Symbols rank 20', [['arcanesymbols', 20]]],
+      'bowspec'         => [nil, 'Ranged Weapons rank 20', [['rangedweapons', 20]]],
+      'eldritchcharge'  => [nil, 'Arcane Collector rank 25 and Arcane Scribe rank 25', [['arcanecollector', 25], ['arcanescribe', 25]]],
+      'elemarrows'      => [[2, 4, 6, 8, 10], 'Bow Specialization rank 10', [['bowspec', 10]]],
+      'facetedattune'   => [[15, 25, 35], 'Greater Mystic Thread rank 5', [['greaterthread', 5]]],
+      'greaterthread'   => [nil, 'Mystic Thread rank 25', [['mysticthread', 25]]],
+      'kaistouch'       => [[1, 1, 2, 2, 3, 3, 4, 4, 5, 5], 'Brawling rank 20 and Voln Mastery', [['brawling', 20]]],
+      'mysticthread'    => [nil, 'Effective Accessorization rank 1', [['accessorize', 1]]],
+      'scrollsurge'     => [nil, 'Arcane Scribe rank 25', [['arcanescribe', 25]]],
+      'trandest'        => [[10, 20, 30, 40, 50, 50, 50, 50, 50, 50], '150 points spent on common abilities'],
+      'trinketsurge'    => [nil, 'Arcane Collector rank 25', [['arcanecollector', 25]]],
+      'volnascendant'   => [nil, "Kai's Touch rank 10", [['kaistouch', 10]]],
+      'volnavenger'     => [nil, 'Grizzled Voln Ascendant rank 20', [['volnascendant', 20]]],
+    },
   }.freeze
   def self.training_data = (@training ||= {})
   def self.training_verb(i = @dialog && @dialog[:tab]) = TRAINING_SYSTEMS[i.to_i.clamp(0, TRAINING_SYSTEMS.size - 1)][0]
@@ -196,7 +217,7 @@ module Lode
   def self.training_tab(i)
     d = @dialog
     d[:tab] = i.to_i.clamp(0, TRAINING_SYSTEMS.size - 1)
-    d[:sel] = nil
+    d[:sel] = d[:tsort] = nil
     d[:prompt] = nil
     d[:ed] += 1
     d[:tkey] += 1
@@ -269,9 +290,17 @@ module Lode
     seen = settings.dig('training-seen', verb, row['mn'], rank.to_s)
     return seen.to_i if seen.is_a?(Integer) || seen.to_s.match?(/\A\d+\z/)
     return nil unless TRAINING_INFO[verb][1]
-    return row['cat'].to_s.casecmp?('Common') ? (rank + 4) / 5 : nil if verb == 'ascension'
 
-    Array(TRAINING_COSTS.dig(verb, row['mn'], 0))[rank - 1]
+    listed = TRAINING_COSTS.dig(verb, row['mn'])
+    return (rank + 4) / 5 if verb == 'ascension' && (listed ? listed[0].nil? : row['cat'].to_s.casecmp?('Common'))
+
+    Array(listed && listed[0])[rank - 1]
+  end
+
+  # Every rank up to that one, the ones you have too (+? when one's price is not known).
+  def self.training_total(verb, row, rank)
+    costs = (1..rank).map { |k| training_cost(verb, row, k) }
+    "#{costs.compact.sum}#{'+?' if costs.any?(&:nil?)}"
   end
 
   def self.training_seen(verb, mn, rank, cost)
@@ -463,7 +492,13 @@ module Lode
     when :goal
       r = rows[args[0].to_i]
       set.(r, args[1].to_s.strip.empty? ? r && r['ranks'] : args[1])
-    when :step then set.(row, (goals[row['mn']] || row['ranks']).to_i + args[0].to_i) if row
+    when :add
+      r = rows[args[0].to_i]
+      if r
+        d[:sel] = args[0].to_i # so Max and the goal box are about it
+        set.(r, (goals[r['mn']] || r['ranks']).to_i + args[1].to_i)
+      end
+    when :sort then training_sort(args[0].to_s)
     when :max then set.(row, row['max']) if row
     when :as_now then set.(row, row['ranks']) if row
     when :clear
@@ -494,6 +529,22 @@ module Lode
         dialog_note("Deleted #{plan['name']}.")
       end
     end
+  end
+
+  # A column's name clicked: the rows in its order (again: the other way
+  # round). The order is taken once, so a row whose goal or cost then
+  # changes does not move from under the mouse.
+  def self.training_sort(col)
+    d = @dialog
+    return unless %w[name ranks goal cost total type group].include?(col)
+
+    was, dir = d[:tsort]
+    dir = was == col && dir == :asc ? :desc : :asc
+    d[:tsort] = nil
+    all = Array(training_view(d.merge(draft: d[:draft].merge('filter' => 'all')))[:rows])
+    sorted = all.sort_by { |r| [%w[ranks goal cost total].include?(col) ? r[col.to_sym].to_i : 0, r[col.to_sym].to_s.downcase, r[:name].downcase] }
+    sorted.reverse! if dir == :desc
+    d[:tsort] = [col, dir, sorted.map { |r| r[:i] }]
   end
 
   def self.training_plans = Array(settings['training-plans']).select { |p| p.is_a?(Hash) && p['name'].is_a?(String) }
@@ -565,9 +616,6 @@ module Lode
     goals = (dr['goals'] || {})[verb] || {}
     plan = training_plan(verb, rows, goals)
     v.merge!(training_plan_text(plan, data, points, trains))
-    by_row = Hash.new { |h, k| h[k] = [] }
-    plan[:learn].each { |r, _k, c| by_row[r['mn']] << c }
-    plan[:unlearn].each { |r, _k, c| by_row[r['mn']] << (c && -c) }
     warned = plan[:warn].map { |w| w[/\A(.+?) needs /, 1] }
     v[:planned] = !goals.empty?
     v[:rows] = rows.each_with_index.filter_map do |r, i|
@@ -576,22 +624,20 @@ module Lode
       next if v[:filter] == 'plan' && g == r['ranks']
 
       fixed = training_fixed?(verb, r)
-      costs = by_row[r['mn']]
-      cost, nxt = if costs.empty?
-                    c = points && !fixed && r['ranks'] < r['max'] ? training_cost(verb, r, r['ranks'] + 1) : nil
-                    [c ? c.to_s : '', c ? true : false]
-                  elsif !points then ['', false]
-                  elsif costs.any?(&:nil?) then ["#{costs.compact.sum}+?", false]
-                  else [costs.sum.to_s, false]
-                  end
+      nxt = points && !fixed && g < r['max'] ? training_cost(verb, r, g + 1) : nil
       group = [r['cat'], r['sub']].reject(&:empty?).join(': ')
-      { i: i, name: r['name'], ranks: "#{r['ranks']}/#{r['max']}", goal: g.to_s, cost: cost, next: nxt, type: r['type'], group: group,
-        fixed: fixed, dir: (g > r['ranks'] ? :up : :down if g != r['ranks']), warn: warned.include?(r['name']) }
+      { i: i, name: r['name'], ranks: "#{r['ranks']}/#{r['max']}", goal: g.to_s, cost: nxt.to_s, total: points ? training_total(verb, r, g) : '', type: r['type'], group: group,
+        full: g >= r['max'], none: g.zero?, sel: d[:sel] == i, fixed: fixed, dir: (g > r['ranks'] ? :up : :down if g != r['ranks']), warn: warned.include?(r['name']) }
+    end
+    v[:sort] = d[:tsort]&.first(2)
+    if d[:tsort]
+      place = d[:tsort][2].each_with_index.to_h
+      v[:rows] = v[:rows].sort_by { |r| place[r[:i]] || rows.size }
     end
     if d[:sel].is_a?(Integer) && (r = rows[d[:sel]])
       g = (goals[r['mn']] || r['ranks']).to_i.clamp(0, r['max'])
       fixed = training_fixed?(verb, r)
-      nxt = points && r['ranks'] < r['max'] ? training_cost(verb, r, r['ranks'] + 1) : nil
+      nxt = points && g < r['max'] ? training_cost(verb, r, g + 1) : nil
       text = "#{r['name']} (#{r['mn']}): rank #{r['ranks']} of #{r['max']}"
       text += ", goal #{g}" if g != r['ranks']
       text += ". The next rank costs #{nxt}." if nxt && !fixed
@@ -625,7 +671,7 @@ module Lode
     nl = plan[:learn].size
     nu = plan[:unlearn].size
     if (nl + nu).zero?
-      return { plan_text: 'No plan yet: click a Goal to type the ranks you want, or pick a row and use - and +.', can_train: false,
+      return { plan_text: 'No plan yet: +1 and +10 add ranks to a goal, -1 and -10 take them off, or pick a row and type its goal.', can_train: false,
                train_tip: 'Set a goal first' }
     end
 

@@ -220,6 +220,25 @@ module Lode
     rows
   end
 
+  # Opens the list of every container you hold or wear and of those inside
+  # them (not locked ones: the game does not say what they hold).
+  def self.inv_open_all
+    snap = inv_view(inv_feed)
+    return unless snap
+
+    seen = {}
+    walk = lambda do |box, depth|
+      id = box.id.to_s
+      next if seen[id] || box.locked? || depth > INV_DEPTH
+
+      seen[id] = true
+      inv_open[id] = true
+      box.contents.select(&:container?).each { |kid| walk.(kid, depth + 1) }
+    end
+    held = inv_hands.values.compact.filter_map { |hd| snap[hd[:id]] }
+    (held + Array(snap.worn)).select(&:container?).each { |box| walk.(box, 0) }
+  end
+
   def self.inventory_state(l6)
     return nil unless part_shown?(l6, 'inventory')
 
@@ -274,6 +293,15 @@ module Lode
     chip(l, src, 8 + cw, y, fw, 'FIND', false, key: 'inv_find', tip: 'Search everything you wear, hold and carry, and see what an item does (*lode inventory)', activates: false)
     hits << [8 + cw, y, 8 + cw + fw, y + chip_h, { kind: :find }]
     cw += fw + 4
+    # Every container's list at once, the ones inside other containers too.
+    [['+ ALL', :open_all, 'List what is in every container'], ['- ALL', :shut_all, 'Hide every container\'s list']].each do |text, kind, tip|
+      aw = chip_width(text) + 8
+      break if 8 + cw + aw > w - 4
+
+      chip(l, src, 8 + cw, y, aw, text, false, key: "inv_#{kind}", tip: tip, activates: false)
+      hits << [8 + cw, y, 8 + cw + aw, y + chip_h, { kind: kind }]
+      cw += aw + 4
+    end
     sw = w - cw - 14 - (no_titles? && st[:count] ? text_w('99,999+ items', CAP_SIZE, strong: true).ceil + 10 : 0)
     status = st[:busy] || st[:note] || (st[:drag_on] ? 'Drag an item onto a container' : 'Dragging is off: SETTINGS > Inventory')
     label(l, cw + 10, y, sw, chip_h, clip_w(status, sw, BODY_SIZE), st[:busy] ? GOLD : CAPTION, size: BODY_SIZE) if sw > 12
@@ -447,6 +475,8 @@ module Lode
       inv = inv_feed
       inv_refresh(inv, force: true) if inv
     elsif row[:kind] == :find then inv_find_open
+    elsif row[:kind] == :open_all then inv_open_all
+    elsif row[:kind] == :shut_all then inv_open.clear
     elsif row[:kind] == :count then do_client(+'inventory quantity')
     elsif row[:kind] == :box && row[:toggle]
       inv_open[row[:id]] ? inv_open.delete(row[:id]) : inv_open[row[:id]] = true

@@ -19,6 +19,8 @@ module Lode
   # Each kept line's runs of [text, preset key], beside feed_lines, so the
   # lines are painted by the presets and highlights in use when drawn.
   def self.feed_sources = (@feed_src ||= FEED_KINDS.to_h { |k| [k, []] })
+  # When each kept line came (Unix seconds), beside feed_lines; ANNOUNCEMENTS shows it.
+  def self.feed_times = (@feed_at ||= FEED_KINDS.to_h { |k| [k, []] })
   # How many messages back from the newest each feed is scrolled.
   def self.feed_back = (@feed_back ||= FEED_KINDS.to_h { |k| [k, 0] })
   def self.feed_mutex = (@feed_mutex ||= Mutex.new)
@@ -62,8 +64,11 @@ module Lode
       list << text
       src = feed_sources[kind]
       src << segs.map { |t, k| [t.freeze, k].freeze }.freeze
+      times = feed_times[kind]
+      times << Time.now.to_i
       list.shift while list.size > FEED_KEEP
       src.shift while src.size > list.size
+      times.shift while times.size > list.size
       # Scrolled back, the view stays on the same lines as new ones arrive.
       feed_back[kind] = [feed_back[kind] + 1, list.size - 1].min if feed_back[kind].positive?
     end
@@ -202,13 +207,14 @@ module Lode
         back = feed_back[kind]
         src = feed_sources[kind]
         n = list.size - back
-        [kind, [list[0, n].last(40), src[[n - 40, 0].max...[n, 0].max], back, list.size]]
+        reach = [n - 40, 0].max...[n, 0].max
+        [kind, [list[0, n].last(40), src[reach], back, list.size, kind == :announcements ? feed_times[kind][reach] : nil]]
       end
     end
     rules = (story_rules rescue nil)
-    cut.transform_values do |lines, srcs, back, total|
+    cut.transform_values do |lines, srcs, back, total, times|
       lead = lines.size - srcs.size # lines with no runs kept (none, unless the two lists ever part)
-      { lines: lines.each_with_index.map { |t, i| feed_painted(t, i < lead ? nil : srcs[i - lead], rules) }, back: back, total: total }
+      { lines: lines.each_with_index.map { |t, i| feed_painted(t, i < lead ? nil : srcs[i - lead], rules) }, back: back, total: total, times: times }.compact
     end
   end
 

@@ -3,7 +3,7 @@
 module Lode
   # Under the link, in page pixels.
   def self.quick_menu_at(key)
-    r = l6_layout[0]['quick']
+    r = l6_framed[0]['quick']
     return [0, 0] unless r
 
     scale = l6_geometry[0]

@@ -10,8 +10,8 @@ module Lode
   # The part's state while it shows (nil otherwise). Built again only when
   # something it shows changed, or the minute did (its clock line).
   def self.calendar_state(l6)
-    @cal_part_on = part_shown?(l6, 'calendar')
-    return nil unless @cal_part_on
+    @cal_part_on = part_on_board?(l6, 'calendar')
+    return nil unless part_shown?(l6, 'calendar')
 
     cal_load!
     key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today]
@@ -420,7 +420,7 @@ module Lode
 
   def self.cal_add_open
     @cal_add_rev = @cal_add_rev.to_i + 1
-    @quick_box = { cal_add: true, rev: @cal_add_rev, rect: l6_layout[0]['calendar'], error: nil }
+    @quick_box = { cal_add: true, rev: @cal_add_rev, rect: l6_framed[0]['calendar'], error: nil }
   end
 
   # From the box: its fields made into what *lode calendar add reads.

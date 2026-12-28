@@ -3,7 +3,7 @@
 module Lode
   # --- Text style: a part's font, size and colours ---------------------------
 
-  # The saved styles: { part id => { 'font', 'fixed', 'size', 'color', 'link' } }.
+  # The saved styles: { part id => { 'font', 'fixed', 'size', 'color', 'link', 'bg' } }.
   def self.style_saved
     st = settings['styles']
     st.is_a?(Hash) ? st.select { |id, h| id.is_a?(String) && h.is_a?(Hash) } : {}
@@ -134,7 +134,7 @@ module Lode
     st = style_draft
     return unless st
 
-    key = %w[link tile].include?(@dialog[:target]) ? @dialog[:target] : 'color'
+    key = %w[link tile bg].include?(@dialog[:target]) ? @dialog[:target] : 'color'
     if hex.nil? || hex == :default
       st.delete(key)
       return

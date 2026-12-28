@@ -200,6 +200,7 @@ module Lode
     v = m[:l6] || {}
     rects = l6_live_rects(v).values
     bar = l6_bar_live(v)
+    rects += (v[:tabs] || []).map { |g| g[:rect] } unless v[:arrange]
     w = [(rects + [bar].compact).map { |x, _, rw, _| x + rw }.max.to_i, L6_MIN_W].max
     rows = l6_bar_rows(m, bar ? bar[2] : w)
     rects += [bar.first(3) + [l6_bar_h(rows)]] if bar
@@ -389,7 +390,7 @@ module Lode
     return l unless part_mono?(id)
 
     chips = Thread.current[:lode_chips]
-    plain = to_mono(l, [hex_rgb(m[:background]) || BG, hex_rgb((m[:styles] || {}).dig(id, 'tile'))])
+    plain = to_mono(l, [hex_rgb(m[:background]) || BG, hex_rgb((m[:styles] || {}).dig(id, 'tile')), Thread.current[:lode_back]])
     # A button's label is still a button's label.
     l.zip(plain) { |a, b| chips[b] = true if !a.equal?(b) && chips.key?(a) } if chips
     plain

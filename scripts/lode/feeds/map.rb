@@ -11,7 +11,7 @@ module LodeMap
   DEFAULTS = {
     'follow' => true, 'keep_centered' => true, 'expanded_canvas' => true, 'dark_mode' => false, 'opacity' => 1.0,
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
-    'dynamic_indicator_size' => false
+    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false
   }.freeze
   # ;map's settings names, for the first run.
   IMPORT = {
@@ -119,7 +119,7 @@ module LodeMap
       # and your own layouts: in the largest free space, as below).
       return (Lode.l6_save('map', Lode.l6_default('map'), on: true) if force) if slot.start_with?('board-')
 
-      rects, = Lode.l6_layout
+      rects, = Lode.l6_framed(arrange: true)
       rects = rects.reject { |id, _| id == 'map' }
       Lode.l6_save('map', Lode.l6_free_spot(rects, *(size || start_size)), on: true)
     end
@@ -130,7 +130,11 @@ module LodeMap
       r.is_a?(Array) ? r[4] != false : Lode.l6_default_on?('map')
     end
 
+    # Behind another part's tab: MAP and ;map bring it to the front.
+    def behind? = !detached? && Lode.tab_groups.any? { |g| g[:ids].include?('map') && g[:on] != 'map' }
+
     def show!
+      return Lode.tab_select('map') if shown? && behind?
       return if shown?
 
       request_center if settings['keep_centered'] # open on you
@@ -143,6 +147,20 @@ module LodeMap
       Lode.l6_save('map', on: false)
       Lode.prompt_refocus
     end
+
+    # Whether the map has a window of its own (while it is shown).
+    def detached? = suite['map'].is_a?(Hash) && suite['map']['detached'] == true
+
+    def detach(on)
+      settings['detached'] = on ? true : false
+      @menu_open = false
+      save
+      request_center
+      Lode.prompt_refocus
+    end
+
+    # The view on you again (Keep Centered), after its window changed size.
+    def recenter = (request_center if settings['keep_centered'])
 
     def follow? = @temp_unfollow ? false : settings['follow'] ? true : false
 
@@ -343,7 +361,7 @@ module LodeMap
       tick_follow
       @map ||= Room.current&.image
       room = marker_room
-      view = { follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
+      view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
                room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false }
       img = @map && image(@map, s['dark_mode'] ? true : false)
@@ -504,7 +522,7 @@ module LodeMap
       m = { full: full ? true : false, keep_centered: s['keep_centered'] ? true : false, expanded: s['expanded_canvas'] ? true : false,
             dark: s['dark_mode'] ? true : false, dynamic: s['dynamic_indicator_size'] ? true : false,
             global: s['global_scale_enabled'] ? true : false, scale: scale_for(@map), opacity: s['opacity'].to_f,
-            on_top: suite['on-top'] ? true : false, diag: @diag ? true : false,
+            on_top: (detached? ? s['window_on_top'] : suite['on-top']) ? true : false, diag: @diag ? true : false,
             note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
       return m unless full
 
@@ -531,8 +549,9 @@ module LodeMap
       when :find then open_dialog(kind: :find)
       when :note then open_note(@note_target || marker_room&.id)
       when :on_top
-        suite['on-top'] = !suite['on-top']
+        detached? ? s['window_on_top'] = !s['window_on_top'] : suite['on-top'] = !suite['on-top']
         save
+      when :detached then detach(!detached?)
       when :fix then fix_mode(!@fix_mode)
       when :diag then @diag = !@diag
       when :reset then reset!
@@ -678,8 +697,9 @@ module LodeMap
     # The strip's buttons, and MAP in the toolbar.
     def click(key)
       case key
-      when 'map_toggle' then shown? ? hide! : show!
+      when 'map_toggle' then shown? && !behind? ? hide! : show!
       when 'map_close' then hide!
+      when 'map_detach' then detach(!detached?)
       when 'map_follow' then set_follow(!follow?)
       when 'map_zoom_in' then step_zoom(true)
       when 'map_zoom_out' then step_zoom(false)
@@ -765,6 +785,7 @@ module LodeMap
       respond '   On the map: drag to pan, ctrl+wheel to zoom (or - and + in its strip), click a room'
       respond '   to walk there, shift+click to show it, ctrl+click for the coordinates, right-click'
       respond '   (or MENU) for maps, tags, locations, scale, notes and the rest. The corner grip sizes it.'
+      respond '   DETACH in its strip opens it in a window of its own; ATTACH puts it back.'
     end
   end
 end

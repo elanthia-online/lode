@@ -46,8 +46,8 @@ module Lode
   def self.hotbar_state(l6)
     return nil unless part_shown?(l6, 'hotbar')
 
-    @hot_shared = part_shown?(l6, 'hotmagic')
-    @hot_fav_on = part_shown?(l6, 'hotfav')
+    @hot_shared = part_on_board?(l6, 'hotmagic')
+    @hot_fav_on = part_on_board?(l6, 'hotfav')
     target, corpse = hot_targets
     hot_row_state(target, corpse).merge(order: hot_list('hotbar', :order), hidden: hot_list('hotbar', :hidden) | hot_favs_out('hotbar'), keys: hot_key_names,
                                         moving: hot_moving('hotbar'), look: hot_look('hotbar'), moves: safely('techniques', []) { hot_move_groups(target&.id) })
@@ -84,7 +84,7 @@ module Lode
     return nil unless part_shown?(l6, 'hotmagic')
 
     @hot_shared = true
-    @hot_fav_on = part_shown?(l6, 'hotfav')
+    @hot_fav_on = part_on_board?(l6, 'hotfav')
     prof = Stats.prof.to_s
     circles = HOT_CIRCLES[prof]
     own = hot_own('hotmagic')

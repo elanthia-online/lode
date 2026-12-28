@@ -12,12 +12,13 @@ module Lode
     ['ignores', 'Ignores', 'Lines the story leaves out'],
     ['triggers', 'Triggers', 'Commands sent when the game says something'],
     ['macros', 'Macros', 'Keys that send commands, every set'],
+    ['scripts', 'Scripts', 'Saga\'s scripts, started by .name, and the %variables% they and your macros use'],
     ['text', 'Text presets', 'Colors for speech, monsters, room names... and the story text'],
     ['styles', 'Fonts and colors', 'Each part\'s text style, the text size and the background'],
     ['prefs', 'Preferences', 'SETTINGS, ADVANCED, OPTIONS and the map']
   ].freeze
   # The lists: with Keep and merge, what the file has comes in and yours stay.
-  TRANSFER_LISTS = %w[streams modules highlights ignores triggers macros].freeze
+  TRANSFER_LISTS = %w[streams modules highlights ignores triggers macros scripts].freeze
   # Each category's keys (saga.x: settings['saga']['x']). Layout adds the
   # saved arrangements (l6, board-*); Preferences is everything else.
   TRANSFER_KEYS = {
@@ -25,13 +26,14 @@ module Lode
     'layout' => %w[design layouts], 'streams' => %w[windows saga.streams], 'modules' => %w[panels],
     'highlights' => %w[saga.highlights], 'ignores' => %w[saga.ignores ignores-off], 'triggers' => %w[triggers triggers-on],
     'macros' => %w[macros macro-set macros-on macros-numlock],
+    'scripts' => %w[variables script-sign scripts],
     'text' => %w[presets saga.presets saga.text room-brackets mono-presets bold-over-highlights],
     'styles' => %w[styles font-scale background]
   }.freeze
   # Never among the preferences: the last import's notes, the window (its own
   # category), the migrations.
   TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen].freeze
-  TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout].freeze # layout last: its places win
+  TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout scripts].freeze # layout after the parts: its places win
   TRANSFER_FORMAT = 'lode-settings'.freeze
   TRANSFER_FORMATS = [TRANSFER_FORMAT, 'ubersuite-settings'].freeze # read; the first is written
   TRANSFER_BACKUPS = 10 # kept for each character
@@ -63,6 +65,7 @@ module Lode
   def self.transfer_collect(cats = TRANSFER_CATS.map(&:first))
     cats.to_h do |cat|
       next [cat, { 'window' => window_now || settings['window'] }] if cat == 'window'
+      next [cat, { 'variables' => script_vars.dup, 'script-sign' => script_sign, 'scripts' => saga_scripts.map(&:dup) }] if cat == 'scripts'
 
       [cat, transfer_keys(cat).to_h { |k| [k, JSON.parse(JSON.generate([k.start_with?('saga.') ? saga[k[5..]] : settings[k]]))[0]] }]
     end
@@ -99,6 +102,9 @@ module Lode
       sets = macro_text_sets(data['macros'].to_s.strip.empty? ? MACRO_DEFAULTS : data['macros'])
       keys = sets.sum { |st| st[:lines].count { |l| (r = macro_parse(l)).is_a?(Hash) && r.key?(:code) } }
       [keys, "#{sets.size} #{sets.size == 1 ? 'set' : 'sets'}"]
+    when 'scripts'
+      n, vars = size.('scripts'), size.('variables')
+      [n + vars, "#{n} #{n == 1 ? 'script' : 'scripts'}, #{vars} #{vars == 1 ? 'variable' : 'variables'}"]
     when 'text'
       n = (Array(data['presets']&.keys) | Array(data['saga.presets']&.keys)).size
       n = 1 if n.zero? && data.values.any? { |v| !v.nil? }
@@ -136,6 +142,9 @@ module Lode
       v.select { |id, h| id.is_a?(String) && h.is_a?(Hash) }
        .transform_values { |h| h.select { |k, x| k.is_a?(String) && (x.is_a?(String) ? x.size <= 200 : x.is_a?(Numeric) && x.finite?) } }
        .reject { |_, h| h.empty? }
+    when 'scripts' then scripts_clean(v)
+    when 'variables' then vars_clean(v)
+    when 'script-sign' then v.is_a?(String) && v.match?(/\A[^\w\s;*]{1,3}\z/) ? v : :bad
     when 'saga.text' then saga_color(v) || :bad
     when 'triggers', 'macros' then v.is_a?(String) ? v[0, 200_000] : (v.nil? ? nil : :bad)
     when 'map' then v.is_a?(Hash) ? v : :bad
@@ -143,7 +152,7 @@ module Lode
     when 'layouts'
       Array(v).filter_map { |r| r.is_a?(Hash) && CUSTOM_RX.match?(r['key'].to_s) && r['name'].is_a?(String) ? { 'key' => r['key'], 'name' => r['name'][0, 40] } : nil }
     else
-      return v.is_a?(Hash) ? v.select { |id, r| id.is_a?(String) && r.is_a?(Array) && r.size == 5 && r[0, 4].all?(Integer) } : :bad if transfer_slot?(key)
+      return v.is_a?(Hash) ? transfer_places(v) : :bad if transfer_slot?(key)
       return :bad unless key.match?(/\A[a-z0-9-]{1,40}\z/)
 
       ok = case (d = DEFAULT_SETTINGS[key])
@@ -156,6 +165,13 @@ module Lode
     end
   end
 
+  # A layout's parts and toolbar, each a place, and its groups of tabs.
+  def self.transfer_places(v)
+    places = v.select { |id, r| id.is_a?(String) && id != 'tabs' && r.is_a?(Array) && r.size == 5 && r[0, 4].all?(Integer) }
+    tabs = tabs_clean(v['tabs'])
+    tabs.empty? ? places : places.merge('tabs' => tabs)
+  end
+
   # A category from a LODE file, only the keys it may hold, checked.
   def self.transfer_clean(cat, data)
     data.select { |k, _| k.is_a?(String) && (TRANSFER_KEYS.key?(cat) ? TRANSFER_KEYS[cat].include?(k) || (cat == 'layout' && transfer_slot?(k)) : cat == 'prefs' && !TRANSFER_SKIP.include?(k) && !transfer_slot?(k) && !TRANSFER_KEYS.values.flatten.include?(k)) }
@@ -163,12 +179,31 @@ module Lode
   end
 
   # Saga's file as LODE's categories (what Saga has that means something here).
-  def self.saga_transfer(p)
+  # @param layouts [Hash, nil] saga_layouts'
+  def self.saga_transfer(p, layouts = nil)
     cats = { 'streams' => { 'saga.streams' => p[:streams] }, 'highlights' => { 'saga.highlights' => p[:highlights] },
              'ignores' => { 'saga.ignores' => p[:ignores] }, 'triggers' => { 'triggers' => p[:triggers].join("\n") },
              'text' => { 'saga.presets' => p[:presets], 'saga.text' => p[:text], 'presets' => nil }.merge(p[:switches]) }
     if (m = p[:macros])
       cats['macros'] = { 'macros' => m[:text], 'macro-set' => m[:active], 'macros-numlock' => p[:numlock] }.compact
+    end
+    c = p[:own]
+    # Only what the file was saved with: a category left out of it changes nothing here.
+    { 'streams' => %w[customStreams], 'highlights' => %w[customHighlights], 'ignores' => %w[ignores], 'triggers' => %w[triggers],
+      'text' => %w[presetStyles fontPrefs] }.each { |cat, from| cats.delete(cat) if from.none? { |k| c.key?(k) } }
+    on = c['displayPrefs'].is_a?(Hash) ? c['displayPrefs']['ignoresEnabled'] : nil
+    cats['ignores']['ignores-off'] = !on if cats['ignores'] && [true, false].include?(on)
+    cats['layout'] = layouts[:data] if layouts
+    styles = saga_styles(c)
+    cats['styles'] = styles if styles
+    prefs = saga_prefs(p[:raw], c)
+    cats['prefs'] = prefs unless prefs.empty?
+    scripts = scripts_clean(c['scripts'])
+    vars = vars_clean(c['scriptVariables'])
+    sign = c['scriptSignifier']
+    if scripts.any? || vars.any?
+      cats['scripts'] = { 'variables' => vars, 'scripts' => scripts }
+      cats['scripts']['script-sign'] = sign if transfer_value('script-sign', sign) != :bad
     end
     cats
   end

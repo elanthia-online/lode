@@ -47,7 +47,7 @@ module Lode
   # for none): the click-off layers under an open menu or dialog.
   QUIET_TIP = ' '.freeze
   # A part's own text style (Text style... in its right-click menu, or in
-  # OPTIONS): settings['styles'][id] = { 'font', 'fixed', 'size', 'color', 'link' }.
+  # OPTIONS): settings['styles'][id] = { 'font', 'fixed', 'size', 'color', 'link', 'bg' }.
   # The fonts offered are the ones the system ships (any other can be typed).
   STYLE_FONTS = case OS_KIND
                 when :mac
@@ -77,6 +77,8 @@ module Lode
 
   # Every part has a text style but the map (it has a menu of its own) and the command line.
   def self.style_part?(id) = !%w[map prompt].include?(id.to_s)
+  # What is behind a part: its own background, else the window's.
+  def self.part_back(st, usual) = (st.is_a?(Hash) && hex_rgb(st['bg'])) || usual
   # Size zooms a drawn part; the compass and doll have zoom of their own, the bars fit theirs.
   def self.style_sizable?(id) = style_part?(id) && !L6_NATURAL.key?(id.to_s) && id.to_s != 'bars'
 
@@ -119,12 +121,13 @@ module Lode
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, tabbed: [])
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
     ids.each do |id|
       open = (@style_procs[[id, :open]] ||= proc { @style_queue << [:dialog, :style_open, id] })
+      behind = (@style_procs[[id, :behind]] ||= proc { @style_queue << [:dialog, :bg_open, id] })
       clear = (@style_procs[[id, :clear]] ||= proc { @style_queue << [:dialog, :style_clear, id] })
       styled = styles[id].is_a?(Hash) && !styles[id].except(*STATUS_STYLE_KEYS).empty?
       panel = id.start_with?('cp_')
@@ -229,6 +232,7 @@ module Lode
         # A key of its own each time: the page remembers an opened menu by its key, so the same one opens once.
         group(key: "l6cm_#{id}#{"_#{opened[:rev]}" if here}", menu: :context, **shown) do
           button(key: 'style', label: 'Text style...', on: { activate: open })
+          button(key: 'back', label: 'Background color...', on: { activate: behind })
           button(key: 'plain', label: 'Usual text style', disabled: !styled, on: { activate: clear })
           button(key: 'settings', label: settings_label, on: { activate: to_settings })
           if status
@@ -331,6 +335,8 @@ module Lode
             divider(key: 'd_win')
             button(key: 'win', label: panel ? 'Edit this module...' : 'Edit this stream...', on: { activate: edit })
           end
+          divider(key: 'd_tab')
+          Lode.tab_menu_entries(self, events, id, tabbed.include?(id))
           divider(key: 'd_reset')
           button(key: 'reset', label: 'Reset to default settings', disabled: !can_reset, confirm: ask, on: { activate: reset })
           button(key: 'hide', label: HIDE_PART, on: { activate: hide })

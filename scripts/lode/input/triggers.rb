@@ -100,6 +100,13 @@ module Lode
     end
   end
 
+  # written is the trigger's own words: matched text alone never starts a script.
+  def self.trigger_out(command, written)
+    return if command.empty?
+
+    script_named(command) && script_named(written) ? script_start(command) : do_client(command.dup)
+  end
+
   # Sends a trigger's commands as if typed. One with \p waits on a thread
   # of its own, so the story is never held up. The trigger's own text is
   # cut into commands (\r) and waits (\p) before the matched text goes in:
@@ -111,11 +118,11 @@ module Lode
     @trigger_budget = budget - cmds.size
     return if cmds.empty?
 
-    fill = ->(piece) { (match ? trigger_expand(piece, match) : piece).strip }
+    # Your %variables% before the matched text, which another player may have written.
+    fill = ->(piece) { (match ? trigger_expand(vars_expand(piece), match) : vars_expand(piece)).strip }
     if cmds.none? { |c| c.include?('\p') }
       cmds.each do |c|
-        command = fill.call(c)
-        do_client(command.dup) unless command.empty?
+        trigger_out(fill.call(c), c)
       end
       return
     end
@@ -124,8 +131,7 @@ module Lode
         c.split(/(\\p)/).each do |piece|
           next sleep(1) if piece == '\p'
 
-          command = fill.call(piece)
-          do_client(command.dup) unless command.empty?
+          trigger_out(fill.call(piece), piece)
         end
       end
     rescue StandardError => e

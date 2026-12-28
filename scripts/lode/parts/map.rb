@@ -9,6 +9,7 @@ module Lode
   # Ctrl+wheel to zoom, click a room to walk there, Shift+click to show it,
   # Ctrl+click for the map coordinates, right-click (or MENU) for the rest.
   # The grip in its corner sizes it at any time, not only while arranging.
+  # DETACH opens it in a window of its own (parts/map_window.rb).
   MAP_GRIP = 12 # the size grip in the map's corner, board pixels
   MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
@@ -81,6 +82,8 @@ module Lode
     tool.('FOLLOW', mv[:follow], 'map_follow',
           mv[:follow] ? 'Following you from room to room: click to stay on this map' : 'Not following you: click to follow again')
     tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
+    tool.(mv[:detached] ? 'ATTACH' : 'DETACH', false, 'map_detach',
+          mv[:detached] ? 'Put the map back in the LODE window' : 'Open the map in a window of its own')
     title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
     tw = [x - 8, 1].max
     label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
@@ -173,13 +176,14 @@ module Lode
 
   # The map's box, canvas, dialog and corner grip, in page pixels, under its
   # strip. @return [String, nil] the dialog's text box, to take the focus
-  def self.map_window(b, events, mv, x, y, w, h, scale, bg, grip)
+  # top: where the board starts, board pixels; grip: nil in the map's own window, which its edges size.
+  def self.map_window(b, events, mv, x, y, w, h, scale, bg, grip, top: Lode.l6_top)
     mv ||= {}
     pr = map_procs(events)
     bw = [(w * scale).round, 1].max
     bh = [((h - title_px) * scale).round, 1].max
     px = (x * scale).round
-    py = ((Lode.l6_top + y + title_px) * scale).round
+    py = ((top + y + title_px) * scale).round
     if mv[:src]
       cw, ch = mv[:canvas]
       box = { key: 'l6map', placement: { x: px, y: py }, width: bw, height: bh, scrollbars: !mv[:hide_scrollbars],
@@ -213,7 +217,9 @@ module Lode
               { kind: :rectangle, mode: :fill, x: 2, y: 8, w: 8, h: 2, color: GOLD },
               { kind: :region, key: 'map_grip', x1: 0, y1: 0, x2: MAP_GRIP, y2: MAP_GRIP, label: 'Drag to make the map bigger or smaller' }]
     b.instance_exec do
-      overlay(key: 'l6g_map', placement: { x: ((x + w - MAP_GRIP) * scale).round, y: ((Lode.l6_top + y + h - MAP_GRIP) * scale).round },
+      next unless grip
+
+      overlay(key: 'l6g_map', placement: { x: ((x + w - MAP_GRIP) * scale).round, y: ((top + y + h - MAP_GRIP) * scale).round },
               pointer_events: true, pointer_tracking: true, on: grip) do
         composite(key: 'l6gc_map', width: MAP_GRIP, height: MAP_GRIP, scale: scale, layers: corner)
       end
@@ -262,7 +268,7 @@ module Lode
   # The map's menu: what ;map's right-click menu has, grouped by what it is
   # for. Maps, Tags and Locations fill in only while the menu is open (they
   # run to hundreds of entries). pos opens it there (MENU was clicked).
-  def self.map_menu(b, events, mv, pos)
+  def self.map_menu(b, events, mv, pos, tabbed: false)
     mn = mv[:menu] || {}
     pr = map_procs(events)
     act = ->(*a) { proc { events << [:map, :menu, *a] } }
@@ -331,7 +337,9 @@ module Lode
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
         check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
-        check.('on_top', 'Keep window on top', mn[:on_top], :on_top)
+        check.('detached', 'In its own window', mv[:detached], :detached)
+        check.('on_top', mv[:detached] ? 'Keep the map window on top' : 'Keep window on top', mn[:on_top], :on_top)
+        Lode.tab_menu_entries(self, events, 'map', tabbed) unless mv[:detached]
         divider(key: 'd3')
         if mn[:note_room]
           button(key: 'note', label: "#{mn[:note_exists] ? 'Edit' : 'Add'} Note (room #{mn[:note_room]})...", on: { activate: act.(:note) })

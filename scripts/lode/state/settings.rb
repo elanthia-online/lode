@@ -442,7 +442,7 @@ module Lode
                 content: '[Name] starts a set. Key => command sends it; Key ~> text puts it in the command line (@ marks the caret). ' \
                          'Keys: F1, Ctrl+F2, Shift+Alt+A, Num8, Num., Num+, NumEnter, Esc, Enter, Up, Home... In the command: \r ' \
                          'between commands, \p waits a second, \x clears, \a is your target, \? asks you first. {clear}, ' \
-                         '{repeat last}, {repeat second}, {return or repeat}, {links}, {toasts}, {next set}, {previous set} and ' \
+                         '{repeat last}, {repeat second}, {return or repeat}, {links}, {toasts}, {map}, {left drawer}, {right drawer}, {top drawer}, {pause script}, {next set}, {previous set} and ' \
                          '{set 0} to {set 9} do what they say. A plain letter key works while you type only with ! after it ' \
                          '(A! => ...). # at the start turns a line off. Empty the box for Saga\'s default set.' }
     fields << { key: 'macros', type: :textarea, label: 'Macros', group: g }

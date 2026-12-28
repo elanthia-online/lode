@@ -158,7 +158,7 @@ module Lode
       width: [(w * scale).round, 1].max, height: [((h - top) * scale).round, 1].max,
       lines: view[:wire] || [], serial: view[:serial].to_i.clamp(0, 2_147_483_647), epoch: story_epoch,
       floor: (view[:floor] || view[:serial]).to_i.clamp(0, 2_147_483_647),
-      max_lines: STORY_NATIVE_KEEP, split: settings['story-split'] != false, timestamps: settings['story-times'] == true,
+      max_lines: STORY_NATIVE_KEEP, split: settings['story-split'] != false, timestamps: settings['story-times'] == true || id == 'announcements',
       forward_typing: true, # typing after selecting story text goes to the command line
       font_family: style_font(st['font']) || FONT,
       font_size: (BODY_SIZE * font_scale * scale * (style_factor(st) || 1)).round(2).clamp(6, 96),
@@ -379,13 +379,18 @@ module Lode
     ui.presentation(**shown) unless shown.empty?
     apply_icon_sizes(m)
     scale, cw, ch, = fit(m)
+    handler = { region_activate: proc { |ev| events << [:region, ev.payload[:region].to_s] } }
+    with_look(m) { render_l6(ui, m, src, events, handler, scale, cw, ch) }
+  end
+
+  # Draws with the background, text size and icon look the page asks for.
+  def self.with_look(m)
     Thread.current[:lode_track] = track_for(hex_rgb(m[:background]) || BG)
     Thread.current[:lode_font] = (m[:font] || 1.0).to_f.clamp(*FONT_RANGE)
     Thread.current[:lode_status] = status_mode(m[:icons]) || 'icons'
     Thread.current[:lode_mono] = status_ink(m[:icon_color]) == 'bw'
     Thread.current[:lode_full] = status_ink(m[:icon_color]) == 'full'
-    handler = { region_activate: proc { |ev| events << [:region, ev.payload[:region].to_s] } }
-    render_l6(ui, m, src, events, handler, scale, cw, ch)
+    yield
   ensure
     Thread.current[:lode_track] = nil
     Thread.current[:lode_font] = nil

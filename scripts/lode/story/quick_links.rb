@@ -73,7 +73,7 @@ module Lode
     case ev[1]
     when :open
       @quick_rev = @quick_rev.to_i + 1
-      @quick_box = { rev: @quick_rev, rect: l6_layout[0]['quick'], error: nil }
+      @quick_box = { rev: @quick_rev, rect: l6_framed[0]['quick'], error: nil }
     when :add
       error = quick_add(ev[2], ev[3])
       @quick_box = error && @quick_box ? @quick_box.merge(error: error) : nil

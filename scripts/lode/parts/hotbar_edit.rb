@@ -230,10 +230,10 @@ module Lode
     show = b[:look] || { captions: true }
     faded = b[:dim] || b[:cooling]
     line = window_mode(bar) == 'line'
-    # On the window's own background, or the color you picked for the bar's buttons. At most six
+    # On its part's own background, or the color you picked for the bar's buttons. At most six
     # layers a button: a full magic bar has to fit one canvas.
     look = icon_sizes.fetch(bar)
-    back = look[:back] || BG
+    back = (!look[:tile] && Thread.current[:lode_back]) || look[:back] || BG
     light = back.values_at(:r, :g, :b).zip([0.299, 0.587, 0.114]).sum { |c, k| c * k } > 140
     l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: back } if look[:tile]
     lit = b[:lit] && !b[:cooling] # running, if too costly to cast again just now
@@ -356,8 +356,8 @@ module Lode
   # FAVORITES: { buttons: [...], own:, keys:, moving:, look: }, or { none: why }.
   HOT_FAV_EMPTY = 'No favorites yet. Right-click a button on the Hotbar or Magic hotbar: Add to favorites'.freeze
   def self.hotfav_state(l6)
-    @hot_fav_on = part_shown?(l6, 'hotfav')
-    return nil unless @hot_fav_on
+    @hot_fav_on = part_on_board?(l6, 'hotfav')
+    return nil unless part_shown?(l6, 'hotfav')
 
     hot_moves_known unless hot_list('hotbar', :favorites).empty?
     circles = HOT_CIRCLES[Stats.prof.to_s]

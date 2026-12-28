@@ -383,21 +383,30 @@ module Lode
 
     slot = 4 + (BODY_SIZE * 1.45 * font_scale).ceil
     text_w_max = w - 12 # the scroll bar keeps the last 6 pixels
+    times = feed[:times] || [] # when each line came, for a feed that shows it
+    time_w = text_w('12:00 PM', BODY_SIZE).ceil + 6
     rows = []
-    lines.reverse_each do |entry|
+    lines.each_with_index.reverse_each do |entry, li|
       painted = entry.is_a?(Hash) ? entry : nil # coloured by the presets and highlights (feed_painted)
       raw = painted ? painted[:text].to_s : entry.to_s
       pic, line = msg_pic(raw, src)
       mark = pic ? [:pic, pic] : line.to_s[LEAD_EMOJI, 1]
       x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
+      # The time has a column of its own, or its own row where the text would have too little left.
+      time = times[li] && Time.at(times[li]).strftime('%-I:%M %p')
+      over = time && text_w_max - x - time_w < 2 * time_w
+      tx = x
+      x += time_w if time && !over
       parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
       styles = painted && feed_part_styles(painted[:runs], raw, parts, line.to_s)
-      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg], line] } + rows
+      own = parts.each_with_index.map { |part, i| [i.zero? && !over ? mark : nil, x, part, styles&.at(i), painted && painted[:bg], line, i.zero? && !over ? time : nil, tx] }
+      own.unshift([mark, x, '', nil, painted && painted[:bg], line, time, tx]) if over
+      rows = own + rows
       break if rows.size >= room
     end
     rows = rows.last(room)
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if rows.empty?
-    rows.each_with_index do |(mark, x, text, styles, line_bg, whole), i|
+    rows.each_with_index do |(mark, x, text, styles, line_bg, whole, time, time_x), i|
       y = y0 + title_px + row_px * i
       (c = story_rgb(line_bg)) && l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: text_w_max + 2, h: row_px, color: c }
       if mark.is_a?(Array)
@@ -409,7 +418,8 @@ module Lode
       elsif mark
         label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE)
       end
-      feed_text(l, x, y, [text_w_max - x, 0].max, text, styles)
+      label(l, time_x, y, [time_w, text_w_max - time_x].min, row_px, time, CAPTION, size: BODY_SIZE) if time && text_w_max > time_x
+      feed_text(l, x, y, [text_w_max - x, 0].max, text, styles) unless text.empty?
     end
     return unless total > room / 2 || back.positive?
 

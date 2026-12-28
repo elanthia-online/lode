@@ -43,6 +43,18 @@ module Lode
   # Fira Code is monospaced: every character 0.6 of the font size, regular
   # and bold alike (measured in Chrome).
   MONO_W = 60
+  # Capitals are wider in most other fonts: about how wide, plain and bold, so
+  # a title never runs into what is beside it. The rest is no wider than MONO_W.
+  FACE_CAPS = { 'Arial' => [68, 73], 'Helvetica Neue' => [68, 73], 'Liberation Sans' => [68, 73], 'Segoe UI' => [66, 70], 'Tahoma' => [62, 71],
+                'Calibri' => [60, 62], 'Verdana' => [71, 81], 'DejaVu Sans' => [71, 81], 'Georgia' => [72, 82], 'Times New Roman' => [70, 74] }.freeze
+  FACE_CAPS_OTHER = [70, 78].freeze
+  FACE_MONO = /mono|code|courier|consol|console|menlo|monaco|terminal/i
+  # A part's font as glyph_w's widths, nil for one as wide as ours.
+  def self.face_caps(name)
+    name = name.to_s.strip
+    name.empty? || name.match?(FACE_MONO) ? nil : FACE_CAPS.fetch(name, FACE_CAPS_OTHER)
+  end
+
   # A leading emoji (with its joiners and variation selectors) and the space after it.
   LEAD_EMOJI = Regexp.new("\\A(\\p{Extended_Pictographic}[#{U8[0xFE0F]}#{U8[0x200D]}#{U8[0x1F3FB]}-#{U8[0x1F3FF]}" \
                            '\p{Extended_Pictographic}]*)\s*').freeze
@@ -416,9 +428,12 @@ module Lode
 
   # One character's width in hundredths of the font size. Joiners and
   # variation selectors take none; symbols (another script's emoji too) about 1.37.
-  def self.glyph_w(char, _strong)
+  def self.glyph_w(char, strong)
     o = char.ord
-    return MONO_W if o.between?(32, 126)
+    if o.between?(32, 126)
+      face = o.between?(65, 90) && Thread.current[:lode_face] # a capital in a part's own font
+      return face ? face[strong ? 1 : 0] : MONO_W
+    end
     return 0 if o == 0xFE0F || o == 0x200D || o.between?(0x1F3FB, 0x1F3FF)
 
     o >= 0x2600 ? 137 : 60

@@ -39,6 +39,8 @@ module LodeFiles
     dialogs/box
     dialogs/pages
     parts/map
+    parts/map_window
+    parts/tabs
     art/packs
     art/install
     parts/story
@@ -75,12 +77,14 @@ module LodeFiles
     state/treasure
     feeds/speech
     state/arrangement
+    state/tabs
     story/parser
     story/quick_links
     story/disarm
     dialogs/training
     story/paint
     input/triggers
+    input/saga_scripts
     input/macros
     input/verb_menus
     sound/reader
@@ -89,6 +93,8 @@ module LodeFiles
     sound/sounds
     input/prompt
     import/saga
+    import/saga_layout
+    import/saga_look
     import/transfer
     import/wrayth
     import/files

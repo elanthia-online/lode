@@ -54,13 +54,6 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   (the icon art, full color line art and two plain dolls, about 20 MB) from this
   repository's releases; `;lode art remove` takes it away.
 
-## Coming from UberSuite
-
-The first start brings each character's UberSuite settings along, and copies the
-art and saved verbs. The old ones are not changed. Only one of the two can be
-open at a time. If you added UberSuite to the launcher, run
-`;lode frontend install` once to add LODE.
-
 ## Working on it
 
 `scripts/lode.lic` starts the files in `scripts/lode/`, in the order listed in

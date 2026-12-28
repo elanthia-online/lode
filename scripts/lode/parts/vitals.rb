@@ -272,7 +272,7 @@ module Lode
     set = 'icons' if set.empty? || !sets.include?(set)
     # Without the icon art, the drawn line art stands in for it.
     set = 'line' if set == 'icons' && !sets.include?('icons') && sets.include?('line')
-    # The optional pack (art-2) predates Help's raised hand and still has the
+    # The optional pack predates Help's raised hand and still has the
     # lantern in its icon art and color: Help is the drawn hand there, in
     # its own colour when the look is in color.
     if name == 'help' && set != 'line' && sets.include?('line')

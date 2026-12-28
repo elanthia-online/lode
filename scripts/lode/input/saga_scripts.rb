@@ -15,9 +15,12 @@ module Lode
   # nor hand it to another command to run later (;alias add x=;e ...).
   SCRIPT_LICH = /\A(?:<c>)?\s*[;,]/i
   SCRIPT_RUBY = /[;,]\s*(?:e|eq|en|enq|exec|execq|execname|execnameq|eval)(?:\s|\z)/i
+  # Nor make an alias: one for ; with \? after it runs whatever the next line
+  # gives it. Lich takes the start of a script's name for the whole.
+  SCRIPT_ALIAS = /\A(?:<c>)?\s*[;,]\s*(?:force\s+)?a(?:l(?:i(?:as?)?)?)?(?:\.lic)?\s/i
 
-  # Whether a line would run Ruby in Lich.
-  def self.script_ruby?(text) = text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY)
+  # Whether a line would run Ruby in Lich, or could make a later one do so.
+  def self.script_ruby?(text) = text.match?(SCRIPT_ALIAS) || (text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY))
 
   # Kept in a file of its own: scripts are large, and the settings are saved often.
   def self.scripts_path
@@ -288,7 +291,7 @@ module Lode
     def send_line(text)
       text = text.gsub(/[[:cntrl:]]+/, ' ').strip # one line: Lich reads a command at the start of any
       return if text.empty?
-      raise Failed, 'a script may not send Ruby to Lich' if Lode.script_ruby?(text)
+      raise Failed, 'a script may not send Ruby to Lich, or make an alias' if Lode.script_ruby?(text)
 
       until (left = Lode.script_roundtime) <= 0
         sleep([left, 0.25].min.clamp(0.05, 0.25))

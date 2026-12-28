@@ -79,7 +79,8 @@ module Lode
     found = found.sort_by { |f, kind, _| [kind == 'saga' ? 0 : 1, -File.mtime(f).to_i] }
     found += wrayth_own_files.map { |f, label| [f, 'wrayth', label] }
     # Saga saves its export where the browser puts downloads.
-    found += Dir.glob(File.join(Dir.home, 'Downloads', 'saga-settings*.json')).sort_by { |f| -File.mtime(f).to_i }.first(5).filter_map do |f|
+    home = (Dir.home rescue nil)
+    found += Dir.glob(File.join(home.to_s, 'Downloads', 'saga-settings*.json')).sort_by { |f| -File.mtime(f).to_i }.first(5).filter_map do |f|
       [f, 'saga', "#{File.basename(f)} (Saga, in Downloads, #{File.mtime(f).strftime('%Y-%m-%d %H:%M')})"] if File.size(f) <= TRANSFER_MAX_BYTES
     end
     backups = Dir.glob(File.join(transfer_dir, 'lode-backup-*.json')).sort.reverse.map do |f|

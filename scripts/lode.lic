@@ -171,7 +171,7 @@
         too; scripts and %variables%.
       - feat: Saga scripts run here: .name in the command line, a macro or a trigger
         starts one, Esc stops it, {pause script} holds it. They send commands
-        only: one with Ruby in it (;e ...) stops there.
+        only: one with Ruby in it (;e ...) or that makes an alias stops there.
       - feat: IMPORT/EXPORT says so when a file's triggers or macros run Ruby.
       - feat: modules can share a spot as tabs: right-click one, then Attach to
         another module... Click a tab to open it, drag it to move it, right-click it
@@ -182,6 +182,14 @@
       - fix: titles in a wider font no longer run into the buttons beside them.
       - feat: a part can have a background color of its own: right-click it, then
         Background color..., or Text style. (Not the map or the command line.)
+      - feat: the Training window: -10, -1, +1 and +10 on every row, columns that
+        sort, what the next rank and the whole goal cost, and the Ascension
+        abilities' own prices and requirements.
+      - feat: INVENTORY has + ALL and - ALL, to list what is in every container
+        or in none.
+      - feat: the hotbar line art is redrawn. It draws itself again on the first
+        start. If you have the optional art, type ;lode art install again for
+        the same pictures as icon art and in full color.
     v1.0.0 (2026-12-17)
       - First public release.
 =end

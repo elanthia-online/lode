@@ -571,7 +571,7 @@ module Lode
     keys << { keys: 'ctrl+end', target: live, event: 'activate' } if live
     ui.facility(:accelerators, keys)
   ensure
-    Thread.current[:lode_back] = nil
+    Thread.current[:lode_back] = Thread.current[:lode_face] = nil
     Thread.current[:lode_top] = top_was
     Thread.current[:lode_bare] = bare_was # as they were, should the parts raise
     Thread.current[:lode_nolines] = lines_was

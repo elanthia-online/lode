@@ -3222,6 +3222,15 @@ RSpec.describe 'lode.lic' do
       expect(suite.l6_view[:rects]['map']).to eq(place)
     end
 
+    it 'still stands for the tabs attached to it while arranging' do
+      suite.tab_attach('speech', 'map')
+      expect(suite.l6_view[:rects]).to include('speech').and(satisfy { |r| !r.key?('map') })
+      suite.instance_variable_set(:@l6_arrange, true)
+      expect(suite.l6_view[:rects]['map']).to eq(suite.l6_layout[0]['map'])
+    ensure
+      suite.instance_variable_set(:@l6_arrange, nil)
+    end
+
     it 'is not out while it is hidden' do
       suite.settings['l6'] = { 'map' => [0, 0, 300, 200, false] }
       expect(suite.l6_view).to include(map_out: false)
@@ -3990,6 +3999,13 @@ RSpec.describe 'lode.lic' do
         allow(Time).to receive(:now).and_return(at)
         suite.feed_add(:announcements, text)
         allow(Time).to receive(:now).and_call_original
+      end
+
+      it 'stays with its line when the oldest are dropped' do
+        stub_const("#{suite}::FEED_KEEP", 3)
+        5.times { |i| say(Time.at(1000 + i), "Notice #{i}") }
+        expect(suite.feed_lines[:announcements]).to eq(['Notice 2', 'Notice 3', 'Notice 4'])
+        expect(suite.feed_state[:announcements][:times]).to eq([1002, 1003, 1004])
       end
 
       it 'is before each one, its wrapped text beside it' do
@@ -5289,7 +5305,8 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'never sends Ruby to Lich, however it is written' do
-      [';e exit', ',e exit', '; exec exit', '<c>;eq exit', ';execname x exit', ';alias add q=;e exit', ';alias add q = , e exit'].each do |bad|
+      [';e exit', ',e exit', '; exec exit', '<c>;eq exit', ';execname x exit', ';alias add q=;e exit', ';alias add q = , e exit',
+       ';alias add zz=;\?', ',ali add zz=look', ';force alias add zz=;\?', ';alias.lic add zz=;\?'].each do |bad|
         start('.bad', bad: "put #{bad}\nput after")
         expect(ended).to be(true), bad
         expect(sent).to be_empty, bad

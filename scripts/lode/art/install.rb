@@ -13,8 +13,8 @@ require 'zlib'
 module Lode
   # The pack on the release page. A new pack gets a new tag, so a file once
   # published never changes under its checksum.
-  FULL_ART = { tag: 'art-2', file: 'lode-optional-art.tar.gz',
-               sha256: '3dad9e0cf426c45209f3388bab92fae944f3bc3dd2bb3a274e162fd5243ba76f', bytes: 20_876_416 }.freeze
+  FULL_ART = { tag: 'art-3', file: 'lode-optional-art.tar.gz',
+               sha256: '0c87605346b54077b7845bb195bfe0c86a3adb1071e753bcd54fd54e4125dae7', bytes: 21_887_762 }.freeze
   FULL_ART_URL = "https://github.com/elanthia-online/lode/releases/download/#{FULL_ART[:tag]}/#{FULL_ART[:file]}".freeze
   FULL_ART_DIRS = %w[lich bw1 hotbar1 full1 hotfull1 msg1/icons msg1/full full1line hotfull1line msg1/fullline doll].freeze
   # The only names the pack may hold: a picture in one of its folders.

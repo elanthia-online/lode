@@ -280,9 +280,10 @@ module Lode
 
     raw, hidden = l6_layout
     rects, tabs = l6_framed(raw)
-    # In a window of its own the map keeps its place here, but nothing is drawn there.
+    # In a window of its own the map keeps its place here, but nothing is drawn
+    # there; while arranging it still stands for the tabs attached to it.
     map_out = LodeMap.detached? && raw.key?('map') ? true : false
-    rects = rects.except('map') if map_out
+    rects = rects.except('map') if map_out && !(@l6_arrange && tabs.any? { |g| g[:host] == 'map' })
     d = @l6_drag
     names = custom_names
     s = @l6_size

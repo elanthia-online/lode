@@ -229,17 +229,18 @@ module Lode
     @feed_paint = {}.compare_by_identity unless @feed_paint && @feed_paint_rules.equal?(rules)
     @feed_paint_rules = rules
     @feed_paint.clear if @feed_paint.size > 600 # lines long gone from every view
-    @feed_paint[src] ||= begin
-      line, = story_paint(src.map { |t, k| [t, k, nil, false] }, text, rules)
-      base = rules[:text]
-      runs = line[1].map { |r| [r[0], r[1] == base ? nil : r[1], r[2], r[3], r[4], r[6]] }
-      if line[0].nil? && runs.all? { |r| r[1..].none? }
-        text
-      else
-        { text: text, bg: line[0], runs: runs }.freeze
-      end
-    end
+    @feed_paint[src] ||= feed_paint_line(text, src, rules)
   rescue StandardError
     text
+  end
+
+  # One line painted, nothing kept: feed_painted's hash or the plain text.
+  def self.feed_paint_line(text, src, rules)
+    line, = story_paint(src.map { |t, k| [t, k, nil, false] }, text, rules)
+    base = rules[:text]
+    runs = line[1].map { |r| [r[0], r[1] == base ? nil : r[1], r[2], r[3], r[4], r[6]] }
+    return text if line[0].nil? && runs.all? { |r| r[1..].none? }
+
+    { text: text, bg: line[0], runs: runs }.freeze
   end
 end

@@ -14,7 +14,7 @@ module Lode
     return nil unless part_shown?(l6, 'calendar')
 
     cal_load!
-    key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today]
+    key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today, (story_rules rescue nil).object_id]
     return @cal_model if @cal_model && @cal_model_key == key
 
     @cal_model_key = key
@@ -50,8 +50,21 @@ module Lode
   def self.cal_event_line(occ, date = nil)
     @cal_shown << occ
     note = date.nil? || date == Date.today ? cal_until(occ) : ''
-    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: cal_title(occ.event) + note, note: note,
-      art: CAL_ART[occ.event.cal], alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil }
+    title = cal_title(occ.event) + note
+    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: title, note: note,
+      art: CAL_ART[occ.event.cal], alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil, **cal_highlight(title) }
+  end
+
+  # The player's text highlights on an event's line: { bg: a whole-line
+  # highlight's background, styles: each character's, as feed_text draws them }.
+  # Colors only: a highlight's sound and toast are for lines as they arrive.
+  def self.cal_highlight(title)
+    painted = feed_paint_line(title, [[title, nil]], story_rules)
+    return {} unless painted.is_a?(Hash)
+
+    { bg: painted[:bg], styles: painted[:runs].flat_map { |r| [r[1..].freeze] * r[0].length } }
+  rescue StandardError
+    {}
   end
 
   def self.cal_day_line(date)
@@ -274,6 +287,9 @@ module Lode
         end
       when :event
         x = 4
+        # Too narrow for the title beside the time: it goes on the line under.
+        narrow = w - (x + mark_w + 2 + time_w) - mark_w - 6 < CAL_TITLE_MIN
+        cal_line_back(l, ln, y, w, rh) unless narrow
         unless ln[:alarm].nil?
           label(l, x, y, mark_w, rh, ln[:alarm] ? CAL_BELL : '+', ln[:alarm] ? GOLD : CAPTION, align: :center, size: BODY_SIZE, strong: true)
           l << { kind: :region, key: "cal_a_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + mark_w, y2: y + rh,
@@ -284,19 +300,18 @@ module Lode
         label(l, x, y, [[time_w, rx - x - 2].min, 1].max, rh, ln[:time], CAPTION, size: BODY_SIZE)
         x += time_w
         room = w - x - mark_w - 6
-        # Too narrow for the title beside the time: it goes on the line under.
-        if room < CAL_TITLE_MIN
+        if narrow
           label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
           l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
           y += rh
           x = 8
           room = [w - 12, 1].max
-          narrow = true
+          cal_line_back(l, ln, y, w, rh)
         end
         if ln[:art] && src && src[:prefix] && !text_mode? && (tag = ln[:title][/\A\[[^\]]*\] /])
           cal_art_title(l, src, ln, tag, x, y, room, rh)
         else
-          label(l, x, y, room, rh, clip_w(ln[:title], room, BODY_SIZE), VALUE, size: BODY_SIZE)
+          feed_text(l, x, y, room, clip_w(ln[:title], room, BODY_SIZE), ln[:styles])
         end
         l << { kind: :region, key: "cal_e_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + room, y2: y + rh, label: ln[:title], activates: true }
         unless narrow
@@ -308,12 +323,20 @@ module Lode
     end
   end
 
+  # A whole-line highlight's background, under the event's row.
+  def self.cal_line_back(l, ln, y, w, rh)
+    color = story_rgb(ln[:bg])
+    l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: w, h: rh, color: color } if color
+  end
+
   # [Onslaught] (picture) Next Empyrean Attack (picture) (in 2h): as much as fits in room.
   def self.cal_art_title(l, src, ln, tag, x, y, room, rh)
     note = ln[:note].to_s
     name = ln[:title][tag.size...(ln[:title].size - note.size)].to_s.strip
     px = [rh - 2, 4].max
     tx = x
+    # Where the tag, the name and the note start in the title: their highlights.
+    starts = { 0 => 0, 2 => ln[:title].index(name, tag.size), 4 => ln[:title].size - note.lstrip.size }
     [tag.rstrip, ln[:art], name, ln[:art], note.strip].each_with_index do |part, i|
       left = x + room - tx
       if i.odd?
@@ -325,8 +348,9 @@ module Lode
         break if left < 8
 
         text = clip_w(part, left, BODY_SIZE)
-        label(l, tx, y, left, rh, text, VALUE, size: BODY_SIZE)
-        tx += text_w(text, BODY_SIZE).ceil + 3
+        styles = ln[:styles] && ln[:styles][starts[i], text.length]
+        feed_text(l, tx, y, left, text, styles)
+        tx += text_w(text, BODY_SIZE, strong: styles&.any? { |st| st[2] }).ceil + 3
       end
     end
   end

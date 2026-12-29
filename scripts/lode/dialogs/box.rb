@@ -416,13 +416,20 @@ module Lode
   # The colour row: the two squares, the palette and a typed #rrggbb.
   def self.dialog_colors(b, events, d, fg, bg, presets: false, disabled: false)
     target = d[:target] == 'background' ? 'background' : 'color'
-    current = (target == 'color' ? fg : bg).to_s[0, 7].downcase
+    # The field shows it whole: a see-through one is #rrggbbaa. The palette frames its #rrggbb.
+    current = (target == 'color' ? fg : bg).to_s.downcase
     region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] unless disabled }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
-    # A whole colour pasted or typed takes at once; a part of one waits.
-    hex_typed = proc { |ev| v = ev.payload[:value].to_s.strip; events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) }
+    # A whole colour pasted or typed takes at once; a part of one waits. So does
+    # a see-through one with only its last two digits taken off: new ones may
+    # follow, and Enter takes it as it is.
+    hex_typed = proc do |ev|
+      v = ev.payload[:value].to_s.strip
+      part = current.size == 9 && v.downcase.delete_prefix('#') == current[1, 6]
+      events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) && !part
+    end
     swatch = dialog_swatch_layers(fg, bg, target)
-    palette = dialog_palette_layers(current, presets, style: d[:palette])
+    palette = dialog_palette_layers(current[0, 7], presets, style: d[:palette])
     pw, ph = palette_size(d[:palette])
     b.instance_exec do
       stack(key: 'dlg_colors', orientation: :horizontal, gap: 8) do
@@ -430,7 +437,7 @@ module Lode
         composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
                   on: { region_activate: region })
         hex = text_input(key: "dlg_hex_#{d[:rev]}_#{d[:ed]}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb',
-                         max_length: 9, width: 86, disabled: disabled, align: :end, tooltip: 'Or type or paste a colour: #rrggbb',
+                         max_length: 9, width: 86, disabled: disabled, align: :end, tooltip: 'Or type or paste a colour: #rrggbb, or #rrggbbaa for a see-through one (aa: 00 clear, ff solid)',
                          change_mode: :input, on: { submit: hex_go, change: hex_typed })
         submit(hex, [hex])
       end

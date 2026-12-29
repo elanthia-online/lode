@@ -709,6 +709,44 @@ RSpec.describe 'lode.lic' do
       settings.delete('presets')
     end
 
+    it 'shows a see-through background\'s whole code, not the text color\'s look-alike' do
+      saved = settings['saga']
+      settings['saga'] = { 'highlights' => [{ 'src' => 'Alarm', 'pattern' => 'Alarm', 'scope' => 'line', 'color' => '#ff8040', 'background' => '#ff804040' }] }
+      suite.dialog_open('highlights')
+      suite.dialog_handle([:dialog, :tab, 1])
+      suite.dialog_handle([:dialog, :select, 0])
+      q = Queue.new
+      field = lambda do
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+        tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+        doc = tb.build
+        found = nil
+        walk = lambda do |c|
+          found = c if c.cid.to_s.include?('text_input:dlg_hex_')
+          c.children.each(&walk)
+        end
+        walk.call(doc.respond_to?(:root) ? doc.root : doc)
+        [found.props[:value], tb.bindings.find { |(cid, event), _| cid.include?('text_input:dlg_hex_') && event.to_s == 'change' }.last]
+      end
+      type = lambda do |text|
+        field.call.last.call(Struct.new(:payload).new({ value: text }))
+        suite.dialog_handle(q.pop) until q.empty?
+      end
+      expect(field.call.first).to eq('#ff8040')
+      suite.dialog_handle([:dialog, :region, 'tgt_background'])
+      expect(field.call.first).to eq('#ff804040')
+      type.call('#ff8040') # the last two taken off, to type others
+      expect(field.call.first).to eq('#ff804040')
+      type.call('#ff804080')
+      expect(field.call.first).to eq('#ff804080')
+      type.call('#112233')
+      expect(field.call.first).to eq('#112233')
+    ensure
+      suite.dialog_handle([:dialog, :cancel])
+      settings['saga'] = saved
+      suite.instance_variable_set(:@story_rules, nil)
+    end
+
     it 'opens the window at a new SETTINGS size, keeping where it was' do
       was = suite.settings.slice('scale', 'window')
       allow(suite).to receive(:save_settings)
@@ -1201,6 +1239,55 @@ RSpec.describe 'lode.lic' do
       expect(line).not_to include('every minute')
     end
 
+    describe 'text highlights' do
+      let(:title) { '[Onslaught] Next Empyrean Attack (in 10m)' }
+      let(:red) { suite.rgb(255, 0, 0) }
+
+      around do |example|
+        saved = suite.settings['saga']
+        example.run
+      ensure
+        suite.settings['saga'] = saved
+        suite.instance_variable_set(:@story_rules, nil)
+      end
+
+      def drawn_with(rule, width: 600, **line)
+        suite.settings['saga'] = { 'highlights' => [rule] }
+        suite.instance_variable_set(:@story_rules, nil)
+        ln = { k: :event, ref: 'r1', time: '2:22 PM', title: title, note: ' (in 10m)', art: 'portal.onslaught', alarm: nil }
+        l = []
+        suite.cal_lines_layers(l, [ln.merge(line, suite.cal_highlight(title))], 0, width, spec.art)
+        l
+      end
+
+      def lit(layers) = layers.select { |x| x[:kind] == :label && x[:foreground] == red }.map { |x| x[:text] }
+
+      it 'colours only the words matched, beside the pictures and without them' do
+        expect(lit(drawn_with({ 'src' => '\[Onslaught\]', 'flags' => 'i', 'color' => '#ff0000', 'scope' => 'match' }))).to eq(['[Onslaught]'])
+        rule = { 'src' => 'Empyrean', 'color' => '#ff0000', 'scope' => 'match' }
+        expect(lit(drawn_with(rule))).to eq(['Empyrean'])
+        expect(lit(drawn_with(rule, art: nil))).to eq(['Empyrean'])
+        expect(lit(drawn_with({ 'src' => 'in 10m', 'color' => '#ff0000', 'scope' => 'match' }))).to eq(['in 10m'])
+      end
+
+      it 'colours the whole event for a whole-line highlight, its background under the row the title is on' do
+        rule = { 'src' => 'Onslaught', 'color' => '#ff0000', 'background' => '#0000ff', 'scope' => 'line' }
+        blue = suite.rgb(0, 0, 255)
+        [[600, 0], [120, suite.row_px]].each do |width, y|
+          l = drawn_with(rule, width: width)
+          back = l.select { |x| x[:kind] == :rectangle && x[:color] == blue }
+          expect(back.map { |x| [x[:x], x[:y], x[:w]] }).to eq([[0, y, width]])
+          expect(lit(l)).to include('[Onslaught]')
+          expect(l.find { |x| x[:text] == '2:22 PM' }[:foreground]).to eq(suite::CAPTION)
+        end
+      end
+
+      it 'leaves an event no highlight matches as it was' do
+        expect(lit(drawn_with({ 'src' => 'Kamphorena', 'color' => '#ff0000', 'scope' => 'match' }))).to eq([])
+        expect(suite.cal_highlight(title)).to eq({})
+      end
+    end
+
     it 'draws the onslaught picture either side of its name, and none in a text window' do
       ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[Onslaught] Next Empyrean Attack (in 10m)', note: ' (in 10m)',
              art: 'portal.onslaught', alarm: nil }
@@ -1345,6 +1432,18 @@ RSpec.describe 'lode.lic' do
     end
 
     def keys(layers) = layers.select { |l| l[:kind] == :region }.map { |l| l[:key] }
+
+    it 'shows a highlight added while the calendar is open' do
+      saved = suite.settings['saga']
+      line = suite.calendar_state(shown)[:lines].find { |x| x[:k] == :event }
+      expect(line).not_to have_key(:styles)
+      suite.settings['saga'] = { 'highlights' => [{ 'src' => Regexp.escape(line[:title]), 'color' => '#ff0000', 'scope' => 'match' }] }
+      again = suite.calendar_state(shown)[:lines].find { |x| x[:k] == :event }
+      expect(again[:styles].map(&:first).uniq).to eq(['#ff0000'])
+    ensure
+      suite.settings['saga'] = saved
+      suite.instance_variable_set(:@story_rules, nil)
+    end
 
     it 'starts hidden and costs nothing while hidden' do
       expect(suite.l6_default_on?('calendar')).to be(false)

@@ -1,0 +1,79 @@
+/* Added to The Art of LODE for the guide, the demo and the install steps. */
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+main p,main li,main dd{color:#d8d2c8}
+main .lead{max-width:760px;margin:0 auto 26px;text-align:center}
+h3{font-size:clamp(23px,2.3vw,30px);color:#ffedc6;margin-bottom:12px;line-height:1.2}
+.hero.home{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);padding:38px 0 40px;gap:4%}
+.hero.home h1{font-size:clamp(64px,8.4vw,118px);margin:8px 0 4px}
+.hero.home h2{display:block;font-size:clamp(20px,2vw,27px);color:#fff;margin-bottom:18px}
+.hero.home h2:before,.hero.home h2:after{display:none}
+.hero.home img{max-width:none;height:auto;border:1px solid #6d5230;border-radius:6px;box-shadow:0 0 70px #e7ba7026}
+.go{display:flex;gap:10px;flex-wrap:wrap}
+.go a{font:16px Arial,sans-serif;padding:11px 20px;border:1px solid var(--gold);border-radius:4px}
+.go a:first-child{background:var(--gold);color:#140d03}
+.go a:first-child:hover{background:#ffdb9c}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);margin:0 0 30px}
+.facts div{padding:20px 22px;border-left:1px solid var(--line)}
+.facts div:first-child{border:0}
+.facts b{display:block;font:normal 25px/1.2 Georgia,serif;color:#ffedc6;margin-bottom:5px}
+.facts span{font:15px/1.45 Arial,sans-serif;color:#c3bbae}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 44px}
+.two p{max-width:none;margin:0}
+
+#stage{position:relative;overflow:hidden;aspect-ratio:1920/1010;border:1px solid #6d5230;border-radius:6px 6px 0 0;background:#1a2130}
+#stage img{position:absolute;inset:0;width:100%;height:100%;display:block;transform-origin:0 0;transition:transform .9s cubic-bezier(.4,0,.2,1)}
+#cap{border:1px solid #6d5230;border-top:3px solid var(--gold);border-radius:0 0 6px 6px;background:#12161f;padding:16px 22px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;min-height:126px;align-content:start}
+#cap h3{margin:0;color:var(--gold)}
+#cap p{grid-column:1/-1;margin:0;max-width:none;color:#fff}
+#cap span{font:14px/2 Arial,sans-serif;color:#b9b2a6}
+#bar{height:4px;background:#2b2418;margin-top:14px}
+#bar i{display:block;height:100%;width:0;background:var(--gold)}
+.controls{margin-top:14px}
+.controls a{font:15px Arial,sans-serif;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
+button,select{min-height:42px;font-size:15px}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button[aria-pressed=true]:hover{color:#000}
+#play{min-width:104px;background:var(--gold);color:#140d03}
+#scenes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:22px 0 30px}
+#scenes button{text-align:left;padding:10px 14px}
+
+.part{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 46px;align-items:start;padding:34px 0;border-top:1px solid var(--line)}
+.title+.part,.lead+.part{border-top:0;padding-top:0}
+.part .pics{display:grid;gap:14px}
+.part .pics img{width:100%;display:block;border:1px solid #503b24;border-radius:4px}
+.part:nth-of-type(even) .pics{order:2}
+dl{margin:0;font:16px/1.5 Arial,sans-serif}
+dt{color:#ffe2ad;font-weight:bold;margin-top:13px}
+dt:first-child{margin-top:0}
+dd{margin:2px 0 0}
+em.v{font:bold 12px/1 Arial,sans-serif;color:#140d03;background:var(--gold);border-radius:3px;padding:3px 6px;margin-left:7px;white-space:nowrap;vertical-align:2px}
+
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font:16px/1.4 Arial,sans-serif;color:#d8d2c8}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid #33271a}
+thead th{color:var(--gold);border-bottom:1px solid #8c6838}
+tbody th{font-weight:normal;color:#f5ebd5}
+td:nth-child(2){color:#ffe2ad;background:#17110a}
+
+.steps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.steps li{counter-increment:s;border:1px solid #503b24;border-radius:5px;padding:20px;background:#0b0805;font:16px/1.5 Arial,sans-serif}
+.steps h3{font-family:Georgia,serif}
+.steps h3:before{content:counter(s) ". "}
+pre{position:relative;overflow-x:auto;background:#000;border:1px solid #47351e;border-radius:4px;padding:13px 14px;margin:12px 0 8px;font:14px/1.6 Consolas,monospace;color:#ffe2ad;white-space:pre-wrap;overflow-wrap:anywhere}
+code{font:.92em Consolas,monospace;color:#ffe2ad;overflow-wrap:anywhere}
+.note{border:1px solid #6d5230;border-radius:5px;padding:16px 20px;margin:26px auto 0;font:16px/1.55 Arial,sans-serif;max-width:none;background:#120d06}
+.art-head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:5%;align-items:center;padding:10px 0 34px}
+.art-head>img{width:100%;max-width:420px;display:block;margin:auto}
+.art-head h2{display:block;font-size:clamp(36px,5vw,60px);color:#ffedc6;margin-bottom:14px;line-height:1.05}
+.art-head h2:before,.art-head h2:after{display:none}
+@media(max-width:900px){nav{flex-wrap:wrap}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.facts div:nth-child(3){border-left:0}.facts div:nth-child(n+3){border-top:1px solid var(--line)}.steps,.part{grid-template-columns:minmax(0,1fr)}.part:nth-of-type(even) .pics{order:0}#scenes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.hero.home{gap:22px}.hero.home img{max-width:100%}.go{justify-content:center}.two,.art-head{grid-template-columns:minmax(0,1fr)}#stage{aspect-ratio:4/3}#cap{padding:12px 14px;min-height:190px}th,td{padding:9px 7px}table{font-size:14px}.facts div{padding:14px 12px}.facts b{font-size:20px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}#stage img{transition:none}}
+
+#get .notice,footer .legal p{font:14px/1.6 Arial,sans-serif;color:#b6b3af;max-width:none;margin:10px 0}
+#get .notice{margin:18px 0 0}
+footer{align-items:flex-start;flex-wrap:wrap;padding-block:28px}
+footer .legal{max-width:900px;flex:1 1 620px}
+footer .legal h2{display:block;font:600 16px/1.5 Arial,sans-serif;color:#d0ccc7}
+footer .legal h2::before,footer .legal h2::after{content:none}
+footer a{white-space:nowrap}

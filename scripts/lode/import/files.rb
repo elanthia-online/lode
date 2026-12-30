@@ -47,33 +47,6 @@ module Lode
     file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
   end
 
-  # A command for Lich in a trigger or macro: first, or after a \r, \p, \x...
-  TRANSFER_LICH = /(?:\A|\\.|@)\s*(?:<c>)?\s*[;,]/i
-
-  # A trigger's command, or a part of it, that begins with what it matched.
-  TRANSFER_CAUGHT = /(?:\A|\\[rp])(?:\s|<c>|%[^%\s;,\\$]++%?+)*+\$(?:<\w+>|\d)/i
-
-  # What to look at before taking another player's keys, buttons and triggers.
-  def self.transfer_warnings(cats)
-    vars = script_vars.merge(cats.dig('scripts', 'variables').to_h)
-    prefs = cats['prefs'].to_h
-    lines = ->(cat) { cats.dig(cat, cat).to_s.lines.filter_map { |l| (r = cat == 'triggers' ? trigger_parse(l) : macro_parse(l)).is_a?(Hash) && (r[:command] || r[:cmd]).to_s } }
-    triggers = lines.('triggers')
-    notes = { 'trigger' => triggers, 'macro' => lines.('macros'),
-              'hotbar button' => HOT_OWN.values.flat_map { |k| prefs[k].to_h.values.map { |h| h['command'].to_s } },
-              'quick link' => prefs['quick-own'].to_a.map { |ln| ln['command'] } }.filter_map do |name, cmds|
-      # As it is, and with its variables empty: a script in the file could do that.
-      n = cmds.count { |cmd| [vars_expand(cmd, vars), cmd.gsub(/%[^%\s;,\\]++%?+/, '')].any?(TRANSFER_LICH) }
-      next if n.zero?
-
-      "#{n} #{name}#{'s' if n > 1} in it can send commands to Lich (;...), which can do anything on this computer: " \
-        'bring them in only from someone you trust.'
-    end
-    n = triggers.count { |cmd| cmd.match?(TRANSFER_CAUGHT) }
-    notes << "#{n} trigger#{'s' if n > 1} in it #{n > 1 ? %q(let) : %q(lets)} the line that sets #{n > 1 ? 'them' : 'it'} off pick the command, and another player may have written that line." if n.positive?
-    notes
-  end
-
   # The settings files in the Lich folder (sniffed, not read whole) and the
   # backups, newest first: [[path, kind, label]].
   def self.transfer_files
@@ -259,6 +232,7 @@ module Lode
   # @return [Array<String>] the categories brought in
   def self.transfer_apply(file, picks, merge:)
     done = []
+    had = hot_keys
     TRANSFER_ORDER.each do |cat|
       data = file[:cats][cat]
       next unless data && picks.include?(cat)
@@ -331,6 +305,12 @@ module Lode
     @story_rules = @saga_slow = @trigger_rules = @macro_sets = @macro_bindings = @l6_bonus_spot = nil
     save_settings
     story_repaint rescue nil
+    waits = macros_on? ? (hot_keys.keys - had.keys).select { |k| macro_bindings[k] }.map { |code, state| macro_key_name(code, state) } : []
+    if waits.any?
+      keys = waits.first(5).join(', ') + (waits.size > 5 ? ' and more' : '')
+      msg(waits.one? ? "The macro on #{keys} waits while a hotbar shows: a hotbar button from the file is on that key." :
+                       "The macros on #{waits.size} keys (#{keys}) wait while a hotbar shows: hotbar buttons from the file are on those keys.")
+    end
     done
   end
 
@@ -380,6 +360,7 @@ module Lode
     { files: dr['files'].each_with_index.map { |(_, _, label), i| [i.to_s, label] }, file: dr['files'].index { |f, _, _| f == dr['file'] },
       path: dr['file'], error: dr['error'], kind: file && file[:kind], character: file && file[:character], made: file && file[:made],
       notes: file ? file[:notes] : [], note: file && file[:note], merge: dr['merge'], k: dr['k'],
+      buttons: file && file[:cats]['prefs'].to_h.keys.intersect?(transfer_button_keys), # an older file has none and leaves yours
       cats: TRANSFER_CATS.map { |c| row.(c, file && file[:counts], dr['picks']) },
       out: TRANSFER_CATS.map { |c| row.(c, dr['here'], dr['out']).merge(can: true) }, name: dr['name'], who: (Char.name.to_s rescue '') }
   end

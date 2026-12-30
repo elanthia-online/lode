@@ -168,7 +168,8 @@
       - fix: IMPORT/EXPORT and its backups keep the hotbar buttons you made, their
         keys and places, and your own quick links. Keep and merge puts a file's
         beside yours.
-      - fix: text a trigger caught never starts a Lich command.
+      - fix: text a trigger caught never starts a Lich command, nor does it in a Saga
+        script the trigger hands it to: only a ; the script itself writes does.
       - feat: ANNOUNCEMENTS shows the time each one came.
       - feat: IMPORT/EXPORT brings in far more of a Saga file: its layout, with each
         panel's place, opens as a layout of your own; side drawers become layouts
@@ -179,10 +180,12 @@
         starts one, Esc stops it, {pause script} holds it. A script sends the
         game commands only: one with a line for Lich (;go2 bank) stops there,
         unless SETTINGS, Command line allows it. Ruby (;e ...) and new aliases
-        stop it even then, and it can never leave part of a Lich command in a
-        %variable%.
+        stop it even then, and it can never leave the start of a Lich command in a
+        %variable%. A line that begins with one of your own Lich aliases still runs
+        that alias, here and in a trigger.
       - feat: IMPORT/EXPORT says so when a file's triggers, macros, hotbar
-        buttons or quick links can send commands to Lich.
+        buttons, quick links, %variables% or Saga scripts can send commands to
+        Lich, and when a button from the file takes a key one of your macros is on.
       - feat: modules can share a spot as tabs: right-click one, then Attach to
         another module... Click a tab to open it, drag it to move it, right-click it
         to make it separate again. A gold mark shows new lines behind a tab.

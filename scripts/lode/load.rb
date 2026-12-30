@@ -98,6 +98,7 @@ module LodeFiles
     import/transfer
     import/buttons
     import/wrayth
+    import/warnings
     import/files
     import/window
     main

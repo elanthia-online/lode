@@ -5360,6 +5360,89 @@ RSpec.describe 'lode.lic' do
       expect(suite.transfer_warnings('macros' => { 'macros' => hidden }, 'scripts' => { 'variables' => { 'a' => 'hi', 'b' => 'yo' } }).join).to include('2 macros in it can send')
     end
 
+    describe 'whatever a script does to the file\'s variables' do
+      let(:out) { [] }
+      let(:ruby) { ';e echo 1' }
+
+      before do
+        log = out
+        suite.define_singleton_method(:do_client) { |command| log << command }
+        suite.settings['variables'] = {}
+        allow(suite).to receive(:sleep)
+      end
+
+      after { suite.singleton_class.send(:remove_method, :do_client) }
+
+      def cats(kind, command, vars = {})
+        { 'trigger' => { 'triggers' => { 'triggers' => "/^zz$/ => #{command}" } }, 'macro' => { 'macros' => { 'macros' => "F9 => #{command}" } },
+          'hotbar button' => { 'prefs' => { 'hot-own' => { 'hot_n1' => { 'command' => command } } } } }[kind].merge('scripts' => { 'variables' => vars })
+      end
+
+      def sends(kind, command, vars)
+        out.clear
+        suite.settings['variables'] = vars
+        suite.instance_variable_set(:@trigger_budget, 9)
+        ran = kind == 'trigger' ? suite.trigger_send(command, /zz/.match('zz')) : suite.macro_run(command, true)
+        ran.join(3) if ran.is_a?(Thread)
+        suite.settings['variables'] = {}
+        out.any? { |line| line.match?(/\A(?:<c>)?[;,]./) }
+      end
+
+      # The command, the file's variables, and what a script made of them by then.
+      [['say 100%\r%b%', { 'b' => ';e echo 1' }, {}], ['%x\r%b%', { 'b' => ';e echo 1' }, {}],
+       ['%a%%b%', { 'a' => 'say ', 'b' => ';e echo 1' }, { 'a' => '' }], ['%a%%b%', { 'b' => ';e echo 1' }, { 'a' => '' }],
+       ['%a%%b%', { 'a' => 'say ', 'b' => ';e echo 1' }, { 'a' => '<c>' }], ['%a.b%', { 'a.b' => 'say hi', 'a' => ';e echo 1' }, { 'a.b' => nil }],
+       ['<%c%;look', {}, { 'c' => 'c>' }], ['%a%c%b%;look', {}, { 'a' => '<', 'b' => '>' }], ['%;b%;look', {}, { ';b' => '' }]].each do |command, vars, change|
+        it "counts #{command} with #{vars} (#{change})" do
+          ['trigger', 'macro', 'hotbar button'].each do |kind|
+            expect(sends(kind, command, vars.merge(change).compact)).to be(true), kind
+            expect(suite.transfer_warnings(cats(kind, command, vars)).join("\n")).to include("1 #{kind} in it can send commands to Lich"), kind
+          end
+        end
+      end
+
+      it 'counts what is cleared, left in the command line, or waits for a target or an answer' do
+        count = ->(line) { suite.transfer_warnings('macros' => { 'macros' => line }).size }
+        ['F9 => say \x;go2 bank', 'F9 ~> ;go2 @', 'F9 => \a;go2 bank', 'F9 => say \\\\ar;go2 bank', 'F9 => %\a%;go2 bank', 'F9 => \?;go2 bank',
+         'F9 ~> %a% bank', 'F9 ~> set%a% go ;go2 bank', 'F9 ~> setvariable go ;go2 bank'].each { |line| expect(count.call(line)).to eq(1), line }
+        ['F9 => ;go2 bank\xlook', 'F9 => say hi\p;)', 'F9 ~> put @ in my %sack%', 'F9 => put \a in %sack%'].each { |line| expect(count.call(line)).to eq(0), line }
+      end
+
+      it 'counts a command that reads a variable of yours which starts one' do
+        suite.settings['variables'] = { 'log' => ';log' }
+        ['say 100%\r%log%', '%log.x% on', '<c>%log'].each { |c| expect(suite.transfer_warnings(cats('trigger', c))).to match([/\A1 trigger in it can send/]), c }
+        expect(suite.transfer_warnings(cats('macro', '%\?% on'))).to match([/\A1 macro in it can send/]) # any of yours could be the answer
+        expect(suite.transfer_warnings(cats('trigger', 'say %log%'))).to be_empty
+      end
+
+      it 'warns of a variable that starts one by itself: a command of yours may read it' do
+        [';e echo 1', ' ,x', '<c>;x', 'c>;x', '%a%;x'].each do |value|
+          notes = suite.transfer_warnings('scripts' => { 'variables' => { 'go' => value, 'sack' => 'green sack, or so' } })
+          expect(notes).to match([/\A1 variable in it can start a Lich command .* yours too/]), value
+        end
+        expect(suite.transfer_warnings('scripts' => { 'variables' => { 'go' => 'north; then' } })).to be_empty
+      end
+
+      it 'warns of scripts, and of what they are started with, when SETTINGS lets scripts send Lich commands' do
+        file = { 'scripts' => { 'scripts' => [{ 'name' => 'x', 'alias' => 'x', 'body' => 'put ;go2 bank' }] } }
+        expect(suite.transfer_warnings(file)).to be_empty
+        expect(suite.transfer_warnings(cats('trigger', '.go ;go2 bank'))).to be_empty
+        suite.settings['script-lich'] = true
+        expect(suite.transfer_warnings(file)).to match([/\ASaga scripts may send Lich commands here .* it has 1 script:/])
+        ['.go ;go2 bank', '%a%.go x,y', '%a%x ;go2 bank'].each { |c| expect(suite.transfer_warnings(cats('trigger', c)).size).to eq(1), c }
+        expect(suite.transfer_warnings(cats('trigger', '.go bank'))).to be_empty
+      end
+
+      it 'says when a variable hands a trigger the line\'s own words' do
+        notes = suite.transfer_warnings(cats('trigger', '%cap%', 'cap' => '$2'))
+        expect(notes).to match([/\A1 trigger in it lets the line .* pick the command/, /\A1 variable in it stands for what a trigger caught/])
+        script = { 'scripts' => { 'scripts' => [{ 'name' => 'x', 'alias' => 'x', 'body' => 'setvariable cap $2' }] } }
+        expect(suite.transfer_warnings(cats('trigger', '%cap%').merge(script))).to match([/\A1 trigger in it lets/])
+        expect(suite.transfer_warnings(cats('trigger', 'say %cap%').merge(script))).to be_empty
+        expect(suite.transfer_warnings(cats('trigger', '%a$1'))).to match([/\A1 trigger in it lets/])
+      end
+    end
+
     it 'says which triggers let the game\'s line pick the command' do
       note = ->(list) { suite.transfer_warnings('triggers' => { 'triggers' => list.map { |c| "/(\\w+) (?<t>x)/ => #{c}" }.join("\n") }).join }
       expect(note.call(['$1', 'look\r$<t>', '%a% $1', 'nod\p<c>$1'])).to include('4 triggers in it').and include('pick the command')
@@ -5431,6 +5514,80 @@ RSpec.describe 'lode.lic' do
         suite.transfer_apply(file, ['prefs'], merge: true)
         expect(suite.settings['hot-own']).to eq(lots.merge('hot_n40' => { 'command' => 'bow' }))
         expect(suite.settings['hot-keys']).to be_nil
+      end
+
+      it 'gives a key or a place only to a button the file holds, or a usual one' do
+        suite.settings.merge!('hot-own' => { 'hot_n1' => { 'command' => 'smile' } }, 'hot-keys' => { 'Alt+W' => 'hot_n1' })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+E' => 'hot_kill' }, 'hot-favorites' => %w[hot_n1 hot_loot] } } }
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-keys']).to eq('Alt+W' => 'hot_n1', 'Alt+E' => 'hot_kill')
+        expect(suite.settings['hot-favorites']).to eq(%w[hot_loot])
+      end
+
+      it 'says when a key it brings is one your macros use' do
+        suite.settings.merge!('macros' => "F9 => wave\nF8 => bow", 'macros-on' => true, 'hot-keys' => { 'F8' => 'hot_loot' })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'F9' => 'hot_kill', 'F8' => 'hot_loot', 'Alt+E' => 'hot_room' } } } }
+        [true, false].each do |merge|
+          suite.settings['hot-keys'] = { 'F8' => 'hot_loot' }
+          expect(suite).to receive(:msg).once.with(/\AThe macro on F9 waits while a hotbar shows/)
+          suite.transfer_apply(file, ['prefs'], merge: merge)
+        end
+        expect(suite).not_to receive(:msg)
+        suite.transfer_apply(file, ['prefs'], merge: true) # nothing new
+        suite.settings.merge!('macros-on' => false, 'hot-keys' => nil)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+      end
+
+      it 'moves your button to the file\'s key for it, and leaves out a link that does not fit' do
+        suite.settings.merge!('hot-keys' => { 'Alt+W' => 'hot_kill' },
+                              'quick-own' => (1..suite::QUICK_OWN_MAX).map { |i| { 'text' => "l#{i}", 'command' => 'look' } })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'Alt+E' => 'hot_kill' }, 'quick-own' => [{ 'text' => 'new', 'command' => 'bow' }] } } }
+        suite.instance_variable_set(:@hot_moving, { region: 'hot_kill' })
+        expect(suite).to receive(:msg).once.with(/\A1 .*did not fit/)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-keys']).to eq('Alt+E' => 'hot_kill')
+        expect(suite.settings['quick-own'].size).to eq(suite::QUICK_OWN_MAX)
+        expect(suite.instance_variable_get(:@hot_moving)).to be_nil
+      end
+
+      it 'says that Clear and overwrite takes yours away, when the file would' do
+        page = Class.new(BasicObject) do
+          def initialize(seen) = @seen = seen
+          def proc(&block) = block
+          def method_missing(_name, *_args, content: nil, **_opts, &block)
+            @seen << content if content
+            block && instance_exec(&block)
+          end
+          def respond_to_missing?(*) = true
+        end
+        said = lambda do |file, merge|
+          seen = []
+          dr = { 'files' => [], 'file' => file[:path], 'loaded' => file, 'picks' => ['prefs'], 'merge' => merge, 'k' => 0, 'out' => [], 'here' => {} }
+          suite.dialog_import(page.new(seen), [], { tx: suite.transfer_view(dr), rev: 1 }, {})
+          seen.grep(/^Each list|^Lists merge/).join
+        end
+        file = file_of('toasts' => false)
+        expect(said.call(file, false)).to include('your own hotbar buttons, their keys and your quick links go too')
+        expect(said.call(file, true)).not_to include('go too')
+        old = file.merge(cats: { 'prefs' => { 'toasts' => false } })
+        expect(said.call(old, false)).to include('yours go').and(satisfy { |s| !s.include?('hotbar') })
+      end
+
+      it 'counts no preference the file says it has none of' do
+        expect(suite.transfer_count('prefs', 'links' => true, 'hot-own' => nil, 'hot-keys' => nil)).to eq([1, nil])
+      end
+
+      it 'keeps two buttons alike apart, however often they come in, and no list past its limit' do
+        twins = { 'hot-own' => { 'hot_n1' => { 'command' => 'bow' }, 'hot_n2' => { 'command' => 'bow' } }, 'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_n2' } }
+        file = file_of(twins)
+        2.times do
+          suite.transfer_apply(file, ['prefs'], merge: true)
+          expect(suite.settings.slice('hot-own', 'hot-keys')).to eq(twins)
+        end
+        stub_const("#{suite}::TRANSFER_REGIONS", 2)
+        suite.settings.merge!('hot-order' => %w[hot_kill hot_loot], 'hot-favorites-order' => %w[hot_kill hot_loot])
+        suite.transfer_buttons_add('hot-order' => %w[hot_skin], 'hot-favorites-order' => %w[hot_skin])
+        expect(suite.settings.values_at('hot-order', 'hot-favorites-order')).to eq([%w[hot_kill hot_loot]] * 2)
       end
 
       it 'leaves out what is no button, link or key' do
@@ -5621,6 +5778,57 @@ RSpec.describe 'lode.lic' do
       expect(out).to eq(';go2 bank')
       expect(ended).to be(true)
       expect(sent).to be_empty
+    end
+
+    it 'says the same of a Lich command kept in a variable, whatever SETTINGS allows' do
+      [false, true].each do |on|
+        suite.settings['script-lich'] = on
+        told.clear
+        start('.no', no: 'setvariable x ;go2 bank')
+        expect(ended).to be(true)
+        said = Array.new(told.size) { told.pop }.join
+        expect(said).to include('may not keep the start of a Lich command in a variable')
+        expect(said).not_to include('SETTINGS')
+      end
+    end
+
+    describe 'started by a trigger with text it caught, Lich commands allowed' do
+      before { suite.settings['script-lich'] = true }
+
+      # What the script sends first, given what someone whispered.
+      def heard(said, body, trigger: '.run $1')
+        @tries = 0
+        scripts(run: body, other: 'put other ran', next: 'put %1')
+        suite.instance_variable_set(:@trigger_budget, 9)
+        suite.trigger_send(trigger, /"(.*)"\z/.match(%(whispers, "#{said}")))
+        out
+      end
+
+      [['put %0', ';x y'], ['put %1 %2', ';x y'], ['put %2 %3', 'hello ;x y'], ['put %1', '_;x_y'], ['put %1', '";x y"'], ['put %1%2', '<c> ;x y'],
+       ["save %0\nput %s", '";x y"'], ["setvariable v %1\nput %v", '";x y"'], ['put .next %0', '_;x_y'], ['%0', 'put ;x y'], ['if_1 move %0', ';x y']].each do |body, said|
+        it "starts none (#{body.inspect}, #{said})" do
+          expect(heard(said, body)).to match(/\A(?:x|<c>2|x y)/)
+          expect(sent.size.zero? || sent.pop !~ /\A(?:<c>)?[;,]/).to be(true)
+        end
+      end
+
+      it 'takes it off after the trigger\'s own words too, and starts no other script' do
+        expect(heard(';x', 'put %2', trigger: '.run a $1')).to eq('x')
+        expect(heard('.other', 'put %0')).to eq('.other')
+        expect(heard('.other', "setvariable v %0\nput %v")).to eq('other')
+        expect(heard('other', 'put .%1')).to eq('.other')
+        expect(heard('other', "save %0\nput .%s")).to eq('.other')
+        expect(heard('";x y"', "save %0\nput say %s")).to eq('say x y') # so a later script does not start one either
+        expect(heard('";x y"', "setvariable v %0\nput say %v")).to eq('say x y"')
+      end
+
+      it 'leaves the script its own words, scripts and Lich commands' do
+        expect(heard(';x y', 'put say %0')).to eq('say ;x y')
+        expect(heard('bank', 'put ;go2 %1')).to eq(';go2 bank')
+        expect(heard('bank', 'put .next %1')).to eq('bank')
+        expect(heard('a_b, c', "setvariable v x %0\nput %v")).to eq('x a_b, c')
+        expect(heard('x', 'put %0', trigger: '.run ;go2 bank')).to eq(';go2 bank') # nothing caught in it
+      end
     end
 
     it 'leaves no part of a Lich command in a variable, even when it may send them' do

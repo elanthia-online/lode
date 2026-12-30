@@ -7,9 +7,8 @@ module Lode
   # that can send Lich a command.
   TRANSFER_REGIONS = 500 # buttons one bar's list from a file can name
 
-  def self.transfer_button_keys
-    @transfer_button_keys ||= [*HOT_OWN.values, 'quick-own', 'hot-keys', *HOT_LISTS.values.flat_map(&:values), 'hot-favorites-order'].freeze
-  end
+  TRANSFER_BUTTON_KEYS = [*HOT_OWN.values, 'quick-own', 'hot-keys', *HOT_LISTS.values.flat_map(&:values), 'hot-favorites-order'].freeze
+  def self.transfer_button_keys = TRANSFER_BUTTON_KEYS
 
   # One of them from a file, checked: nil is none, :bad to leave it out.
   def self.transfer_button_value(key, v)
@@ -43,9 +42,10 @@ module Lode
   # Keep and merge: yours stay. A button you added keeps its place, and the
   # file's by the same number gets a free one, its key and spots following.
   # A usual button both changed is the file's, as are a key and a link's name
-  # both have. What the file hides is not hidden here.
+  # both have. What the file hides is not hidden here, and what it says of an
+  # added button it does not hold is left out: that number may be one of yours.
   def self.transfer_buttons_add(data)
-    moved = Hash.new { |_, region| region }
+    moved = Hash.new { |_, region| region unless hot_new?(region) }
     lost = 0
     HOT_OWN.each do |bar, key|
       mine = hot_own(bar).transform_values { |h| h.transform_keys(&:to_s) }
@@ -53,13 +53,16 @@ module Lode
       data[key].to_h.each do |region, h|
         if hot_new?(region)
           same = yours.find { |r, m| hot_new?(r) && m == h }
-          next moved[region] = same[0] if same
+          if same
+            yours.delete(same[0]) # two alike are two
+            next moved[region] = same[0]
+          end
 
           if mine.count { |r, m| hot_new?(r) && m['command'] } >= HOT_NEW_MAX[bar]
             lost += 1
             next moved[region] = nil
           end
-          moved[region] = (1..99).lazy.map { |i| "#{HOT_NEW[bar]}#{i}" }.find { |r| !mine.key?(r) } if mine.key?(region)
+          moved[region] = mine.key?(region) ? (1..99).lazy.map { |i| "#{HOT_NEW[bar]}#{i}" }.find { |r| !mine.key?(r) } : region
         end
         mine[moved[region]] = h if moved[region]
       end
@@ -67,11 +70,11 @@ module Lode
     end
     HOT_LISTS.each do |bar, lists|
       lists.except(:hidden).each do |what, key|
-        list = hot_list(bar, what) | data[key].to_a.filter_map { |r| moved[r] }
+        list = (hot_list(bar, what) | data[key].to_a.filter_map { |r| moved[r] }).first(TRANSFER_REGIONS)
         settings[key] = list unless list.empty?
       end
     end
-    order = hot_fav_order | data['hot-favorites-order'].to_a.filter_map { |r| moved[r] }
+    order = (hot_fav_order | data['hot-favorites-order'].to_a.filter_map { |r| moved[r] }).first(TRANSFER_REGIONS)
     settings['hot-favorites-order'] = order unless order.empty?
     links = transfer_merge(quick_own, data['quick-own']) { |ln| ln['text'].downcase }
     lost += [links.size - QUICK_OWN_MAX, 0].max

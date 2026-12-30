@@ -285,7 +285,8 @@ module Lode
                  f.('macro-set', 'Macro set in use (Alt+0 to Alt+9 switch sets)')],
         more: [['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
                ['Saga scripts', [f.('script-lich', 'Saga scripts may send Lich commands, like ;go2 bank')],
-                'Off, a script that sends one stops there. Those commands can install and run anything on this computer, so turn it on only if you trust every script you have.']],
+                'Off, a script that sends one stops there. Those commands can install and run anything on this computer, so turn it on only if you trust every script you have. ' \
+                'On or off, a line that begins with one of your own Lich aliases still runs that alias.']],
         note: 'What each key sends: MACROS in the toolbar.' },
       { name: 'Bars', about: 'Health, mana, stamina, spirit, stance, encumbrance and mind.',
         fields: [f.('display-fxp', 'Show field experience numbers in the mind bar'), f.('display-resources', 'Show your profession\'s resource bars'),

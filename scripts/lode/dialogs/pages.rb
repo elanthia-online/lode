@@ -621,7 +621,8 @@ module Lode
                        'Lists merge: yours stay and the file\'s come in (where both have the same one, the file\'s wins). ' \
                        'The file\'s layouts come in as new layouts of your own. Your hotbar buttons and quick links merge too. '
                      else
-                       "Each list ticked is the file's, and yours go#{t[:kind] == 'saga' ? '; your layouts stay. ' : '; so do your layouts, Custom 1 included. '}"
+                       "Each list ticked is the file's, and yours go#{t[:kind] == 'saga' ? '; your layouts stay. ' : '; so do your layouts, Custom 1 included. '}" +
+                         (t[:buttons] ? 'With Preferences, your own hotbar buttons, their keys and your quick links go too. ' : '')
                      end) +
                     'The window, text presets, fonts and preferences are the file\'s. Before anything changes, what is here is saved ' \
                     'in lode-backups, listed above to bring back.')

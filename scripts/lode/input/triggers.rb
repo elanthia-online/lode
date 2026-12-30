@@ -100,6 +100,9 @@ module Lode
     end
   end
 
+  # A trigger's commands (\r or a line break between them), each as its pieces: \p stands between two.
+  def self.trigger_cut(text) = text.split(/\\r|\r?\n/).map(&:strip).reject(&:empty?).map { |c| c.split(/(\\p)/) }
+
   # A piece of a trigger as it is sent: your %variables% go in before the
   # matched text, which another player may have written and which never starts
   # a Lich command. Only the trigger's own words before it can.
@@ -108,15 +111,22 @@ module Lode
     return mine.strip unless match
 
     text = trigger_expand(mine, match).strip
-    before = mine[/\A(?:[^$]|\$\$|\$(?!<\w+>|\d))*+/]
+    before = trigger_own(mine)
     before == mine || before.match?(SCRIPT_LICH) ? text : text.sub(SCRIPT_CAUGHT, '')
   end
 
-  # written is the trigger's own words: matched text alone never starts a script.
-  def self.trigger_out(command, written)
-    return if command.empty?
+  # The trigger's own words, up to the first it takes from the line.
+  def self.trigger_own(text) = text[/\A(?:[^$]|\$\$|\$(?!<\w+>|\d))*+/]
 
-    script_named(command) && script_named(written) ? script_start(command) : do_client(command.dup)
+  # Sends a piece. Matched text alone never starts a script, and one handed
+  # some knows it (ScriptRun's caught).
+  def self.trigger_out(piece, match)
+    command = trigger_fill(piece, match)
+    return if command.empty?
+    return do_client(command.dup) unless script_named(command) && script_named(piece)
+
+    mine = vars_expand(piece)
+    script_start(command, caught: match && trigger_own(mine) != mine)
   end
 
   # Sends a trigger's commands as if typed. One with \p waits on a thread
@@ -126,24 +136,13 @@ module Lode
   # part of one command and never adds one or a wait.
   def self.trigger_send(text, match = nil)
     budget = @trigger_budget || TRIGGER_BATCH
-    cmds = text.split(/\\r|\r?\n/).map(&:strip).reject(&:empty?).first([budget, 0].max)
+    cmds = trigger_cut(text).first([budget, 0].max)
     @trigger_budget = budget - cmds.size
-    return if cmds.empty?
+    steps = cmds.flatten
+    return steps.each { |piece| trigger_out(piece, match) } unless steps.include?('\p')
 
-    if cmds.none? { |c| c.include?('\p') }
-      cmds.each do |c|
-        trigger_out(trigger_fill(c, match), c)
-      end
-      return
-    end
     Thread.new do
-      cmds.each do |c|
-        c.split(/(\\p)/).each do |piece|
-          next sleep(1) if piece == '\p'
-
-          trigger_out(trigger_fill(piece, match), piece)
-        end
-      end
+      steps.each { |piece| piece == '\p' ? sleep(1) : trigger_out(piece, match) }
     rescue StandardError => e
       Lich.log "error: lode trigger: #{e.message}"
     end

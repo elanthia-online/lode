@@ -15,7 +15,7 @@ module Lode
     ['scripts', 'Scripts', 'Saga\'s scripts, started by .name, and the %variables% they and your macros use'],
     ['text', 'Text presets', 'Colors for speech, monsters, room names... and the story text'],
     ['styles', 'Fonts and colors', 'Each part\'s text style, the text size and the background'],
-    ['prefs', 'Preferences', 'SETTINGS, ADVANCED, OPTIONS, the map, and your own hotbar buttons and quick links']
+    ['prefs', 'Preferences', 'SETTINGS, ADVANCED, OPTIONS, the map, and your own hotbar buttons, their keys and quick links']
   ].freeze
   # The lists: with Keep and merge, what the file has comes in and yours stay.
   TRANSFER_LISTS = %w[streams modules highlights ignores triggers macros scripts].freeze

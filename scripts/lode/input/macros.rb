@@ -338,15 +338,14 @@ module Lode
       end
       text = text.gsub('\?') { answer }
     end
-    ops = macro_ops(text, send)
+    ops = macro_gather(macro_ops(text, send))
     pause = ops.index { |op| op == :pause }
-    buf = +''
-    sent = macro_exec(pause ? ops[0...pause] : ops, buf, 0, threaded: false)
+    sent = macro_exec(pause ? ops[0...pause] : ops, 0, threaded: false)
     return unless pause
 
     rest = ops[pause..]
     Thread.new do
-      macro_exec(rest, buf, sent, threaded: true)
+      macro_exec(rest, sent, threaded: true)
     rescue StandardError => e
       Lich.log "error: lode macro: #{e.message}"
     end
@@ -382,31 +381,42 @@ module Lode
     ops
   end
 
-  # Runs steps; buf is what is gathered so far, sent how many went out.
+  # Those steps with the text gathered: [:send, s] for an Enter, :pause, :clear
+  # and [:line, s]. The import warning reads a macro through this too.
+  def self.macro_gather(ops)
+    buf = +''
+    ops.filter_map do |op|
+      case op
+      when :enter then [:send, buf.dup].tap { buf.clear }
+      when :line then [:line, buf]
+      when :clear then op.tap { buf.clear }
+      when :pause then op
+      else (buf << op[1]) && nil
+      end
+    end
+  end
+
+  # Runs gathered steps; sent is how many went out before.
   # @return [Integer] sent, after these
-  def self.macro_exec(ops, buf, sent, threaded:)
+  def self.macro_exec(ops, sent, threaded:)
     line = lambda do |text, caret|
       threaded ? @macro_events&.push([:macro_line, text, caret]) : prompt_set(text, caret)
     end
-    ops.each do |op|
+    ops.each do |op, piece|
       case op
       when :pause then sleep 1
-      when :clear
-        buf.clear
-        line.('', nil)
-      when :enter
-        cmd = vars_expand(buf).strip
-        buf.clear
+      when :clear then line.('', nil)
+      when :send
+        cmd = vars_expand(piece).strip
         next if cmd.empty? || sent >= MACRO_MAX_SENDS
 
         sent += 1
         macro_send(cmd)
       when :line
-        text = vars_expand(buf).dup
+        text = vars_expand(piece).dup
         at = text.index('@')
         text.slice!(at) if at
         line.(text, at)
-      else buf << op[1]
       end
     end
     sent

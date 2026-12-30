@@ -33,6 +33,13 @@ module Lode
   # All of it at the front of text someone else may have written.
   SCRIPT_CAUGHT = /\A(?:#{SCRIPT_LEAD}|[\s;,])+/
 
+  # Text someone else may have written, as a script keeps it: it starts no Lich
+  # command and no script, also once its quotes are taken off.
+  def self.script_caught(text)
+    sign = Regexp.escape(script_sign)
+    text.sub(/\A(?:#{SCRIPT_LEAD}|[\s;,]|#{sign}|"(?=["\s]*(?:#{SCRIPT_LEAD})?(?:[;,]|#{sign})))+/, '')
+  end
+
   # Whether a line would run Ruby in Lich, or could make a later one do so.
   def self.script_ruby?(text) = text.match?(SCRIPT_ALIAS) || (text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY))
 
@@ -141,12 +148,13 @@ module Lode
 
   # Starts it in place of one running. from: the script that asked for it, if
   # one did: its counts go on, and nothing starts once that one was stopped.
+  # caught: a trigger put what it caught in the line.
   # @return [nil]
-  def self.script_start(line, from: nil)
+  def self.script_start(line, from: nil, caught: from&.caught)
     line = line.strip
     script = script_named(line) or return
     args = line[script_sign.size..].split(/\s/, 2)[1].to_s
-    run = ScriptRun.new(script['alias'], script['body'], args, from&.pace)
+    run = ScriptRun.new(script['alias'], script['body'], args, from&.pace, caught)
     @script_lock.synchronize do
       next if from && !@script_run.equal?(from)
 
@@ -186,9 +194,13 @@ module Lode
     Failed = Class.new(StandardError)
 
     # pace: { steps:, puts: } since the last real wait.
-    attr_reader :name, :pace
+    # caught: what it was started with holds text a trigger caught.
+    attr_reader :name, :pace, :caught
 
-    def initialize(name, body, args, pace = nil)
+    CAUGHT = "\u0001".freeze # in own, where a word may be caught text
+
+    def initialize(name, body, args, pace = nil, caught = false)
+      @caught = caught ? true : false
       @pace = pace || { steps: 0, puts: 0 }
       @name = name
       @lines = body.split(/\r?\n/).map(&:strip)
@@ -253,6 +265,7 @@ module Lode
 
         raise Failed, 'it goes round without ever waiting' if (@pace[:steps] += 1) > SCRIPT_STEPS
 
+        @own = @caught ? fill(line, own: true) : ''
         return if step(fill(line)) == :exit
       end
     end
@@ -269,8 +282,9 @@ module Lode
     end
 
     # %1 to %9, %0 (all of them), %c, %s and the named ones; %% is a percent sign.
-    def fill(line)
-      vars = Lode.script_vars.merge('c' => @counter.to_s, 's' => ScriptRun.saved, **(0..9).to_h { |i| [i.to_s, @args[i].to_s] })
+    # own: with CAUGHT for each that may hold what a trigger caught.
+    def fill(line, own: false)
+      vars = Lode.script_vars.merge('c' => @counter.to_s, 's' => own ? CAUGHT : ScriptRun.saved, **(0..9).to_h { |i| [i.to_s, own ? CAUGHT : @args[i].to_s] })
       line.split('%%', -1).map { |part| Lode.vars_expand(part, vars, args: true) }.join('%')
     end
 
@@ -279,6 +293,10 @@ module Lode
       def saved = (@saved ||= '')
       attr_writer :saved
     end
+
+    # Whether the line being run has caught text in it, and what the script itself wrote after its first word.
+    def caught? = @own.include?(CAUGHT)
+    def own_rest = @own.sub(/\A(?:if_\d\s+)*\S+\s?/i, '')
 
     # @return [Symbol, nil] :exit to end
     def step(line)
@@ -307,15 +325,16 @@ module Lode
       when 'match', 'matchre' then add_match(word.downcase, rest)
       when 'matchwait' then match_wait
       when 'counter' then count(rest)
-      when 'save' then ScriptRun.saved = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
+      when 'save'
+        said = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
+        ScriptRun.saved = caught? ? Lode.script_caught(said) : said
       when 'setvariable'
         m = rest.match(/\A(?:"([^"]+)"|(\S+))\s?(.*)\z/) or raise Failed, 'setvariable needs a name'
-        value = m[3].sub(/\A#{SCRIPT_LEAD}/, '')
-        refuse(value) # a key with %name% in it would send it
-        # Nor with SETTINGS allowing it: that is for what a script sends itself.
-        raise Failed, 'a script may not keep the start of a Lich command in a variable' if value.match?(SCRIPT_LICH)
+        value = caught? ? Lode.script_caught(m[3]) : m[3]
+        # A key with %name% in it would send it. Nor with SETTINGS allowing it: that is for what a script sends itself.
+        raise Failed, 'a script may not keep the start of a Lich command in a variable' if value.sub(/\A#{SCRIPT_LEAD}/, '').match?(SCRIPT_LICH)
 
-        Lode.script_var_set(m[1] || m[2], m[3])
+        Lode.script_var_set(m[1] || m[2], value)
       when 'deletevariable' then Lode.script_var_set(rest.delete('"').strip, nil)
       when 'shift'
         @args.delete_at(1)
@@ -332,7 +351,7 @@ module Lode
     end
 
     def put(text)
-      if Lode.script_named(text)
+      if Lode.script_named(text) && (!caught? || Lode.script_named(own_rest))
         # Another script takes this one's place, from outside this thread.
         count_put
         Thread.new { Lode.script_start(text, from: self) }
@@ -343,6 +362,8 @@ module Lode
 
     def send_line(text)
       text = text.gsub(/[[:cntrl:]]+/, ' ').strip # one line: Lich reads a command at the start of any
+      # What a trigger caught starts no Lich command: only the script's own ; does.
+      text = text.sub(SCRIPT_CAUGHT, '') if caught? && !own_rest.match?(SCRIPT_LICH)
       return if text.empty?
 
       refuse(text)
@@ -429,7 +450,7 @@ module Lode
 
     def capture(match, names)
       # Another player may have written it: it never starts a Lich command or a script.
-      names.each_with_index { |n, i| Lode.script_var_set(n, match[i + 1].to_s.sub(/\A(?:#{SCRIPT_LEAD}|[\s;,]|#{Regexp.escape(Lode.script_sign)})+/, '')) }
+      names.each_with_index { |n, i| Lode.script_var_set(n, Lode.script_caught(match[i + 1].to_s)) }
       nil
     end
 

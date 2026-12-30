@@ -3461,6 +3461,21 @@ RSpec.describe 'lode.lic' do
       expect(said.last).to include('Alpha is a tab on Story')
     end
 
+    it 'stays inside a place of the smallest size, whatever is open in it' do
+      least = suite::L6_MIN[1]
+      suite.settings['l6']['cs_u0000b'] = [700, 200, 200, least, true]
+      suite.tab_attach('doll', 'cs_u0000b')
+      suite.tab_attach('cs_u0000a', 'cs_u0000b')
+      %w[cs_u0000b cs_u0000a doll].each do |id|
+        suite.tab_select(id)
+        _, y, _, h = view[:rects][id]
+        expect([y, h]).to eq([200 + suite::TAB_H, least - suite::TAB_H]), id
+        expect { page }.not_to raise_error
+      end
+      drawn = page.find { |c| c.cid.to_s.end_with?('l6p_doll') }
+      expect(drawn.props[:height] * drawn.props[:scale]).to be <= least
+    end
+
     it 'separates each again: the attached one back where it was, the host where the group is' do
       suite.tab_attach('cs_u0000a', 'story')
       suite.l6_save('story', [40, 100, 500, 300])
@@ -5279,6 +5294,20 @@ RSpec.describe 'lode.lic' do
       expect(suite.transfer_read(out)[:counts]['scripts']).to eq([2, '1 script, 1 variable'])
     end
 
+    it 'takes no more scripts than a backup or an export can bring back' do
+      stub_const("#{suite}::TRANSFER_MAX_BYTES", 60_000)
+      stub_const("#{suite}::SCRIPT_STORE_MAX", 36_000)
+      lot = ->(who) { { kind: 'lode', path: 'x.json', cats: { 'scripts' => { 'scripts' => Array.new(5) { |i| { 'name' => "#{who}#{i}", 'alias' => "#{who}#{i}", 'body' => "x#{"\n" * 2500}" } } } } } }
+      suite.transfer_apply(lot.call('a'), ['scripts'], merge: true)
+      expect(suite.saga_scripts.size).to eq(5)
+      expect { suite.transfer_apply(lot.call('b'), ['scripts'], merge: true) }.to raise_error(/scripts.*too big/)
+      expect(suite.saga_scripts.map { |x| x['name'] }).to eq(%w[a0 a1 a2 a3 a4])
+      out = File.join(dir, 'all.json')
+      suite.transfer_export(out, suite::TRANSFER_CATS.map(&:first))
+      expect(suite.transfer_read(out)[:cats]['scripts']['scripts'].size).to eq(5)
+      expect(suite::SCRIPT_STORE_MAX).to be < suite::TRANSFER_MAX_BYTES
+    end
+
     it 'takes the rest of a file whose layout makes no sense' do
       l = raw['characterSettings']['layout']
       [[], { 'gridLayout' => 7 }, { 'gridLayout' => [nil, 3, { 'i' => 'a', 'x' => 'q' }] }, l.merge('panels' => []),
@@ -5500,6 +5529,51 @@ RSpec.describe 'lode.lic' do
       expect(ended).to be(true)
       sleep 0.05
       expect(hooks).to be_empty
+    end
+
+    it 'stops on Esc with macros off too, and hands the page that key only while one runs' do
+      suite.settings['macros-on'] = false
+      esc = -> { suite.macro_keymap(recall: true).count { |k| k[:code] == 'Escape' && k[:state].zero? } }
+      expect(esc.call).to eq(0)
+      idle = suite.prompt_state
+      start('.long', long: "put one\npause 60")
+      expect(out).to eq('one')
+      expect(esc.call).to eq(1)
+      expect(suite.prompt_state).not_to eq(idle) # so the page is drawn again, with the key
+      suite.macro_pressed('Escape', 0)
+      expect(ended).to be(true)
+      expect(esc.call).to eq(0)
+      suite.settings['macros-on'] = true
+      start('.long', long: "put one\npause 60")
+      expect(esc.call).to eq(1)
+    end
+
+    it 'stops on an Esc that has a macro of its own, and does not run that' do
+      suite.settings['macros'] = 'Esc => north'
+      start('.long', long: "put one\npause 60")
+      expect(out).to eq('one')
+      suite.macro_pressed('Escape', 0)
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+      suite.macro_pressed('Escape', 0)
+      expect(out).to eq('north')
+    end
+
+    it 'leaves no hook behind when stopped before it has begun' do
+      allow(Thread).to receive(:new).and_wrap_original { |new, *_, &_| new.call { sleep } } # its own block never gets to run
+      start('.long', long: 'pause 60')
+      expect(hooks.size).to eq(1)
+      suite.script_stop
+      expect(hooks).to be_empty
+    end
+
+    it 'keeps only the newest of the game\'s lines for a step that comes later' do
+      events = Queue.new
+      1005.times { |i| suite::ScriptRun.watch(events, "<nav rm='12'/>Room #{i}\n") }
+      expect(events.size).to be <= suite::SCRIPT_MAX_LINES
+      last = nil
+      last = events.pop until events.empty?
+      expect(last).to eq([:line, 'Room 1004'])
     end
 
     it 'pauses and goes on' do

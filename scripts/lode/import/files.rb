@@ -277,7 +277,14 @@ module Lode
         (list ? (file[:kind] == 'saga' ? %w[macro-set] : []) : %w[macro-set macros-on macros-numlock]).each { |k| transfer_put(k, data[k]) if data.key?(k) }
       when 'scripts'
         by = ->(s) { s['alias'].downcase }
-        scripts_save(list ? transfer_merge(saga_scripts, data['scripts'], &by) : data['scripts']) if data.key?('scripts')
+        if data.key?('scripts')
+          all = scripts_clean(list ? transfer_merge(saga_scripts, data['scripts'], &by) : data['scripts'])
+          if JSON.generate(all).bytesize > SCRIPT_STORE_MAX
+            raise "The scripts#{' here and the file\'s together' if list} are too big (over #{SCRIPT_STORE_MAX / 1_048_576} MB): " \
+                  'a backup of them could not be read back. Untick Scripts to bring in the rest.'
+          end
+          scripts_save(all)
+        end
         settings['variables'] = list ? script_vars.merge(data['variables'].to_h) : data['variables'] if data.key?('variables')
         settings['script-sign'] = data['script-sign'] if data.key?('script-sign')
       when 'layout'

@@ -9,6 +9,9 @@ module Lode
   SCRIPT_STEPS = 5000 # steps in a row with no wait: a script going round and round
   SCRIPT_PUTS = 100 # commands in a row with no wait: one that would flood the game
   SCRIPT_HOOK = 'lode_script_lines'.freeze
+  # All the scripts together, as JSON: well under TRANSFER_MAX_BYTES, so a
+  # backup or an export with them in it can be read back.
+  SCRIPT_STORE_MAX = 12 * 1024 * 1024
   SCRIPT_MAX_LINES = 1000 # of the game's kept for a step that reads them later
   # Steps that need Saga: passed over.
   SCRIPT_SKIP = /\A(?:addto|deletefrom)(?:highlight\w*|ignores)\z|\A(?:#class|sound|playsound|playtheme|logline|debug|exportsettings|importsettings)\z/
@@ -178,10 +181,10 @@ module Lode
       @at = 0
     end
 
+    def hook = "#{SCRIPT_HOOK}_#{object_id}"
     def alive? = @thread&.alive? ? true : false
 
     def start
-      hook = "#{SCRIPT_HOOK}_#{object_id}"
       events = @events
       DownstreamHook.add(hook, proc { |text| ScriptRun.watch(events, text) })
       @thread = Thread.new do
@@ -195,7 +198,11 @@ module Lode
       end
     end
 
-    def stop = @thread&.kill
+    # The hook goes here too: a thread killed before it began never gets to its ensure.
+    def stop
+      DownstreamHook.remove(hook) rescue nil
+      @thread&.kill
+    end
 
     # @return [Boolean] whether it is paused now
     def pause = (@paused = !@paused)
@@ -208,7 +215,7 @@ module Lode
         prompt = raw.include?('<prompt')
         events << [:line, plain] unless plain.empty? || prompt
         events << [:prompt] if prompt
-        (events.pop(true) rescue nil) if events.size > SCRIPT_MAX_LINES # never waits: this is the game's own thread
+        (events.pop(true) rescue nil) while events.size > SCRIPT_MAX_LINES # one line can add two; never waits: this is the game's own thread
       end
       text
     rescue StandardError

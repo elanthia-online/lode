@@ -213,6 +213,8 @@ module Lode
     end
     # While a macro asks (\?), Esc gives up, whatever the set says.
     map << { code: 'Escape', state: 0, in_text: true, pass: true } if @macro_ask && map.none? { |k| k[:code] == 'Escape' && k[:state].zero? }
+    # While a script runs, Esc stops it: with macros off too, and while you type.
+    map = map.reject { |k| k[:code] == 'Escape' && k[:state].zero? } << { code: 'Escape', state: 0, in_text: true, pass: true } if script_running?
     # Ctrl on its own hushes the voice, as screen readers do; the key still works as Ctrl.
     %w[ControlLeft ControlRight].each { |c| map << { code: c, state: 4, in_text: true, pass: true } } if reader_voice?
     map
@@ -224,6 +226,11 @@ module Lode
 
     return hot_key_pick(code.to_s, state.to_i) if @quick_box && @quick_box[:key_for]
 
+    if code.to_s == 'Escape' && state.to_i.zero? && script_running?
+      script_stop
+      # An Esc that clears the command line, or gives up a macro's question, does that as well.
+      return unless @macro_ask || (macros_on? && macro_bindings.dig(['Escape', 0], :func) == 'clear')
+    end
     region = hot_keys[[code.to_s, state.to_i]]
     if region && hot_keys_on?
       # Removed from its bar, a button's key does nothing either.

@@ -15,7 +15,7 @@ module Lode
   def self.prompt_focus = (@prompt_focus ||= 1)
 
   def self.prompt_state
-    st = { text: prompt_text, rev: prompt_rev, focus: prompt_focus, caret: @prompt_caret, ask: macro_ask_hint }
+    st = { text: prompt_text, rev: prompt_rev, focus: prompt_focus, caret: @prompt_caret, ask: macro_ask_hint, script: script_running? }
     st.merge!(set: macro_set_name, macros: macros_on?, set_menu: macro_menu_state) if macro_keys?
     st
   end

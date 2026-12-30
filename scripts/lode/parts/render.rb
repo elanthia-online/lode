@@ -328,6 +328,7 @@ module Lode
       zoom = L6_NATURAL[id]
       z = zoom ? l6_zoom(id, w) : 1.0
       pw, ph = zoom || [w, h]
+      ph = [(h / z).floor, 1].max if zoom && h < (ph * z).floor # a tab in a place too low for it
       st = styles[id]
       # Its size: drawn smaller and zoomed to fill the part (a story window's text grows instead).
       if !zoom && style_sizable?(id) && !window.(id) && (f = style_factor(st))

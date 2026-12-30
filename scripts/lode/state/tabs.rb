@@ -82,16 +82,17 @@ module Lode
     [rects, groups]
   end
 
-  # The open part's place, under the strip: a part of one shape as large as fits, in the middle.
+  # The open part's place, under the strip: a part of one shape as large as fits,
+  # in the middle. Never past the group's own place: what does not fit is cut off.
   def self.tab_body(g)
     x, y, w, h = g[:rect]
     y += g[:h]
-    h = [h - g[:h], l6_min(g[:on])[1]].max
+    h = [h - g[:h], 1].max
     return [x, y, w, h] unless (nat = L6_NATURAL[g[:on]])
 
     z = [w.to_f / nat[0], h.to_f / nat[1]].min.clamp(*L6_ZOOM_RANGE)
     nw = (nat[0] * z).floor
-    [x + [(w - nw) / 2, 0].max, y, nw, (nat[1] * z).floor]
+    [x + [(w - nw) / 2, 0].max, y, nw, [(nat[1] * z).floor, h].min]
   end
 
   # The group a part is in, from the view.

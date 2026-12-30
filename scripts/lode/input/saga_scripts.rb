@@ -7,12 +7,15 @@ module Lode
   # such files too, but it turns them into Ruby, and one from another player
   # could then do anything.
   SCRIPT_STEPS = 5000 # steps in a row with no wait: a script going round and round
+  SCRIPT_PUTS = 100 # commands in a row with no wait: one that would flood the game
   SCRIPT_HOOK = 'lode_script_lines'.freeze
   SCRIPT_MAX_LINES = 1000 # of the game's kept for a step that reads them later
   # Steps that need Saga: passed over.
   SCRIPT_SKIP = /\A(?:addto|deletefrom)(?:highlight\w*|ignores)\z|\A(?:#class|sound|playsound|playtheme|logline|debug|exportsettings|importsettings)\z/
-  # A script may send Lich commands (; or , starts one), but not Ruby to run,
-  # nor hand it to another command to run later (;alias add x=;e ...).
+  # A line for Lich (; or , starts one) can bring in code and run it in many
+  # ways (;e, ;lich5-update --add-gem=, ;repository download), so a script
+  # sends none unless the player allows it ('script-lich'). Even then not Ruby
+  # as such, nor handed to another command to run later (;alias add x=;e ...).
   SCRIPT_LICH = /\A(?:<c>)?\s*[;,]/i
   SCRIPT_RUBY = /[;,]\s*(?:e|eq|en|enq|exec|execq|execname|execnameq|eval)(?:\s|\z)/i
   # Nor make an alias: one for ; with \? after it runs whatever the next line
@@ -21,6 +24,14 @@ module Lode
 
   # Whether a line would run Ruby in Lich, or could make a later one do so.
   def self.script_ruby?(text) = text.match?(SCRIPT_ALIAS) || (text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY))
+
+  # Why a script may not send a line, or nil when it may.
+  def self.script_refused(text)
+    return 'a script may not send Ruby to Lich, or make an alias' if script_ruby?(text)
+    return if settings['script-lich'] == true || !text.match?(SCRIPT_LICH)
+
+    "it sends Lich a command (#{text.strip[0, 60]}). SETTINGS, Command line can allow that: only do so if you trust every script you have"
+  end
 
   # Kept in a file of its own: scripts are large, and the settings are saved often.
   def self.scripts_path
@@ -162,7 +173,7 @@ module Lode
       @args = [args, *words]
       @counter = 0
       @matches = []
-      @watching = false
+      @watching = @waited = false
       @events = Queue.new
       @at = 0
     end
@@ -205,7 +216,7 @@ module Lode
     end
 
     def run
-      steps = 0
+      steps = @puts = 0
       while @at < @lines.size
         hold
         line = @lines[@at]
@@ -214,10 +225,11 @@ module Lode
 
         raise Failed, 'it goes round without ever waiting' if (steps += 1) > SCRIPT_STEPS
 
-        case step(fill(line))
-        when :exit then return
-        when :waited then steps = 0
-        end
+        return if step(fill(line)) == :exit
+        next unless @waited
+
+        @waited = false
+        steps = @puts = 0
       end
     end
 
@@ -237,7 +249,8 @@ module Lode
       attr_writer :saved
     end
 
-    # @return [Symbol, nil] :exit to end, :waited when it gave the game time
+    # A step that slept, or took something the game sent, sets @waited.
+    # @return [Symbol, nil] :exit to end
     def step(line)
       if (m = line.match(/\Aif_([0-9])\s+(.*)\z/i))
         return @args.size - 1 >= [m[1].to_i, 1].max ? step(m[2].strip) : nil
@@ -267,6 +280,7 @@ module Lode
       when 'save' then ScriptRun.saved = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
       when 'setvariable'
         m = rest.match(/\A(?:"([^"]+)"|(\S+))\s?(.*)\z/) or raise Failed, 'setvariable needs a name'
+        refuse(m[3]) # a key with %name% in it would send it
         Lode.script_var_set(m[1] || m[2], m[3])
       when 'deletevariable' then Lode.script_var_set(rest.delete('"').strip, nil)
       when 'shift'
@@ -276,7 +290,11 @@ module Lode
       when SCRIPT_SKIP then nil
       else raise Failed, "#{word} is not a script command"
       end
-      %w[put pause wait waitfor waitforre move nextroom matchwait].include?(word.downcase) ? :waited : nil
+      nil
+    end
+
+    def refuse(text)
+      (why = Lode.script_refused(text)) && raise(Failed, why)
     end
 
     def put(text)
@@ -291,9 +309,11 @@ module Lode
     def send_line(text)
       text = text.gsub(/[[:cntrl:]]+/, ' ').strip # one line: Lich reads a command at the start of any
       return if text.empty?
-      raise Failed, 'a script may not send Ruby to Lich, or make an alias' if Lode.script_ruby?(text)
 
+      refuse(text)
       until (left = Lode.script_roundtime) <= 0
+        @waited = true
+        @puts = 0
         sleep([left, 0.25].min.clamp(0.05, 0.25))
       end
       hold
@@ -301,11 +321,14 @@ module Lode
         @events.clear
         @watching = @matches.any?
       end
+      raise Failed, "it sends #{SCRIPT_PUTS} commands without ever waiting" if (@puts += 1) > SCRIPT_PUTS
+
       do_client(text.dup)
     end
 
     def nap(secs)
       sleep(secs.clamp(0, 86_400))
+      @waited = true if secs.positive?
       return if @matches.any?
 
       @events.clear
@@ -314,7 +337,7 @@ module Lode
     # The next thing the game sent, waiting for it.
     def take
       hold
-      @events.pop
+      @events.pop.tap { @waited = true }
     end
 
     def wait_for(kind)

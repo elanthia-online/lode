@@ -4039,10 +4039,10 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive(:settings).and_return(store)
       allow(suite).to receive(:alert_feed)
       allow(suite).to receive(:story_push)
-      %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
+      %i[@feed @feed_src @feed_at @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
     end
 
-    after { %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
+    after { %i[@feed @feed_src @feed_at @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
 
     def feed_texts(kind)
       l = []
@@ -4105,6 +4105,14 @@ RSpec.describe 'lode.lic' do
         5.times { |i| say(Time.at(1000 + i), "Notice #{i}") }
         expect(suite.feed_lines[:announcements]).to eq(['Notice 2', 'Notice 3', 'Notice 4'])
         expect(suite.feed_state[:announcements][:times]).to eq([1002, 1003, 1004])
+      end
+
+      it 'stays with its line when the lines kept from before have none' do
+        suite.feed_lines[:announcements].push('old 1', 'old 2', 'old 3')
+        suite.feed_sources[:announcements].push([['old 1', nil]], [['old 2', nil]], [['old 3', nil]])
+        say(Time.at(1000), 'new')
+        expect(suite.feed_state[:announcements][:times]).to eq([nil, nil, nil, 1000])
+        expect(feed_texts(:announcements).last(2).map { |x| x[:text] }).to eq([Time.at(1000).strftime('%-I:%M %p'), 'new'])
       end
 
       it 'is before each one, its wrapped text beside it' do
@@ -5286,10 +5294,20 @@ RSpec.describe 'lode.lic' do
       expect(read(raw.merge('globals' => 3))[:cats]).to include('layout')
     end
 
-    it 'warns of keys and triggers that run Ruby' do
-      file = read(LodeSpec.saga_export('triggers' => [{ 'pattern' => 'a', 'command' => ',e exit' }, { 'pattern' => 'b', 'command' => ';go2 bank' }]))
-      expect(file[:notes].join).to include('1 trigger in it runs Ruby code')
-      expect(read(raw)[:notes].join).not_to include('Ruby')
+    it 'warns of every key and trigger that sends Lich a command' do
+      sends = [',e exit', ';lich5-update --add-gem=someone/pkg', 'look\r;repository download thing', '%go now']
+      safe = ['say hi; then bow', 'look']
+      file = read(LodeSpec.saga_export('triggers' => (sends + safe).map { |c| { 'pattern' => 'a', 'command' => c } }, 'scriptVariables' => { 'go' => ';thing' }))
+      expect(file[:notes].join).to include('4 triggers in it can send commands to Lich')
+      expect(read(raw)[:notes].join).not_to include('commands to Lich')
+      macros = "F1 => ;go2 bank\nF2 => \\x;e exit\nF3 ~> ;e @\nF4 => look\n# F5 => ;e exit"
+      expect(suite.transfer_warnings('macros' => { 'macros' => macros }).join).to include('3 macros in it can send')
+    end
+
+    it 'never lets a file allow its scripts to send Lich commands' do
+      expect(suite.transfer_keys('prefs', 'script-lich' => true)).to be_empty
+      expect(suite.transfer_clean('prefs', 'script-lich' => true)).to be_empty
+      expect(suite.transfer_clean('scripts', 'script-lich' => true)).to be_empty
     end
   end
 
@@ -5414,8 +5432,45 @@ RSpec.describe 'lode.lic' do
       start('.bad', bad: 'put %x')
       expect(out).to eq('look ;e exit') # one line of the game's, no command of Lich's
       expect(suite.vars_clean('x' => "look\n;e exit")).to eq('x' => 'look ;e exit')
-      start('.fine', fine: 'put ;go2 bank')
+    end
+
+    it 'sends no Lich command at all until SETTINGS allows them' do
+      lines = [';go2 bank', ',go2 bank', '<c>;go2 bank', ';lich5-update --add-gem=someone/pkg', ';l5u --update-gem=someone/pkg', ';repository download thing', ';thing']
+      lines.each do |line|
+        start('.no', no: "put #{line}\nput after")
+        expect(ended).to be(true), line
+        expect(sent).to be_empty, line
+      end
+      start('.no', no: 'move ;go2 bank')
+      expect(ended).to be(true)
+      start('.no', no: "setvariable x ;go2 bank\nput after")
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+      expect(suite.script_vars).not_to have_key('x') # else the next key with %x in it would send it
+      expect(Array.new(told.size) { told.pop }.join).to include('SETTINGS, Command line')
+      suite.settings['script-lich'] = true
+      start('.fine', fine: "put ;go2 bank\nput ;e exit")
       expect(out).to eq(';go2 bank')
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+    end
+
+    it 'stops one that keeps sending, or pauses for no time, without ever waiting' do
+      { flood: "top:\nput look\ngoto top", spin: "top:\npause 0\ngoto top" }.each do |name, body|
+        start(".#{name}", name => body)
+        expect(ended).to be(true), name.to_s
+        expect(sent.size).to be <= suite::SCRIPT_PUTS
+        expect(Array.new(told.size) { told.pop }.join).to include('without ever waiting')
+      end
+      sent.clear
+      # Real waits start the count again: sleeps here, and roundtime.
+      stub_const("#{suite}::SCRIPT_PUTS", 2)
+      start('.ok', ok: "put a\nput b\npause 0.01\nput c\nput d")
+      expect([out, out, out, out]).to eq(%w[a b c d])
+      left = [0.01, 0].cycle
+      allow(suite).to receive(:script_roundtime) { left.next }
+      start('.rt', rt: (1..6).map { |i| "put #{i}" }.join("\n"))
+      expect(Array.new(6) { out }).to eq(%w[1 2 3 4 5 6])
     end
 
     it 'never lets what the game said start a command' do
@@ -5741,6 +5796,40 @@ RSpec.describe 'lode.lic' do
         expect(feed.asked).to eq(2)
         2.times { tick }
         expect(feed.asked).to eq(3)
+      end
+
+      it 'never has two requests out at once: a look is dropped, a move waits its turn' do
+        out = 0
+        most = 0
+        gate = Queue.new
+        allow(feed).to receive(:refresh) do
+          most = [most, out += 1].max
+          gate.pop(timeout: 3)
+          out -= 1
+          snap.dup
+        end
+        reads = [Thread.new { suite.inv_read(feed) }]
+        sleep 0.01 until out == 1
+        suite.instance_variable_set(:@inv_thread, nil)
+        suite.inv_refresh(feed, force: true)
+        expect(suite.instance_variable_get(:@inv_thread)).to be_nil
+        allow(suite).to receive(:checkrt).and_return(0)
+        allow(suite.inv_live).to receive(:still).and_return(60)
+        %i[@feet_thread @feet_next].each { |v| suite.instance_variable_set(v, nil) }
+        suite.instance_variable_set(:@feet_dirty, true)
+        suite.refresh_feet(feed)
+        expect(suite.instance_variable_get(:@feet_thread)).to be_nil
+        expect(suite.instance_variable_get(:@feet_dirty)).to be(true) # asked for once this one is in
+        reads << Thread.new { suite.inv_read(feed) }
+        sleep 0.05
+        expect(out).to eq(1)
+        2.times { gate << 1 }
+        expect(reads.map { |t| t.join(5)&.value }).to all(be_truthy)
+        expect(most).to eq(1)
+      ensure
+        2.times { gate << 1 }
+        reads.each { |t| t.join(4) }
+        %i[@feet_thread @feet_next @feet_dirty].each { |v| suite.instance_variable_set(v, nil) }
       end
 
       it 'takes the last one Lich had for no answer' do

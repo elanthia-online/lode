@@ -71,7 +71,7 @@ module Lode
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     return if now < @feet_next.to_f
     return unless @feet_dirty || (!inv.current && !@feet_tried)
-    return unless checkrt.to_i.zero? && inv_live.still >= INV_STILL && !@inv_thread&.alive?
+    return unless checkrt.to_i.zero? && inv_live.still >= INV_STILL && !@inv_thread&.alive? && !inv_reading?
 
     @feet_dirty = false
     @feet_tried = true

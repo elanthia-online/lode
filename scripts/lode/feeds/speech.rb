@@ -65,6 +65,7 @@ module Lode
       src = feed_sources[kind]
       src << segs.map { |t, k| [t.freeze, k].freeze }.freeze
       times = feed_times[kind]
+      times.unshift(nil) while times.size < list.size - 1 # lines from before an update that began keeping times
       times << Time.now.to_i
       list.shift while list.size > FEED_KEEP
       src.shift while src.size > list.size

@@ -172,9 +172,12 @@
         {top drawer}); fonts, sizes, colors and backgrounds; the settings LODE has
         too; scripts and %variables%.
       - feat: Saga scripts run here: .name in the command line, a macro or a trigger
-        starts one, Esc stops it, {pause script} holds it. They send commands
-        only: one with Ruby in it (;e ...) or that makes an alias stops there.
-      - feat: IMPORT/EXPORT says so when a file's triggers or macros run Ruby.
+        starts one, Esc stops it, {pause script} holds it. A script sends the
+        game commands only: one with a line for Lich (;go2 bank) stops there,
+        unless SETTINGS, Command line allows it. Ruby (;e ...) and new aliases
+        stop it even then.
+      - feat: IMPORT/EXPORT says so when a file's triggers or macros can send
+        commands to Lich.
       - feat: modules can share a spot as tabs: right-click one, then Attach to
         another module... Click a tab to open it, drag it to move it, right-click it
         to make it separate again. A gold mark shows new lines behind a tab.

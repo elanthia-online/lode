@@ -192,8 +192,8 @@ module Lode
     end
   end
 
-  # A panel's tabs one above the other: LODE has no tabs, so all of them
-  # show when there is room, else the open one.
+  # A panel's tabs one above the other, not as tabs here: all of them show
+  # when there is room, else the open one.
   def self.saga_tabs(tabs, rect, ctx)
     known = tabs.select { |t| saga_part(t, ctx) && !saga_part(t, ctx).start_with?('?') }.uniq { |t| saga_part(t, ctx) }
     known = [tabs[0]] if known.empty?

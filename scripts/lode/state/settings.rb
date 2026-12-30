@@ -430,6 +430,7 @@ module Lode
       { key: 'macros-on', type: :checkbox, label: 'Macros on (the command line\'s keyboard button switches them too)', group: g },
       { key: 'macros-numlock', type: :checkbox, label: 'Numpad macros work with NumLock on (else NumLock on types the digits, as in Saga)', group: g },
       { key: 'tab-target', type: :checkbox, label: 'Tab in the command line targets the next creature (TARGET NEXT, as in Wrayth and Saga)', group: g },
+      { key: 'script-lich', type: :checkbox, label: 'Saga scripts may send Lich commands (;go2 bank): those can run anything on this computer', group: g },
       { key: 'macro-set', type: :select, label: 'Set in use (Alt+0 to Alt+9 while it runs)', group: g,
         options: names.first(40).map { |n| { value: n, label: n } } }
     ]

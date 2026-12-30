@@ -45,13 +45,20 @@ module Lode
     file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
   end
 
+  # A command for Lich in a trigger or macro: first, or after a \r, \p, \x...
+  TRANSFER_LICH = /(?:\A|\\.|@)\s*(?:<c>)?\s*[;,]/i
+
   # What to look at before taking another player's keys and triggers.
   def self.transfer_warnings(cats)
+    vars = script_vars.merge(cats.dig('scripts', 'variables').to_h)
     { 'triggers' => 'trigger', 'macros' => 'macro' }.filter_map do |cat, name|
-      n = cats.dig(cat, cat).to_s.lines.count { |l| !l.strip.start_with?('#') && l.match?(SCRIPT_RUBY) }
+      n = cats.dig(cat, cat).to_s.lines.count do |l|
+        got = cat == 'triggers' ? trigger_parse(l) : macro_parse(l)
+        got.is_a?(Hash) && vars_expand((got[:command] || got[:cmd]).to_s, vars).match?(TRANSFER_LICH)
+      end
       next if n.zero?
 
-      "#{n} #{name}#{'s' if n > 1} in it #{n == 1 ? 'runs' : 'run'} Ruby code (;e ...), which can do anything on this computer: " \
+      "#{n} #{name}#{'s' if n > 1} in it can send commands to Lich (;...), which can do anything on this computer: " \
         'bring them in only from someone you trust.'
     end
   end

@@ -163,6 +163,7 @@ module Lode
     'macros-on'              => true,
     'macros-numlock'         => false,
     'tab-target'             => true,
+    'script-lich'            => false,
     'macro-set'              => 'Default',
     'macros'                 => nil,
     'background'             => '#1b212d',

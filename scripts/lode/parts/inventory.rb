@@ -64,7 +64,7 @@ module Lode
   # after INVENTORY QUANTITY, and once when you put on something the game has
   # not said the contents of. All but force wait for a moment nothing moves.
   def self.inv_refresh(inv, force: false)
-    return if @inv_thread&.alive?
+    return if @inv_thread&.alive? || inv_reading?
 
     now = l6_now
     return unless force || (now >= @inv_next.to_f && inv_wanted?(inv, now))
@@ -84,19 +84,27 @@ module Lode
     true
   end
 
-  # Waits for a snapshot and starts the live list again from it.
+  @inv_reads ||= Mutex.new
+  def self.inv_reading? = @inv_reads.locked?
+
+  # Waits for a snapshot and starts the live list again from it. One at a
+  # time: the end of one request drops the lines another is keeping. A look
+  # or a check of the ground is dropped while one is out (inv_reading?); a
+  # move, which needs a list of its own, waits its turn here.
   # @return the snapshot, or nil when the game did not send one
   def self.inv_read(inv)
-    had = inv.current
-    inv_live.asking
-    snap = inv.refresh
-    # With no feed Lich hands back the last one it had.
-    return nil if snap.nil? || snap.equal?(had)
+    @inv_reads.synchronize do
+      had = inv.current
+      inv_live.asking
+      snap = inv.refresh
+      # With no feed Lich hands back the last one it had.
+      next if snap.nil? || snap.equal?(had)
 
-    inv_live.start(snap)
-    snap
-  ensure
-    inv_live.no_answer
+      inv_live.start(snap)
+      snap
+    ensure
+      inv_live.no_answer
+    end
   end
 
   # How many items you carry. The feed lists all but what is inside locked

@@ -323,13 +323,15 @@ module Lode
   # Saga's macro text: \r (or \n) is Enter, \p waits a second, \x clears what
   # is gathered (and the command line), \a is your target, \? asks first.
   # A sending macro ends with an Enter; one that does not leaves its text in
-  # the command line, the caret at its @.
+  # the command line, the caret at its @. The macro's own text is cut into
+  # commands before its %variables% go in, as in Saga: a value, which a script
+  # may have set, is only ever part of one command.
   def self.macro_run(cmd, send, answer = nil)
-    text = vars_expand(cmd.to_s)
+    text = cmd.to_s
     text = text.gsub('\a') { macro_target } if text.include?('\a')
     if text.include?('\?')
       if answer.nil?
-        hint = text.gsub('\?', U8[0x2026]).gsub(/\\[rn]/, ' / ').gsub('\p', ' ').gsub('\x', '').squeeze(' ').strip[0, 80]
+        hint = vars_expand(text).gsub('\?', U8[0x2026]).gsub(/\\[rn]/, ' / ').gsub('\p', ' ').gsub('\x', '').squeeze(' ').strip[0, 80]
         @macro_ask = { cmd: cmd, send: send, hint: hint }
         prompt_set('')
         return
@@ -393,15 +395,16 @@ module Lode
         buf.clear
         line.('', nil)
       when :enter
-        cmd = buf.strip
+        cmd = vars_expand(buf).strip
         buf.clear
         next if cmd.empty? || sent >= MACRO_MAX_SENDS
 
         sent += 1
         macro_send(cmd)
       when :line
-        at = buf.index('@')
-        text = at ? buf.dup.tap { |t| t.slice!(at) } : buf.dup
+        text = vars_expand(buf).dup
+        at = text.index('@')
+        text.slice!(at) if at
         line.(text, at)
       else buf << op[1]
       end

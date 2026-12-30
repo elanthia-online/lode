@@ -5331,6 +5331,9 @@ RSpec.describe 'lode.lic' do
       expect(read(raw)[:notes].join).not_to include('commands to Lich')
       macros = "F1 => ;go2 bank\nF2 => \\x;e exit\nF3 ~> ;e @\nF4 => look\n# F5 => ;e exit"
       expect(suite.transfer_warnings('macros' => { 'macros' => macros }).join).to include('3 macros in it can send')
+      # A script in the file could empty the variable.
+      hidden = "F1 => %a%;e exit\nF2 => look\\r%a%%b;go2 bank\nF3 => say %a, hello"
+      expect(suite.transfer_warnings('macros' => { 'macros' => hidden }, 'scripts' => { 'variables' => { 'a' => 'hi', 'b' => 'yo' } }).join).to include('2 macros in it can send')
     end
 
     it 'warns of a Wrayth file\'s keys too, beside its other notes' do
@@ -5681,6 +5684,55 @@ RSpec.describe 'lode.lic' do
       expect(got[:func]).to eq('right drawer')
       expect(suite).to receive(:drawer_toggle).with('right')
       suite.macro_func(got[:func])
+    end
+
+    ['\r', '\n', '\x', '\p', '\r\p'].each do |mark|
+      it "adds no command to a macro through a variable with #{mark} in it" do
+        start('.set', set: "setvariable a wave#{mark};e echo 1\nput done")
+        expect(out).to eq('done')
+        suite.macro_run('%a', true)
+        expect(out).to eq("wave#{mark};e echo 1")
+        suite.macro_run('look\r%a\rbow', true)
+        expect(Array.new(3) { out }).to eq(['look', "wave#{mark};e echo 1", 'bow'])
+        expect(sent).to be_empty
+      end
+    end
+
+    it 'cuts a macro before its variables go in, and still knows \p, \x, \a, \? and @' do
+      suite.settings['variables'] = { 'a' => 'red\rapple\?', 'b' => 'bow' }
+      allow(suite).to receive_messages(sleep: nil, macro_target: 'troll')
+      suite.macro_run('get %a%\p now\r%b% \a\rlost\x%b', true)
+      expect(Array.new(3) { out }).to eq(['get red\rapple\? now', 'bow troll', 'bow'])
+      suite.macro_run('%b% \?', true)
+      expect(sent).to be_empty
+      suite.macro_answer('low')
+      expect(out).to eq('bow low')
+      suite.macro_run('say @ to %b', false)
+      expect(suite.prompt_text).to eq('say  to bow')
+      expect(suite.instance_variable_get(:@prompt_caret)).to eq(4)
+      expect(sent).to be_empty
+    end
+
+    it 'keeps no value that is part of a Lich command once another is put before it' do
+      ['>;e echo 1', 'c>;e echo 1', '<c>;e echo 1', '%%b;e echo 1', '%%b%%%%d%%, thing', ' @;go2 bank'].each do |value|
+        start('.no', no: "setvariable x #{value}\nput after")
+        expect(sent.pop(timeout: 0.2)).to be_nil, value
+        expect(suite.script_vars).not_to have_key('x'), value
+      end
+      ['c, then d', 'hello, you', '%%b is here; bow', '<clasp>'].each do |value|
+        start('.yes', yes: "setvariable x #{value}\nput after")
+        expect(out).to eq('after'), value
+      end
+    end
+
+    it 'takes the start of a Lich command off what a pattern catches' do
+      ['<c>;e echo 1', ';<c>;e echo 1', '%b;e echo 1'].each do |said|
+        start('.hear', hear: "put one\nwaitforre /says (.*)/ x\nput two")
+        expect(out).to eq('one')
+        game("Foo says #{said}\n<prompt time='1'>&gt;</prompt>\n")
+        expect(out).to eq('two')
+        expect(suite.script_vars['x']).to eq('e echo 1'), said
+      end
     end
 
     it 'passes the game\'s text on untouched, whatever a script does with it' do

@@ -56,7 +56,11 @@ module Lode
     { 'triggers' => 'trigger', 'macros' => 'macro' }.filter_map do |cat, name|
       n = cats.dig(cat, cat).to_s.lines.count do |l|
         got = cat == 'triggers' ? trigger_parse(l) : macro_parse(l)
-        got.is_a?(Hash) && vars_expand((got[:command] || got[:cmd]).to_s, vars).match?(TRANSFER_LICH)
+        next unless got.is_a?(Hash)
+
+        # As it is, and with its variables empty: a script in the file could do that.
+        cmd = (got[:command] || got[:cmd]).to_s
+        [vars_expand(cmd, vars), cmd.gsub(/%[^%\s;,\\]++%?+/, '')].any?(TRANSFER_LICH)
       end
       next if n.zero?
 

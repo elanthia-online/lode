@@ -25,6 +25,11 @@ module Lode
   # gives it. Lich takes the start of a script's name for the whole.
   SCRIPT_ALIAS = /\A(?:<c>)?\s*[;,]\s*(?:force\s+)?a(?:l(?:i(?:as?)?)?)?(?:\.lic)?\s/i
 
+  # What can stand before a value's ; or , and still leave a command for Lich,
+  # alone or with another value put before it: a piece of <c>, or a %name%
+  # that may be empty by then.
+  SCRIPT_LEAD = /(?:[\s>@]|<c?|c>|%[^%\s;,\\]++%?+)++(?=[;,])/i
+
   # Whether a line would run Ruby in Lich, or could make a later one do so.
   def self.script_ruby?(text) = text.match?(SCRIPT_ALIAS) || (text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY))
 
@@ -294,7 +299,7 @@ module Lode
       when 'save' then ScriptRun.saved = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
       when 'setvariable'
         m = rest.match(/\A(?:"([^"]+)"|(\S+))\s?(.*)\z/) or raise Failed, 'setvariable needs a name'
-        refuse(m[3]) # a key with %name% in it would send it
+        refuse(m[3].sub(/\A#{SCRIPT_LEAD}/, '')) # a key with %name% in it would send it
         Lode.script_var_set(m[1] || m[2], m[3])
       when 'deletevariable' then Lode.script_var_set(rest.delete('"').strip, nil)
       when 'shift'
@@ -409,7 +414,7 @@ module Lode
 
     def capture(match, names)
       # Another player may have written it: it never starts a Lich command or a script.
-      names.each_with_index { |n, i| Lode.script_var_set(n, match[i + 1].to_s.sub(/\A(?:[\s;,]|#{Regexp.escape(Lode.script_sign)})+/, '')) }
+      names.each_with_index { |n, i| Lode.script_var_set(n, match[i + 1].to_s.sub(/\A(?:#{SCRIPT_LEAD}|[\s;,]|#{Regexp.escape(Lode.script_sign)})+/, '')) }
       nil
     end
 

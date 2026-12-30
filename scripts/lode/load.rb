@@ -57,6 +57,7 @@ module LodeFiles
     feeds/timer_actions
     feeds/timer_view
     feeds/map
+    feeds/map_exits
     feeds/char_manager
     feeds/combat_stats
     feeds/calendar_engine

@@ -14,6 +14,12 @@ module Lode
   MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
   MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
+  MAP_EXIT_BACK = rgb(10, 12, 16, 0.9)
+  MAP_EXIT_TEXT = rgb(236, 235, 231) # a way off this map: no room here to match
+  # One for each way out of your room: its words, its dots and the room it
+  # leads to. No red: that is the ring round you.
+  MAP_EXIT_COLORS = [rgb(255, 176, 46), rgb(53, 214, 200), rgb(255, 134, 211), rgb(111, 224, 111), rgb(96, 170, 255),
+                     rgb(255, 238, 100), rgb(181, 139, 255), rgb(190, 150, 110)].freeze
   MAP_START = [400, 300].freeze # the part's size when it first appears, as ;map's window
   MAP_MIN_SPOT = [240, 180].freeze # the smallest free space it is put in
 
@@ -92,7 +98,9 @@ module Lode
   end
 
   # The map canvas: the image, links to other maps, tag and location
-  # crosses, note pins (hover for the note) and the ring on your room.
+  # crosses, note pins (hover for the note), the commands out of your room
+  # in the colours of the rooms they lead to (hover another room for its own)
+  # and the ring on your room.
   def self.map_layers(mv)
     ox, oy = mv[:offset]
     iw, ih = mv[:size]
@@ -100,6 +108,10 @@ module Lode
     (mv[:links] || []).each_with_index do |(x1, y1, x2, y2, tip), i|
       l << { kind: :region, key: "map_link_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: tip }
     end
+    exits = mv[:exits] || {}
+    (exits[:tips] || []).each_with_index { |(x1, y1, x2, y2, words), i| l << { kind: :region, key: "map_exit_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: words } }
+    (exits[:dots] || []).each { |x, y, c| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 3, h: 3, color: c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT } }
+    (exits[:rooms] || []).each { |square| map_exit_room(l, *square, mv[:zoom].to_f) }
     { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
       (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
     end
@@ -112,7 +124,22 @@ module Lode
       x, y, w, h, lw = mk
       l << { kind: :marker, shape: :ring, x: x, y: y, w: w, h: h, line_width: lw, color: MAP_RING }
     end
+    (exits[:labels] || []).each do |x, y, w, h, words, c|
+      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_BACK }
+      label(l, x, y, w, h, words, c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT, align: :center, size: exits[:size], strong: true, fixed: true)
+    end
     trim(l)
+  end
+
+  # A room one of your exits leads to: filled in its colour with a frame
+  # round it, and the number printed on it (a shop's) written again.
+  def self.map_exit_room(l, x, y, w, h, color, number, zoom)
+    e = LodeMap::EXIT_EDGE
+    fx, fy = [x - e, y - e].map { |v| [v, 0].max }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_COLORS[color] }
+    l << { kind: :rectangle, mode: :stroke, x: fx, y: fy, w: x + w + e - fx, h: y + h + e - fy, line_width: 2, color: MAP_EXIT_COLORS[color] }
+    size = 13 * zoom
+    label(l, x, y, w, h, number.to_s, MAP_EXIT_BACK, align: :center, size: size, strong: true, fixed: true) if number && size >= 6
   end
 
   # The handlers the map's canvas and box report through.
@@ -331,6 +358,15 @@ module Lode
         group(key: 'opacity', menu: :submenu, label: 'Opacity') do
           Lode::MAP_OPACITIES.each_with_index do |v, j|
             pick.("o#{j}", "#{(v * 100).round}%", (mn[:opacity].to_f - v).abs < 0.001, :opacity, v)
+          end
+        end
+        group(key: 'exit_labels', menu: :submenu, label: 'Exit labels (go, climb...)') do
+          if mn[:exit_choice]
+            { 'room' => 'The room you are in', 'all' => 'Every room', 'none' => 'None' }.each do |v, words|
+              pick.("e_#{v}", words, mn[:exit_labels] == v, :exit_labels, v)
+            end
+          else
+            waiting.('(printed on this map)')
           end
         end
         check.('dark', 'Dark Mode', mn[:dark], :dark)

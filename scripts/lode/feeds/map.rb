@@ -11,7 +11,7 @@ module LodeMap
   DEFAULTS = {
     'follow' => true, 'keep_centered' => true, 'expanded_canvas' => true, 'dark_mode' => false, 'opacity' => 1.0,
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
-    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false
+    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room'
   }.freeze
   # ;map's settings names, for the first run.
   IMPORT = {
@@ -52,6 +52,7 @@ module LodeMap
       @map = @fake_room = @followed_count = @active_tag = @active_location = @dialog = nil
       @center = @center_sig = @center_point = @note_target = @menu_full = @geom = nil
       @fix_mode = @fix_click = @diag = @menu_open = @temp_unfollow = nil
+      @exit_map = @exit_view = @exit_words = nil
       @menu_rev = @dialog_rev = @center_rev = 0
       @images = {}
       @rooms = {}
@@ -364,7 +365,7 @@ module LodeMap
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
                room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false }
-      img = @map && image(@map, s['dark_mode'] ? true : false)
+      img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
         view[:note] = @map ? "No map image for #{@map}" : 'No map for this room'
@@ -383,7 +384,7 @@ module LodeMap
       c = room && room.image == @map ? coords(room) : nil
       marker = c && marker_rect(c, scale, ox, oy)
       view.merge!(title: map_name(@map), src: url, size: [iw, ih], canvas: [cw, ch], offset: [ox, oy], zoom: scale,
-                  opacity: s['opacity'].to_f, marker: marker, links: links(scale, ox, oy), notes: note_marks(scale, ox, oy),
+                  opacity: s['opacity'].to_f, marker: marker, exits: exit_view(room, plain, scale, ox, oy), links: links(scale, ox, oy), notes: note_marks(scale, ox, oy),
                   tags: marks(:tag, @active_tag, scale, ox, oy), locations: marks(:location, @active_location, scale, ox, oy),
                   tip: "#{map_name(@map)} (#{@map})#{room ? " - room #{room.id}#{room.title&.first ? ": #{room.title.first}" : ''}" : ''}",
                   center: center(room, marker, scale, expanded, ox, oy, iw, ih))
@@ -523,6 +524,7 @@ module LodeMap
             dark: s['dark_mode'] ? true : false, dynamic: s['dynamic_indicator_size'] ? true : false,
             global: s['global_scale_enabled'] ? true : false, scale: scale_for(@map), opacity: s['opacity'].to_f,
             on_top: (detached? ? s['window_on_top'] : suite['on-top']) ? true : false, diag: @diag ? true : false,
+            exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
             note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
       return m unless full
 
@@ -544,6 +546,7 @@ module LodeMap
       when :scale then set_scale(arg)
       when :opacity then s['opacity'] = arg.to_f.clamp(0.1, 1.0); save
       when :map then change_map(arg); request_center
+      when :exit_labels then s['exit_labels'] = arg; save
       when :tag then @active_tag = arg
       when :location then @active_location = arg
       when :find then open_dialog(kind: :find)

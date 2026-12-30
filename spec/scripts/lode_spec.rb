@@ -3558,6 +3558,131 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the exit labels on the map' do
+    let(:map) { ::LodeMap }
+    let(:proc_way) { Struct.new(:code) { def _dump(*) = code } }
+    let(:room) { Struct.new(:id, :image, :image_coords, :wayto, :title) }
+    let(:rooms) do
+      [room.new(1, 'wild.png', [90, 90, 110, 110], { '2' => 'go cave', '3' => 'north', '4' => 'go gate', '5' => 'go hedge' }, ['[Trail]']),
+       room.new(2, 'wild.png', [190, 90, 210, 110], { '1' => 'out' }, ['[Cave]']),
+       room.new(3, 'wild.png', [90, 10, 110, 30], { '1' => 'south' }, ['[Hill]']),
+       room.new(4, 'town.png', [0, 0, 20, 20], { '1' => 'go gate' }, ['[Town, Gate]']),
+       room.new(5, 'wild.png', nil, { '1' => 'out' }, ['[A Private Home]'])]
+    end
+    let(:vars) { %i[@map @rooms @images @exit_map @exit_view @exit_words] }
+    let(:settings) { map::DEFAULTS.dup }
+    let(:dir) { Dir.mktmpdir('mapexits') }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, map.instance_variable_get(v)] }
+      vars.each { |v| map.instance_variable_set(v, nil) }
+      example.run
+    ensure
+      saved.each { |v, val| map.instance_variable_set(v, val) }
+    end
+
+    before do
+      list = rooms
+      stub_const('Room', Module.new)
+      Room.define_singleton_method(:list) { list }
+      Room.define_singleton_method(:[]) { |id| list.find { |r| r.id == id } }
+      stub_const('DATA_DIR', dir)
+      stub_const('MAP_DIR', dir)
+      FileUtils.mkdir_p("#{dir}/regional_maps")
+      File.write("#{dir}/wild_plain.png", 'x')
+      File.write("#{dir}/regional_maps/wild.json", JSON.generate(image: 'wild.png', plain: 'wild_plain.png', ways: [[2, 1, [[200, 100], [150, 140], [100, 100]]]], words: [], hidden: [5], numbers: { '2' => 7 }))
+      map.instance_variable_set(:@map, 'wild.png')
+      map.instance_variable_set(:@rooms, {})
+      allow(map).to receive_messages(settings: settings, suite: { 'font-scale' => 1.0 })
+      allow(map).to receive(:image) { |name, _dark| ["/#{name}", [400, 300]] }
+    end
+
+    after { FileUtils.rm_rf(dir) }
+
+    def view(at = rooms[0], scale: 1.0) = map.exit_view(at, map.exit_map('wild.png'), scale, 0, 0)
+
+    it 'says what to type, and leaves out compass moves and travel from anywhere' do
+      expect(map.exit_words('go cave')).to eq('go cave')
+      expect(map.exit_words('northeast')).to be_nil
+      expect(map.exit_words(proc_way.new("fput 'search';move('go game trail')"))).to eq('search, go game trail')
+      expect(map.exit_words(proc_way.new("while Room.current.id == 1\nfput('south')\nend"))).to eq('south')
+      expect(map.exit_words(proc_way.new("fput 'stand'; move 'north'"))).to be_nil
+      expect(map.exit_words(proc_way.new("multifput 'inquire','order 1','order confirm'"))).to eq('order 1')
+      expect(map.exit_words(proc_way.new('Map[7].wayto["2"].call'))).to eq('a script takes you')
+      expect(map.exit_words(proc_way.new('true'), here: false)).to be_nil
+      expect(map.exit_words(proc_way.new("fput 'urchin guide bank'"))).to be_nil
+    end
+
+    it 'labels only the room you are in, and never names a room the map hides' do
+      words = view[:labels].map { |l| l[4] }
+      expect(words).to contain_exactly('go cave', 'go gate > Town, Gate')
+      expect(view[:tips].map(&:last)).to eq(['out'])
+      expect(view(rooms[1])[:labels].map { |l| l[4] }).to eq(['out'])
+    end
+
+    it 'gives a way, its dots and the room it leads to one colour, and a way off the map none' do
+      rooms[0].wayto['3'] = 'climb hill'
+      v = view
+      colour = v[:labels].to_h { |l| [l[4], l[5]] }
+      expect(colour['go gate > Town, Gate']).to be_nil
+      expect(colour.values_at('go cave', 'climb hill').uniq.compact.size).to eq(2)
+      expect(v[:rooms]).to contain_exactly([190, 90, 20, 20, colour['go cave'], 7], [90, 10, 20, 20, colour['climb hill'], nil])
+      expect(v[:dots].select { |_, y| y > 125 }.map(&:last).uniq).to eq([colour['go cave']])
+    end
+
+    it 'says where a way leads when the map draws no line for it and it is far' do
+      rooms << room.new(6, 'wild.png', [380, 280, 400, 300], {}, ['[Far Hill]'])
+      rooms[0].wayto['6'] = 'go trail'
+      v = view
+      label = v[:labels].find { |l| l[4].start_with?('go trail') }
+      expect(label[4]).to eq('go trail > Far Hill')
+      expect(v[:rooms].map { |r| r[4] }).to include(label[5]) # the room is still lit in its colour
+      expect(v[:dots].count { |_, y| y > 200 }).to eq(0)
+    end
+
+    it 'draws those rooms in their colour, with the number a shop has' do
+      mv = { src: '/a.png', offset: [0, 0], size: [400, 300], opacity: 1.0, zoom: 1.0, exits: view }
+      paint = suite::MAP_EXIT_COLORS[view[:rooms][0][4]]
+      layers = suite.map_layers(mv)
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, w: 20, h: 20, color: paint),
+                                hash_including(kind: :rectangle, mode: :stroke, x: 186, y: 86, w: 28, h: 28, color: paint))
+      expect(layers.filter_map { |l| l[:text] }).to include('7', 'go cave')
+      small = suite.map_layers(mv.merge(zoom: 0.33, exits: view(scale: 0.33))) # too small to read: no number
+      expect(small.filter_map { |l| l[:text] }).not_to include('7')
+    end
+
+    it 'keeps the labels off each other and the ring at every zoom' do
+      [0.33, 0.5, 1.0, 2.0].each do |scale|
+        boxes = view(scale: scale)[:labels].map { |x, y, w, h, _| [x, y, x + w, y + h] }
+        ring = [(100 * scale) - 29, (100 * scale) - 29, (100 * scale) + 29, (100 * scale) + 29]
+        [*boxes, ring].combination(2) do |a, b|
+          expect([a[2], b[2]].min - [a[0], b[0]].max <= 1 || [a[3], b[3]].min - [a[1], b[1]].max <= 1).to be(true), "#{scale}: #{a} #{b}"
+        end
+      end
+    end
+
+    it 'follows the drawn line whichever end you stand at' do
+      expect(view[:dots]).to include(satisfy { |_, y| y > 125 })
+      expect(view(rooms[1])[:dots]).to include(satisfy { |_, y| y > 125 })
+    end
+
+    it 'shows the picture without words, or with all of them when chosen' do
+      expect(map.map_picture('wild.png', false)[0][0]).to eq('/wild_plain.png')
+      settings['exit_labels'] = 'none'
+      expect(map.map_picture('wild.png', false)[0][0]).to eq('/wild_plain.png')
+      expect(view).to be_nil
+      settings['exit_labels'] = 'all'
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
+    end
+
+    it 'leaves a map without such a picture as it was' do
+      expect(map.map_picture('town.png', false)).to eq([['/town.png', [400, 300]], nil])
+      expect(map.exit_view(rooms[3], nil, 1.0, 0, 0)).to be_nil
+      File.delete("#{dir}/wild_plain.png")
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
+    end
+  end
+
   describe 'the map in a window of its own' do
     let(:map) { ::LodeMap }
     let(:events) { Queue.new }

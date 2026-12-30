@@ -180,6 +180,11 @@
       - feat: the map can have a window of its own: DETACH in its strip (or its
         menu) opens it, ATTACH puts it back. It keeps its size and place, and your
         macro keys work there.
+      - feat: the map shows the commands out of the room you are in (go gate, climb
+        wall...), each in the color of the room it leads to. Hold the mouse over
+        another room for its own. The map's menu, Exit labels, shows every room's
+        or none. Only for a map that comes with a picture without the words and its
+        list in data/regional_maps; the usual maps look as before.
       - fix: titles in a wider font no longer run into the buttons beside them.
       - feat: a part can have a background color of its own: right-click it, then
         Background color..., or Text style. (Not the map or the command line.)

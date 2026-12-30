@@ -127,13 +127,17 @@ module Lode
     name.empty? ? nil : saga_scripts.find { |s| s['alias'].downcase == name }
   end
 
-  # Starts it in place of one running. @return [nil]
-  def self.script_start(line)
+  # Starts it in place of one running. from: the script that asked for it, if
+  # one did: its counts go on, and nothing starts once that one was stopped.
+  # @return [nil]
+  def self.script_start(line, from: nil)
+    return if from && !@script_run.equal?(from)
+
     line = line.strip
     script = script_named(line)
     args = line[script_sign.size..].split(/\s/, 2)[1].to_s
     script_stop(quiet: true)
-    run = ScriptRun.new(script['alias'], script['body'], args)
+    run = ScriptRun.new(script['alias'], script['body'], args, from&.pace)
     @script_run = run
     msg "Script #{script['alias']} started: Esc stops it."
     run.start
@@ -165,9 +169,11 @@ module Lode
     LABEL = /\A([^\s:]+):\z/
     Failed = Class.new(StandardError)
 
-    attr_reader :name
+    # pace: { steps:, puts: } since the last real wait.
+    attr_reader :name, :pace
 
-    def initialize(name, body, args)
+    def initialize(name, body, args, pace = nil)
+      @pace = pace || { steps: 0, puts: 0 }
       @name = name
       @lines = body.split(/\r?\n/).map(&:strip)
       @labels = {}
@@ -176,7 +182,7 @@ module Lode
       @args = [args, *words]
       @counter = 0
       @matches = []
-      @watching = @waited = false
+      @watching = false
       @events = Queue.new
       @at = 0
     end
@@ -223,26 +229,28 @@ module Lode
     end
 
     def run
-      steps = @puts = 0
       while @at < @lines.size
         hold
         line = @lines[@at]
         @at += 1
         next if line.empty? || line.start_with?('#') || line.match?(LABEL)
 
-        raise Failed, 'it goes round without ever waiting' if (steps += 1) > SCRIPT_STEPS
+        raise Failed, 'it goes round without ever waiting' if (@pace[:steps] += 1) > SCRIPT_STEPS
 
         return if step(fill(line)) == :exit
-        next unless @waited
-
-        @waited = false
-        steps = @puts = 0
       end
     end
 
     private
 
     def hold = (sleep 0.1 while @paused)
+
+    # Slept, or took something the game sent: the counts start again.
+    def waited = @pace.transform_values! { 0 }
+
+    def count_put
+      raise Failed, "it sends #{SCRIPT_PUTS} commands without ever waiting" if (@pace[:puts] += 1) > SCRIPT_PUTS
+    end
 
     # %1 to %9, %0 (all of them), %c, %s and the named ones; %% is a percent sign.
     def fill(line)
@@ -256,7 +264,6 @@ module Lode
       attr_writer :saved
     end
 
-    # A step that slept, or took something the game sent, sets @waited.
     # @return [Symbol, nil] :exit to end
     def step(line)
       if (m = line.match(/\Aif_([0-9])\s+(.*)\z/i))
@@ -307,7 +314,8 @@ module Lode
     def put(text)
       if Lode.script_named(text)
         # Another script takes this one's place, from outside this thread.
-        Thread.new { Lode.script_start(text) }
+        count_put
+        Thread.new { Lode.script_start(text, from: self) }
         sleep
       end
       send_line(text)
@@ -319,23 +327,21 @@ module Lode
 
       refuse(text)
       until (left = Lode.script_roundtime) <= 0
-        @waited = true
-        @puts = 0
         sleep([left, 0.25].min.clamp(0.05, 0.25))
+        waited
       end
       hold
       unless @watching && @matches.any?
         @events.clear
         @watching = @matches.any?
       end
-      raise Failed, "it sends #{SCRIPT_PUTS} commands without ever waiting" if (@puts += 1) > SCRIPT_PUTS
-
+      count_put
       do_client(text.dup)
     end
 
     def nap(secs)
       sleep(secs.clamp(0, 86_400))
-      @waited = true if secs.positive?
+      waited if secs.positive?
       return if @matches.any?
 
       @events.clear
@@ -344,7 +350,7 @@ module Lode
     # The next thing the game sent, waiting for it.
     def take
       hold
-      @events.pop.tap { @waited = true }
+      @events.pop.tap { waited }
     end
 
     def wait_for(kind)

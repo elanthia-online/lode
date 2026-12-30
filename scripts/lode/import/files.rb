@@ -11,7 +11,9 @@ module Lode
     if wrayth_file?(File.open(path, 'rb') { |io| io.read(4096) })
       p = wrayth_parse(path)
       note, notes = wrayth_notes(p)
-      file = { path: path, kind: 'wrayth', note: note, character: p[:character], made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: wrayth_transfer(p) }
+      cats = wrayth_transfer(p)
+      notes += transfer_warnings(cats)
+      file = { path: path, kind: 'wrayth', note: note, character: p[:character], made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: cats }
       return file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
     end
 

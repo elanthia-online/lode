@@ -211,10 +211,11 @@ module Lode
       end
       map << { code: 'Tab', state: 0, in_text: true } if tab_target? && map.none? { |k| k[:code] == 'Tab' && k[:state].zero? }
     end
-    # While a macro asks (\?), Esc gives up, whatever the set says.
-    map << { code: 'Escape', state: 0, in_text: true, pass: true } if @macro_ask && map.none? { |k| k[:code] == 'Escape' && k[:state].zero? }
-    # While a script runs, Esc stops it: with macros off too, and while you type.
-    map = map.reject { |k| k[:code] == 'Escape' && k[:state].zero? } << { code: 'Escape', state: 0, in_text: true, pass: true } if script_running?
+    # While a macro asks (\?), Esc gives up, and while a script runs, Esc stops
+    # it: whatever the set says, with macros off too, and while you type.
+    if @macro_ask || script_running?
+      map = map.reject { |k| k[:code] == 'Escape' && k[:state].zero? } << { code: 'Escape', state: 0, in_text: true, pass: true }
+    end
     # Ctrl on its own hushes the voice, as screen readers do; the key still works as Ctrl.
     %w[ControlLeft ControlRight].each { |c| map << { code: c, state: 4, in_text: true, pass: true } } if reader_voice?
     map
@@ -226,10 +227,12 @@ module Lode
 
     return hot_key_pick(code.to_s, state.to_i) if @quick_box && @quick_box[:key_for]
 
-    if code.to_s == 'Escape' && state.to_i.zero? && script_running?
-      script_stop
-      # An Esc that clears the command line, or gives up a macro's question, does that as well.
-      return unless @macro_ask || (macros_on? && macro_bindings.dig(['Escape', 0], :func) == 'clear')
+    if code.to_s == 'Escape' && state.to_i.zero?
+      stopped = script_stop
+      # A press that stops a script or gives up a macro's question never runs what
+      # Esc is set to, but one set to clear the command line does that as well.
+      return macro_func('clear') if @macro_ask || (stopped && macros_on? && macro_bindings.dig(['Escape', 0], :func) == 'clear')
+      return if stopped
     end
     region = hot_keys[[code.to_s, state.to_i]]
     if region && hot_keys_on?
@@ -237,7 +240,6 @@ module Lode
       return hot_list(hot_bar_of(region), :hidden).include?(region) ? nil : hot_press(region)
     end
     mac = macro_bindings[[code.to_s, state.to_i]]
-    mac ||= { func: 'clear' } if @macro_ask && code.to_s == 'Escape' && state.to_i.zero?
     mac = nil unless macros_on?
     step = PROMPT_RECALL_KEYS[code.to_s]
     return prompt_recall(step) if mac.nil? && step && state.to_i.zero?

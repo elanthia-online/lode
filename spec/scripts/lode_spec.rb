@@ -5333,6 +5333,22 @@ RSpec.describe 'lode.lic' do
       expect(suite.transfer_warnings('macros' => { 'macros' => macros }).join).to include('3 macros in it can send')
     end
 
+    it 'warns of a Wrayth file\'s keys too, beside its other notes' do
+      notes = lambda do |action|
+        f = File.join(dir, 'w.xml')
+        File.binwrite(f, %(<settings client="Wrayth"><macros><keys id="0"><k key="F1" action="#{action}\\r"/><k key="F2" action="{ScrollPage}"/></keys></macros></settings>))
+        file = suite.transfer_read(f)
+        expect(file[:cats]['macros']['macros']).to include(action)
+        file[:notes]
+      end
+      plain = notes.call('look')
+      expect(plain.grep(/commands to Lich/)).to be_empty
+      got = notes.call(';go2 bank')
+      expect(got.grep(/\A1 macro in it can send commands to Lich/).size).to eq(1)
+      expect(plain).not_to be_empty
+      expect(plain - got).to be_empty
+    end
+
     it 'never lets a file allow its scripts to send Lich commands' do
       expect(suite.transfer_keys('prefs', 'script-lich' => true)).to be_empty
       expect(suite.transfer_clean('prefs', 'script-lich' => true)).to be_empty
@@ -5557,6 +5573,75 @@ RSpec.describe 'lode.lic' do
       expect(sent).to be_empty
       suite.macro_pressed('Escape', 0)
       expect(out).to eq('north')
+    end
+
+    it 'only gives up a macro\'s question on Esc, whatever macro Esc has, with a script or without' do
+      suite.settings['macros'] = "F3! => ask \\?\nEsc => north"
+      [true, false].each do |script|
+        start('.long', long: "put one\npause 60") if script
+        expect(out).to eq('one') if script
+        suite.macro_pressed('F3', 0)
+        expect(suite.macro_ask_hint).not_to be_nil
+        key = suite.macro_keymap(recall: true).select { |k| k[:code] == 'Escape' && k[:state].zero? }
+        expect(key).to eq([{ code: 'Escape', state: 0, in_text: true, pass: true }]) # while you type the answer too
+        suite.macro_pressed('Escape', 0)
+        expect(ended).to be(true)
+        expect(suite.macro_ask_hint).to be_nil
+        expect(sent).to be_empty
+      end
+      suite.macro_pressed('Escape', 0)
+      expect(out).to eq('north')
+    ensure
+      suite.instance_variable_set(:@macro_ask, nil)
+    end
+
+    it 'counts on through scripts that start each other' do
+      { 'itself' => { a: "put look\nput .a" },
+        'each other' => { a: "put look\nput .b", b: "put look\nput .a" },
+        'nothing but starts' => { a: 'put .b', b: 'put .a' } }.each do |name, bodies|
+        sent.clear
+        start('.a', **bodies)
+        said = +''
+        said << told.pop(timeout: 3).to_s until said.include?('without ever waiting') || said.size > 20_000
+        expect(said).to include('without ever waiting'), name
+        expect(ended).to be(true), name
+        expect(sent.size).to be <= suite::SCRIPT_PUTS, name
+      end
+      # Steps alone, a few starts between them.
+      stub_const("#{suite}::SCRIPT_STEPS", 50)
+      steps = "counter add 1\n" * 20
+      told.clear
+      start('.a', a: "#{steps}put .b", b: "#{steps}put .a")
+      expect(Array.new(4) { told.pop(timeout: 3).to_s }.last).to include('goes round without ever waiting')
+    end
+
+    it 'sends no more than the limit after one roundtime' do
+      left = [0.01]
+      allow(suite).to receive(:script_roundtime) { left.shift || 0 }
+      start('.rt', rt: "put look\n" * 101)
+      expect(ended).to be(true)
+      expect(sent.size).to eq(suite::SCRIPT_PUTS)
+    end
+
+    it 'starts afresh from the player, and after a wait in the script before' do
+      stub_const("#{suite}::SCRIPT_PUTS", 3)
+      2.times do
+        start('.a', a: "put 1\nput 2\nput 3")
+        expect([out, out, out]).to eq(%w[1 2 3])
+        expect(ended).to be(true)
+      end
+      start('.a', a: "put 1\nput 2\npause 0.01\nput .b", b: "put 3\nput 4")
+      expect([out, out, out, out]).to eq(%w[1 2 3 4])
+    end
+
+    it 'starts no other script once Esc has stopped the one that asked for it' do
+      scripts(a: 'pause 60', b: 'put never')
+      suite.script_command('.a')
+      asked = suite.instance_variable_get(:@script_run)
+      suite.macro_pressed('Escape', 0)
+      suite.script_start('.b', from: asked)
+      expect(suite.script_running?).to be(false)
+      expect(sent).to be_empty
     end
 
     it 'leaves no hook behind when stopped before it has begun' do

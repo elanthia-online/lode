@@ -925,7 +925,7 @@ module Lode
     set = ->(key) { proc { |ev| events << [:dialog, :style_set, key, ev.payload[:value]] } }
     fire = ->(*a) { proc { events << [:dialog, *a] } }
     bar = HOT_PARTS.include?(d[:part])
-    target = d[:target] == 'bg' || d[:target] == 'link' || (d[:target] == 'tile' && bar) ? d[:target] : 'color'
+    target = d[:target] == 'bg' || d[:target] == 'link' || (d[:target] == 'tile' && bar) || (d[:target] == 'clothes' && d[:part] == 'doll') ? d[:target] : 'color'
     current = st[target].to_s.downcase
     region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
@@ -948,17 +948,17 @@ module Lode
                      on: { change: set.('size') })
       end
       if (sv = d[:status])
-        # A status window: its statuses as text, line art or icon art, its ink, and its icon size.
+        # A status window: its statuses as text or art, its ink, and its icon size.
         modes = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_MODE_NAMES[sv[:global]]})" }] +
                 Lode::STATUS_MODES.map { |mo| { value: mo, label: Lode::STATUS_MODE_NAMES[mo].capitalize } }
         stack(key: 'dlg_sty_status', orientation: :horizontal, gap: 12) do
           component(:select, key: "dlg_sty_s_#{k}", label: 'Status as', options: modes, value: Lode.status_mode(st['status']).to_s,
-                    tooltip: 'Its statuses as words, line art or icon art (the toolbar button sets every window)',
+                    tooltip: 'Its statuses as words or art (the toolbar button sets every window)',
                     on: { change: set.('status') })
           inks = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_INK_NAMES[sv[:ink]]})" }] +
                  Lode::STATUS_INKS.map { |i| { value: i, label: Lode::STATUS_INK_NAMES[i].capitalize } }
           component(:select, key: "dlg_sty_k_#{k}", label: 'In', options: inks, value: Lode.status_ink(st['ink']).to_s,
-                    tooltip: 'Its icons in one color by use, colored in, or in black and white (the toolbar button sets every window)', on: { change: set.('ink') })
+                    tooltip: 'Its icons in full color or grayscale (the toolbar button sets every window)', on: { change: set.('ink') })
           number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: sv[:px], min: Lode::ICON_PX_RANGE[0],
                        max: Lode::ICON_PX_RANGE[1], step: 1, width: 90,
                        tooltip: 'Its icons, 2 to 72 pixels (rows grow to fit)', on: { change: set.('icons') })
@@ -984,6 +984,10 @@ module Lode
         if bar
           button(key: 'dlg_sty_tt', label: 'Buttons', variant: target == 'tile' ? :primary : :default,
                  tooltip: 'What is behind its icons (usual: the panel\'s background)', on: { activate: fire.(:target, 'tile') })
+        end
+        if d[:part] == 'doll'
+          button(key: 'dlg_sty_tw', label: 'Clothes', variant: target == 'clothes' ? :primary : :default,
+                 tooltip: 'The clothes of the race dolls (usual: white)', on: { activate: fire.(:target, 'clothes') })
         end
       end
       stack(key: 'dlg_sty_colors', orientation: :horizontal, gap: 8) do

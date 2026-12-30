@@ -137,7 +137,6 @@ module Lode
 
       [title, list.map { |s| { num: s.num, name: s.name.to_s, kind: hot_kind(s.type), type: s.type.to_s, cost: safely('spell cost', 0) { s.mana_cost.to_i } } }]
     end
-    safely('spell icons', nil) { hot_ready(@hot_known.flat_map { |_, list| list.map { |s| s[:num] } }) }
     @hot_known
   end
 

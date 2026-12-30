@@ -38,7 +38,8 @@ module Lode
       end
       # 1.45.0: the old designs L1 to L5 are gone; Custom 1 takes their place.
       s['design'] = 'l6' if %w[l1 l2 l3 l4 l5].include?(s['design'].to_s)
-      s['icons'] = 'icons' if s['icons'] == 'emoji' # emoji are gone
+      s['icons'] = status_mode(s['icons']) || 'icons' # emoji and line art are gone
+      s['icon-color'] = status_ink(s['icon-color']) || 'full' # and one color by use
       %w[icon-art hot-tint hot-magic-tint].each { |k| s.delete(k) } # one set of pictures, one color switch
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
@@ -162,13 +163,13 @@ module Lode
       when 'icons'
         want = value.to_s.downcase
         mode = status_mode(want)
-        raise '--icons takes text, line or icons' unless mode
+        raise '--icons takes text or art' unless mode
 
         status_mode_all(mode)
-        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}#{ART_MISSING if mode == 'icons' && !art_on_disk[:bw]}"
+        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}"
       when 'icon-color'
         ink = status_ink(value.to_s.downcase)
-        raise '--icon-color takes color, full or bw' unless ink
+        raise '--icon-color takes full or grayscale' unless ink
 
         status_ink_all(ink)
         msg "every window now shows its statuses in #{STATUS_INK_NAMES[ink]}"
@@ -265,7 +266,6 @@ module Lode
     respond '  ;lode help                   this list'
     respond '  ;lode list                   show the saved settings'
     respond '  ;lode frontend install|remove add LODE to the launcher\'s Frontends tab, or take it off'
-    respond '  ;lode art install|remove       download the icon art, full color line art and plain dolls (about 20 MB) from LODE\'s GitHub release, or take it away'
     respond '  ;lode setup                  change the settings in a window (setup macros, story or text: at that tab)'
     respond ''
     DISPLAY_HELP.each { |k, v| respond format('  --%-24s on|off  %s', k, v) }
@@ -279,8 +279,8 @@ module Lode
     respond '  --design=custom1|<name>|<board>      the layout (or the button by BG): custom1 is your own, a name one'
     respond '                                       of yours (Layouts... in that list saves more),'
     respond "                                       a board fills a screen: #{BOARD_KEYS.join(', ')}"
-    respond '  --icons=text|line|icons              statuses in every window as text only, line art or icon art'
-    respond '  --icon-color=color|full|bw           statuses in one color by use, full color, or black and white'
+    respond '  --icons=text|art                     statuses in every window as text only or art'
+    respond '  --icon-color=full|grayscale          pictures in full color or grayscale'
     respond '  --effect-icons=<2-72>                buff and debuff icon size in pixels (a window can have its own)'
     respond '  --combat-show=both|average|current   AS/CS/DS/TD: averages from combat rolls, COMBAT\'s current, or both (both)'
     respond '  --combat-order=together|grouped      AS/CS/DS/TD with both: each stat\'s two together, or all averages then all current'
@@ -346,8 +346,8 @@ module Lode
     fields << { key: 'saga-import-now', type: :checkbox, group: 'Window',
                 label: 'On save, import Saga highlights, sounds, triggers, text presets and custom streams (saga-settings.json in the Lich folder)' }
     fields << { key: 'icons', type: :select, label: 'Statuses in every window (a right-click on a window sets its own)', group: 'Window',
-                options: [{ value: 'text', label: 'Text only' }, { value: 'line', label: 'Line art (drawn by LODE)' }, { value: 'icons', label: 'Icon art' }] }
-    fields << { key: 'icon-color', type: :select, label: 'Color, full color or black and white, every window (a right-click on a window sets its own)', group: 'Window',
+                options: [{ value: 'text', label: 'Text only' }, { value: 'icons', label: 'Art' }] }
+    fields << { key: 'icon-color', type: :select, label: 'Full color or grayscale, every window (a right-click on a window sets its own)', group: 'Window',
                 options: STATUS_INKS.map { |k| { value: k, label: STATUS_INK_NAMES[k].capitalize } } }
     have = art_on_disk
     missing = ->(ok, label) { ok ? label : "#{label} (not installed)" }

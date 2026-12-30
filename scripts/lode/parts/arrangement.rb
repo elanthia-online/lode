@@ -134,7 +134,7 @@ module Lode
       edit = if own.include?(id)
                @style_procs[[id, :edit]] ||= proc { @style_queue << [:dialog, panel ? :panel_edit : :window_edit, id] }
              end
-      # A status window: its statuses as text, line art or icon art, its ink, its icons larger or smaller.
+      # A status window: its statuses as text or art, its ink, its icons larger or smaller.
       status = if STATUS_WINDOWS.include?(id)
                  px = window_px(id)
                  { mode: window_mode(id), px: px,
@@ -155,7 +155,8 @@ module Lode
                  looks: if (src || {})[:looks]
                           on = settings['doll-looks'] != false
                           { on: on, flip: @style_procs[[id, :looks, on]] ||= proc { @style_queue << [:dialog, :doll_looks, !on] },
-                            again: @style_procs[[id, :looks_again]] ||= proc { @style_queue << [:dialog, :doll_looks_again] } }
+                            again: @style_procs[[id, :looks_again]] ||= proc { @style_queue << [:dialog, :doll_looks_again] },
+                            clothes: @style_procs[[id, :clothes]] ||= proc { @style_queue << [:dialog, :clothes_open, id] } }
                         end }
              end
       # CREATURES: the target on a row of its own, or listed with the rest.
@@ -238,7 +239,7 @@ module Lode
           if status
             divider(key: 'd_status')
             what = HOT_PARTS.include?(id) ? 'Buttons' : 'Status'
-            { 'text' => "#{what} as text only", 'line' => "#{what} as line art", 'icons' => "#{what} as icon art" }.each do |mo, text|
+            { 'text' => "#{what} as text only", 'icons' => "#{what} as art" }.each do |mo, text|
               button(key: "st_#{mo}", label: text, indicator: :radio, checked: status[:mode] == mo, on: { activate: status[:picks][mo] })
             end
             if status[:ink]
@@ -315,6 +316,7 @@ module Lode
               button(key: 'doll_looks', label: 'My hair and skin (from PROFILE)', indicator: :check, checked: doll[:looks][:on],
                      on: { activate: doll[:looks][:flip] })
               button(key: 'doll_looks_again', label: 'Read my PROFILE again', disabled: !doll[:looks][:on], on: { activate: doll[:looks][:again] })
+              button(key: 'doll_clothes', label: 'Clothes color...', on: { activate: doll[:looks][:clothes] })
             end
           end
           if HOT_PARTS.include?(id)

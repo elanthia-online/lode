@@ -63,7 +63,7 @@ module Lode
     add.('A+', false, 'font_up', "Larger text #{pct}", dim: font >= FONT_RANGE.last)
     mode = status_mode(m[:icons]) || 'icons'
     add.(STATUS_CHIP[mode], false, 'icons_toggle', status_toggle_tip(mode), room: STATUS_CHIP.values)
-    ink = status_ink(m[:icon_color]) || 'color'
+    ink = status_ink(m[:icon_color]) || 'full'
     add.(STATUS_INK_CHIP[ink], false, 'ink_toggle', status_ink_tip(ink), room: STATUS_INK_CHIP.values)
     rd = m[:reader] || {}
     add.('READ', rd[:on], 'reader_toggle', reader_tip(rd))
@@ -138,8 +138,12 @@ module Lode
       widths = per.map { |pw| (pw * size + 4).floor }
     end
     chips.zip(widths) do |(key, text, lit, tip), w|
-      button_shape(l, src, x, y, w, h, lit)
-      label(l, x, y, w, h, text, lit ? DARK : VALUE, align: :center, size: size, strong: true)
+      if (plate = big_chips? && !mono? && bar_art?(src))
+        l << { kind: :image, x: x, y: y, w: w, h: h, src: "#{src[:pics]}bars/chip_#{lit ? 'on' : 'off'}.png" }
+      else
+        button_shape(l, src, x, y, w, h, lit)
+      end
+      label(l, x, y, w, h, text, lit ? (plate ? CHIP_LIT_TEXT : DARK) : VALUE, align: :center, size: size, strong: true)
       l << { kind: :region, key: "bonus_#{key}", x1: x, y1: y, x2: x + w, y2: y + h, label: tip }
       x += w + 2
     end

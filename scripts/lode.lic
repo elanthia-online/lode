@@ -13,7 +13,7 @@
 
   The toolbar picks the background, a layout (Custom 1, layouts of your own,
   or a board laid out for a common screen size), text size, how statuses
-  show (text, line art or icon art, in color, full color or black and white) and READ,
+  show (text or art, in full color or grayscale) and READ,
   which reads new game text to a screen reader or the computer's voice. HIGHLIGHTS, TRIGGERS, MACROS,
   SETTINGS and ADVANCED open dialogs laid out as Wrayth's are, and
   CUSTOMIZE LAYOUT moves and sizes every part; IMPORT/EXPORT there reads
@@ -32,11 +32,9 @@
   their saved settings, and does not start them again: beside Saga, start
   them yourself after closing the suite. What their * commands did is
   typed as *lode <word> (*lode help lists them); the old names go to the
-  game as typed. The line art in black and white and in color, the race
-  dolls, the hair your own doll is drawn with and the feed pictures are
-  drawn into data/lode/ on first run. The icon art, the full color line
-  art and the two plain dolls are an optional download from LODE's GitHub
-  release: ;lode art install, or the box in SETTINGS.
+  game as typed. The race dolls, the hair your own doll is drawn with, the
+  white feed pictures and the hotbars in grayscale are made in data/lode/ on
+  first run; every other picture comes with LODE.
 
   The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2
   Guard, Go2 Furrier, Turn In, Forage Workflow, Gem Workflow) stops bigshot,
@@ -63,8 +61,8 @@
     ;lode --doll-file=<path>    - your own doll image (.png)
     ;lode --effect-icons=<2-72> - buff and debuff icon size
     ;lode --font-scale=<0.75-3> - text size
-    ;lode --icon-color=color|full|bw - one color by use, full color, or black and white
-    ;lode --icons=text|line|icons - how statuses show
+    ;lode --icon-color=full|grayscale - full color or grayscale
+    ;lode --icons=text|art     - how statuses show
     ;lode --import-saga[=file]  - Saga highlights, triggers, etc.
     ;lode --links=on|off        - story links (Alt+L)
     ;lode --macro-set=<name>    - the macro set in use
@@ -91,7 +89,6 @@
     ;lode --target-row=on|off   - your target on its own row
     ;lode --treasure-names=full|noun - treasure names or nouns
     ;lode frontend install|remove - LODE on the launcher
-    ;lode art install|remove    - the optional art (about 20 MB)
     ;lode --triggers=on|off     - run the triggers
     ;lode help                  - list the options
     ;lode list                  - show the saved settings
@@ -148,15 +145,6 @@
       - fix: a narrow CALENDAR puts each event's title on a line of its own.
       - fix: a narrow CALENDAR folds its buttons behind MENU, beside BACK, so the events
         show without scrolling; its status line keeps the clock, the rest on the mouse.
-      - fix: the optional art keeps doll pictures of your own when it is installed again
-        or removed.
-      - fix: Help shows its raised hand with the optional icon art too.
-      - fix: an optional art install cut short keeps doll pictures of your own when it
-        is run again, every byte of them, even when it stopped part way through one.
-        Where a picture of that name is already there and differs, yours goes beside
-        it as name.kept.png.
-      - fix: ;lode art remove after an install that was cut short clears what it left
-        and keeps doll pictures of your own in place.
       - fix: what someone does to a player who just walked in, or a thing that shares
         their name, is no longer taken for that player's movement. Nor is that
         player shaking off a stun, a line of their fight with a creature, or what
@@ -200,9 +188,21 @@
         abilities' own prices and requirements.
       - feat: INVENTORY has + ALL and - ALL, to list what is in every container
         or in none.
-      - feat: the hotbar line art is redrawn. It draws itself again on the first
-        start. If you have the optional art, type ;lode art install again for
-        the same pictures as icon art and in full color.
+      - feat: every picture now comes with LODE, with nothing to download, and most
+        of the hotbar pictures are redrawn. ;lode art install is gone.
+      - feat: the toolbar shows TEXT or ART, in FULL COLOR or GRAYSCALE. Grayscale has
+        real shades on the hotbars. LINE ART and ICON ART are both ART now, COLOR is
+        FULL COLOR and B&W is GRAYSCALE; your settings change over by themselves.
+      - feat: every race has a new doll, man and woman. Your own gets the hair and
+        beard from your PROFILE, with every cut, texture, streak and tip the five
+        feature shops sell.
+      - feat: right-click the doll, then Clothes color, to pick what the dolls wear.
+      - feat: in ART the bars and the ROUNDTIME dial have metal frames, and each bar
+        its own icon. TEXT keeps the plain bars with their names.
+      - feat: the statuses and the seven armor skills have new pictures.
+      - If you had the optional art, these folders in data/lode are no longer used and
+        can be deleted: bw1, full1, full1line, hotbar1, hotfull1, hotfull1line, lich,
+        and icons, full and fullline in msg1.
     v1.0.0 (2026-12-17)
       - First public release.
 =end
@@ -230,9 +230,6 @@ when 'list'
   exit
 when 'frontend'
   Lode.frontend(args[1])
-  exit
-when 'art'
-  Lode.art_command(args[1])
   exit
 end
 

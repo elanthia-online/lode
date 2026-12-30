@@ -601,14 +601,18 @@ module Lode
 
   # The bars in per rows, placed by l6_bar_slots (the chips in two rows with split).
   def self.l6_bars(l, src, m, per, split = false)
-    rows, k = vital_bar_rows(m)
+    rows, k = vital_bar_rows(m, src)
     chips = rows.size <= 9
     slots, = l6_bar_slots(rows.size, chips, per, split: split)
     at = ->(item) { c, r = slots[item]; [2 + L6_BAR_CELL[0] * c, 2 + L6_BAR_CELL[1] * r] }
     with_font(k) do
-      rows.each_with_index do |(_kind, grad, name, frac, value, tip), i|
+      rows.each_with_index do |(kind, grad, name, frac, value, tip), i|
         x, y = at.(i)
-        pill(l, src, x, y, L3_BAR_W, frac, grad, name, value)
+        if bar_art?(src)
+          bar_art(l, src, x, y - 1, frac, *bar_look(kind == :slim ? :resource : grad, name, m), value)
+        else
+          pill(l, src, x, y, L3_BAR_W, frac, grad, name, value)
+        end
         l << { kind: :region, key: "bar_#{i}", x1: x, y1: y, x2: x + L3_BAR_W, y2: y + 13, label: tip } if tip
       end
     end

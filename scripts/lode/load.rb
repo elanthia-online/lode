@@ -4,12 +4,14 @@
 module LodeFiles
   ORDER = %w[
     setup
+    art/hair_styles
     art/look_doll
     version
     session/entry
     art/doll
     art/drawn
     art/line
+    art/packs
     art/traced
     art/app_icon
     parts/layers
@@ -18,6 +20,7 @@ module LodeFiles
     parts/effects
     parts/page
     parts/vitals
+    parts/bar_look
     parts/timers
     parts/roundtime
     parts/combat_stats
@@ -41,8 +44,6 @@ module LodeFiles
     parts/map
     parts/map_window
     parts/tabs
-    art/packs
-    art/install
     parts/story
     feeds/messaging
     feeds/creature_rows

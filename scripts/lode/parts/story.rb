@@ -389,13 +389,11 @@ module Lode
     Thread.current[:lode_font] = (m[:font] || 1.0).to_f.clamp(*FONT_RANGE)
     Thread.current[:lode_status] = status_mode(m[:icons]) || 'icons'
     Thread.current[:lode_mono] = status_ink(m[:icon_color]) == 'bw'
-    Thread.current[:lode_full] = status_ink(m[:icon_color]) == 'full'
     yield
   ensure
     Thread.current[:lode_track] = nil
     Thread.current[:lode_font] = nil
     Thread.current[:lode_status] = nil
     Thread.current[:lode_mono] = nil
-    Thread.current[:lode_full] = nil
   end
 end

@@ -2,9 +2,9 @@
 
 module Lode
   UBERSUITE = 'ubersuite_webui_frontend'.freeze
-  # Made again for LODE rather than copied: the launcher's connector, a
-  # reconnect left waiting, and the map pictures' cache.
-  UBERSUITE_SKIP = /\A(?:connector\.rb|reconnect.*|mapcache)\z/
+  # Not copied: the launcher's connector, a reconnect left waiting and the map
+  # pictures' cache, all made again, and the art LODE brings its own copy of.
+  UBERSUITE_SKIP = /\A(?:connector\.rb|reconnect.*|mapcache|(?:bw|full|hotbar|hotfull)\d+(?:line)?)\z/
 
   def self.ubersuite_open? = Script.running?(UBERSUITE)
 
@@ -19,7 +19,7 @@ module Lode
     {}
   end
 
-  # Copies the art packs and saved verbs from data/ubersuite_webui, once for
+  # Copies the art and saved verbs from data/ubersuite_webui, once for
   # the whole Lich folder. What data/lode already has is kept. Each piece is
   # copied beside its place and then renamed, so one cut short is not taken
   # for a whole one.

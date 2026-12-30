@@ -134,7 +134,7 @@ module Lode
     st = style_draft
     return unless st
 
-    key = %w[link tile bg].include?(@dialog[:target]) ? @dialog[:target] : 'color'
+    key = %w[link tile bg clothes].include?(@dialog[:target]) ? @dialog[:target] : 'color'
     if hex.nil? || hex == :default
       st.delete(key)
       return
@@ -175,7 +175,7 @@ module Lode
     dialog_note('Every panel has this style now. Okay keeps it; Cancel undoes it.')
   end
 
-  # --- status windows: text, line art or icon art, the ink, and the icon size ------
+  # --- status windows: text or art, the ink, and the icon size ------
 
   # The settings key of a status window's usual icon size.
   ICON_SIZE_KEYS = { 'buffs' => 'effect-icons', 'debuffs' => 'effect-icons', 'players' => 'player-icons',
@@ -207,7 +207,7 @@ module Lode
     status_own_gone('status')
   end
 
-  # The toolbar's second button: color, full color or black and white, every window.
+  # The toolbar's second button: full color or grayscale, every window.
   def self.status_ink_all(ink)
     settings['icon-color'] = ink
     status_own_gone('ink')
@@ -327,10 +327,16 @@ module Lode
   def self.doll_looks_set(on)
     settings['doll-looks'] = on ? true : false
     save_settings
-    @looks_wanted = true if on
+    @looks_wanted = true
   end
 
-  # A window's right-click menu: its statuses in color, full color or black and white.
+  # The doll's right-click menu: PROFILE FULL read again, for new hair or a new color.
+  def self.doll_looks_again
+    @looks_read = nil
+    @looks_wanted = true
+  end
+
+  # A window's right-click menu: its statuses in full color or grayscale.
   def self.status_window_ink(id, ink)
     id = id.to_s
     ink = status_ink(ink)
@@ -339,7 +345,7 @@ module Lode
     status_style_edit(id) { |st| st['ink'] = ink }
   end
 
-  # A window's right-click menu: its statuses as text, line art or icon art.
+  # A window's right-click menu: its statuses as text or art.
   def self.status_window_mode(id, mode)
     id = id.to_s
     mode = status_mode(mode)

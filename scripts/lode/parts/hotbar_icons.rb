@@ -98,7 +98,7 @@ module Lode
                        'guarded' => 'guarded.spell', 'defensive' => 'hunker.spell' }.freeze
   # A spell with no icon of its own, by its type.
   HOT_KIND_DRAWN = { attack: 'burst.debuff', ward: 'shield.spell', boost: 'up.spell', help: 'sparkle.stun' }.freeze
-  # A spell's usual picture (Line::PICTURES), by what the spell is for.
+  # A spell's usual picture, by what the spell is for.
   HOT_SPELL_DRAWN = {
     'debuff' => { 110 => 'falling', 111 => 'fire_spirit', 118 => 'web_spider', 119 => 'spirit_leaves', 125 => 'storm', 135 => 'light_in_hands', 201 => 'dove',
                   208 => 'spell_thief', 210 => 'sewn_mouth', 212 => 'swarmed_head', 214 => 'bound', 216 => 'rage', 217 => 'swarm_many', 230 => 'spirit_torn',
@@ -114,14 +114,14 @@ module Lode
   }.flat_map { |color, list| list.map { |num, glyph| [num, "#{glyph}.#{color}".freeze] } }.to_h.merge(Line::USES.select { |id, _| id.match?(/\A\d/) }.to_h { |id, use| [id.to_i, "#{Line.name_of(id)}.#{use}".freeze] }).freeze
   HOT_PLAIN = { script: 'play.stun', macro: 'keys.stun' }.freeze # a command of your own: utility
 
-  # The line pictures made with the icons when the window opens; the rest as you come to know them (hot_ready).
+  # The pictures drawn when the window opens: those LODE has no painted one for.
   def self.hot_lines
-    (HOT_ART.values.map { |a| a[2] } + HOT_SPELL_DRAWN.values + HOT_STANCE_DRAWN.values + HOT_KIND_DRAWN.values + HOT_PLAIN.values +
-      %w[kill.debuff skin.stun loot.stun loot_all.stun]).map { |spec| spec.split('.').first }.uniq - Line::USES.keys.map { |id| Line.name_of(id).to_s } << 'ring'
+    (HOT_ART.values.filter_map { |a| a[2] unless a[1] } + HOT_KIND_DRAWN.values + HOT_PLAIN.values)
+      .map { |spec| spec.split('.').first }.uniq.reject { |name| HotArt.have?(name) } << 'ring'
   end
 
   # The icons to pick from: only those with a picture in the art.
-  HOT_PICKS = HOT_ART.select { |_, a| a[1] || Line::OUTLINES.key?(a[2].split('.').first) }.freeze
+  HOT_PICKS = HOT_ART.select { |_, a| a[1] || HotArt.have?(a[2].split('.').first) }.freeze
 
   # The picker's headings, as the bars show them: [[title, [[drawn, name], ...]], ...].
   HOT_CIRCLE_NAMES = { 1 => 'MINOR SPIRIT', 2 => 'MAJOR SPIRIT', 3 => 'CLERIC', 4 => 'MINOR ELEMENTAL', 5 => 'MAJOR ELEMENTAL', 6 => 'RANGER',
@@ -156,22 +156,8 @@ module Lode
   # Its name, for the box and tips.
   def self.hot_pic_name(drawn) = hot_pic_groups.each { |_, list| list.each { |d, n| return n if d == drawn } } && drawn.to_s
 
-  # Its file: colored in line art where the set has it, else the white line art (drawn now if it is not yet).
-  def self.hot_pic_file(src, drawn)
-    full = HotArt.full(src, drawn, true)
-    return full if full
-
-    hot_pic_ready(drawn)
-    Line.file_name(drawn.split('.').first)
-  end
-
-  def self.hot_pic_ready(drawn)
-    name = drawn.to_s.split('.').first
-    return if name.to_s.empty? || (@hot_pic_made ||= {})[name]
-
-    @hot_pic_made[name] = true
-    safely('hotbar picture', nil) { Line.ensure(File.join(DATA_DIR, 'lode'), name) }
-  end
+  # Its picture in full color.
+  def self.hot_pic_url(src, drawn) = HotArt.url(src, drawn) || src[:prefix] + Line.file_name(drawn.split('.').first)
 
   # A saved icon ('fire', or 'd:fire' from before) as its HOT_ART name, nil for none.
   def self.hot_icon_key(value) = HOT_PICKS.key?(k = value.to_s.delete_prefix('d:').to_sym) ? k : nil

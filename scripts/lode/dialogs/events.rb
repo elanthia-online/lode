@@ -118,7 +118,7 @@ module Lode
     return tab_menu_event(*args) if action == :tab && args[0].is_a?(Symbol) # (a dialog's own tabs are numbers)
     return doll_pick(args[0]) if action == :doll_pick
     return doll_looks_set(args[0]) if action == :doll_looks
-    return (@looks_wanted = true) if action == :doll_looks_again
+    return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
     return creature_hp_set(args[0].to_s, args[1]) if action == :creature_hp
     return fill_set(args[0], args[1]) if action == :fill_set
@@ -129,9 +129,9 @@ module Lode
     return timer_action(args[0].to_s) if action == :timer_action
     return settings_at(args[0].to_s) if action == :settings_at
     return hot_stance_set(args[0], args[1]) if action == :hot_stance
-    if %i[tile_open bg_open].include?(action)
+    if (to = { tile_open: 'tile', bg_open: 'bg', clothes_open: 'clothes' }[action])
       style_open(args[0])
-      @dialog[:target] = action == :tile_open ? 'tile' : 'bg' if @dialog && @dialog[:kind] == 'style'
+      @dialog[:target] = to if @dialog && @dialog[:kind] == 'style'
       return
     end
     return status_window_mode(args[0], args[1]) if action == :status_mode
@@ -195,7 +195,7 @@ module Lode
       dialog_prompt_open('set_name', :add)
     when :delete then dialog_delete
     when :target
-      d[:target] = if d[:kind] == 'style' then %w[link tile bg].include?(args[0].to_s) ? args[0].to_s : 'color'
+      d[:target] = if d[:kind] == 'style' then %w[link tile bg clothes].include?(args[0].to_s) ? args[0].to_s : 'color'
                    else args[0] == 'background' ? 'background' : 'color'
                    end
     when :style_part then style_open(args[0])
@@ -515,7 +515,6 @@ module Lode
     else
       result = values.to_h { |k, v| [k.to_s, v] }
       saga_import_message if result['saga-import-now']
-      full_art_want(result['full-art'] ? true : false, shown: dr['full-art-shown']) if result.key?('full-art')
       changed = settings_save(result, settings_section_fields(dr['sections']), dr['opened'] || {})
       reload_custom_doll
       story_repaint rescue nil

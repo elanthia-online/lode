@@ -228,7 +228,6 @@ module Lode
     h = hot_tile(bar)[1]
     show = b[:look] || { captions: true }
     faded = b[:dim] || b[:cooling]
-    line = window_mode(bar) == 'line'
     # On its part's own background, or the color you picked for the bar's buttons. At most six
     # layers a button: a full magic bar has to fit one canvas.
     look = icon_sizes.fetch(bar)
@@ -244,13 +243,12 @@ module Lode
       ink = HOT_USE_LINES[b[:use]] unless window_mono?(bar)
       ink = ink ? rgb(*(light ? ink.map { |c| (c * 0.55).round } : ink)) : (light ? rgb(18, 20, 26) : MONO_INK)
       if slug && !b[:drawn]
-        in_window(bar) { icon(l, src, spec, ax, ay, at, lich: slug, ink: full? ? nil : ink) }
+        in_window(bar) { icon(l, src, spec, ax, ay, at, lich: slug, ink: ink) }
       else
         drawn = (b[:drawn] || spec).split('.').first
-        full = HotArt.full(src, drawn, line) if window_full?(bar)
-        file = full || (!line && src[:hot]&.key?(HotArt.name_of(drawn)) ? HotArt.file(drawn) : Line.file_name(drawn))
-        l << { kind: :image, src: src[:prefix] + file, x: ax, y: ay, w: at, h: at }
-        l.last[:tint] = ink unless full
+        pic = HotArt.url(src, drawn, gray: window_mono?(bar))
+        l << { kind: :image, src: pic || src[:prefix] + Line.file_name(drawn), x: ax, y: ay, w: at, h: at }
+        l.last[:tint] = ink unless pic
       end
       l.last[:opacity] = 0.38 if faded
     end

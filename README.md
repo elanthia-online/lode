@@ -49,10 +49,9 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   so it can be the only window. Closing it then logs the character out.
 - `*lode help` lists the commands typed in the game window: timers, story
   filters, the screen reader, inventory search and more.
-- The line art, race dolls, hair and feed pictures are drawn on first run.
-  `;lode art install`, or the box in SETTINGS, downloads the optional art
-  (the icon art, full color line art and two plain dolls, about 20 MB) from this
-  repository's releases; `;lode art remove` takes it away.
+- The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
+  GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
+  the grayscale hotbar pictures are made from LODE's own files on first run.
 
 ## Coming from UberSuite
 

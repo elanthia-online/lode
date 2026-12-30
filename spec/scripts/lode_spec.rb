@@ -47,7 +47,7 @@ module LodeSpec
 
   # The art the script draws for itself on first run (no optional packs).
   def self.art
-    @art ||= suite::Art.ensure(ART_DIR, doll: nil).transform_values { |n| "/files/t/#{n}" }.merge(prefix: '/files/t/')
+    @art ||= suite::Art.ensure(ART_DIR, doll: nil).transform_values { |n| "/files/t/#{n}" }.merge(prefix: '/files/t/', pics: '/files/p/')
   end
 
   # A character who just logged in: nothing known yet.
@@ -348,6 +348,100 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the bars drawn as art' do
+    let(:suite) { LodeSpec.suite }
+    let(:src) { { pics: '/pics/', prefix: '/art/' } }
+    let(:model) do
+      { health: [214, 315], mana: [0, 264], stamina: [228, 228], spirit: [1, 12], stance_value: 20, stance_text: 'advance', enc_value: 0, enc_text: 'None',
+        fxp: [1412, 1471], resources: [41_500, 138_400], resource_type: "Nature's Grace", profession: 'Ranger' }
+    end
+
+    after { %i[lode_status lode_mono].each { |k| Thread.current[k] = nil } }
+
+    def drawn(mod = {}) = suite.l6_part_layers('bars', model.merge(mod), src, 306, 66, bar_rows: [4, false])
+    def pictures(layers) = layers.select { |l| l[:kind] == :image }.map { |l| l[:src] }
+
+    it 'has every picture a bar can ask for, in color and in gray' do
+      frames = %w[health mana stamina spirit stance stance_mid stance_open burden mind weekly total paladin].concat(suite::BAR_RESOURCES.values).uniq.map { |k| "frame_#{k}" }
+      fills = suite::BAR_LIGHT.keys.map { |k| "fill_#{k}" }
+      %w[bars bars_gray].each { |d| expect(suite::Pictures.names(d).keys).to include(*frames, *fills, 'tail', 'edge', 'rim') }
+      expect(suite::Pictures.names('bars').keys).to include('chip_on', 'chip_off')
+      suite::BAR_RESOURCES.each_key do |type|
+        frame, fill = suite.bar_look(:resource, type.upcase, { resource_type: type })
+        expect(frames).to include("frame_#{frame}"), type
+        expect(suite::BAR_LIGHT[fill]).to be_truthy, type
+      end
+    end
+
+    it 'draws a frame and a fill for each bar, no fill on an empty one' do
+      pics = pictures(drawn)
+      expect(pics.grep(/frame_/).size).to eq(9)
+      expect(pics).to include('/pics/bars/frame_stance_open.png', '/pics/bars/fill_ranger.png', '/pics/bars/fill_spirit.png')
+      expect(pics).not_to include('/pics/bars/fill_mana.png')
+    end
+
+    it "gives Devotion the paladin's bar for a paladin, and an unknown resource a plain one" do
+      look = ->(type, prof) { suite.bar_look(:resource, type.upcase, { resource_type: type, profession: prof }).first }
+      expect([look.('Devotion', 'Cleric'), look.('Devotion', 'Paladin'), look.('Something new', 'Bard')]).to eq(%w[cleric paladin total])
+    end
+
+    it 'shows the values alone, inside their bars, and says in the tip which bar it is' do
+      [*suite::BAR_RESOURCES.keys, 'Something quite new', ''].each do |type|
+        layers = drawn(resource_type: type, stance_text: 'defensive', fxp: [1471, 1471])
+        labels = layers.select { |l| l[:kind] == :label }
+        expect(labels.map { |l| l[:text] }.uniq).to match_array(%w[214/315 0/264 228/228 1/12 defensive None 1,471/1,471 41.5k 138k])
+        bars = layers.select { |l| l[:src].to_s.include?('/frame_') }
+        values = labels.select { |l| l[:foreground] == suite::VALUE }
+        bars.zip(values).each do |bar, value|
+          expect(value[:x]).to be >= bar[:x] + suite::BAR_FILL_X[0] + 2, "#{type} #{value[:text]}"
+          expect(value[:x] + value[:w]).to be <= bar[:x] + suite::BAR_FILL_X[1]
+        end
+        tips = layers.select { |l| l[:kind] == :region }.map { |l| l[:label] }
+        expect(tips).to include('Health: 214/315', 'Mana: 0/264', 'Stamina: 228/228', 'Spirit: 1/12', 'Stance: defensive', 'Encumbrance: None')
+        expect(tips.size).to eq(9)
+      end
+    end
+
+    it 'edges the values as thickly above as below, over a dimmed fill' do
+      layers = drawn(fxp: [1471, 1471])
+      shades = [suite::BAR_SHADE, suite::BAR_SHADE_PALE]
+      fills = layers.each_index.select { |i| layers[i][:src].to_s.include?('/fill_') }
+      expect(fills).not_to be_empty
+      expect(fills.map { |i| layers[i + 1][:color] }).to all(satisfy { |c| shades.include?(c) })
+      layers.each_index.select { |i| layers[i][:foreground] == suite::VALUE }.each do |i|
+        middle = ->(l) { l[:y] + (l[:h] / 2.0) }
+        off = layers[i - 4, 4].map { |l| middle.(l) - middle.(layers[i]) }
+        expect(off.min).to eq(-off.max)
+        expect(off.max).to be >= 1
+      end
+    end
+
+    it 'keeps one text size through every stance, and as the pools empty and the mind fills' do
+      base = { health: [315, 315], mana: [264, 264], stamina: [228, 228], spirit: [12, 12], stance_value: 100, stance_text: 'defensive', enc_value: 0,
+               enc_text: 'None', fxp: [0, 1471], mind_text: 'clear', resources: [50_000, 138_400], resource_type: 'Vitality' }
+      size = ->(m) { suite.vital_bar_rows(base.merge(m), spec.art.merge(pics: '/pics/')).last }
+      states = %w[offensive advance forward neutral guarded defensive].map { |t| { stance_text: t, stance_value: 40 } } +
+               [{ stamina: [9, 228], mana: [0, 264] }, { fxp: [1471, 1471] }]
+      expect(states.map(&size).uniq).to eq([size.({})])
+    end
+
+    it 'uses the gray pictures in grayscale, and the plain bars in text mode' do
+      Thread.current[:lode_mono] = true
+      expect(pictures(drawn)).to all(start_with('/pics/bars_gray/'))
+      Thread.current[:lode_mono] = nil
+      Thread.current[:lode_status] = 'text'
+      expect(pictures(drawn).grep(/bars/)).to be_empty
+      expect(drawn.map { |l| l[:text] }.compact.join(' ')).to include('HEALTH')
+    end
+
+    it 'is a page the WebUI takes' do
+      layers = drawn
+      expect { Lich::WebUI::Contract::COMPOSITE_LAYER }.not_to raise_error
+      expect(layers.select { |l| l[:kind] == :image }.flat_map { |l| l.values_at(:x, :y, :w, :h) }).to all(be_an(Integer))
+      expect(layers.size).to be < 256
+    end
+  end
+
   describe 'the ROUNDTIME part' do
     let(:end_ms) { 1_900_000_000_000 }
 
@@ -390,6 +484,20 @@ RSpec.describe 'lode.lic' do
       end
       ring = rt_layers(rt.merge(style: 'dial')).select { |l| l[:sweep] }
       expect(ring.map { |l| l[:sweep] }).to eq([{ start: end_ms - 5000, end: end_ms }, { start: end_ms - 7000, end: end_ms + 3000 }])
+    end
+
+    it 'centers each hourglass in its ring' do
+      # where the hourglass's own middle is in its 96-pixel picture
+      middles = { hard: 48.0, cast: 47.5 }
+      idle = { secs: 0, step: 0, total: 0 }
+      middles.each do |kind, middle|
+        layers = []
+        suite.rt_ring(layers, spec.art, kind, 'RT', idle, 0, 0, 170, 170)
+        ring, glass = layers.select { |l| l[:kind] == :image }
+        center = glass[:x] + (glass[:w] * middle / 96)
+        expect(center).to be_within(1).of(ring[:x] + (ring[:w] / 2.0)), kind.to_s
+        expect(glass[:x] + glass[:w]).to be <= ring[:x] + ring[:w]
+      end
     end
 
     it 'holds the gauge still for the whole roundtime, so the page is not redrawn as it counts' do
@@ -495,7 +603,6 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite).to receive(:msg)
       allow(suite).to receive(:voice_names).and_return([])
-      allow(suite).to receive(:full_art_installed?).and_return(false)
     end
 
     after do
@@ -777,7 +884,6 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite).to receive(:msg)
       allow(suite).to receive(:voice_names).and_return([])
-      allow(suite).to receive(:full_art_installed?).and_return(false)
       @was = attrs.to_h { |a| [a, t.public_send(a)] }
       allow(t).to receive(:window_settings_path).and_return(File.join(dir, 'lichwindows.yaml'))
       allow(t).to receive(:spell_lookup) { |w| (s = spells[w.to_s.strip.downcase]) && Struct.new(:num, :name).new(*s) }
@@ -2075,15 +2181,180 @@ RSpec.describe 'lode.lic' do
 
   describe 'paper dolls' do
     it 'centres each figure in its part' do
-      %w[male female outline robed custom].each do |kind|
-        d = suite::DOLLS.fetch(kind)
+      %w[outline robed custom human_m elf_f].each do |kind|
+        d = suite.doll_def(kind)
         width = (d[:box][2] - d[:box][0]) * suite.doll_scale(kind)
         left = suite.doll_left(kind)
         expect((suite::DOLL_AREA_W - width - (2 * left)).abs).to be <= 1.0, kind
       end
     end
 
-    it 'picks the silhouette that matches the character, and a drawn doll without the pack' do
+    it 'has a painted body for every race, the size its points were measured on' do
+      art = suite::LOOKS_ART
+      expect(suite.race_dolls?).to be(true)
+      expect(Dir.children(File.join(art, 'bodies')).sort).to eq(suite::RACE_BOXES.keys.map { |k| "#{k}.png" }.sort)
+      suite::RACE_DOLLS.each do |key, d|
+        w, h, dots, colors = LodeLookDoll.read_png(File.join(art, 'bodies', "#{key}.png"))
+        expect([w, h]).to eq(d[:size]), key
+        d[:points].each { |part, (x, y)| expect(colors[dots.getbyte((y * w) + x)].last).to be > 200, "#{key} #{part}" }
+      end
+    end
+
+    it 'has a picture for every hair and beard PROFILE can name, and a use for every picture' do
+      hair = LodeLookDoll::Hair
+      art = JSON.parse(File.read(File.join(suite::LOOKS_ART, 'looks.json')))
+      pictures = ->(folder) { Dir.children(File.join(suite::LOOKS_ART, folder)).map { |n| n.delete_suffix('.png') } }
+      parts = hair::COLORED.map { |_, k, *| k }.uniq
+      named = [hair::CUTS, hair::OWN_CUTS].flat_map { |t| t.map { |_, (k, _)| k } } + [hair::TEXTURES, hair::OWN_TEXTURES, hair::QUIRKS, hair::OWN_QUIRKS].flat_map { |t| t.map(&:last) }
+      expect((named + parts + hair::ON_SHORT.values.flatten + hair::ON_LONG.values.compact).uniq).to match_array(art['hair'].keys)
+      expect(pictures.('hair')).to match_array(art['hair'].keys + art['pieces'].keys)
+      expect(pictures.('accents')).to match_array(parts + ['q_long_ear_tufts'])
+      expect(LodeLookDoll::Looks::BEARDS.map { |_, k| "b_#{k}" }).to match_array(art['pieces'].keys)
+      expect([hair::CUTS, hair::OWN_CUTS].flat_map { |t| t.map { |_, (_, length)| length } } - hair::LENGTHS.keys).to be_empty
+      art['hair'].each { |k, m| expect(LodeLookDoll.read_png(File.join(suite::LOOKS_ART, 'hair', "#{k}.png")).first(2)).to eq(m['size']), k }
+    end
+
+    describe 'the hair PROFILE tells of' do
+      def hair_of(text) = LodeLookDoll::Looks.read([text])
+
+      it 'knows each quirk by the words of the shops, for him and for her' do
+        LodeLookDoll::Hair::QUIRKS.each do |words, key|
+          %w[his her].each do |whose|
+            look = hair_of("She has black hair #{words.gsub('their', whose)}.")
+            expect(key == 'q_long_ear_tufts' ? look[:tufts] : look[:hair]).to eq(key == 'q_long_ear_tufts' || key), words
+          end
+        end
+      end
+
+      it 'knows each cut and texture' do
+        LodeLookDoll::Hair::CUTS.each { |words, (key, length)| expect(hair_of("He has #{words}, black hair.")).to eq(color: [34, 30, 30], hair: key, length: length), words }
+        plain = LodeLookDoll::Hair::TEXTURES.reject { |_, key| LodeLookDoll::Hair::COLOR_TEXTURES.include?(key) }
+        plain.each { |words, key| expect(hair_of("He has #{words} black hair.")[:hair]).to eq(key), words }
+        expect(hair_of('He has a shaven head of black hair.')).to include(hair: 'c_shaven_head', color: [34, 30, 30])
+        expect(hair_of('He has a bald head.')).to eq(hair: nil)
+      end
+
+      it 'puts the cut, the texture and the quirk together' do
+        expect(hair_of('She has waist length, straight black hair.')).to include(hair: 't_straight', length: 'waist')
+        expect(hair_of('She has short, curly black hair.')).to include(hair: 'c_curly_short')
+        expect(hair_of('He has tonsured, wavy grey hair.')).to include(hair: 'c_tonsured')
+        expect(hair_of('She has very long, silky black hair worn in a single braid.')).to include(hair: 'q_single_braid', length: 'verylong')
+        expect(hair_of('She has long, silky black hair with thick side-swept bangs.')).to include(hair: 'q_thick_side_bangs', under: 't_silky')
+      end
+
+      it 'reads the colored parts, each in its own color' do
+        look = hair_of('He has short, crimson-tipped ocean blue hair with a stripe of longer spiky hair down the center of his head.')
+        expect(look).to include(hair: 'q_central_spiked_ridge', color: [40, 96, 150], parts: [['t_crimson_tipped', [176, 24, 36]]])
+        expect(hair_of('He has cropped, peppered brown hair with grey at the temples.')[:parts].map(&:first)).to eq(%w[t_peppered q_grey_temples])
+        expect(hair_of('She has long, black hair with purple tips.')[:parts]).to eq([['q_white_blonde_tips', [110, 60, 150]]])
+      end
+
+      it 'makes something of words of one\'s own, and is not taken in by hats, hairpins and ears' do
+        expect(hair_of('She has ankle-length, warm chestnut hair swept up into a spiralling bun secured with hairsticks.')).to include(hair: 'q_bun', length: 'ankle')
+        expect(hair_of('She has long, silky black hair smoothed back beneath a braided circlet.')).to include(hair: 'q_swept_back_temples')
+        expect(hair_of('He has a flat nose and a tuft of hair escaping each of his ears. He has long, black hair.')).to include(hair: 'c_long')
+        expect(hair_of('He has a bloodstone hair pin.')).to eq({})
+      end
+    end
+
+    it 'draws hair as long as PROFILE says, on every race, with the eyes free' do
+      ends = ->(doll, length) { LodeLookDoll::Hair::CUTS.values.find { |_, l| l == length }.then { |key, _| LodeLookDoll.hair_stretch(key, LodeLookDoll.meta(suite::LOOKS_ART)['hair'][key], doll, 480, length, 1.0) } }
+      LodeLookDoll.meta(suite::LOOKS_ART)['dolls'].each_value { |doll| expect(%w[chin shoulder waist ankle].map { |l| ends.(doll, l) }).to all(be_between(0.5, 2.7)) }
+      pic = LodeLookDoll::Pic.new(1, 4, 'abcd', 'efgh')
+      expect(LodeLookDoll.longer(pic, 2, 2).to_a).to eq([1, 6, 'abccdd', 'efgghh'])
+      expect(LodeLookDoll.longer(pic, 2, 0.5).to_a).to eq([1, 3, 'abd', 'efh'])
+    end
+
+    it 'colors a streak in its own color, and leaves the rest of the hair' do
+      look = { hair: 'q_white_streak', color: [200, 30, 30], length: 'long' }
+      shot = lambda do |extra|
+        doll = LodeLookDoll.draw(suite::LOOKS_ART, 'human_f', look.merge(extra))
+        Zlib::Inflate.inflate(suite::Pictures.chunks(doll[:png]).assoc('IDAT').last).bytes.each_slice((doll[:size][0] * 4) + 1).flat_map { |row| row[1..].each_slice(4).to_a }
+      end
+      plain = shot.({})
+      streak = shot.({ parts: [['q_white_streak', [40, 60, 240]]] })
+      changed = plain.zip(streak).reject { |a, b| a == b }
+      expect(changed.size).to be_between(100, plain.count { |p| p.last.positive? } / 5)
+      expect(changed.count { |_, (r, _, b, _)| b > r }).to be > changed.size / 2
+    end
+
+    it 'colors the skin and the clothes, and leaves the face, the ink and the wings alone' do
+      skin = [150, 96, 62]
+      blue = [40, 80, 160]
+      color = ->(rgb, face: false, clothes: blue) { LodeLookDoll.body_color(rgb, skin, clothes, face) }
+      expect(color.([244, 170, 112])).to eq(LodeLookDoll.tint(skin, LodeLookDoll.light([244, 170, 112]) / 190.0))
+      expect(color.([248, 230, 222])).to eq(LodeLookDoll.tint(blue, LodeLookDoll.light([248, 230, 222]) / 236.0)) # a cream white is cloth
+      expect(color.([240, 240, 240], face: true)).to eq([240, 240, 240])
+      expect(color.([240, 240, 240], clothes: nil)).to eq([240, 240, 240])
+      expect(color.([9, 9, 9])).to eq([9, 9, 9])
+      expect(color.([80, 130, 128])).to eq([80, 130, 128])
+    end
+
+    it 'draws a doll in color and in grays' do
+      look = { hair: 't_curly', length: 'long', color: [176, 50, 34], beard: 'bushy' }
+      color, gray = [false, true].map { |bw| LodeLookDoll.draw(suite::LOOKS_ART, 'dwarf_m', look, bw: bw, clothes: [40, 80, 160]) }
+      expect(color[:size]).to eq(gray[:size])
+      pixels = ->(doll) { suite::Pictures.chunks(doll[:png]).assoc('IDAT').last.then { |z| Zlib::Inflate.inflate(z) } }
+      row = (gray[:size][0] * 4) + 1
+      grays = pixels.(gray).byteslice(row * 200, row)[1..].bytes.each_slice(4)
+      expect(grays.all? { |r, g, b, _| r == g && g == b }).to be(true)
+      expect(pixels.(color)).not_to eq(pixels.(gray))
+    end
+
+    it 'makes both dolls of your race, yours with your hair, and again in clothes of another color' do
+      Dir.mktmpdir('lode-looks') do |dir|
+        allow(suite).to receive_messages(character_race: 'Elf', character_gender: 'female', settings: { 'styles' => nil })
+        allow(Lich::Util).to receive(:quiet_command_xml).and_return(['She has long, straight black hair.'])
+        suite.instance_variable_set(:@looks_dir, dir)
+        suite.load_looks
+        first = suite.instance_variable_get(:@look)
+        expect(first.keys).to contain_exactly('elf_m', 'elf_f')
+        expect(suite.looks_due?).to be_falsey
+        src = { race_dolls: true, prefix: '/data/', pics: '/pics/' }
+        kind = suite.doll_kind({ doll: 'auto', gender: 'female', race: 'Elf', look: first, icon_color: 'bw' }, src)
+        expect(kind).to eq(first['elf_f'][:bw])
+        expect(File.file?(File.join(dir, suite.doll_src(kind, src).delete_prefix('/data/')))).to be(true)
+        expect(suite.doll_src(suite.doll_kind({ doll: 'auto', gender: 'male', race: 'Elf' }, src), src)).to eq('/pics/looks/bodies/elf_m.png')
+        suite.settings['styles'] = { 'doll' => { 'clothes' => '#2850a0' } }
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        expect(suite.instance_variable_get(:@look)['elf_f']).not_to eq(first['elf_f'])
+        expect(Lich::Util).to have_received(:quiet_command_xml).once
+      end
+    ensure
+      %i[@looks_dir @look @looks_read @looks_clothes].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    it 'picks the clothes color in Text Style, and keeps it when the text style goes' do
+      allow(suite).to receive_messages(style_choices: [%w[doll Doll]], save_settings: nil)
+      suite.settings['styles'] = nil
+      suite.dialog_handle([:dialog, :clothes_open, 'doll'])
+      expect(suite.instance_variable_get(:@dialog)[:target]).to eq('clothes')
+      suite.style_pick('#2850a0')
+      expect(suite.doll_clothes).to eq('#2850a0')
+      expect { spec.build(spec.busy_model(dialog: suite.dialog_view)) }.not_to raise_error
+      suite.style_reset
+      expect(suite.doll_clothes).to eq('#2850a0')
+      suite.style_pick(nil)
+      expect(suite.doll_clothes).to be_nil
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'keeps high hair inside the part, and BACK clear of the hands' do
+      Dir.mktmpdir('lode-hair') do |dir|
+        %w[burghal_gnome_m elf_f dwarf_m].product(%w[q_central_spiked_ridge q_bun q_wild_tangles q_tall_crown_spikes q_loose_corkscrew_updo q_banded_ponytail]).each do |doll, hair|
+          kind = suite.make_look(dir, doll, { hair: hair }, nil)[:color]
+          d = suite.doll_def(kind)
+          expect(suite.doll_top(kind) - ((d[:box][1] - d[:top]) * suite.doll_scale(kind))).to be >= 0, "#{doll} #{hair}"
+          body = suite.doll_body(kind)
+          (_, bx, by), (_, hx, hy) = body.values_at('back', 'rightHand')
+          expect(Math.hypot(bx - hx, by - hy)).to be > suite::BADGE_PX, "#{doll} #{hair}"
+        end
+      end
+    end
+
+    it 'offers every doll there is' do
       expect(suite.doll_choice('auto')).to eq('auto')
       expect(suite::DOLL_CHOICES).to include('male', 'female', 'outline', 'robed', 'custom', 'figure')
     end
@@ -3622,327 +3893,98 @@ RSpec.describe 'lode.lic' do
     end
   end
 
-  describe 'the full color line art download' do
-    let(:said) { [] }
-    let(:dir) { Dir.mktmpdir('lode-art') }
+  describe 'the pictures LODE comes with' do
+    let(:dir) { Dir.mktmpdir('lode-gray') }
+    let(:pictures) { Lode::Pictures }
+    let(:src) { { prefix: '/data/', pics: '/pics/' } }
 
-    def pack(entries)
-      tar = StringIO.new(+'', 'wb')
-      Gem::Package::TarWriter.new(tar) do |t|
-        entries.each { |name, bytes| t.add_file_simple(name, 0o644, bytes.bytesize) { |io| io.write(bytes) } }
-      end
-      gz = StringIO.new(+'', 'wb')
-      z = Zlib::GzipWriter.new(gz)
-      z.write(tar.string)
-      z.close
-      gz.string
+    after do
+      FileUtils.rm_rf(dir)
+      suite.apply_icon_sizes(spec.busy_model)
     end
 
-    # A picture in every folder, and those the tests below read back.
-    let(:whole) do
-      suite::FULL_ART_DIRS.to_h { |d| ["#{d}/x.png", d] }
-                          .merge('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd', 'msg1/icons/death.png' => 'e')
+    def picture(ink, drawn: '901.magic', dim: false)
+      suite.apply_icon_sizes(icons: 'icons', icon_color: ink)
+      layers = []
+      suite.hot_draw(layers, src, 'hotmagic', { key: 'k', top: '901', kind: :attack, drawn: drawn, dim: dim }, 0, 0, 60)
+      layers.find { |l| l[:kind] == :image }
     end
 
-    def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
-
-    before { allow(suite).to receive(:msg) { |text| said << text } }
-    after { FileUtils.rm_rf(dir) }
-
-    it 'installs both folders when the download matches its checksum, and removes them' do
-      body = pack(whole)
-      pinned(body)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
-      expect(suite.full_art_installed?(dir)).to be(true)
-      expect(Dir.children(dir).sort).to eq(%w[bw1 doll full1 full1line hotbar1 hotfull1 hotfull1line lich msg1])
-      expect(Dir.children(File.join(dir, 'msg1')).sort).to eq(%w[full fullline icons])
-      expect(File.binread(File.join(dir, 'msg1', 'fullline', 'death.png'))).to eq('c')
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(suite.full_art_installed?(dir)).to be(false)
-    end
-
-    it 'keeps pictures of your own in its folders through an install, a second install and a remove' do
-      FileUtils.mkdir_p(File.join(dir, 'doll'))
-      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), "mine\x00")
-      File.binwrite(File.join(dir, 'doll', 'male.png'), 'old pack')
-      body = pack(whole)
-      pinned(body)
-      2.times do
-        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-        expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq("mine\x00")
-        expect(File.binread(File.join(dir, 'doll', 'male.png'))).to eq('d')
-      end
-      expect(Dir.children(File.join(dir, 'doll')).sort).to eq(%w[.lode-pack.txt custom-line-art.png male.png x.png])
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(Dir.children(File.join(dir, 'doll'))).to eq(%w[custom-line-art.png])
-      expect(File.directory?(File.join(dir, 'full1line'))).to be(false)
-    end
-
-    it 'keeps your own pictures when an install is cut off mid-swap and run again' do
-      FileUtils.mkdir_p(File.join(dir, 'doll'))
-      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), 'mine')
-      body = pack(whole)
-      pinned(body)
-      calls = 0
-      allow(FileUtils).to receive(:cp).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
-      expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt)
-      expect(Dir.glob(File.join(dir, 'doll.old.*', 'custom-line-art.png')).size).to eq(1) # the new folder is in place without it
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq('mine')
-      expect(Dir.children(dir).grep(/\.old\.|\.part\z/)).to be_empty
-    end
-
-    it 'keeps every byte of your picture when its copy is cut off part way, and again while putting that right' do
-      mine = (0..255).to_a.pack('C*') * 64
-      FileUtils.mkdir_p(File.join(dir, 'doll', 'sub'))
-      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), mine)
-      File.binwrite(File.join(dir, 'doll', 'sub', 'deep.png'), mine.reverse)
-      body = pack(whole)
-      pinned(body)
-      cut = 2
-      allow(IO).to receive(:copy_stream).and_wrap_original do |m, src, dst, *rest|
-        next m.call(src, dst, *rest) unless cut.positive? && File.basename(src.path) == 'custom-line-art.png'
-
-        cut -= 1
-        m.call(src, dst, 1024)
-        raise Interrupt
-      end
-      2.times { expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt) }
-      expect(File.exist?(File.join(dir, 'doll', 'custom-line-art.png'))).to be(false) # never a part of it under its name
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq(mine)
-      expect(File.binread(File.join(dir, 'doll', 'sub', 'deep.png'))).to eq(mine.reverse)
-      expect(Dir.children(File.join(dir, 'doll')).sort).to eq(%w[.lode-pack.txt custom-line-art.png male.png sub x.png])
-      expect(Dir.children(dir).grep(/\.old\.|\.part\z/)).to be_empty
-    end
-
-    it 'puts your whole picture back over a cut-short copy an older install left, and beside one that differs' do
-      mine = 'my own picture, every byte of it'
-      old = File.join(dir, 'doll.old.777')
-      FileUtils.mkdir_p(old)
-      File.binwrite(File.join(old, '.lode-pack.txt'), "male.png\n")
-      %w[male.png cut.png same.png other.png pack1.png pack2.png].each { |n| File.binwrite(File.join(old, n), mine) }
-      File.binwrite(File.join(old, '.lode-keep.777.tmp'), 'part')
-      FileUtils.mkdir_p(File.join(dir, 'doll'))
-      # The new pack has two names that were yours: one the same picture, one not.
-      File.binwrite(File.join(dir, 'doll', '.lode-pack.txt'), "male.png\npack1.png\npack2.png\n")
-      File.binwrite(File.join(dir, 'doll', 'male.png'), 'new')
-      File.binwrite(File.join(dir, 'doll', 'pack1.png'), mine)
-      File.binwrite(File.join(dir, 'doll', 'pack2.png'), mine[0, 9])
-      File.binwrite(File.join(dir, 'doll', 'cut.png'), mine[0, 9])
-      File.binwrite(File.join(dir, 'doll', 'same.png'), mine)
-      File.binwrite(File.join(dir, 'doll', 'other.png'), 'a newer picture of mine')
-      File.binwrite(File.join(dir, 'doll', '.lode-keep.42.tmp'), 'part')
-      2.times { suite.full_art_sweep(dir) }
-      doll = File.join(dir, 'doll')
-      expect(Dir.children(doll).sort).to eq(%w[.lode-pack.txt cut.png male.png other.kept.png other.png pack1.png pack2.kept.png pack2.png same.png])
-      expect(File.binread(File.join(doll, 'pack2.png'))).to eq(mine[0, 9])
-      expect(File.binread(File.join(doll, 'pack2.kept.png'))).to eq(mine)
-      expect(File.binread(File.join(doll, 'cut.png'))).to eq(mine)
-      expect(File.binread(File.join(doll, 'other.png'))).to eq('a newer picture of mine')
-      expect(File.binread(File.join(doll, 'other.kept.png'))).to eq(mine)
-      expect(File.binread(File.join(doll, 'male.png'))).to eq('new')
-      expect(File.directory?(old)).to be(false)
-      # Set aside again with the copy beside it already there: no second copy.
-      File.rename(doll, old)
-      FileUtils.mkdir_p(doll)
-      File.binwrite(File.join(doll, 'other.png'), 'a newer picture of mine')
-      File.binwrite(File.join(doll, 'other.kept.png'), mine)
-      File.binwrite(File.join(old, 'other.png'), mine)
-      suite.full_art_sweep(dir)
-      expect(Dir.children(doll).sort).to eq(%w[cut.png other.kept.png other.png pack2.kept.png same.png])
-    end
-
-    it 'takes none of an older pack for yours when the art was installed before it kept a list' do
-      (suite::FULL_ART_DIRS - ['doll']).each do |d|
-        FileUtils.mkdir_p(File.join(dir, d))
-        %w[stun.png dropped.png].each { |n| File.binwrite(File.join(dir, d, n), 'the older pack') }
-      end
-      FileUtils.mkdir_p(File.join(dir, 'doll'))
-      %w[male.png female.png custom-line-art.png].each { |n| File.binwrite(File.join(dir, 'doll', n), 'older') }
-      body = pack(whole)
-      pinned(body)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      expect(Dir.glob(File.join(dir, '**', '*.kept.png'))).to be_empty
-      expect(Dir.glob(File.join(dir, '**', 'dropped.png'))).to be_empty
-      expect(File.binread(File.join(dir, 'doll', 'custom-line-art.png'))).to eq('older')
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(Dir.glob(File.join(dir, '**', '*')).select { |p| File.file?(p) }).to eq([File.join(dir, 'doll', 'custom-line-art.png')])
-      expect(suite.full_art_installed?(dir)).to be(false)
-    end
-
-    it 'finishes an install that was cut short before removing, so your picture stays and the old pack goes' do
-      body = pack(whole)
-      pinned(body)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      File.binwrite(File.join(dir, 'doll', 'custom-line-art.png'), 'mine')
-      calls = 0
-      allow(FileUtils).to receive(:cp).and_wrap_original { |m, *a, **k| (calls += 1) == 1 ? raise(Interrupt) : m.call(*a, **k) }
-      expect { suite.full_art_install(dir, fetch: ->(_url) { body }) }.to raise_error(Interrupt)
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(Dir.glob(File.join(dir, '**', '*'), File::FNM_DOTMATCH).select { |p| File.file?(p) }).to eq([File.join(dir, 'doll', 'custom-line-art.png')])
-      expect(Dir.glob(File.join(dir, '**', '*.old.*'))).to be_empty
-    end
-
-    it 'leaves your own doll pictures when removing art installed before it kept a list' do
-      FileUtils.mkdir_p(File.join(dir, 'doll'))
-      %w[male.png female.png custom-full-color.png].each { |n| File.binwrite(File.join(dir, 'doll', n), n) }
-      FileUtils.mkdir_p(File.join(dir, 'full1line'))
-      File.binwrite(File.join(dir, 'full1line', 'stun.png'), 'a')
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(Dir.children(File.join(dir, 'doll'))).to eq(%w[custom-full-color.png])
-      expect(File.directory?(File.join(dir, 'full1line'))).to be(false)
-    end
-
-    it 'installs nothing from a download that does not match' do
-      body = pack(whole)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      expect(Dir.children(dir)).to be_empty
-      expect(said.last).to include('did not match')
-    end
-
-    it 'refuses a pack with anything but pictures in the two folders, and keeps the old art' do
-      FileUtils.mkdir_p(File.join(dir, 'full1line'))
-      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
-      %w[../evil.png full1line/../../x.png scripts/x.rb full1line/a.lic].each do |name|
-        body = pack('full1line/stun.png' => 'a', name => 'x')
-        pinned(body)
-        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false), name
-        expect(Dir.children(dir)).to eq(%w[full1line]), name
-        expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png]), name
+    it 'has one for every spell, move, status and feed, all as palette PNGs' do
+      expect(suite::Line::USES.keys.reject { |id| suite::HotArt.have?(suite::Line.name_of(id)) }).to be_empty
+      expect((suite::HOT_SPELL_DRAWN.values + suite::HOT_STANCE_DRAWN.values).reject { |d| suite::HotArt.have?(d.split('.').first) }).to be_empty
+      expect(pictures.names('status').keys).to match_array(pictures.names('status_white').keys)
+      expect(pictures.names('status').keys).to include('other_buff', 'other_debuff', *suite::RT_ART.values)
+      expect(pictures.names('feed').keys).to match_array(Lode::Traced::MSG.keys)
+      suite::DOLLS.each_value { |d| expect(File.file?(File.join(pictures::DIR, d[:file]))).to be(true) if d[:pics] }
+      Dir.glob(File.join(pictures::DIR, 'hotbar', '*.png')).each do |path|
+        expect(pictures.chunks(File.binread(path)).map(&:first)).to eq(%w[IHDR PLTE tRNS IDAT IEND]), path
       end
     end
 
-    it 'downloads only over https, from the release page' do
-      expect(suite::FULL_ART_URL).to start_with('https://github.com/elanthia-online/lode/releases/download/')
-      expect { suite.full_art_fetch('http://example.com/x') }.to raise_error(ArgumentError)
-    end
-
-    it 'shows in SETTINGS as a box and is never saved as a setting' do
-      allow(suite).to receive(:full_art_installed?).and_return(false)
-      field = suite.settings_catalog.fetch('full-art')
-      expect(suite.settings_value('full-art')).to be(false)
-      suite.settings_save({ 'full-art' => true }, [field])
-      expect(suite.settings).not_to have_key('full-art')
-    end
-
-    it 'acts on the SETTINGS box only when the player changed it' do
-      installed = false
-      allow(suite).to receive(:full_art_installed?) { installed }
-      allow(Thread).to receive(:new)
-      suite.full_art_want(false, shown: false)
-      installed = true # an install finished while SETTINGS was open
-      suite.full_art_want(false, shown: false)
-      suite.full_art_want(true, shown: false) # ticked, but already there
-      expect(Thread).not_to have_received(:new)
-      suite.full_art_want(false, shown: true)
-      expect(Thread).to have_received(:new).once
-    end
-
-    it 'waits for a download already running' do
-      allow(suite).to receive(:full_art_installed?).and_return(false)
-      suite.instance_variable_set(:@full_art_job, Thread.new { sleep 5 })
-      allow(Thread).to receive(:new)
-      suite.full_art_want(true, shown: false)
-      expect(Thread).not_to have_received(:new)
-    ensure
-      suite.instance_variable_get(:@full_art_job)&.kill
-      suite.instance_variable_set(:@full_art_job, nil)
-    end
-
-    it 'refuses a picture over the size cap and a pack missing one folder' do
-      big = pack(whole.merge('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1)))
-      half = pack(whole.reject { |name, _| name.start_with?('hotfull1line/') })
-      [big, half].each do |body|
-        pinned(body)
-        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-        expect(Dir.children(dir)).to be_empty
+    it 'gives each armor skill a picture of its own' do
+      art = suite::LichArt
+      names = art::ARMOR.map do |num, (name, pic)|
+        expect([art.effect(name), art::SPELLS[num]]).to eq([pic, pic])
+        expect(suite::StatusArt.pick('shield.armor', slug: art.effect(name), name: name)).to eq(pic)
+        pic
       end
-      expect(said.last).to include('no pictures for hotfull1line')
+      expect(names.uniq.size).to eq(7)
     end
 
-    it 'takes a new folder away again when a later one cannot be swapped in' do
-      FileUtils.mkdir_p(File.join(dir, 'full1line'))
-      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
-      body = pack(whole)
-      pinned(body)
-      real = File.method(:rename)
-      allow(File).to receive(:rename) do |from, to|
-        raise Errno::EACCES, to if to == File.join(dir, 'doll') && from.include?('.part')
-
-        real.call(from, to)
-      end
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png])
-      expect(File.exist?(File.join(dir, 'hotfull1line'))).to be(false)
-      expect(Dir.exist?(File.join(dir, 'msg1', 'fullline'))).to be(false)
+    it 'makes the grayscale ones by changing only the palette, dark to light' do
+      png = File.binread(File.join(pictures::DIR, 'hotbar', '901.png'))
+      was = pictures.chunks(png).to_h
+      now = pictures.chunks(pictures.gray_png(png)).to_h
+      grays = now['PLTE'].bytes.each_slice(3).to_a
+      expect(grays.all? { |rgb| rgb.uniq.size == 1 }).to be(true)
+      expect(grays.map(&:first).minmax).to eq([0, 255])
+      expect(now.except('PLTE')).to eq(was.except('PLTE'))
+      light = was['PLTE'].bytes.each_slice(3).map { |r, g, b| (r * 0.35) + (g * 0.5) + (b * 0.15) }
+      order = light.each_index.sort_by { |i| light[i] }.map { |i| grays[i].first }
+      expect(order).to eq(order.sort)
     end
 
-    it 'puts both old folders back when the second cannot be swapped in' do
-      %w[full1line hotfull1line].each do |d|
-        FileUtils.mkdir_p(File.join(dir, d))
-        File.binwrite(File.join(dir, d, 'old.png'), d)
-      end
-      body = pack(whole)
-      pinned(body)
-      real = File.method(:rename)
-      allow(File).to receive(:rename) do |from, to|
-        raise Errno::EACCES, to if to == File.join(dir, 'hotfull1line') && from.include?('.part')
-
-        real.call(from, to)
-      end
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      %w[full1line hotfull1line].each { |d| expect(Dir.children(File.join(dir, d))).to eq(%w[old.png]), d }
-      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+    it 'makes them once, and again only the ones that changed or are gone' do
+      allow(pictures).to receive(:names).and_call_original
+      allow(pictures).to receive(:names).with('hotbar').and_return({ '901' => true, '902' => true, '903' => true })
+      gray = File.join(dir, pictures::GRAY)
+      expect(pictures.ensure_gray(dir)).to eq(3)
+      expect(pictures.ensure_gray(dir)).to eq(0)
+      File.delete(File.join(gray, '902.png'))
+      list = File.join(gray, pictures::GRAY_LIST)
+      File.write(list, File.read(list).sub(/^903 \h+/, '903 0'))
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      File.write(list, "901\n\n") # cut short
+      expect(pictures.ensure_gray(dir)).to eq(3)
+      expect(Dir.children(gray)).to contain_exactly('901.png', '902.png', '903.png', 'made.txt')
     end
 
-    it 'clears what a stopped run left, and puts a set-aside folder back' do
-      FileUtils.mkdir_p(File.join(dir, '.full-art.99.part', 'full1line'))
-      FileUtils.mkdir_p(File.join(dir, 'hotfull1line.old.99'))
-      File.binwrite(File.join(dir, 'hotfull1line.old.99', 'old.png'), 'x')
-      suite.full_art_sweep(dir)
-      expect(Dir.children(dir)).to eq(%w[hotfull1line])
-      expect(Dir.children(File.join(dir, 'hotfull1line'))).to eq(%w[old.png])
+    it 'draws a hotbar button in full color or grayscale, never tinted, and dims it when not ready' do
+      expect(picture('full')).to include(src: '/pics/hotbar/901.png')
+      expect(picture('bw')).to include(src: '/data/gray1/901.png')
+      expect([picture('full'), picture('bw')].any? { |l| l.key?(:tint) }).to be(false)
+      expect(picture('bw', dim: true)).to include(src: '/data/gray1/901.png', opacity: 0.38)
+      expect(picture('bw', drawn: 'keys.stun')).to include(src: "/data/#{suite::Line.file_name('keys')}", tint: anything)
     end
 
-    it 'gives an open window the new pictures' do
-      body = pack(whole)
-      pinned(body)
-      saved = suite.art
-      suite.art = { prefix: '/x/' }
-      suite.full_art_install(dir, fetch: ->(_url) { body })
-      expect(suite.art[:full]).to include('full1line/stun.png' => true, 'full1/x.png' => true)
-      expect(suite.art[:hot_full]).to include('hotfull1line/fire.png' => true)
-      expect(suite.art[:hot]).to eq('x' => true)
-      expect(suite.art[:bw]).to eq('x' => true)
-      expect(suite.art).to include(dolls: false, msg: true, msg_icons: true, msg_sets: %w[icons fullline])
-    ensure
-      suite.art = saved
+    it 'draws a status in full color, or white in grayscale' do
+      { false => { src: '/pics/status/stun.png' }, true => { src: '/pics/status_white/stun.png', tint: suite::MONO_INK } }.each do |mono, want|
+        layers = []
+        suite.in_window('buffs', mono: mono) { suite.icon(layers, src, 'bolt.stun', 0, 0, 24) }
+        expect(layers.first).to include(want)
+        expect(layers.first.key?(:tint)).to be(mono)
+      end
     end
 
-    describe 'the download' do
-      let(:http) { double('http') }
-
-      def answer(res) = allow(http).to receive(:request) { |_req, &blk| blk.call(res) }
-
-      before { allow(Net::HTTP).to receive(:start) { |*_a, **_k, &blk| blk.call(http) } }
-
-      it 'follows a few redirects and no more' do
-        hop = Net::HTTPFound.new('1.1', '302', 'Found')
-        hop['location'] = 'https://objects.example.com/next'
-        answer(hop)
-        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/too many redirects/)
-        expect(Net::HTTP).to have_received(:start).exactly(suite::FULL_ART_REDIRECTS + 1).times
-      end
-
-      it 'stops a download larger than the pack can be' do
-        ok = Net::HTTPOK.new('1.1', '200', 'OK')
-        chunk = 'x' * (1024 * 1024)
-        allow(ok).to receive(:read_body) { |&blk| ((suite::FULL_ART[:bytes] * 2 / chunk.bytesize) + 2).times { blk.call(chunk) } }
-        answer(ok)
-        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/larger than the art can be/)
-      end
+    it 'takes the looks saved before for the nearest one now' do
+      expect(%w[line icons art lich emoji text].map { |v| suite.status_mode(v) }).to eq(%w[icons icons icons icons icons text])
+      expect(%w[color full bw grayscale gray].map { |v| suite.status_ink(v) }).to eq(%w[full full bw bw bw])
+      expect(suite.status_ink('pink')).to be_nil
+      sizes = suite.status_windows(icons: 'line', icon_color: 'color', styles: { 'buffs' => { 'status' => 'line', 'ink' => 'color' }, 'hotbar' => { 'ink' => 'bw' } })
+      expect(sizes['buffs']).to include(mode: 'icons', mono: false)
+      expect(sizes['hotbar']).to include(mode: 'icons', mono: true)
+      expect([suite.next_status_mode('text'), suite.next_status_mode('icons'), suite.next_status_ink('full'), suite.next_status_ink('bw')]).to eq(%w[icons text bw full])
     end
   end
 
@@ -3953,38 +3995,6 @@ RSpec.describe 'lode.lic' do
     after { FileUtils.rm_rf(dir) }
 
     def png_size(path) = File.binread(path)[16, 8].unpack('NN')
-
-    it 'has a traced doll for every race, the size the doll part expects' do
-      expect(traced::DOLLS.keys.sort).to eq(suite::RACE_BOXES.keys.sort)
-      suite::RACE_BOXES.each { |key, (w, h)| expect(traced::DOLLS.fetch(key).first(2)).to eq([w, h]), key }
-    end
-
-    it 'draws a race doll once, white where it is drawn and clear around it' do
-      expect(traced.ensure_doll(dir, 'elf_f')).to be(true)
-      path = File.join(dir, 'dolls1', 'elf_f.png')
-      expect(png_size(path)).to eq([180, 462])
-      ink = traced.bytes(traced::DOLLS['elf_f'][2], 180, 462)
-      expect(ink.count(255)).to be > 10_000
-      expect(ink.first).to eq(0)
-      before = File.mtime(path)
-      traced.ensure_doll(dir, 'elf_f')
-      expect(File.mtime(path)).to eq(before)
-      expect(traced.ensure_doll(dir, 'no_such_race')).to be(false)
-    end
-
-    it 'makes the hair and body pieces your own doll is drawn from, when it wants them' do
-      traced.ensure_looks(dir)
-      looks = File.join(dir, 'looks1')
-      expect(JSON.parse(File.read(File.join(looks, 'looks.json')))['dolls']).to have_key('human_m')
-      piece = LodeLookDoll.load(File.join(looks, 'hair_long.bin'))
-      w, h, = traced::LOOKS['hair_long:a']
-      expect([piece.w, piece.h]).to eq([w, h])
-      expect(piece.a.bytesize).to eq(w * h)
-      expect(piece.b.bytes.max).to eq(255)
-      expect(File.file?(File.join(looks, 'hair_long.bin'))).to be(true)
-      pic = LodeLookDoll.draw(looks, 'human_m', { hair: 'long' })
-      expect(pic[:png]).to start_with("\x89PNG".b)
-    end
 
     it 'draws every feed picture at the width the feeds show it' do
       traced.ensure_msg(dir)
@@ -4024,8 +4034,8 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'says what each chat picture means when the mouse is over it' do
-      allow(suite).to receive_messages(text_mode?: false, full?: false, line_mode?: true, mono?: false)
-      src = { prefix: '/p/', msg: true, msg_sets: %w[line] }
+      allow(suite).to receive_messages(text_mode?: false, mono?: false)
+      src = { prefix: '/p/', pics: '/pics/', msg: true }
       feed = { lines: ['[Help] Quinn thinks, "How do I skin?"', '[Guild] Mara thinks, "Hello."', 'Arlen [RIP] Landing'], back: 0, total: 3 }
       l = []
       suite.feed_layers(l, src, 0, 600, 200, 'THOUGHTS', feed, 'none', :thoughts)
@@ -4043,31 +4053,13 @@ RSpec.describe 'lode.lic' do
       expect(suite::MSG_TIPS.keys.sort).to eq((suite::MSG_CHANNELS.values + %w[announcement death thoughts]).uniq.sort)
     end
 
-    it 'shows the line feed pictures when the icon art is not installed' do
-      src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
-      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
-      expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
-      expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
-    end
-
-    it 'shows Help as the raised hand in color too, since the color pack still has the lantern' do
-      src = { prefix: '/p/', msg: true, msg_sets: %w[icons line full fullline] }
-      allow(suite).to receive_messages(full?: true, line_mode?: false, mono?: false)
-      help = suite.msg_image(src, 'help', 0, 0, 16)
-      expect(help[:src]).to eq('/p/msg1/line/help.png')
-      expect(help[:tint]).to eq(suite.rgb(*suite::MSG_TINTS['help']))
-      expect(suite.msg_image(src, 'general', 0, 0, 16)[:src]).to eq('/p/msg1/full/general.png')
-    end
-
-    it 'shows Help as the raised hand in the icon art and full color line art too' do
-      src = { prefix: '/p/', msg: true, msg_sets: %w[icons line full fullline] }
-      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
-      expect(suite.msg_image(src, 'help', 0, 0, 16)[:src]).to eq('/p/msg1/line/help.png')
-      expect(suite.msg_image(src, 'general', 0, 0, 16)[:src]).to eq('/p/msg1/icons/general.png')
-      allow(suite).to receive_messages(full?: true, line_mode?: true)
-      help = suite.msg_image(src, 'help', 0, 0, 16)
-      expect(help[:src]).to eq('/p/msg1/line/help.png')
-      expect(help[:tint]).to eq(suite.rgb(*suite::MSG_TINTS['help']))
+    it 'shows the feed pictures in full color, or the white ones in grayscale' do
+      src = { prefix: '/p/', pics: '/pics/', msg: true }
+      allow(suite).to receive(:mono?).and_return(false)
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).to include(src: '/pics/feed/help.png')
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).not_to have_key(:tint)
+      allow(suite).to receive(:mono?).and_return(true)
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).to include(src: '/p/msg1/line/help.png', tint: suite::MONO_INK)
     end
   end
 
@@ -4116,7 +4108,7 @@ RSpec.describe 'lode.lic' do
       suite.feed_add(:thoughts, '[Merchant] Mara thinks, "Selling."')
       allow(suite).to receive(:text_mode?).and_return(false)
       l = []
-      suite.feed_layers(l, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
+      suite.feed_layers(l, { prefix: '/p/', pics: '/pics/', msg: true }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
       red = l.select { |x| x[:kind] == :label && x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }
       expect(red).to eq(['Mara'])
       # With the tag left in (no pictures), as before.
@@ -4169,7 +4161,7 @@ RSpec.describe 'lode.lic' do
       it 'has a row of its own where the part is narrow, after the picture' do
         allow(suite).to receive(:text_mode?).and_return(false)
         say(Time.local(2026, 12, 26, 19, 40), '[Announcement] The portal opens soon.')
-        l = draw(150, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] })
+        l = draw(150, { prefix: '/p/', pics: '/pics/', msg: true })
         time = l.find { |x| x[:text] == '7:40 PM' }
         pics = l.select { |x| x[:kind] == :image }
         words = l.select { |x| x[:kind] == :label && x[:y] > time[:y] }
@@ -4668,7 +4660,6 @@ RSpec.describe 'lode.lic' do
       stub_const('Spell', double(list: spells))
       infomon = Module.new { def self.sync = :synced }
       stub_const('Lich::Gemstone::Infomon', infomon)
-      allow(suite).to receive(:hot_ready)
       suite.instance_variable_set(:@hot_known, nil)
       first = suite.hot_known([[1, 'Minor Spiritual']])
       expect(first.first.last.first[:num]).to eq(101)

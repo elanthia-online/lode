@@ -201,10 +201,11 @@ module Lode
   end
 
   # The bars vital_bars draws, as [kind, gradient, name, fraction, value,
-  # tip], and the one text size they share.
+  # tip], and the one text size they share. With art (src) the names are in
+  # the tips, so only the values share the size.
   # @return [Array(Array<Array>, Float)]
   BAR_TEXT_MAX = 1.25 # the largest text a bar holds, top to bottom
-  def self.vital_bar_rows(m)
+  def self.vital_bar_rows(m, src = nil)
     rows = VITALS.map do |key, name|
       cur, max = m[key]
       [:pill, key, name, max.to_i.positive? ? cur.to_f / max : 0, "#{cur}/#{max}", nil]
@@ -224,6 +225,11 @@ module Lode
       rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
                "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
     end
+    if src && bar_art?(src)
+      rows.each { |r| r[5] ||= "#{r[2].capitalize}: #{r[4]}" } # the art shows no names
+      return [rows, bar_value_scale(rows)]
+    end
+
     # One text size for every bar: as large as A- / A+ asks while each name
     # and value fits; the resource bars drop their fixed maximum first.
     room = L3_BAR_W - 16
@@ -248,42 +254,19 @@ module Lode
   # channel icon) gets a slot of its own, so a wrapped line lines up with the
   # text above it. The mouse wheel scrolls back through the session; a bar on
   # the right shows where, and NEWER jumps to the latest.
-  # The picture a feed line starts with (data/lode/msg1), and the line without
+  # The picture a feed line starts with (pictures/feed; msg1/line in data/lode for grayscale), and the line without
   # its tag: a death, an announcement, a thought channel. None while statuses show as text
   # or without the art: the line keeps its tag.
   MSG_DIR = 'msg1'
-  # The sets, as the folders under msg1 hold them: the white icon art, the
-  # drawn line art and both colored in.
-  MSG_SETS = %w[icons line full fullline].freeze
-  # COLOR's ink for each picture: what it is drawn of.
-  MSG_TINTS = { 'death' => [174, 180, 189], 'announcement' => [234, 185, 60], 'thoughts' => [159, 211, 247], 'weekly' => [143, 220, 245],
-                'monthly' => [176, 108, 240], 'codex' => [214, 165, 102], 'dust' => [243, 212, 137], 'searches' => [234, 185, 60],
-                'since_gem' => [234, 185, 60], 'general' => [236, 217, 168], 'help' => [255, 181, 46], 'invoker' => [176, 108, 240],
-                'merchant' => [234, 185, 60], 'onslaught' => [176, 108, 240], 'realm' => [174, 180, 189], 'wyrmwatch' => [216, 35, 47] }.freeze
 
   # How much wider than tall each picture is (those not named: square).
   MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'help' => 1.08, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
   def self.msg_w(name, h) = (h * MSG_ASPECT.fetch(name, 1.0)).round
 
-  # A picture's image layer in the look drawn just now: line or icon art, full color, tinted or white.
+  # A picture's image layer: full color, or white in grayscale.
   def self.msg_image(src, name, x, y, sz)
-    sets = Array(src[:msg_sets])
-    set = (full? ? 'full' : '') + (line_mode? ? 'line' : '')
-    set = 'icons' if set.empty? || !sets.include?(set)
-    # Without the icon art, the drawn line art stands in for it.
-    set = 'line' if set == 'icons' && !sets.include?('icons') && sets.include?('line')
-    # The optional pack predates Help's raised hand and still has the
-    # lantern in its icon art and color: Help is the drawn hand there, in
-    # its own colour when the look is in color.
-    if name == 'help' && set != 'line' && sets.include?('line')
-      hand = set.start_with?('full')
-      set = 'line'
-    end
-    l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set}/#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
-    return l.merge(tint: rgb(*MSG_TINTS.fetch(name))) if hand
-    return l if set.start_with?('full')
-
-    l.merge(tint: mono? || full? ? MONO_INK : rgb(*MSG_TINTS.fetch(name, [240, 243, 248])))
+    l = { kind: :image, x: x, y: y, w: msg_w(name, sz), h: sz }
+    mono? ? l.merge(src: "#{src[:prefix]}#{MSG_DIR}/line/#{name}.png", tint: MONO_INK) : l.merge(src: "#{src[:pics]}feed/#{name}.png")
   end
   MSG_CHANNELS = { 'merchant' => 'merchant', 'general' => 'general', 'help' => 'help', 'wyrmwatch' => 'wyrmwatch',
                    'onslaughts' => 'onslaught', 'realm' => 'realm', 'invoker' => 'invoker' }.freeze

@@ -372,6 +372,17 @@ module Lode
         component(:select, key: "dlg_tr_filter_#{k}", value: t[:filter].to_s, tooltip: 'Which abilities the list shows',
                            options: TRAINING_FILTERS.map { |v, l| { value: v, label: l } },
                            on: { change: proc { |ev| events << [:dialog, :tr, :filter, ev.payload[:value].to_s] } })
+        unless t[:rows].empty?
+          # The list below for the keyboard and a screen reader: the ability picked has its goal under the list.
+          component(:select, key: "dlg_tr_row_#{k}", value: d[:sel].is_a?(Integer) ? d[:sel].to_s : '', a11y_label: 'Ability picked', width: 210,
+                             tooltip: 'Picks an ability in the list: type its first letters, or use the arrow keys',
+                             options: Lode.training_options(t[:rows], d[:sel]),
+                             on: { change: proc { |ev| events << [:dialog, :select, ev.payload[:value].to_i] unless ev.payload[:value].to_s.empty? } })
+          component(:select, key: "dlg_tr_sort_#{k}", value: (t[:sort] || ['']).first.to_s, a11y_label: 'Sort by', width: 120,
+                             tooltip: 'What the list is sorted by (the same again: the other way round)',
+                             options: [{ value: '', label: 'Sort by...' }] + TRAINING_HEADS.map { |v, l| { value: v, label: l } },
+                             on: { change: proc { |ev| events << [:dialog, :tr, :sort, ev.payload[:value].to_s] unless ev.payload[:value].to_s.empty? } })
+        end
       end
       button(slot: '1', key: 'dlg_tr_clear', label: 'Clear plan', disabled: t[:planned] ? false : true,
              confirm: 'Set every goal on this tab back to the ranks you have?', on: { activate: fire.(:clear) })
@@ -425,6 +436,11 @@ module Lode
     end
   end
 
+  def self.training_options(rows, sel)
+    list = rows.first(LIST_PICK_MAX).map { |r| { value: r[:i].to_s, label: "#{r[:name]}: #{r[:ranks]}, goal #{r[:goal]}"[0, 120] } }
+    list.any? { |o| o[:value] == sel.to_s } ? list : [{ value: '', label: 'Pick an ability' }] + list
+  end
+
   TRAINING_ROW_H = 30
   TRAINING_LIST_TRIM = 44 # what the tab's edges and the scroll bar take
   TRAINING_CHUNK = 20 # rows to a drawing (WebUI takes 512 layers in one)
@@ -453,21 +469,22 @@ module Lode
     fixed = t[:fixed_system]
     room = [@dialog_at[2] - 18 - TRAINING_LIST_TRIM, 240].max
     cols = training_columns(t[:rows], room, fixed)
-    head = proc { |ev| events << [:dialog, :tr, :sort, ev.payload[:region].to_s.delete_prefix('sort_')] }
-    act = proc do |ev|
-      what, row = ev.payload[:region].to_s.split('_', 2)
+    head = proc { |region| events << [:dialog, :tr, :sort, region.delete_prefix('sort_')] }
+    act = proc do |region|
+      what, row = region.split('_', 2)
       n = TRAINING_STEPS[what]
       events << (n ? [:dialog, :tr, :add, row.to_i, n] : [:dialog, :select, row.to_i])
     end
+    heads = mouse_layers(training_head_layers(cols, room, t[:sort]))
     b.stack(key: 'dlg_tr_list', gap: 0) do
       composite(key: "dlg_tr_heads_#{d[:tab]}", width: room, height: TRAINING_ROW_H, scale: 1,
-                layers: Lode.training_head_layers(cols, room, t[:sort]), on: { region_activate: head })
+                layers: heads, surface_events: true, on: { surface_activate: Lode.surface_proc(heads, &head) })
       scroll(key: "dlg_tr_ts_#{d[:tab]}_#{key}", height: Lode.dialog_area(DIALOG_LIST_H + 60)) do
         stack(key: 'dlg_tr_rows', gap: 0) do
           t[:rows].each_slice(TRAINING_CHUNK).with_index do |rows, i|
-            composite(key: "dlg_tr_rows_#{i}", width: room, height: rows.size * TRAINING_ROW_H, scale: 1,
-                      layers: rows.each_with_index.flat_map { |r, n| Lode.training_row_layers(r, n * TRAINING_ROW_H, cols, room, fixed) },
-                      on: { region_activate: act })
+            l = Lode.mouse_layers(rows.each_with_index.flat_map { |r, n| Lode.training_row_layers(r, n * TRAINING_ROW_H, cols, room, fixed) })
+            composite(key: "dlg_tr_rows_#{i}", width: room, height: rows.size * TRAINING_ROW_H, scale: 1, layers: l,
+                      surface_events: true, on: { surface_activate: Lode.surface_proc(l, &act) })
           end
         end
       end
@@ -738,10 +755,10 @@ module Lode
     error = d[:error]
     b.instance_exec do
       group(key: "dlg_p_#{pr[:kind]}_#{k}", placement: { x: x, y: y }, width: width, padding: 8, border_width: 1, radius: 4,
-            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
+            a11y_role: 'dialog', a11y_label: title, border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         columns(key: 'dlg_p_head', count: 2, weights: [1, 0], row_align: :center) do
           text(slot: '0', key: 'dlg_p_title', content: title, emphasis: :strong)
-          button(slot: '1', key: 'dlg_p_x', label: 'X', tooltip: 'Cancel', on: { activate: cancel })
+          button(slot: '1', key: 'dlg_p_x', label: 'X', tooltip: 'Cancel', a11y_label: 'X, cancel', on: { activate: cancel })
         end
         inputs = []
         go = nil
@@ -927,11 +944,11 @@ module Lode
     bar = HOT_PARTS.include?(d[:part])
     target = d[:target] == 'bg' || d[:target] == 'link' || (d[:target] == 'tile' && bar) || (d[:target] == 'clothes' && d[:part] == 'doll') ? d[:target] : 'color'
     current = st[target].to_s.downcase
-    region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
+    region = proc { |key| events << [:dialog, :region, key] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
     # A whole colour pasted or typed takes at once; a part of one waits.
     hex_typed = proc { |ev| v = ev.payload[:value].to_s.strip; events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) }
-    palette = dialog_palette_layers(current, false, usual: true, style: d[:palette])
+    palette = mouse_layers(dialog_palette_layers(current, false, usual: true, style: d[:palette]))
     pw, ph = palette_size(d[:palette])
     preview = style_preview_layers(d, out[:w] - 2)
     parts = (d[:parts] || []).map { |id, name| { value: id, label: name } }
@@ -975,26 +992,26 @@ module Lode
       end
       stack(key: 'dlg_sty_tgt', orientation: :horizontal, gap: 6) do
         text(key: 'dlg_sty_tgt_t', content: 'Color of', tone: :neutral)
-        button(key: 'dlg_sty_tc', label: 'Text', variant: target == 'color' ? :primary : :default,
+        button(key: 'dlg_sty_tc', label: 'Text', a11y_label: "Text#{target == 'color' ? ', picked' : ''}", variant: target == 'color' ? :primary : :default,
                tooltip: 'Pick the color of its plain text (titles a little dimmer)', on: { activate: fire.(:target, 'color') })
-        button(key: 'dlg_sty_tl', label: 'Links', variant: target == 'link' ? :primary : :default,
+        button(key: 'dlg_sty_tl', label: 'Links', a11y_label: "Links#{target == 'link' ? ', picked' : ''}", variant: target == 'link' ? :primary : :default,
                tooltip: 'Pick the color of the words you can click', on: { activate: fire.(:target, 'link') })
-        button(key: 'dlg_sty_tb', label: 'Background', variant: target == 'bg' ? :primary : :default,
+        button(key: 'dlg_sty_tb', label: 'Background', a11y_label: "Background#{target == 'bg' ? ', picked' : ''}", variant: target == 'bg' ? :primary : :default,
                tooltip: 'What is behind the whole panel (usual: the window\'s background)', on: { activate: fire.(:target, 'bg') })
         if bar
-          button(key: 'dlg_sty_tt', label: 'Buttons', variant: target == 'tile' ? :primary : :default,
+          button(key: 'dlg_sty_tt', label: 'Buttons', a11y_label: "Buttons#{target == 'tile' ? ', picked' : ''}", variant: target == 'tile' ? :primary : :default,
                  tooltip: 'What is behind its icons (usual: the panel\'s background)', on: { activate: fire.(:target, 'tile') })
         end
         if d[:part] == 'doll'
-          button(key: 'dlg_sty_tw', label: 'Clothes', variant: target == 'clothes' ? :primary : :default,
+          button(key: 'dlg_sty_tw', label: 'Clothes', a11y_label: "Clothes#{target == 'clothes' ? ', picked' : ''}", variant: target == 'clothes' ? :primary : :default,
                  tooltip: 'The clothes of the race dolls (usual: white)', on: { activate: fire.(:target, 'clothes') })
         end
       end
       stack(key: 'dlg_sty_colors', orientation: :horizontal, gap: 8) do
-        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
-                  on: { region_activate: region })
+        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette, surface_events: true,
+                  on: { surface_activate: Lode.surface_proc(palette, &region) })
         hex = text_input(key: "dlg_hex_#{k}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb', max_length: 9,
-                         width: 86, align: :end, tooltip: 'Or type or paste a color: #rrggbb',
+                         width: 86, align: :end, a11y_label: 'Color as #rrggbb', tooltip: 'Or type or paste a color: #rrggbb',
                          change_mode: :input, on: { submit: hex_go, change: hex_typed })
         submit(hex, [hex])
       end

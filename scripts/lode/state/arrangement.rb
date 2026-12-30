@@ -610,7 +610,8 @@ module Lode
 
   # Clicks anywhere on the canvas, by region key.
   def self.handle_region(region)
-    prompt_refocus if board?(settings['design'])
+    # On the simple page a press leaves the focus on its button.
+    prompt_refocus if board?(settings['design']) && !simple?
     # Outside an open dialog (its own chip too) the dialog closes, nothing
     # kept; outside a menu, the menu.
     kind = region[/\Adlg_([a-z]+)\z/, 1]
@@ -637,6 +638,9 @@ module Lode
     when 'design_layouts'
       @design_menu = false
       @dialog && @dialog[:kind] == 'layouts' ? dialog_close : dialog_open('layouts')
+    when 'design_simple'
+      @design_menu = false
+      simple_switch
     when /\Adesign_(l[1-6]|custom\d+|#{BOARD_KEYS.join('|')})\z/o
       return if Regexp.last_match(1).start_with?('custom') && layout_list.none? { |k, _| k == Regexp.last_match(1) }
 

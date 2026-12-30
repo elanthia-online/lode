@@ -343,7 +343,7 @@ module Lode
       cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
       ty = y0 + (head - title_px) / 2 # the title's line in the heading
       chip(l, src, cx, ty, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'cw_names',
-                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only')
+                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only', state: '')
       in_window('creatures') { creature_counts(l, src, c[:counts] || [], cx + chip_width('NOUN') + 6, y0, head, w - 4) }
     end
     act = c[:action]

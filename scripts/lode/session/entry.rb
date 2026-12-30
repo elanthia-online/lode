@@ -163,6 +163,9 @@ module Lode
     'macros-on'              => true,
     'macros-numlock'         => false,
     'tab-target'             => true,
+    'access-key'             => 'Alt+K', # the keyboard cursor's
+    'simple-page'            => false,
+    'simple-open'            => nil, # its open parts, once you open or close one
     'script-lich'            => false,
     'macro-set'              => 'Default',
     'macros'                 => nil,

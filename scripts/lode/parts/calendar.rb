@@ -269,7 +269,7 @@ module Lode
       when :gap then y += rh / 3
       when :day
         label(l, 4, y, w - 8, rh, ln[:text], GOLD, size: BODY_SIZE, strong: true)
-        l << { kind: :region, key: "cal_d_#{ln[:date]}_n#{n}", x1: 4, y1: y, x2: w - 4, y2: y + rh, label: 'Show this day', activates: true }
+        l << { kind: :region, key: "cal_d_#{ln[:date]}_n#{n}", x1: 4, y1: y, x2: w - 4, y2: y + rh, label: spoken_tip(ln[:text], 'Show this day'), activates: true }
         y += rh
       when :section
         label(l, 4, y, w - 8 - mark_w, rh, clip_w(ln[:text], w - 12 - mark_w, BODY_SIZE, strong: true), VALUE, size: BODY_SIZE, strong: true)

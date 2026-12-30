@@ -14,7 +14,8 @@ module Lode
     own = [['l6', 'Custom 1', 'Custom 1: your own arrangement (CUSTOMIZE LAYOUT moves, sizes and hides each part)']] +
           mine.first(DESIGN_MENU_CUSTOMS).map { |key, name| [key, name, "#{name}: a layout of your own"] } +
           [['layouts', mine.size > DESIGN_MENU_CUSTOMS ? "Layouts... (#{mine.size + 1})" : 'Layouts...',
-            'Save the layout in use as a new one of your own; rename, delete or pick one']]
+            'Save the layout in use as a new one of your own; rename, delete or pick one'],
+           ['simple', 'Simple page', SIMPLE_TIP]]
     boards = BOARDS.map do |key, name, kind, *|
       what = BOARDS_SMALL.include?(key) ? 'the story and the fight; the rest hidden until you show it' : 'every part around the story'
       [key, name, "#{kind}, #{key[1..].sub('x', ' x ')}: #{what} (maximize the window)"]

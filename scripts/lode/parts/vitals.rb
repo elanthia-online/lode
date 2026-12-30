@@ -194,7 +194,7 @@ module Lode
     cx = no_titles? ? 4 : [50, (8 + text_w(title, CAP_SIZE, strong: true)).ceil].max
     if cx + chip_width('NOUN') <= w - 4
       chip(l, src, cx, y0, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'tw_names',
-                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only')
+                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only', state: '')
     end
     list = list.map { |it| it[:noun] ? it.merge(name: it[:noun], full: it[:name]) : it } if noun
     item_rows(l, src, list, y0 + title_px, rows, 'get', 'No treasure here', w: w, cols: cols, scroll: scroll, scroll_id: 'treasure')
@@ -418,6 +418,6 @@ module Lode
 
     text = "NEWER #{back}"
     cw = chip_width(text)
-    chip(l, src, w - 10 - cw, y0, cw, text, true, key: "feed_newest_#{kind}", tip: 'Back to the newest lines')
+    chip(l, src, w - 10 - cw, y0, cw, text, true, key: "feed_newest_#{kind}", tip: 'Back to the newest lines', state: '')
   end
 end

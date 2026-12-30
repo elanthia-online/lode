@@ -49,6 +49,8 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   so it can be the only window. Closing it then logs the character out.
 - `*lode help` lists the commands typed in the game window: timers, story
   filters, the screen reader, inventory search and more.
+- Without a mouse: Alt+K steps through every button and row by keyboard, and
+  `*lode simple` shows everything as text and plain buttons in one column.
 - The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
   GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
   the grayscale hotbar pictures are made from LODE's own files on first run.

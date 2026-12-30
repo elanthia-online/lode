@@ -343,6 +343,7 @@ module Lode
               layout_pick_list.map { |k, n| { value: k, label: "#{n}: a layout of your own" } } +
               BOARDS.map { |key, name, kind, *| { value: key, label: "#{name}: #{kind}" } }
     fields << { key: 'design', type: :select, label: 'Layout', group: 'Window', options: designs }
+    fields << { key: 'simple-page', type: :checkbox, label: 'Simple page: one column of text and plain buttons', group: 'Window', tooltip: SIMPLE_TIP }
     fields << { key: 'saga-import-now', type: :checkbox, group: 'Window',
                 label: 'On save, import Saga highlights, sounds, triggers, text presets and custom streams (saga-settings.json in the Lich folder)' }
     fields << { key: 'icons', type: :select, label: 'Statuses in every window (a right-click on a window sets its own)', group: 'Window',
@@ -430,6 +431,8 @@ module Lode
       { key: 'macros-on', type: :checkbox, label: 'Macros on (the command line\'s keyboard button switches them too)', group: g },
       { key: 'macros-numlock', type: :checkbox, label: 'Numpad macros work with NumLock on (else NumLock on types the digits, as in Saga)', group: g },
       { key: 'tab-target', type: :checkbox, label: 'Tab in the command line targets the next creature (TARGET NEXT, as in Wrayth and Saga)', group: g },
+      { key: 'access-key', type: :select, label: 'Keyboard cursor: this key steps through every button and row', group: g,
+        options: KB_KEY_CHOICES.map { |k| { value: k, label: k.empty? ? 'No key (off)' : k } }, tooltip: KB_KEY_ABOUT },
       { key: 'script-lich', type: :checkbox, label: 'Saga scripts may send Lich commands (;go2 bank): those can run anything on this computer', group: g },
       { key: 'macro-set', type: :select, label: 'Set in use (Alt+0 to Alt+9 while it runs)', group: g,
         options: names.first(40).map { |n| { value: n, label: n } } }

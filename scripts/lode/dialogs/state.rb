@@ -250,7 +250,7 @@ module Lode
     restyle = 'Its font and colors: right-click it in the window, then Text style...'
     [
       { name: 'Frontend', about: 'How the whole LODE window looks and behaves.',
-        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
+        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'), f.('simple-page'),
                  f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
@@ -281,7 +281,8 @@ module Lode
       { name: 'Command line', about: 'Where you type, and the keys that send commands.',
         fields: [f.('macros-on', 'Macro keys on (F-keys, number pad...)'), f.('tab-target', 'Tab targets the next creature'),
                  f.('macro-set', 'Macro set in use (Alt+0 to Alt+9 switch sets)')],
-        more: [['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
+        more: [['Playing without a mouse', [f.('access-key', 'Keyboard cursor key: steps through every button and row')], KB_KEY_ABOUT],
+               ['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
                ['Saga scripts', [f.('script-lich', 'Saga scripts may send Lich commands, like ;go2 bank')],
                 'Off, a script that sends one stops there. Those commands can install and run anything on this computer, so turn it on only if you trust every script you have. ' \
                 'On or off, a line that begins with one of your own Lich aliases still runs that alias.']],
@@ -561,7 +562,7 @@ module Lode
     return nil unless d
 
     dr = d[:draft]
-    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort, :stab, :skey).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
+    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort, :stab, :skey, :pn, :into).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
     v[:prompt] = d[:prompt].merge(item: dialog_prompt_item) if d[:prompt]
     case d[:kind]
     when 'highlights'

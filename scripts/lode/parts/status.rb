@@ -16,6 +16,8 @@ module Lode
   EXIT_GRID = [%w[nw n ne], %w[w out e], %w[sw s se]].freeze
   EXIT_LABEL = { 'nw' => 'NW', 'n' => 'N', 'ne' => 'NE', 'w' => 'W', 'out' => 'OUT', 'e' => 'E',
                  'sw' => 'SW', 's' => 'S', 'se' => 'SE', 'up' => U8[0x2191], 'down' => U8[0x2193] }.freeze
+  EXIT_WORD = { 'nw' => 'northwest', 'n' => 'north', 'ne' => 'northeast', 'w' => 'west', 'out' => 'out', 'e' => 'east', 'sw' => 'southwest',
+                's' => 'south', 'se' => 'southeast', 'up' => 'up', 'down' => 'down' }.freeze
   MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
 
   # One type scale for the panels, in Fira Code (Saga's font): captions
@@ -384,7 +386,10 @@ module Lode
   end
 
   # A small rounded chip, lit (gold) or dim, with an optional click region.
-  def self.chip(layers, src, x, y, w, text, lit, key: nil, tip: nil, dim: false, activates: !dim, fixed: false)
+  # Its tip starts with its words, and says when it is on: what a screen reader
+  # speaks (and speech control listens for) is what is on the button.
+  # state: another word than on for one that is lit, '' for none.
+  def self.chip(layers, src, x, y, w, text, lit, key: nil, tip: nil, dim: false, activates: !dim, fixed: false, state: 'on')
     h = chip_h(fixed: fixed)
     if h == CHIP_H # a small one: a pixel more above and below, so its outline clears the letters
       y -= 1
@@ -394,7 +399,19 @@ module Lode
     label(layers, x, y, w, h, text, lit ? DARK : (dim ? rgb(150, 158, 172, 0.6) : VALUE), align: :center,
           size: chip_size, strong: true, fixed: fixed)
     (chips = Thread.current[:lode_chips]) && (chips[layers.last] = true)
-    layers << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: tip, activates: activates } if key
+    layers << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: spoken_tip(text, tip, lit ? state : ''), activates: activates } if key
+  end
+
+  # A tip that starts with the words drawn. (No symbol: an arrow or a mark is no word.)
+  def self.spoken_tip(text, tip, state = '')
+    word = text.to_s.gsub(/[^\x20-\x7e]/, ' ').squeeze(' ').strip.sub(/[. ]+\z/, '')
+    tip = tip.to_s
+    state = '' if !state.to_s.empty? && tip.match?(/\b#{state}\b/i) # it says so itself
+    head = [tip.downcase.start_with?(word.downcase) ? nil : word, state.to_s.empty? ? nil : state].compact.join(', ')
+    return tip if head.empty?
+    return "#{word}, #{state}#{tip[word.size..]}"[0, 500] if tip.downcase.start_with?(word.downcase)
+
+    (tip.empty? ? head : "#{head}: #{tip}")[0, 500]
   end
 
   # Whether chips draw at L6's larger size (while an L6 part is drawn).
@@ -436,7 +453,7 @@ module Lode
     button_shape(l, src, x, y, w, h, open, dim: true)
     label(l, x, y, w, h, EXIT_LABEL[dir], open ? DARK : rgb(150, 158, 172, 0.5), align: :center,
                                          size: arrow ? (h > 14 ? 11 : 9) : (w > 14 ? 8 : 6), strong: true, fixed: true)
-    l << { kind: :region, key: "exit_#{dir}", x1: x, y1: y, x2: x + w, y2: y + h, label: "go #{dir}", activates: true } if open
+    l << { kind: :region, key: "exit_#{dir}", x1: x, y1: y, x2: x + w, y2: y + h, label: "#{dir.upcase}: go #{EXIT_WORD[dir]}", activates: true } if open
   end
 
   # L# and U# on one line from x. @return the x after them.

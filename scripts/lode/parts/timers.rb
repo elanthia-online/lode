@@ -473,6 +473,6 @@ module Lode
     l << { kind: :rectangle, mode: :fill, x: 4, y: y + row_px - 2, w: right - 4, h: 1, color: track } unless no_dividers?
     return unless r[:cmd]
 
-    l << { kind: :region, key: "tmc_#{r[:cmd]}", x1: 4, y1: y, x2: right, y2: y + row_px, label: 'Track every one of these', activates: true }
+    l << { kind: :region, key: "tmc_#{r[:cmd]}", x1: 4, y1: y, x2: right, y2: y + row_px, label: spoken_tip(r[:text], 'Track every one of these'), activates: true }
   end
 end

@@ -270,7 +270,7 @@ module Lode
       label(l, tx, cy, tw, hot_cap_h, b[:end_ms] ? ' ' : b[:time], hot_time_color(b[:cooling], light), align: named ? :end : :center, size: CAP_SIZE, strong: true)
       l.last[:countdown] = { end: b[:end_ms], format: 'compact' } if b[:end_ms]
     end
-    l << { kind: :region, key: b[:key], x1: x, y1: y, x2: x + w, y2: y + h, label: clip(b[:tip], 120), activates: true }
+    l << { kind: :region, key: b[:key], x1: x, y1: y, x2: x + w, y2: y + h, label: clip(hot_spoken(b[:cap] || b[:top], b[:tip]), 120), activates: true }
   end
 
   def self.hotbar_layers(l, src, st, w)

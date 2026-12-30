@@ -168,6 +168,9 @@ module Lode
       d[:naming] = false
       d[:prompt] = nil
       d[:ed] += 1
+    when :into # picked from the keyboard: the list scrolls to it
+      dialog_handle([:dialog, :select, args[0]])
+      d[:into] = d[:into].to_i + 1
     when :add
       return if d[:kind] == 'highlights' && d[:tab].to_i.zero?
 

@@ -236,8 +236,11 @@ module Lode
     end
     label(l, x + 7, y + 1 + line, w - 10, line, clip_w(under, w - 10, CAP_SIZE), dim || cooling ? faint : CAPTION, size: CAP_SIZE)
     l.last[:under] = true
-    l << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: clip(tip, 120), activates: true }
+    l << { kind: :region, key: key, x1: x, y1: y, x2: x + w, y2: y + h, label: clip(hot_spoken(top, tip), 120), activates: true }
   end
+
+  # A button's tip, with the word drawn on it in front unless the tip has it.
+  def self.hot_spoken(word, tip) = tip.to_s.downcase.include?(word.to_s.downcase) ? tip : spoken_tip(word, tip)
 
   # Where the nth button goes: [x, y, width], as many across as fit.
   def self.hot_slot(index, w, top, bar = nil, count = nil)

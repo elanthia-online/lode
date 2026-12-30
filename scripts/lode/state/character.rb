@@ -117,7 +117,7 @@ module Lode
     reserve = GameObj.reserve
     rows = [['RIGHT', item.(GameObj.right_hand), nil], ['LEFT', item.(GameObj.left_hand), nil], ['PREP', prep, nil]]
     3.times do |i|
-      rows << ["R#{i + 1}", reserve && item.(reserve[i]), reserve ? nil : 'Reserve: the game has not sent it yet']
+      rows << ["R#{i + 1}", reserve && item.(reserve[i]), reserve ? nil : "R#{i + 1}, a reserve slot: the game has not sent it yet"]
     end
     rows
   end

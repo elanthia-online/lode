@@ -41,10 +41,12 @@ module LodeFiles
     parts/render
     dialogs/box
     dialogs/pages
+    parts/access
     parts/map
     parts/map_window
     parts/tabs
     parts/story
+    parts/simple
     feeds/messaging
     feeds/creature_rows
     feeds/creatures
@@ -94,6 +96,7 @@ module LodeFiles
     story/source
     sound/sounds
     input/prompt
+    state/access
     import/saga
     import/saga_layout
     import/saga_look

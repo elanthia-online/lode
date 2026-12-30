@@ -736,8 +736,8 @@ RSpec.describe 'lode.lic' do
         tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
         tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
         drawn = tb.build.each.find { |c| c.props[:layers].to_a.any? { |l| l[:key].to_s == region } } or raise "no #{region}"
-        tb.bindings.find { |(cid, event), _| cid == drawn.cid && event.to_s == 'region_activate' }.last
-          .call(Struct.new(:payload).new({ region: region }))
+        tb.bindings.find { |(cid, event), _| cid == drawn.cid && event.to_s == 'surface_activate' }.last
+          .call(Struct.new(:payload).new({ region: region, x: 0, y: 0, button: 'primary' }))
         suite.dialog_handle(q.pop) until q.empty?
       end
 
@@ -2165,7 +2165,7 @@ RSpec.describe 'lode.lic' do
 
       expect { validate(layers) }.not_to raise_error
       expect(layers).to include(a_hash_including(text: 'SETUP', foreground: suite.rgb(150, 158, 172, 0.6)))
-      expect(layers).to include(a_hash_including(key: 'bgs_setup', label: 'Stop hunting first.', activates: true))
+      expect(layers).to include(a_hash_including(key: 'bgs_setup', label: 'SETUP: Stop hunting first.', activates: true))
       expect(suite).to have_received(:msg).with('Stop hunting first.').once
       expect(suite).not_to have_received(:start_script)
     end
@@ -6595,6 +6595,235 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive_messages(inv_feed: nil, inv_view: nil)
       suite.inv_click({ kind: :open_all })
       expect(suite.inv_open).to be_empty
+    end
+  end
+
+  describe 'playing without a mouse' do
+    let(:settings) { suite.settings }
+    let(:ivars) { %i[@kb @kb_last @kb_drawn @kb_said @l6_arrange @l6_size @l6_menu @design_menu] }
+    let(:events) { Queue.new }
+
+    before do
+      ivars.each { |v| suite.instance_variable_set(v, nil) }
+      allow(suite).to receive(:save_settings)
+      settings['access-key'] = 'Alt+K'
+    end
+
+    after do
+      ivars.each { |v| suite.instance_variable_set(v, nil) }
+      %w[access-key simple-page simple-open].each { |k| settings.delete(k) }
+      suite.dialog_close
+    end
+
+    def page(**extra)
+      tb = @tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      model = { window: [1500, 900], l6: { rects: suite.l6_layout[0] }, kb: suite.kb_state, kb_said: suite.kb_said, dialog: suite.dialog_view }
+      suite.render(tb, model.merge(spec.busy_model(**extra)), spec.art, events)
+      @tree = tb.build
+    end
+
+    def of_type(type) = @tree.each.select { |c| c.type.to_s == type }
+    def kb_name = of_type('button').find { |c| c.cid.include?('button:kb_') }.props[:a11y_label]
+    def facility(name) = @tb.facilities[name]
+    def regions = of_type('composite').flat_map { |c| Array(c.props[:layers]) }.select { |l| l[:kind].to_s == 'region' }
+    def key(code, state = 0) = suite.kb_key(code, state).tap { page }
+
+    describe 'the keyboard cursor' do
+      it 'turns on by its key and goes from stop to stop, one real button at a time' do
+        page
+        expect(suite.kb_key('Tab', 0)).to be(false)
+        key('KeyK', 8)
+        first = suite.kb_now
+        names = Array.new(12) { key('Tab') && kb_name }
+        expect(names.uniq.size).to be > 8
+        expect(of_type('button').count { |b| b.cid.include?('button:kb_') }).to eq(1)
+        12.times { key('Tab', 1) }
+        expect(suite.kb_now).to include(first.slice(:part, :key))
+        key('Escape')
+        expect(suite.kb_state).to be_nil
+      end
+
+      it 'has a stop for everything the page lets a mouse press' do
+        page
+        key('KeyK', 8)
+        stops = suite.instance_variable_get(:@kb_drawn)[:stops].map { |s| s[:key].to_s.sub(/#\d+\z/, '') }
+        missing = regions.select { |r| r[:activates] }.map { |r| r[:key].to_s } - stops
+        expect(missing).to be_empty
+      end
+
+      it 'keeps its place while the page redraws, and leaves the key to a macro that has it' do
+        page
+        key('KeyK', 8)
+        5.times { key('ArrowDown') }
+        at = suite.kb_now
+        3.times { page(health: [100, 300]) }
+        expect(suite.kb_now).to include(at.slice(:part, :key))
+        suite.kb_stop
+        allow(suite).to receive(:macro_has?).and_return(true)
+        expect(suite.kb_key('KeyK', 8)).to be(false)
+      end
+
+      it 'presses what the button was drawn over, never what took its place' do
+        page
+        key('KeyK', 8)
+        200.times { suite.kb_now[:key].start_with?('exit_') ? break : key('Tab') }
+        press = of_type('button').find { |b| b.cid.include?('button:kb_') }
+        act = @tb.bindings.find { |(cid, event), _| cid == press.cid && event.to_s == 'activate' }.last
+        pressed = []
+        allow(suite).to receive(:handle_region) { |k| pressed << k }
+        drawn = suite.instance_variable_get(:@kb_drawn)
+        act.call(Struct.new(:payload).new({}))
+        other = drawn[:stops].map { |st| st.merge(key: "other_#{st[:key]}") }
+        suite.instance_variable_set(:@kb_drawn, drawn.merge(stops: other))
+        ev = events.pop
+        suite.kb_handle(ev)
+        expect(pressed).to be_empty
+        suite.instance_variable_set(:@kb_drawn, drawn)
+        suite.kb_handle(ev)
+        expect(pressed.size).to eq(1)
+      end
+
+      it 'takes any of the keys SETTINGS offers' do
+        suite::KB_KEY_CHOICES.each do |name|
+          settings['access-key'] = name
+          expect(suite.kb_key_set.nil?).to eq(name.empty?), name
+        end
+      end
+
+      it 'moves and sizes a part while the layout is arranged' do
+        suite.instance_variable_set(:@l6_arrange, true)
+        suite.instance_variable_set(:@kb_drawn, { stops: [{ part: 'hands', key: 'part', kind: :part, x: 0, y: 0, w: 9, h: 9 }], i: 0 })
+        suite.kb_start
+        x, y, w, h = suite.l6_layout[0]['hands']
+        saved = []
+        allow(suite).to receive(:l6_save) { |id, rect| saved << [id, rect] }
+        suite.kb_key('ArrowRight', 0)
+        suite.kb_key('ArrowDown', 1)
+        expect(saved).to eq([['hands', [x + 10, y, w, h]], ['hands', [x, y, w, h + 10]]])
+        expect(suite.kb_said[:text]).to match(/across, \d+ down/)
+      end
+    end
+
+    describe 'names and dialogs' do
+      it 'names every button and field' do
+        page
+        expect(regions.select { |r| r[:activates] && r[:label].to_s.strip.empty? }).to be_empty
+        expect(of_type('text_input').map { |f| f.props[:a11y_label] || f.props[:label] }).to all(match(/\w/))
+      end
+
+      it 'starts a name with the words drawn, and says what is on' do
+        expect(suite.spoken_tip('A+', 'Larger text')).to eq('A+: Larger text')
+        expect(suite.spoken_tip('SPAM', 'Hides combat spam', 'on')).to eq('SPAM, on: Hides combat spam')
+        expect(suite.spoken_tip('KILL', 'Kill it')).to eq('KILL it').or eq('Kill it')
+        expect(suite.spoken_tip('SPAM', 'SPAM filter: on', 'on')).to eq('SPAM filter: on')
+      end
+
+      it 'shuts off the page behind a dialog and focuses its first control' do
+        page
+        expect(of_type('overlay').select { |c| c.props[:disabled] }).to be_empty
+        suite.dialog_open('settings')
+        page
+        expect(of_type('overlay').count { |c| c.props[:disabled] }).to be >= 2
+        box = of_type('group').find { |c| c.props[:a11y_role].to_s == 'dialog' }
+        expect(box.props[:a11y_label]).to match(/settings/i)
+        target = @tree.each.find { |c| c.cid == facility(:focus) }
+        expect(target.type.to_s).not_to eq('composite')
+        expect(target.cid).to start_with(box.cid)
+      end
+    end
+
+    describe 'the simple page' do
+      it 'is one column of headings, text and buttons, at any width and text size' do
+        [320, 480, 900, 1920].product([0.75, 1.0, 2.0]).each do |w, font|
+          page(simple: true, window: [w, 640], font: font, simple_open: suite::SIMPLE_ORDER)
+          grids = of_type('grid').map { |g| g.props[:cols] }
+          expect(grids).to all(eq(1)), "#{w} #{font}" if w == 320
+          expect(of_type('text').count { |t| t.props[:a11y_role].to_s == 'heading' }).to be > 10
+          expect(of_type('composite')).to be_empty
+        end
+      end
+
+      it 'has the creatures, the ways out and the wounds as buttons that do what the drawing does' do
+        page(simple: true)
+        names = of_type('button').map { |b| b.props[:a11y_label] || b.props[:label] }
+        expect(names).to include(a_string_matching(/cave troll/), a_string_matching(/north/), a_string_matching(/head: wound 2. Cure/))
+        expect(names.map(&:strip)).to all(match(/[a-z]/i))
+      end
+
+      it 'gives every button its own key and name, a repeated mark the name of its row' do
+        item = ->(name, key, row) { [:button, name, name, key, [:region, key], row] }
+        named = suite.simple_apart([item.('Fire', 'a', true), item.('Hide', 'x1', false), item.('Ice', 'b', true), item.('Hide', 'x2', false), item.('Ice', 'c', true)])
+        expect(named.map { |it| it[2] }).to eq(['Fire', 'Hide: Fire', 'Ice', 'Hide: Ice', 'Ice'])
+        region = ->(x) { { kind: :region, key: 'same', label: "Row #{x}", activates: true, x1: x, y1: 0, x2: x + 5, y2: 5 } }
+        expect(suite.simple_layers_read([region.(0), region.(10)]).map { |it| it[3] }).to eq(%w[same same.2])
+      end
+
+      it 'reads a name cut to fit from its tip, and skips words drawn twice' do
+        layers = [{ kind: :region, key: 't', label: 'target a black valravn', activates: true, x1: 0, y1: 0, x2: 50, y2: 10 },
+                  { kind: :label, text: 'a black va..', x: 0, y: 0, w: 40, h: 10 }, { kind: :label, text: '230', x: 42, y: 0, w: 5, h: 10 },
+                  { kind: :region, key: 'f', label: 'EMPATH: click to fold', activates: true, x1: 0, y1: 20, x2: 5, y2: 30 },
+                  { kind: :label, text: 'EMPATH', x: 10, y: 20, w: 40, h: 10 }]
+        expect(suite.simple_layers_read(layers).map { |it| it[1] }).to eq(['target a black valravn', 'EMPATH: click to fold'])
+      end
+
+      it 'is switched by *lode simple, and remembers what is open' do
+        expect(suite.simple?).to be(false)
+        suite.handle_region('design_simple')
+        expect(suite.simple?).to be(true)
+        suite.simple_handle([:simple, :toggle, 'bars'])
+        suite.simple_handle([:simple, :toggle, 'timers'])
+        expect(suite.simple_open).to include('timers', 'rt')
+        expect(suite.simple_open).not_to include('bars')
+        suite.handle_region('design_simple')
+        expect(suite.simple?).to be(false)
+        expect('*lode simple').to match(suite::SIMPLE_CMD)
+      end
+
+      it 'keeps the story, the command line and the focus when the disarm box opens by itself' do
+        boxed = { disarm_box: [{ item: 'a steel broadsword', room: 1, where: 'A Clearing (1)', ago: 'just now' }] }
+        page(simple: true, **boxed)
+        expect(@tree.each.map(&:cid).grep(/da_box/)).not_to be_empty
+        expect(facility(:focus)).to match(/cmd_/)
+        expect(of_type('button').map { |b| b.props[:label] }).to include('Go', 'Full window')
+      end
+
+      it 'opens the item a button was drawn for, wherever its row is by then' do
+        rows = [[0, 0, 9, 9, { kind: :item, id: '7', name: 'a ruby' }], [0, 9, 9, 18, { kind: :item, id: '8', name: 'a pearl' }]]
+        suite.instance_variable_set(:@inv_drawn, rows)
+        picked = []
+        allow(suite).to receive(:inv_click) { |row, *| picked << row[:name] }
+        mark = suite.inv_mark(rows[0].last)
+        suite.instance_variable_set(:@inv_drawn, [rows[1][0, 4] + [rows[0].last], rows[0][0, 4] + [rows[1].last]])
+        suite.simple_handle([:simple, :inv, mark])
+        suite.instance_variable_set(:@inv_drawn, [rows[1]])
+        suite.simple_handle([:simple, :inv, mark])
+        expect(picked).to eq(['a ruby'])
+      ensure
+        suite.instance_variable_set(:@inv_drawn, nil)
+      end
+
+      it 'says how much of a very long list it left out' do
+        many = Array.new(260) { |i| [:button, "b#{i}", "b#{i}", "k#{i}", [:region, "k#{i}"]] }
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'x', title: 'x')
+        q = events
+        tb.stack(key: 's') { LodeSpec.suite.simple_items(self, 'x', many, q, 900) }
+        drawn = tb.build.each.to_a
+        expect(drawn.count { |c| c.type.to_s == 'button' }).to eq(suite::SIMPLE_MAX)
+        expect(drawn.map { |c| c.props[:content].to_s }).to include(a_string_matching(/\AAnd 60 more/))
+      end
+
+      it 'gives a dialog the whole page, and leaves Tab to the browser' do
+        allow(suite).to receive(:macro_keys?).and_return(true)
+        page(simple: true)
+        expect(facility(:focus)).to match(/cmd_/)
+        expect(facility(:keymap).map { |k| k[:code] }).not_to include('Tab')
+        page
+        expect(facility(:keymap).map { |k| k[:code] }).to include('Tab')
+        suite.dialog_open('settings')
+        page(simple: true)
+        expect(of_type('group').map { |g| g.props[:a11y_role].to_s }).to include('dialog')
+        expect(of_type('text_input').map { |f| f.cid }.grep(/cmd_/)).to be_empty
+      end
     end
   end
 end

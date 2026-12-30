@@ -100,6 +100,18 @@ module Lode
     end
   end
 
+  # A piece of a trigger as it is sent: your %variables% go in before the
+  # matched text, which another player may have written and which never starts
+  # a Lich command. Only the trigger's own words before it can.
+  def self.trigger_fill(piece, match)
+    mine = vars_expand(piece)
+    return mine.strip unless match
+
+    text = trigger_expand(mine, match).strip
+    before = mine[/\A(?:[^$]|\$\$|\$(?!<\w+>|\d))*+/]
+    before == mine || before.match?(SCRIPT_LICH) ? text : text.sub(SCRIPT_CAUGHT, '')
+  end
+
   # written is the trigger's own words: matched text alone never starts a script.
   def self.trigger_out(command, written)
     return if command.empty?
@@ -118,11 +130,9 @@ module Lode
     @trigger_budget = budget - cmds.size
     return if cmds.empty?
 
-    # Your %variables% before the matched text, which another player may have written.
-    fill = ->(piece) { (match ? trigger_expand(vars_expand(piece), match) : vars_expand(piece)).strip }
     if cmds.none? { |c| c.include?('\p') }
       cmds.each do |c|
-        trigger_out(fill.call(c), c)
+        trigger_out(trigger_fill(c, match), c)
       end
       return
     end
@@ -131,7 +141,7 @@ module Lode
         c.split(/(\\p)/).each do |piece|
           next sleep(1) if piece == '\p'
 
-          trigger_out(fill.call(piece), piece)
+          trigger_out(trigger_fill(piece, match), piece)
         end
       end
     rescue StandardError => e

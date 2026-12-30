@@ -15,7 +15,7 @@ module Lode
     ['scripts', 'Scripts', 'Saga\'s scripts, started by .name, and the %variables% they and your macros use'],
     ['text', 'Text presets', 'Colors for speech, monsters, room names... and the story text'],
     ['styles', 'Fonts and colors', 'Each part\'s text style, the text size and the background'],
-    ['prefs', 'Preferences', 'SETTINGS, ADVANCED, OPTIONS and the map']
+    ['prefs', 'Preferences', 'SETTINGS, ADVANCED, OPTIONS, the map, and your own hotbar buttons and quick links']
   ].freeze
   # The lists: with Keep and merge, what the file has comes in and yours stay.
   TRANSFER_LISTS = %w[streams modules highlights ignores triggers macros scripts].freeze
@@ -67,7 +67,9 @@ module Lode
       next [cat, { 'window' => window_now || settings['window'] }] if cat == 'window'
       next [cat, { 'variables' => script_vars.dup, 'script-sign' => script_sign, 'scripts' => saga_scripts.map(&:dup) }] if cat == 'scripts'
 
-      [cat, transfer_keys(cat).to_h { |k| [k, JSON.parse(JSON.generate([k.start_with?('saga.') ? saga[k[5..]] : settings[k]]))[0]] }]
+      keys = transfer_keys(cat)
+      keys |= transfer_button_keys if cat == 'prefs' # none is said too, so a backup puts that back
+      [cat, keys.to_h { |k| [k, JSON.parse(JSON.generate([k.start_with?('saga.') ? saga[k[5..]] : settings[k]]))[0]] }]
     end
   end
 
@@ -113,7 +115,7 @@ module Lode
       n = size.('styles')
       n += 1 if n.zero? && data.values.any? { |v| !v.nil? }
       [n, nil]
-    else [data.size, nil]
+    else [data.compact.size, transfer_button_words(data)]
     end
   end
 
@@ -151,6 +153,7 @@ module Lode
     when 'design' then board?(v) ? v.to_s : :bad
     when 'layouts'
       Array(v).filter_map { |r| r.is_a?(Hash) && CUSTOM_RX.match?(r['key'].to_s) && r['name'].is_a?(String) ? { 'key' => r['key'], 'name' => r['name'][0, 40] } : nil }
+    when *transfer_button_keys then transfer_button_value(key, v)
     else
       return v.is_a?(Hash) ? transfer_places(v) : :bad if transfer_slot?(key)
       return :bad unless key.match?(/\A[a-z0-9-]{1,40}\z/)

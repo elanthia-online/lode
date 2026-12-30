@@ -619,7 +619,7 @@ module Lode
       text(key: 'dlg_im_rules', tone: :neutral,
            content: (if t[:merge]
                        'Lists merge: yours stay and the file\'s come in (where both have the same one, the file\'s wins). ' \
-                       'The file\'s layouts come in as new layouts of your own. '
+                       'The file\'s layouts come in as new layouts of your own. Your hotbar buttons and quick links merge too. '
                      else
                        "Each list ticked is the file's, and yours go#{t[:kind] == 'saga' ? '; your layouts stay. ' : '; so do your layouts, Custom 1 included. '}"
                      end) +

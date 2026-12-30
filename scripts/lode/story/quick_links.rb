@@ -13,8 +13,7 @@ module Lode
   # sent as typed, so never a second line), no ends, cut to size.
   def self.quick_clean(text, most) = text.to_s.gsub(/[[:cntrl:]]/, ' ').strip[0, most].to_s.strip
 
-  def self.quick_own
-    list = settings['quick-own']
+  def self.quick_own(list = settings['quick-own'])
     return [] unless list.is_a?(Array)
 
     list.first(QUICK_OWN_MAX).filter_map do |ln|

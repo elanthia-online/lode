@@ -12,8 +12,7 @@ module Lode
                    %w[Insert Pause ScrollLock Backquote Minus Equal BracketLeft BracketRight Backslash Semicolon Quote Comma Period Slash]).freeze
 
   # { [code, state] => region }
-  def self.hot_keys
-    saved = settings['hot-keys']
+  def self.hot_keys(saved = settings['hot-keys'])
     return {} unless saved.is_a?(Hash)
 
     saved.each_with_object({}) do |(name, region), out|

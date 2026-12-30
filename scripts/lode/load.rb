@@ -96,6 +96,7 @@ module LodeFiles
     import/saga_layout
     import/saga_look
     import/transfer
+    import/buttons
     import/wrayth
     import/files
     import/window

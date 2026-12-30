@@ -30,6 +30,9 @@ module Lode
   # that may be empty by then.
   SCRIPT_LEAD = /(?:[\s>@]|<c?|c>|%[^%\s;,\\]++%?+)++(?=[;,])/i
 
+  # All of it at the front of text someone else may have written.
+  SCRIPT_CAUGHT = /\A(?:#{SCRIPT_LEAD}|[\s;,])+/
+
   # Whether a line would run Ruby in Lich, or could make a later one do so.
   def self.script_ruby?(text) = text.match?(SCRIPT_ALIAS) || (text.match?(SCRIPT_LICH) && text.match?(SCRIPT_RUBY))
 
@@ -132,20 +135,26 @@ module Lode
     name.empty? ? nil : saga_scripts.find { |s| s['alias'].downcase == name }
   end
 
+  # One script taking another's place and a stop never overlap: a stop comes
+  # before the change, and nothing starts, or after it, and stops the new one.
+  @script_lock ||= Monitor.new # script_start stops the old one inside it
+
   # Starts it in place of one running. from: the script that asked for it, if
   # one did: its counts go on, and nothing starts once that one was stopped.
   # @return [nil]
   def self.script_start(line, from: nil)
-    return if from && !@script_run.equal?(from)
-
     line = line.strip
-    script = script_named(line)
+    script = script_named(line) or return
     args = line[script_sign.size..].split(/\s/, 2)[1].to_s
-    script_stop(quiet: true)
     run = ScriptRun.new(script['alias'], script['body'], args, from&.pace)
-    @script_run = run
-    msg "Script #{script['alias']} started: Esc stops it."
-    run.start
+    @script_lock.synchronize do
+      next if from && !@script_run.equal?(from)
+
+      script_stop(quiet: true)
+      @script_run = run
+      msg "Script #{script['alias']} started: Esc stops it."
+      run.start
+    end
     nil
   end
 
@@ -153,13 +162,15 @@ module Lode
 
   # @return [Boolean] whether one was running
   def self.script_stop(quiet: false)
-    run = @script_run
-    return false unless run&.alive?
+    @script_lock.synchronize do
+      run = @script_run
+      next false unless run&.alive?
 
-    @script_run = nil
-    run.stop
-    msg "Script #{run.name} stopped." unless quiet
-    true
+      @script_run = nil
+      run.stop
+      msg "Script #{run.name} stopped." unless quiet
+      true
+    end
   end
 
   def self.script_pause
@@ -299,7 +310,11 @@ module Lode
       when 'save' then ScriptRun.saved = (m = rest.match(/\A\s*(?:"([^"]*)"|(\S+))/)) ? (m[1] || m[2]) : ''
       when 'setvariable'
         m = rest.match(/\A(?:"([^"]+)"|(\S+))\s?(.*)\z/) or raise Failed, 'setvariable needs a name'
-        refuse(m[3].sub(/\A#{SCRIPT_LEAD}/, '')) # a key with %name% in it would send it
+        value = m[3].sub(/\A#{SCRIPT_LEAD}/, '')
+        refuse(value) # a key with %name% in it would send it
+        # Nor with SETTINGS allowing it: that is for what a script sends itself.
+        raise Failed, 'a script may not keep the start of a Lich command in a variable' if value.match?(SCRIPT_LICH)
+
         Lode.script_var_set(m[1] || m[2], m[3])
       when 'deletevariable' then Lode.script_var_set(rest.delete('"').strip, nil)
       when 'shift'

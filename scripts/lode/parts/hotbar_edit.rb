@@ -10,8 +10,7 @@ module Lode
   HOT_EMPTY = 'Every button is removed. Right-click here to bring them back'.freeze
   HOT_MOVE_WAIT = 20 # seconds "click the place" waits
 
-  def self.hot_list(bar, what)
-    list = settings[HOT_LISTS.dig(bar, what)]
+  def self.hot_list(bar, what, list = settings[HOT_LISTS.dig(bar, what)])
     list.is_a?(Array) ? list.map(&:to_s).grep(HOT_OWN_RX[bar]).uniq : []
   end
 

@@ -50,23 +50,28 @@ module Lode
   # A command for Lich in a trigger or macro: first, or after a \r, \p, \x...
   TRANSFER_LICH = /(?:\A|\\.|@)\s*(?:<c>)?\s*[;,]/i
 
-  # What to look at before taking another player's keys and triggers.
+  # A trigger's command, or a part of it, that begins with what it matched.
+  TRANSFER_CAUGHT = /(?:\A|\\[rp])(?:\s|<c>|%[^%\s;,\\$]++%?+)*+\$(?:<\w+>|\d)/i
+
+  # What to look at before taking another player's keys, buttons and triggers.
   def self.transfer_warnings(cats)
     vars = script_vars.merge(cats.dig('scripts', 'variables').to_h)
-    { 'triggers' => 'trigger', 'macros' => 'macro' }.filter_map do |cat, name|
-      n = cats.dig(cat, cat).to_s.lines.count do |l|
-        got = cat == 'triggers' ? trigger_parse(l) : macro_parse(l)
-        next unless got.is_a?(Hash)
-
-        # As it is, and with its variables empty: a script in the file could do that.
-        cmd = (got[:command] || got[:cmd]).to_s
-        [vars_expand(cmd, vars), cmd.gsub(/%[^%\s;,\\]++%?+/, '')].any?(TRANSFER_LICH)
-      end
+    prefs = cats['prefs'].to_h
+    lines = ->(cat) { cats.dig(cat, cat).to_s.lines.filter_map { |l| (r = cat == 'triggers' ? trigger_parse(l) : macro_parse(l)).is_a?(Hash) && (r[:command] || r[:cmd]).to_s } }
+    triggers = lines.('triggers')
+    notes = { 'trigger' => triggers, 'macro' => lines.('macros'),
+              'hotbar button' => HOT_OWN.values.flat_map { |k| prefs[k].to_h.values.map { |h| h['command'].to_s } },
+              'quick link' => prefs['quick-own'].to_a.map { |ln| ln['command'] } }.filter_map do |name, cmds|
+      # As it is, and with its variables empty: a script in the file could do that.
+      n = cmds.count { |cmd| [vars_expand(cmd, vars), cmd.gsub(/%[^%\s;,\\]++%?+/, '')].any?(TRANSFER_LICH) }
       next if n.zero?
 
       "#{n} #{name}#{'s' if n > 1} in it can send commands to Lich (;...), which can do anything on this computer: " \
         'bring them in only from someone you trust.'
     end
+    n = triggers.count { |cmd| cmd.match?(TRANSFER_CAUGHT) }
+    notes << "#{n} trigger#{'s' if n > 1} in it #{n > 1 ? %q(let) : %q(lets)} the line that sets #{n > 1 ? 'them' : 'it'} off pick the command, and another player may have written that line." if n.positive?
+    notes
   end
 
   # The settings files in the Lich folder (sniffed, not read whole) and the
@@ -249,7 +254,8 @@ module Lode
 
   # The file's categories picked over these. merge: the lists merge (Keep
   # and merge); else each is the file's (Clear and overwrite). Window, layout,
-  # text presets, fonts and preferences are the file's either way.
+  # text presets, fonts and preferences are the file's either way, but for the
+  # hotbar buttons and quick links of your own, which merge.
   # @return [Array<String>] the categories brought in
   def self.transfer_apply(file, picks, merge:)
     done = []
@@ -308,7 +314,12 @@ module Lode
           @l6_drag = @l6_size = @l6_frozen = nil
         end
       else
-        data.each { |k, v| transfer_put(k, v) }
+        buttons = cat == 'prefs' ? data.slice(*transfer_button_keys) : {}
+        data.except(*buttons.keys).each { |k, v| transfer_put(k, v) }
+        if !merge then buttons.each { |k, v| transfer_put(k, v) }
+        elsif buttons.any? then transfer_buttons_add(buttons)
+        end
+        @hot_moving = nil
       end
       done << cat
     end

@@ -2668,6 +2668,30 @@ RSpec.describe 'lode.lic' do
       expect(sent).to eq([';log a\pb', ';log a quit'])
     end
 
+    { '$2' => ['e echo 1'], '<c>$2' => ['e echo 1'], 'look\r$2' => ['look', 'e echo 1'], '%none%$2' => ['e echo 1'], '$3$2' => ['e echo 1'],
+      '$2;log' => ['e echo 1;log'], 'say $2' => ['say ;e echo 1'], ';log $2' => [';log ;e echo 1'], '%log% $2' => [';log ;e echo 1'] }.each do |command, want|
+      it "never lets it start a Lich command (#{command})" do
+        suite.settings['variables'] = { 'none' => '', 'log' => ';log' }
+        suite.trigger_send(command, /^(\w+) whispers, "(.*)"(x?)$/.match('Mallory whispers, ";e echo 1"'))
+        expect(sent).to eq(want)
+      ensure
+        suite.settings.delete('variables')
+      end
+    end
+
+    it 'takes every start of a Lich command off it, by name and after a wait too' do
+      allow(suite).to receive(:sleep)
+      ['<c>;x', ', x', ';<C>;x', '%a%;x', ' ;; x'].each do |said|
+        sent.clear
+        suite.trigger_send('$<t>', /"(?<t>.*)"/.match(%("#{said}")))
+        expect(sent).to eq(['x']), said
+      end
+      sent.clear
+      thread = suite.trigger_send('nod\p$1', /"(.*)"/.match('";x"'))
+      thread.join(2)
+      expect(sent).to eq(%w[nod x])
+    end
+
     it 'still sends the commands the trigger itself lists, in order' do
       suite.trigger_send('nod $1\rsmile $$\r$2', whisper.match('Friend whispers, ""'))
       expect(sent).to eq(['nod Friend', 'smile $'])
@@ -5336,6 +5360,102 @@ RSpec.describe 'lode.lic' do
       expect(suite.transfer_warnings('macros' => { 'macros' => hidden }, 'scripts' => { 'variables' => { 'a' => 'hi', 'b' => 'yo' } }).join).to include('2 macros in it can send')
     end
 
+    it 'says which triggers let the game\'s line pick the command' do
+      note = ->(list) { suite.transfer_warnings('triggers' => { 'triggers' => list.map { |c| "/(\\w+) (?<t>x)/ => #{c}" }.join("\n") }).join }
+      expect(note.call(['$1', 'look\r$<t>', '%a% $1', 'nod\p<c>$1'])).to include('4 triggers in it').and include('pick the command')
+      expect(note.call(['say $1', '$$1', '$$$1', 'look', 'nod\rwhisper $1 hi'])).to eq('')
+    end
+
+    describe 'with hotbar buttons and quick links of your own' do
+      let(:mine) do
+        { 'hot-own'             => { 'hot_n1' => { 'text' => 'Bow', 'command' => 'bow\rsmile' }, 'hot_kill' => { 'command' => 'attack' } },
+          'hot-magic-own'       => { 'hot_m1' => { 'command' => 'incant 101' } },
+          'quick-own'           => [{ 'text' => 'Bank', 'command' => 'look bank' }],
+          'hot-keys'            => { 'Alt+Q' => 'hot_n1' },
+          'hot-order'           => %w[hot_n1 hot_kill], 'hot-hidden' => %w[hot_skin], 'hot-favorites' => %w[hot_n1],
+          'hot-favorites-order' => %w[hot_m1 hot_n1] }
+      end
+      let(:all) { suite.transfer_button_keys }
+
+      def file_of(settings)
+        all.each { |k| suite.settings.delete(k) }
+        suite.settings.merge!(settings)
+        suite.transfer_export(File.join(dir, 'b.json'), ['prefs'], replace: true)
+        all.each { |k| suite.settings.delete(k) }
+        suite.transfer_read(File.join(dir, 'b.json'))
+      end
+
+      def now = suite.settings.slice(*all).compact
+
+      it 'brings them back from a file and from a backup' do
+        [false, true].each do |merge|
+          file = file_of(mine)
+          expect(file[:counts]['prefs'][1]).to eq('3 buttons, 1 quick link')
+          suite.transfer_apply(file, ['prefs'], merge: merge)
+          expect(now).to eq(merge ? mine.except('hot-hidden') : mine)
+        end
+        allow(suite).to receive(:transfer_dir).and_return(File.join(dir, 'backups'))
+        suite.settings.merge!(mine)
+        backup = suite.transfer_backup
+        suite.settings['hot-own'] = { 'hot_n1' => { 'command' => 'other' } }
+        suite.settings['hot-magic-hidden'] = %w[hot_m1]
+        suite.transfer_apply(suite.transfer_read(backup), ['prefs'], merge: false)
+        expect(now).to eq(mine) # what came later is gone
+      end
+
+      it 'keeps yours with Keep and merge, the file\'s beside them, its key and place following' do
+        file = file_of(mine)
+        suite.settings.merge!('hot-own' => { 'hot_n1' => { 'command' => 'wave' }, 'hot_kill' => { 'command' => 'ambush' } },
+                              'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_kill' },
+                              'quick-own' => [{ 'text' => 'Home', 'command' => 'go home' }, { 'text' => 'bank', 'command' => 'old' }])
+        2.times do # the same file again adds nothing
+          suite.transfer_apply(file, ['prefs'], merge: true)
+          expect(suite.settings['hot-own']).to eq('hot_n1' => { 'command' => 'wave' }, 'hot_kill' => { 'command' => 'attack' },
+                                                  'hot_n2' => { 'text' => 'Bow', 'command' => 'bow\rsmile' })
+          expect(suite.settings['hot-keys']).to eq('Alt+W' => 'hot_kill', 'Alt+Q' => 'hot_n2')
+          expect(suite.settings['hot-favorites']).to eq(%w[hot_n2])
+          expect(suite.settings['quick-own']).to eq([{ 'text' => 'Home', 'command' => 'go home' }, { 'text' => 'Bank', 'command' => 'look bank' }])
+          expect(suite.settings['hot-hidden']).to be_nil
+        end
+        # A file from before this has none, and changes none.
+        expect(suite).not_to receive(:transfer_buttons_add)
+        [true, false].each { |merge| suite.transfer_apply({ kind: 'lode', cats: { 'prefs' => { 'links' => true } } }, ['prefs'], merge: merge) }
+        expect(suite.settings['hot-own'].size).to eq(3)
+      end
+
+      it 'takes no more buttons than a bar holds, and says so' do
+        lots = (1..39).to_h { |i| ["hot_n#{i}", { 'command' => "say #{i}" }] }
+        file = file_of(mine.merge('hot-own' => { 'hot_n1' => { 'command' => 'bow' }, 'hot_n2' => { 'command' => 'nod' } }, 'hot-keys' => { 'Alt+Q' => 'hot_n2' }))
+        suite.settings['hot-own'] = lots
+        expect(suite).to receive(:msg).with(/1 .*did not fit/)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-own']).to eq(lots.merge('hot_n40' => { 'command' => 'bow' }))
+        expect(suite.settings['hot-keys']).to be_nil
+      end
+
+      it 'leaves out what is no button, link or key' do
+        clean = ->(key, v) { suite.transfer_clean('prefs', key => v)[key] }
+        all.each { |k| ['x', 3, true].each { |v| expect(suite.transfer_clean('prefs', k => v)).to be_empty, "#{k} #{v}" } }
+        expect(clean.call('hot-own', 'hot_n1' => { 'text' => 'x' * 99, 'command' => "a\n;b#{'c' * 900}", 'icon' => '../../x', 'more' => 1 },
+                                     'hot_x' => { 'command' => 'a' }, 'hot_n2' => 'a', 'hot_n3' => { 'command' => ['a'] }, 'hot_m1' => { 'command' => 'a' }))
+          .to eq('hot_n1' => { 'text' => 'x' * suite::HOT_OWN_TEXT, 'command' => "a ;b#{'c' * 900}"[0, suite::HOT_OWN_COMMAND] })
+        expect(clean.call('hot-own', (1..99).to_h { |i| ["hot_n#{i}", { 'command' => 'a' }] }).size).to eq(suite::HOT_NEW_MAX['hotbar'])
+        expect(clean.call('hot-own', (1..9999).to_h { |i| ["hot_pc_x#{i}", { 'command' => 'a' }] }).size).to be <= 500
+        expect(clean.call('quick-own', [3, { 'text' => 'a' }, { 'text' => { 'a' => 1 }, 'command' => 'b' }] + [{ 'text' => 'a', 'command' => 'b' }] * 50).size).to be <= suite::QUICK_OWN_MAX
+        expect(clean.call('hot-keys', 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_n1', 'Enter' => 'hot_kill', 'Alt+E' => 'rm', 'Alt+R' => ['hot_kill'])).to eq('Alt+Q' => 'hot_n1')
+        expect(clean.call('hot-order', ['hot_n1', 'hot_n1', 3, 'x', 'hot_m1'])).to eq(%w[hot_n1])
+      end
+
+      it 'warns of each that can send Lich a command' do
+        file = file_of(mine)
+        expect(file[:notes]).to be_empty
+        file = file_of('hot-own' => { 'hot_n1' => { 'command' => ';go2 bank' }, 'hot_n2' => { 'command' => 'look\r;go2 bank' }, 'hot_n3' => { 'command' => '%a%;go2 bank' },
+                                      'hot_n4' => { 'command' => 'say hi; you' } },
+                       'hot-magic-own' => { 'hot_m1' => { 'command' => '\x,go2 bank' } }, 'quick-own' => [{ 'text' => 'a', 'command' => ';go2 bank' }])
+        expect(file[:notes].join("\n")).to include('4 hotbar buttons in it can send').and include('1 quick link in it can send')
+      end
+    end
+
     it 'warns of a Wrayth file\'s keys too, beside its other notes' do
       notes = lambda do |action|
         f = File.join(dir, 'w.xml')
@@ -5503,6 +5623,16 @@ RSpec.describe 'lode.lic' do
       expect(sent).to be_empty
     end
 
+    it 'leaves no part of a Lich command in a variable, even when it may send them' do
+      suite.settings['script-lich'] = true
+      [';', ', ', '%%b%% ;', '<c>;', ';go2 bank'].each do |value|
+        start('.no', no: "setvariable x #{value}\nput after")
+        expect(ended).to be(true), value
+        expect(suite.script_vars).not_to have_key('x'), value
+        expect(sent).to be_empty, value
+      end
+    end
+
     it 'stops one that keeps sending, or pauses for no time, without ever waiting' do
       { flood: "top:\nput look\ngoto top", spin: "top:\npause 0\ngoto top" }.each do |name, body|
         start(".#{name}", name => body)
@@ -5645,6 +5775,69 @@ RSpec.describe 'lode.lic' do
       suite.script_start('.b', from: asked)
       expect(suite.script_running?).to be(false)
       expect(sent).to be_empty
+    end
+
+    # Holds the change from .a to .b where at says, until let go.
+    def hold_switch(at)
+      reached = Queue.new
+      go = Queue.new
+      hold = -> { (reached << true) && go.pop(timeout: 3) }
+      if at == :before
+        allow(suite::ScriptRun).to receive(:new).and_wrap_original do |make, *args|
+          hold.call if args[0] == 'b'
+          make.call(*args)
+        end
+      else
+        log = told
+        allow(suite).to receive(:msg) do |text|
+          log << text
+          hold.call if text.include?('b started')
+        end
+      end
+      scripts(a: 'put .b', b: "put never\npause 60", c: "put fresh\npause 60")
+      suite.script_command('.a')
+      expect(reached.pop(timeout: 3)).to be(true)
+      go
+    end
+
+    it 'starts the next script when nothing stops it' do
+      hold_switch(:before) << true
+      expect(out).to eq('never')
+      expect(hooks.size).to eq(1)
+    end
+
+    it 'starts nothing when Esc comes while the next script is made ready' do
+      go = hold_switch(:before)
+      suite.macro_pressed('Escape', 0)
+      go << true
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.script_running?).to be(false)
+      expect(hooks).to be_empty
+    end
+
+    it 'stops the next script when Esc comes as it takes over' do
+      go = hold_switch(:during)
+      esc = Thread.new { suite.macro_pressed('Escape', 0) }
+      sleep 0.05
+      go << true
+      expect(esc.join(3)).not_to be_nil
+      sent.clear
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.script_running?).to be(false)
+      expect(hooks).to be_empty
+      expect(Array.new(told.size) { told.pop }.last).to include('b stopped')
+    end
+
+    it 'never puts a stopped script\'s next one in place of one the player started since' do
+      go = hold_switch(:before)
+      suite.macro_pressed('Escape', 0)
+      suite.script_command('.c')
+      expect(out).to eq('fresh')
+      go << true
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.instance_variable_get(:@script_run).name).to eq('c')
+      expect(suite.script_running?).to be(true)
+      expect(hooks.size).to eq(1)
     end
 
     it 'leaves no hook behind when stopped before it has begun' do

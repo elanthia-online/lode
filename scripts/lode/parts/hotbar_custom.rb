@@ -13,8 +13,7 @@ module Lode
   def self.hot_bar_of(region) = HOT_OWN_RX.find { |_, rx| region.to_s.match?(rx) }&.first
 
   # { region => { text:, command:, icon: } }, only what is set.
-  def self.hot_own(bar)
-    saved = settings[HOT_OWN.fetch(bar)]
+  def self.hot_own(bar, saved = settings[HOT_OWN.fetch(bar)])
     return {} unless saved.is_a?(Hash)
 
     saved.each_with_object({}) do |(region, h), out|

@@ -122,3 +122,16 @@ kbd{font:bold .9em Consolas,monospace;color:#ffedc6;background:#1b140b;border:1p
 .more{margin:16px 0 0}
 @media(max-width:900px){.haz{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:480px){.haz{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Battle */
+.film{grid-template-columns:minmax(0,1fr);gap:16px}
+.film h3,.film p{margin:0;max-width:none}
+.film>p{font:17px/1.55 Arial,sans-serif}
+.film video{width:100%;height:auto;display:block;border:1px solid #6d5230;border-radius:4px;background:#1a2130}
+.film video:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.film .two dt{margin-top:0}
+#battle-text{border:1px solid #6d5230;border-radius:5px;font:16px/1.55 Arial,sans-serif;color:#d8d2c8}
+#battle-text summary{cursor:pointer;padding:12px 18px;color:#ffe2ad}
+#battle-told{padding:0 18px 14px}
+#battle-told p{font:inherit}
+#battle-told li{margin:6px 0}

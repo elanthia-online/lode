@@ -435,6 +435,7 @@ RSpec.describe 'lode.lic' do
     end
 
     describe 'each on or off' do
+      let(:kinds) { %i[health mana stamina spirit stance burden mind weekly total] }
       let(:chips) { [[:lum, 'LUM', false, 'Gift of Lumnis'], [:fash, 'FASH', false, 'Tutelage'], [:rpa, 'RPA', true, 'RPA: active'], [:scroll, '50%', true, 'Scroll']] }
 
       around do |example|
@@ -448,7 +449,7 @@ RSpec.describe 'lode.lic' do
 
       # The part as the page draws it: at the size and in the rows it works out.
       def fitted(off = [], width = 160, height = 200, **mod)
-        m = model.merge(bonuses: chips, bars_off: off).merge(mod)
+        m = model.merge(bonuses: chips.reject { |key,| off.include?(key) }, bars_off: off).merge(mod)
         zoom, *rows = suite.l6_bars_fit(m, width, height)
         [suite.l6_part_layers('bars', m, src, (width / zoom).floor, (height / zoom).floor, bar_rows: rows), zoom]
       end
@@ -477,7 +478,8 @@ RSpec.describe 'lode.lic' do
       it 'leaves out the ones that are off, and no gap where they were' do
         all = %w[Health Mana Stamina Spirit Stance Encumbrance Mind Resource Nature Gift Tutelage RPA Scroll]
         expect(said(fitted[0])).to match_array(all)
-        { health: 'Health', mana: 'Mana', stamina: 'Stamina', spirit: 'Spirit', stance: 'Stance', burden: 'Encumbrance', mind: 'Mind' }.each do |what, name|
+        { health: 'Health', mana: 'Mana', stamina: 'Stamina', spirit: 'Spirit', stance: 'Stance', burden: 'Encumbrance', mind: 'Mind', weekly: 'Resource', total: 'Nature',
+          lum: 'Gift', fash: 'Tutelage', rpa: 'RPA', scroll: 'Scroll' }.each do |what, name|
           layers, = fitted([what])
           expect(said(layers)).to match_array(all - [name]), what.to_s
           tops = layers.select { |l| l[:key].to_s.start_with?('bar_', 'bonus_') }.map { |l| l[:y1] }.uniq.sort
@@ -496,25 +498,25 @@ RSpec.describe 'lode.lic' do
 
       it 'keeps MIND with the chips, and the two resources, each in one column' do
         m = model.merge(bonuses: chips)
-        expect(suite.l6_bar_shape(m)).to eq(lead: 6, mind: 1, rest: 2, chips: true)
-        expect(suite.l6_bar_shape(m.merge(bars_off: %i[mind mana]))).to eq(lead: 5, mind: 0, rest: 2, chips: true)
+        expect(suite.l6_bar_shape(m)).to eq(lead: 6, mind: 1, rest: 2, chips: 4)
+        expect(suite.l6_bar_shape(m.merge(bars_off: %i[mind mana]))).to eq(lead: 5, mind: 0, rest: 2, chips: 4)
         column = ->(shape, per, *items) { suite.l6_bar_slots(shape, per)[0].values_at(*items).map(&:first).uniq.size }
-        expect(column.({ lead: 6, mind: 1, rest: 2, chips: true }, 7, 6, :chips)).to eq(1)
-        expect(column.({ lead: 4, mind: 1, rest: 2, chips: true }, 5, 4, :chips)).to eq(1)
-        expect(column.({ lead: 4, mind: 0, rest: 2, chips: false }, 5, 4, 5)).to eq(1)
+        expect(column.({ lead: 6, mind: 1, rest: 2, chips: 4 }, 7, 6, :chips)).to eq(1)
+        expect(column.({ lead: 4, mind: 1, rest: 2, chips: 4 }, 5, 4, :chips)).to eq(1)
+        expect(column.({ lead: 4, mind: 0, rest: 2, chips: 0 }, 5, 4, 5)).to eq(1)
         # Nine bars and both rows of chips, all in one column.
         expect(suite.l6_bars_fit(m, 100, 400)[1, 2]).to eq([11, true])
+        expect(suite.l6_bars_fit(m.merge(bonuses: chips.first(2)), 100, 400)[1, 2]).to eq([10, false]) # two fit on one
       end
 
       it 'draws any choice of them in any size' do
-        kinds = %i[health mana stamina spirit stance burden mind]
-        [[], *kinds.map { |k| [k] }, *kinds.map { |k| kinds - [k] }, kinds].each do |off|
+        [[], [:lum], %i[lum rpa], %i[fash rpa scroll], %i[lum fash rpa scroll], *kinds.map { |k| [k] }, *kinds.map { |k| kinds - [k] }, kinds].each do |off|
           [{}, { bonuses: nil }, { resources: nil }, { bonuses: nil, resources: nil }].each do |mod|
             [[80, 20], [160, 200], [900, 24], [300, 66]].each do |w, h|
               layers, = fitted(off, w, h, **mod)
               places = layers.select { |l| l[:kind] == :region }.map { |l| l.values_at(:x1, :y1) }
               expect(places.uniq.size).to eq(places.size)
-              expect(places.size).to eq([(7 - off.size) + (mod.key?(:resources) ? 0 : 2) + (mod.key?(:bonuses) ? 0 : 4), 1].max)
+              expect(places.size).to eq([(kinds - off - (mod.key?(:resources) ? %i[weekly total] : [])).size + (mod.key?(:bonuses) ? 0 : (chips.map(&:first) - off).size), 1].max)
             end
           end
         end
@@ -530,6 +532,21 @@ RSpec.describe 'lode.lic' do
         some = suite.simple_bars(model.merge(bars_off: %i[mana])).map(&:last).join(' ')
         expect(some).to include('Health')
         expect(some).not_to include('Mana')
+      end
+
+      it 'takes the two older switches as all of theirs, from a file or a command' do
+        suite.settings['display-bonuses'] = false # as an imported file of 1.0.0 leaves it
+        suite.save_settings
+        expect(suite.split_bar_groups(suite.settings)).to include('display-bonuses' => true, 'bar-lum' => false, 'bar-scroll' => false, 'bar-weekly' => true)
+        expect(suite.bars_off).to eq(%i[lum fash rpa scroll])
+        expect(suite.bar_group_on?('display-bonuses')).to be(false)
+        expect(suite.bar_group_on?('display-resources')).to be(true)
+        allow(suite).to receive(:msg)
+        suite.apply_flags(['--display-bonuses=on', '--display-resources=off'])
+        expect(suite.bars_off).to eq(%i[weekly total])
+        suite.apply_flags(['--display-resources=on'])
+        expect(suite.bars_off).to be_empty
+        expect(suite.setup_main_fields.map { |f| f[:key] }).to include('bar-lum', 'bar-health').and(satisfy { |keys| (keys & suite::BAR_GROUPS.keys).empty? })
       end
 
       it 'leaves your bars in BATTLE alone' do
@@ -8321,6 +8338,19 @@ RSpec.describe 'lode.lic' do
         File.delete(File.join(here, 'warg.png')) # one lost: fetched again
         art.run
         expect(files).to include('warg.png')
+      end
+
+      it 'puts the notice beside them: that they are AI-generated and not official' do
+        github(pack({ 'NOTICE.txt' => 'AI-generated' }.merge(set)))
+        art.run
+        expect(files).to eq(%w[NOTICE.txt cold_wyrm.png pack.txt warg.png])
+        expect(File.read(File.join(here, 'NOTICE.txt'))).to eq('AI-generated')
+        expect(art.view).to include(count: 2, said: 'Creature pictures: 2 new or changed, 2 in all.')
+        expect { art.unpack(pack({ 'NOTICE.txt' => 'x' * 20_001 }.merge(set))) }.to raise_error(/not a creature picture/)
+        expect { art.unpack(pack({ 'NOTICE.txt' => :link }.merge(set))) }.to raise_error(/not a creature picture/)
+        expect { art.unpack(pack('NOTICE.txt' => 'only this')) }.to raise_error('the file is empty')
+        notice, readme = %w[NOTICE README.md].map { |f| File.read(File.join(__dir__, '..', '..', f), encoding: 'UTF-8').split.join(' ') }
+        [notice, readme].each { |text| expect(text).to include('All artwork created for LODE is AI-generated under human creative direction', 'not affiliated with, endorsed by') }
       end
 
       it 'replaces what an earlier set brought, keeps a picture of your own, and deletes nothing' do

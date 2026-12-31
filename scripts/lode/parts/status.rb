@@ -95,7 +95,7 @@ module Lode
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
                                     'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
-                    'bars' => %w[bar-health bar-mana bar-stamina bar-spirit bar-stance bar-burden bar-mind display-resources display-bonuses].to_h { |k| [k, 'true'] },
+                    'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100' },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },

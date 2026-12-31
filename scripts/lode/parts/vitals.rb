@@ -218,13 +218,16 @@ module Lode
             else
               [:pill, :mind, 'MIND', m[:mind_value].to_f / 100, "#{m[:mind_value].to_i}%", "Mind: #{m[:mind_text]}"]
             end
-    rows.reject! { |r| m[:bars_off].include?(r[1]) } if m[:bars_off]
+    off = m[:bars_off] || []
+    rows.reject! { |r| off.include?(r[1]) }
     if m[:resources]
       weekly, total = m[:resources]
       type = m[:resource_type].to_s.strip.upcase
-      rows << [:slim, :mana, 'WEEKLY', weekly.to_f / 50_000, "#{k(weekly)}/50k", "Resource this week: #{commas(weekly)}/50,000"]
-      rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
-               "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
+      rows << [:slim, :mana, 'WEEKLY', weekly.to_f / 50_000, "#{k(weekly)}/50k", "Resource this week: #{commas(weekly)}/50,000"] unless off.include?(:weekly)
+      unless off.include?(:total)
+        rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
+                 "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
+      end
     end
     if src && bar_art?(src)
       rows.each { |r| r[5] ||= "#{r[2].capitalize}: #{r[4]}" } # the art shows no names

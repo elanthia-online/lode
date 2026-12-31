@@ -75,6 +75,12 @@ module Lode
     'bar-stance'             => true,
     'bar-burden'             => true,
     'bar-mind'               => true,
+    'bar-weekly'             => true,
+    'bar-total'              => true,
+    'bar-lum'                => true,
+    'bar-fash'               => true,
+    'bar-rpa'                => true,
+    'bar-scroll'             => true,
     'battle-names'           => true,
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
     'battle-dead'            => true,

@@ -208,7 +208,6 @@ module Lode
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
       yes_no.('creature-brief', 'Only the counts and your bounty while BATTLE is showing (the list is back when you hide BATTLE)'),
-      *BAR_SHOWS.values.reject { |key, _| key.start_with?('display-') }.map { |key, name| yes_no.(key, name) },
       *CREATURE_SHOWS.map { |what, key| yes_no.(key, what == 'bounty' ? 'Your bounty, and the button for its next step' : CREATURE_SHOW_NAMES[what]) },
       yes_no.('creature-hp-current', 'HP: current (150), when the game reports it'),
       yes_no.('creature-hp-max', 'HP: maximum (300; with current, 150/300)'),

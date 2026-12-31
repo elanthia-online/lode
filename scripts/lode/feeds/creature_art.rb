@@ -16,6 +16,7 @@ module Lode
     RELEASE = 'https://api.github.com/repos/elanthia-online/lode/releases/tags/creature-art'.freeze
     PACK = 'lode-creatures.tar.gz'.freeze
     NOTE = 'pack.txt'.freeze # beside the pictures: which set it is, and each picture's check
+    ABOUT = 'NOTICE.txt'.freeze # in the file and beside the pictures: that they are AI-generated and unofficial
     AGENT = 'Lich5-lode-pictures/1.0'.freeze
     HOSTS = /\A(?:api\.github\.com|github\.com|[a-z0-9-]+\.githubusercontent\.com)\z/
     NAME = /\A[a-z0-9][a-z0-9_-]{0,79}\.png\z/
@@ -109,7 +110,8 @@ module Lode
     # ever deleted, as a page that still names it could not be drawn.
     # @return [Hash] all, new and kept: how many
     def self.take(bytes, sha)
-      pics = unpack(bytes)
+      about = nil
+      pics = unpack(bytes) { |text| about = text }
       before = note[1]
       FileUtils.mkdir_p(folder)
       fresh = kept = 0
@@ -127,11 +129,13 @@ module Lode
         end
         [name, sum]
       end
+      Art.place(File.join(folder, ABOUT), about) if about
       Art.place(File.join(folder, NOTE), "#{sha}\n#{sums.map { |name, sum| "#{name} #{sum}\n" }.join}")
       { all: pics.size, new: fresh, kept: kept }
     end
 
-    # @return [Hash] { file name => picture }; raises at anything that is not a plain picture
+    # @yieldparam about [String] the notice, when the file has one
+    # @return [Hash] { file name => picture }; raises at anything else that is not a plain picture
     def self.unpack(bytes)
       pics = {}
       total = 0
@@ -140,6 +144,11 @@ module Lode
           name = entry.full_name
           size = entry.header.size
           total += size
+          if name == ABOUT && entry.file? && size.between?(1, 20_000)
+            text = entry.read
+            yield text if block_given?
+            next
+          end
           png = entry.file? && name.match?(NAME) && !pics.key?(name) && size.between?(33, EACH) && total <= MOST ? entry.read : nil
           raise 'the file holds something that is not a creature picture' unless png && picture?(png)
 

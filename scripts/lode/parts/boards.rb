@@ -558,11 +558,11 @@ module Lode
   BARS_NONE_TIP = 'Right-click BARS, or SETTINGS, Bars, to turn them on'
 
   # What BARS has to place: how many lead (HEALTH to ENC), whether MIND is
-  # there, how many are last (the resources), and whether the chips are.
+  # there, how many are last (the resources), and how many chips.
   def self.l6_bar_shape(m, rows = vital_bar_rows(m)[0])
     lead = rows.count { |kind, key| kind == :pill && key != :mind }
     mind = rows.count { |_, key| key == :mind }
-    { lead: lead, mind: mind, rest: rows.size - lead - mind, chips: !(m[:bonuses] || []).empty? }
+    { lead: lead, mind: mind, rest: rows.size - lead - mind, chips: (m[:bonuses] || []).size }
   end
 
   # The bars' rows and size in a part w by h: of every row count, the one
@@ -572,9 +572,9 @@ module Lode
   def self.l6_bars_fit(m, w, h)
     shape = l6_bar_shape(m)
     nbars = shape.values_at(:lead, :mind, :rest).sum
-    best = [1.0, 1, false] if nbars.zero? && !shape[:chips]
-    (shape[:chips] ? [true, false] : [false]).each do |split|
-      n = nbars + (shape[:chips] ? (split ? 2 : 1) : 0)
+    best = [1.0, 1, false] if nbars.zero? && shape[:chips].zero?
+    (shape[:chips] > 2 ? [true, false] : [false]).each do |split|
+      n = nbars + (split ? 2 : [shape[:chips], 1].min)
       n.downto(1) do |per|
         c = l6_bar_slots(shape, per, split: split)[1]
         z = [w.to_f / (c * L6_BAR_CELL[0]), h.to_f / (per * L6_BAR_CELL[1])].min
@@ -610,7 +610,7 @@ module Lode
     end
     lead, mind, rest = (0...shape.values_at(:lead, :mind, :rest).sum).to_a.then { |all| [all.shift(shape[:lead]), all.shift(shape[:mind]), all] }
     lead.each(&place)
-    chip_rows = shape[:chips] ? (split ? %i[chips chips2] : [:chips]) : []
+    chip_rows = %i[chips chips2].first(split ? 2 : [shape[:chips], 1].min)
     if per == 1
       chip_rows.each(&place)
       (mind + rest).each(&place)
@@ -625,7 +625,7 @@ module Lode
   def self.l6_bars(l, src, m, per, split = false)
     rows, k = vital_bar_rows(m, src)
     shape = l6_bar_shape(m, rows)
-    chips = shape[:chips]
+    chips = shape[:chips].positive?
     if rows.empty? && !chips
       label(l, 4, 2, L3_BAR_W, row_px, clip_w(BARS_NONE, L3_BAR_W, BODY_SIZE), CAPTION, size: BODY_SIZE)
       return l << { kind: :region, key: 'bars_none', x1: 4, y1: 2, x2: 4 + L3_BAR_W, y2: 2 + row_px, label: "#{BARS_NONE}. #{BARS_NONE_TIP}" }

@@ -21,7 +21,7 @@ module Lode
     {
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
-      bonuses: s['display-bonuses'] ? exp_bonuses : nil, bars_off: bars_off,
+      bonuses: exp_bonuses&.reject { |key,| bars_off.include?(key) }, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
               atp: s['display-atp'], tp: s['display-tp'], percentcap: s['display-percentcap'] },
       today: UserVars.uberbar_xp_per_day.to_i, per_hour: @exp[:per_hour], pulse: @exp[:last_pulse] + @asc[:pulse],
@@ -35,7 +35,7 @@ module Lode
       stance_value: XMLData.stance_value.to_i, stance_text: XMLData.stance_text.to_s,
       enc_value: XMLData.encumbrance_value.to_i, enc_text: XMLData.encumbrance_text.to_s,
       percentcap: s['display-percentcap'] ? (Experience.txp.to_f / 7_572_500 * 100).round(2) : nil,
-      resources: s['display-resources'] && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
+      resources: bar_group_on?('display-resources') && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
       essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
       wounds: wounds, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
       map_words: simple? && simple_open.include?('map') ? safely('map in words', nil) { LodeMap.words } : nil,

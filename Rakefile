@@ -34,6 +34,8 @@ task :creature_art, [:folder] do |_, args|
   Zlib::GzipWriter.wrap(out, Zlib::BEST_COMPRESSION) do |gz|
     gz.mtime = 1
     Gem::Package::TarWriter.new(gz) do |tar|
+      about = File.binread(File.join(__dir__, 'NOTICE')).delete("\r")
+      tar.add_file_simple(art::ABOUT, 0o644, about.bytesize) { |io| io.write(about) }
       pics.each do |name|
         png = File.binread(File.join(args[:folder], name))
         abort "#{name}: save it with a palette (8-bit), as it is several times smaller" unless png.byteslice(24, 2) == "\x08\x03".b

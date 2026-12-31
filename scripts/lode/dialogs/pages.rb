@@ -1071,7 +1071,8 @@ module Lode
     have = art[:none] ? 'You have none yet, so every creature has the claw sign.' : "You have #{art[:count]}."
     ui.divider(key: 'dlg_creature_art_d')
     ui.text(key: 'dlg_creature_art_h', content: 'Creature pictures', emphasis: :strong)
-    ui.text(key: 'dlg_creature_art_m', content: "From LODE's page on GitHub, and only when you ask. A picture you made yourself (data/lode/creatures) is left alone.", tone: :neutral)
+    ui.text(key: 'dlg_creature_art_m', content: "From LODE's page on GitHub, and only when you ask. A picture you made yourself (data/lode/creatures) is left alone.\n" \
+                                                       'They are AI-generated under human creative direction: unofficial interpretations, not official GemStone IV artwork.', tone: :neutral)
     ui.stack(key: 'dlg_creature_art', orientation: :horizontal, gap: 8) do
       button(key: 'dlg_creature_art_get', label: art[:busy] ? "Downloading: #{art[:busy]}" : (art[:none] ? 'Download the pictures' : 'Look for new ones'), disabled: art[:busy] ? true : false,
              on: { activate: proc { events << [:dialog, :creature_art] } })

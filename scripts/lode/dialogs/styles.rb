@@ -312,8 +312,24 @@ module Lode
   # What BARS shows, each on or off: [its setting, its name].
   BAR_SHOWS = { 'health' => ['bar-health', 'Health'], 'mana' => ['bar-mana', 'Mana'], 'stamina' => ['bar-stamina', 'Stamina'], 'spirit' => ['bar-spirit', 'Spirit'],
                 'stance' => ['bar-stance', 'Stance'], 'burden' => ['bar-burden', 'Encumbrance'], 'mind' => ['bar-mind', 'Mind'],
-                'resources' => ['display-resources', "Your profession's resource bars"],
-                'bonuses' => ['display-bonuses', "The Lumnis, Fash'lo'nae, RPA and 50% scroll chips"] }.freeze
+                'weekly' => ['bar-weekly', "Your profession's resource, this week"], 'total' => ['bar-total', "Your profession's resource, in all"],
+                'lum' => ['bar-lum', 'LUM: Gift of Lumnis'], 'fash' => ['bar-fash', "FASH: Fash'lo'nae's Tutelage"], 'rpa' => ['bar-rpa', 'RPA'],
+                'scroll' => ['bar-scroll', '50%: experience scroll'] }.freeze
+  # The two switches 1.0.0 had for several at once. ;lode --display-bonuses=off
+  # and a settings file from then still turn off all of theirs.
+  BAR_GROUPS = { 'display-resources' => %w[bar-weekly bar-total], 'display-bonuses' => %w[bar-lum bar-fash bar-rpa bar-scroll] }.freeze
+
+  def self.split_bar_groups(all)
+    BAR_GROUPS.each do |group, keys|
+      next unless all[group] == false
+
+      keys.each { |key| all[key] = false }
+      all[group] = true
+    end
+    all
+  end
+
+  def self.bar_group_on?(group) = BAR_GROUPS.fetch(group).any? { |key| settings[key] != false }
 
   def self.bars_off = BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
 

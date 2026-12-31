@@ -44,6 +44,7 @@ module Lode
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
       DEFAULT_SETTINGS.each { |k, v| s[k] = v if s[k].nil? }
+      split_bar_groups(s)
       # 100% became Fira Code at 12 in v1.15.0 (older sizes were for smaller text).
       s['font-scale'] = 1.0 unless s['text-base'] == 'fira-12'
       s['text-base'] = 'fira-12'
@@ -51,7 +52,7 @@ module Lode
     end
   end
 
-  def self.save_settings = (CharSettings[:settings] = settings.dup)
+  def self.save_settings = (CharSettings[:settings] = split_bar_groups(settings).dup)
 
   def self.debug(text) = (echo(text) if settings['display-debug'])
 
@@ -67,8 +68,9 @@ module Lode
         new_value = true if value.nil?
         raise "--#{name} takes on or off" if new_value.nil?
 
-        msg "#{name} changing from #{settings[name]} to #{new_value}"
-        settings[name] = new_value
+        keys = BAR_GROUPS.fetch(name, [name])
+        msg "#{name} changing from #{keys.any? { |k| settings[k] }} to #{new_value}"
+        keys.each { |k| settings[k] = new_value }
       when 'silent-check-interval'
         msg "#{name} changing from #{settings[name]} to #{value.to_i}"
         settings[name] = [value.to_i, 10].max
@@ -352,7 +354,7 @@ module Lode
 
   # The setup window's Show and Window fields (the Settings dialog's too).
   def self.setup_main_fields
-    fields = DISPLAY_HELP.map { |k, v| { key: k, type: :checkbox, label: v, group: 'Show' } }
+    fields = DISPLAY_HELP.except(*BAR_GROUPS.keys).merge(BAR_SHOWS.values.to_h).map { |k, v| { key: k, type: :checkbox, label: v, group: 'Show' } }
     fields << { key: 'silent-check-interval', type: :number_input, label: 'Seconds between quiet checks',
                 min: 10, max: 3600, group: 'Window' }
     fields << { key: 'scale', type: :number_input, label: 'Size (1 = 400 pixels wide)', min: 0.5, max: 4, step: 0.05,

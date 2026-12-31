@@ -80,13 +80,6 @@ interpretations and do not represent official game artwork.
 All trademarks, copyrighted materials, and intellectual property remain the
 property of their respective owners.
 
-## Coming from UberSuite
-
-The first start brings each character's UberSuite settings along, and copies the
-art and saved verbs. The old ones are not changed. Only one of the two can be
-open at a time. If you added UberSuite to the launcher, run
-`;lode frontend install` once to add LODE.
-
 ## Working on it
 
 `scripts/lode.lic` starts the files in `scripts/lode/`, in the order listed in

@@ -103,6 +103,7 @@ module Lode
     { counts: counts, list: list.select { |c| c[:id] =~ /\A\d+\z/ }, lines: lines, action: action,
       hazards: hazards.map { |h| h.name.to_s },
       names: settings['creature-names'] == 'noun' ? 'noun' : 'full', target_row: settings['target-row'] != false,
+      brief: settings['creature-brief'] == true,
       hp_show: CREATURE_HP_SHOWS.select { |k| settings["creature-hp-#{k}"] == true } }
   end
 

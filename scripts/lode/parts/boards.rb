@@ -336,7 +336,7 @@ module Lode
     l6_panel_slots(id, m, w, h).flat_map do |p, x, y, sw, sh|
       next [] if sw < 8 || sh < 8
 
-      part = with_font(l6_part_font(p, sw, sh)) do
+      part = with_font(l6_part_font(p, sw, sh, m)) do
         bare && !L6_NATURAL.key?(p) && !%w[bars quick].include?(p) ? l6_bare_layers(p, m, src, sw, sh) : l6_part_layers(p, m, src, sw, sh)
       end
       part = l6_pane(p, part, sw, sh, lists[p].to_i) if L6_PANES.include?(p) && !still
@@ -363,8 +363,10 @@ module Lode
     'calendar' => [150, 90],
     'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
   }.freeze
-  def self.l6_part_font(id, w, h)
+  # m: the page's model, for CREATURES without its list.
+  def self.l6_part_font(id, w, h, m = nil)
     return font_scale if font_scale <= 1
+    return l6_brief_font(m, w, h) if id == 'creatures' && creatures_brief?(m)
 
     rw, rh = L6_ROOMY_PARTS[id] || L6_ROOMY
     k = [font_scale, [w / rw.to_f, h / rh.to_f].min.clamp(1.0, FONT_RANGE.last)].min.floor(2)
@@ -377,6 +379,16 @@ module Lode
     under = ->(f) { with_font(f) { l6_creature_rows(h) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
     want = [under.(1.0), 2].min
     ([k] + FONT_STEPS.reverse.select { |f| f > 1 && f < k }).find { |f| under.(f) >= want } || 1.0
+  end
+
+  # CREATURES down to its counts, onslaught and bounty: chosen, and BATTLE is
+  # there to show the creatures.
+  def self.creatures_brief?(m) = m && m[:battle] && m.dig(:suite, :creatures, :brief) ? true : false
+
+  # Its text then: the largest up to the size asked that keeps the bounty's button inside.
+  def self.l6_brief_font(m, w, h)
+    lines = m.dig(:suite, :creatures, :lines)
+    ([font_scale] + FONT_STEPS.reverse.select { |f| f > 1 && f < font_scale }).find { |f| with_font(f) { creatures_top(0, cr_info_extra(lines, w)) <= h } } || 1.0
   end
 
   def self.l6_creature_rows(h, extra = 0) = [(h - 2 - creatures_top(0, extra)) / cr_h(L3_WIDE[:creature_h]), 1].max
@@ -468,7 +480,7 @@ module Lode
       # As players: a column for every L6_COL pixels (wider for larger text), filled as its fill order says.
       rows = l6_creature_rows(h, cr_info_extra((s[:creatures] || {})[:lines], w))
       n = [w / wide_px(L6_COL), 1].max
-      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows), w: w, cols: n, scroll: lists['creatures'].to_i,
+      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows, brief: creatures_brief?(m)), w: w, cols: n, scroll: lists['creatures'].to_i,
                                                                                    across: !fill_down?('creatures'))
     when 'treasure'
       rows = [(h - title_px - 1) / row_px, 1].max

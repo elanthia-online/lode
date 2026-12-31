@@ -226,8 +226,9 @@ module Lode
       m = m.merge(battle: bt.merge(hits: {}))
       return simple_layers_read(with_font(1.0) { l6_part_layers(id, m, src, BATTLE_SLOT_TEXT * 2 * [bt[:list].size, 1].max, 300) })
     end
+    # (without BATTLE, so CREATURES always reads out its list)
     w, h = L6_NATURAL[id] || [SIMPLE_NARROW[id] || SIMPLE_W, SIMPLE_H]
-    items = simple_layers_read(with_font(1.0) { l6_part_layers(id, m.merge(lists: {}), src, w, h) })
+    items = simple_layers_read(with_font(1.0) { l6_part_layers(id, m.merge(lists: {}, battle: nil), src, w, h) })
     return items.map { |it| it[0] == :text && it[1].to_s =~ /\A(RIGHT|LEFT|PREP|FEET)\z/ ? [:text, "#{it[1]} nothing"] : it } if id == 'hands'
     return items unless id == 'compass'
 

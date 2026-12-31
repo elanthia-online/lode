@@ -4725,15 +4725,15 @@ RSpec.describe 'lode.lic' do
     it 'puts the health numbers, the target row and the doll back with Reset to default settings' do
       allow(suite).to receive(:save_settings)
       allow(suite).to receive(:msg)
-      keys = %w[creature-names target-row creature-hp-current creature-hp-max creature-hp-percent doll doll-looks]
+      keys = %w[creature-names target-row creature-brief creature-hp-current creature-hp-max creature-hp-percent doll doll-looks]
       was = keys.to_h { |k| [k, suite.settings[k]] }
-      suite.settings.merge!('creature-names' => 'full', 'target-row' => true, 'creature-hp-current' => false,
+      suite.settings.merge!('creature-names' => 'full', 'target-row' => true, 'creature-brief' => false, 'creature-hp-current' => false,
                             'creature-hp-max' => false, 'creature-hp-percent' => false, 'doll' => 'auto', 'doll-looks' => true)
       expect(suite.part_resets & %w[creatures doll]).to eq([])
-      suite.settings.merge!('creature-hp-max' => true, 'target-row' => false)
+      suite.settings.merge!('creature-hp-max' => true, 'target-row' => false, 'creature-brief' => true)
       expect(suite.part_resets).to include('creatures') # offered, with only these changed
       suite.part_reset('creatures')
-      expect(suite.settings.values_at('creature-hp-max', 'target-row')).to eq([false, true])
+      expect(suite.settings.values_at('creature-hp-max', 'target-row', 'creature-brief')).to eq([false, true, false])
       suite.settings.merge!('doll' => 'male', 'doll-looks' => false)
       expect(suite.part_resets).to include('doll')
       suite.instance_variable_set(:@looks_wanted, nil)
@@ -7628,6 +7628,59 @@ RSpec.describe 'lode.lic' do
       expect(suite.l6_default_on?('battle')).to be(false)
       expect(suite.battle_state({ rects: {} }, { list: [foe('1')] })).to be_nil
       expect(suite.part_settings('battle')).to eq('Battle')
+    end
+
+    describe 'with CREATURES down to its counts and bounty' do
+      let(:crs) { spec.busy_model[:suite][:creatures].merge(lines: [['Report to Guard', :gold, nil]], action: ['Go2 Guard', 'Go there', [:go, 'guard']], brief: true) }
+
+      def model(more = {}) = { suite: { creatures: crs }, battle: { list: [] } }.merge(more)
+      def rows(layers) = layers.select { |ly| ly[:key].to_s.start_with?('tgt_', 'loot_') }
+
+      it 'keeps the heading, the counts and the bounty, and leaves the list to BATTLE' do
+        part = suite.l6_part_layers('creatures', model, src, 400, 300)
+        expect(rows(part)).to eq([])
+        expect(words(part)).to include('Report to Guard', 'Go2 Guard')
+        expect(words(part)).not_to include('No creatures')
+        expect(part.count { |ly| ly[:key].to_s.start_with?('tip_count_') }).to be > 1
+        expect(suite.list_max['creatures']).to eq(0) # nothing to scroll
+      end
+
+      it 'has its list back when BATTLE is hidden or the choice is off, and always on the simple page' do
+        expect(rows(suite.l6_part_layers('creatures', model(battle: nil), src, 400, 300))).not_to be_empty
+        off = model(suite: { creatures: crs.merge(brief: false) })
+        expect(rows(suite.l6_part_layers('creatures', off, src, 400, 300))).not_to be_empty
+        expect(suite.simple_read('creatures', model, src).count { |kind,| kind == :button })
+          .to eq(suite.simple_read('creatures', model(battle: nil), src).count { |kind,| kind == :button })
+      end
+
+      it 'keeps the bounty button inside a low part, however large the text' do
+        [1.0, 1.5, 2.0, 3.0].each do |scale|
+          suite.with_font(scale) do
+            h = suite.with_font(1.0) { suite.creatures_top(0) } + 4
+            font = suite.l6_part_font('creatures', 400, h, model)
+            part = suite.with_font(font) { suite.l6_part_layers('creatures', model, src, 400, h) }
+            chip = part.find { |ly| ly[:key] == 'cw_action' }
+            expect(chip[:y2]).to be <= h, scale.to_s
+          end
+        end
+        big = suite.with_font(2.0) { suite.l6_part_font('creatures', 600, 600, model) }
+        expect(big).to eq(2.0)
+      end
+
+      it 'is chosen from the right-click menu and saved' do
+        allow(suite).to receive(:save_settings)
+        stub_const('Lode::GameObj', double(npcs: [], targets: [], loot: []))
+        stub_const('Lode::XMLData', double(current_target_id: '0'))
+        allow(suite).to receive_messages(creature_window: nil, bounty_lines: [[], nil])
+        was = suite.settings['creature-brief']
+        suite.dialog_handle([:dialog, :creature_brief, true])
+        expect(suite.settings['creature-brief']).to be(true)
+        expect(suite.creatures_state[:brief]).to be(true)
+        suite.dialog_handle([:dialog, :creature_brief, false])
+        expect(suite.creatures_state[:brief]).to be(false)
+      ensure
+        suite.settings['creature-brief'] = was
+      end
     end
 
     it 'finds the picture of a kind by its name, a boss too, whatever the hyphens' do

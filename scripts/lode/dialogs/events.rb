@@ -120,6 +120,7 @@ module Lode
     return doll_looks_set(args[0]) if action == :doll_looks
     return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
+    return creature_brief_set(args[0]) if action == :creature_brief
     return hazard_both_set(args[0]) if action == :hazard_both
     return hazard_test_set(args[0]) if action == :hazard_test
     return hazard_names_set(args[0]) if action == :hazard_names

@@ -361,6 +361,8 @@ module Lode
     end
     extra = cr_info_extra(c[:lines], w)
     chip(l, src, 4, y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    return list_clamp('creatures', 0, 0) if opts[:brief] # BATTLE has the list
+
     rows = opts[:creatures]
     h = cr_h(opts[:creature_h])
     top = creatures_top(y0, extra)

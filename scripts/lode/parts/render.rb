@@ -369,9 +369,9 @@ module Lode
                  panel_slots[id] = l6_panel_slots(id, m, pw, ph)
                  l6_panel_layers(id, m, src, pw, ph, bare: bare, still: arrange)
                elsif bare && !zoom && !%w[bars map quick].include?(id)
-                 with_font(l6_part_font(id, pw, ph)) { l6_bare_layers(id, m, src, pw, ph) }
+                 with_font(l6_part_font(id, pw, ph, m)) { l6_bare_layers(id, m, src, pw, ph) }
                else
-                 with_font(l6_part_font(id, pw, ph)) { l6_part_layers(id, m, src, pw, ph, bar_rows: id == 'bars' ? bar_rows : nil) }
+                 with_font(l6_part_font(id, pw, ph, m)) { l6_part_layers(id, m, src, pw, ph, bar_rows: id == 'bars' ? bar_rows : nil) }
                end
         part = l6_pane(id, part, pw, ph, (m[:lists] || {})[id].to_i) if L6_PANES.include?(id) && !arrange
         if id == 'inventory'
@@ -511,7 +511,7 @@ module Lode
             # While arranging a canvas stands in for a story window; the lines are the window's.
             own = m[:story_native] && (Lode.l6_story_id?(sid) || (L6_FEEDS.include?(sid) && !m[:feed_pictures])) ? true : false
             fk = own ? Lode.font_scale : Lode.l6_part_font(sid, *sizing[:rect][2, 2])
-            fit = Lode.with_font(fk) { Lode.l6_line_fit(sid, styles[sid], own, bare, v[:outlines] == true, scale) }
+            fit = Lode.with_font(fk) { Lode.l6_line_fit(sid, styles[sid], own, bare, v[:outlines] == true, scale) } unless sid == 'creatures' && Lode.creatures_brief?(m)
             size_focus = Lode.l6_size_box(self, events, sizing, scale, page_w, page_h, fit)
           end
           boxes << Lode.disarm_box(self, events, m[:disarm_box], scale, page_w) if m[:disarm_box] && !arrange && !m[:dialog]

@@ -63,6 +63,7 @@ module Lode
     'creature-hp-current'    => false,
     'creature-hp-max'        => false,
     'creature-hp-percent'    => false,
+    'creature-brief'         => false, # its counts and bounty only, while BATTLE shows
     'battle-names'           => true,
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
     'battle-dead'            => true,

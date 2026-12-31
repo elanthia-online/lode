@@ -136,13 +136,13 @@ module Lode
     creatures = suite[:creatures] || {}
     style_menus(b, events, ids, m[:styles] || {}, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], creatures.fetch(:target_row, true), src, m[:rt],
                 suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show],
-                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed, battle: m[:battle])
+                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed, battle: m[:battle], brief: creatures[:brief] == true)
   end
 
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [], battle: nil)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [], battle: nil, brief: false)
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -187,6 +187,7 @@ module Lode
                        on = shows.include?(k)
                        [k, on, @style_procs[[id, :hp, k, on]] ||= proc { @style_queue << [:dialog, :creature_hp, k, !on] }]
                      end,
+                 brief: brief, flip_brief: @style_procs[[id, :brief, brief]] ||= proc { @style_queue << [:dialog, :creature_brief, !brief] },
                  on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
@@ -298,6 +299,8 @@ module Lode
             divider(key: 'd_hero')
             button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
                    on: { activate: hero[:flip] })
+            button(key: 'cr_brief', label: 'Only counts and bounty while BATTLE shows', indicator: :check, checked: hero[:brief],
+                   on: { activate: hero[:flip_brief] })
             divider(key: 'd_hp')
             hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
           end

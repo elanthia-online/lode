@@ -4016,6 +4016,45 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'a hotbar with more buttons than its place shows' do
+    let(:vars) { %i[@settings @l6_arrange @l6_drag @l6_motion @l6_geometry @style_procs] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+      suite::HOT_PARTS.each { |id| [suite.list_tops, suite.list_max].each { |h| h.delete(id) } }
+    end
+
+    def page(id, events = Queue.new)
+      buttons = Array.new(30) { |i| { key: "hot_s_#{i}", top: i.to_s, under: 'Name', tip: "Button #{i}", kind: 'attack' } }
+      spells = Array.new(30) { |i| { num: i, name: 'Name', kind: 'attack', type: 'attack', cost: 1 } }
+      state = { 'hotfav' => { buttons: buttons }, 'hotbar' => { moves: [{ id: 'g', title: 'G', buttons: buttons }] },
+                'hotmagic' => { groups: [{ id: 'g', title: 'G', spells: spells }] } }[id]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, lists: suite.list_tops.dup, id.to_sym => state)), spec.art, events)
+      part = tb.build.each.find { |c| c.cid.to_s.end_with?("l6p_#{id}") }
+      [part.props[:layers].select { |y| y[:kind].to_s == 'region' }.map { |r| r[:key].to_s }, tb.bindings]
+    end
+
+    %w[hotbar hotmagic hotfav].each do |id|
+      it "scrolls to the last one with the wheel: #{id}" do
+        vars.each { |v| suite.instance_variable_set(v, nil) }
+        hidden = suite::L6_IDS.to_h { |p| [p, [0, 0, 200, 150, false]] }
+        suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => hidden.merge(id => [0, 0, 200, 100, true])))
+        events = Queue.new
+        shown, bindings = page(id, events)
+        expect(shown).not_to include('hot_s_29')
+        _, turn = bindings.find { |(cid, event), _| cid.end_with?("l6w_#{id}") && event.to_s == 'scroll' }
+        40.times { turn.call(double(payload: { delta_y: 100, x: 5, y: 5 })) }
+        suite.list_scroll(*events.pop.drop(1)) until events.empty?
+        shown, = page(id)
+        expect(shown).to include('hot_s_29')
+      end
+    end
+  end
+
   describe 'modules attached as tabs' do
     let(:said) { [] }
     let(:places) { { 'story' => [0, 100, 600, 400, true], 'cs_u0000a' => [700, 0, 200, 150, true], 'cs_u0000b' => [700, 200, 200, 150, true], 'doll' => [950, 0, 94, 182, true], 'prompt' => [0, 520, 600, 24, true] } }

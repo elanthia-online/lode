@@ -144,6 +144,8 @@
         grew past the largest text the window takes.
       - fix: Reset to default settings also puts back the CREATURES target row and
         health numbers, and the doll and your looks on it.
+      - fix: the Favorites hotbar scrolls with the wheel when it holds more than it can
+        show, as the other two do.
       - fix: clicking a TIMERS row just as it changes, or as you hide its kind, never
         runs another row's command.
       - fix: a new window size in SETTINGS takes effect when the window opens again.

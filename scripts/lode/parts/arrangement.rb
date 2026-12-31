@@ -439,7 +439,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

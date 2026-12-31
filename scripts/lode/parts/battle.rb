@@ -24,6 +24,7 @@ module Lode
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_UP = %w[flying hovering airborne].freeze # these are drawn off the floor
   BATTLE_INK = rgb(255, 226, 120) # the damage
+  BATTLE_LAYER_ROOM = 8 # layers of the part kept for its background, its edge and the count of those left off
 
   # A hit's number: how long it is up, how far it rises (of the picture), its steps.
   BATTLE_HIT_MS = 1800
@@ -129,13 +130,20 @@ module Lode
       room = [w, 16].max - battle_hazards(l, src, hazards, bt, { w: w, top: top, floor: floor, tall: tall, h: h }, alone: list.empty?)
       return if list.empty?
 
-      shown, wide, = battle_places(list.size, room, tall, words ? BATTLE_SLOT_TEXT : BATTLE_SLOT)
-      x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
-      hits = bt[:hits] || {}
-      steps = battle_steps(hits.sum { |_, each| each.size })
-      list.first(shown).each_with_index do |cr, i|
-        battle_creature(l, src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }, hits[cr[:id]] || [], steps)
+      least = words ? BATTLE_SLOT_TEXT : BATTLE_SLOT
+      spare = bt[:whole] ? Float::INFINITY : LAYER_LIMIT - BATTLE_LAYER_ROOM - l.size
+      shown, wide, = battle_places(list.size, room, tall, least)
+      line = []
+      loop do
+        x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
+        line = list.first(shown).each_with_index.map { |cr, i| battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }) }
+        break if line.sum { |one| one[:layers].size } <= spare
+
+        sum = 0
+        shown = [line.take_while { |one| (sum += one[:layers].size) <= spare }.size, shown - 1].min
+        _, wide, = battle_places(shown, room, tall, least)
       end
+      battle_effects(l, line, bt[:hits] || {}, top, spare - line.sum { |one| one[:layers].size })
       more = list.size - shown
       mw = [wide_px(60), room].min
       label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
@@ -324,12 +332,13 @@ module Lode
     end
   end
 
-  # One creature, in its place at.
-  def self.battle_creature(l, src, cr, bt, at, hits, steps)
+  # One creature, in its place at, without the damage.
+  # @return [Hash] its layers, the region last; where its picture is (box), and after which layer (pic)
+  def self.battle_creature(src, cr, bt, at)
+    l = []
     mid = at[:x] + (at[:w] / 2)
-    box = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid, hits)
+    box, pic = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
     battle_under(l, cr, bt, at)
-    battle_hits(l, hits, box, at[:top], steps, cr[:hp])
     tip = "#{cr[:dead] ? 'loot' : 'target'} #{cr[:full] || cr[:name]}"
     tip = "your target: #{cr[:full] || cr[:name]}" if cr[:target] && !cr[:dead]
     says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
@@ -337,11 +346,48 @@ module Lode
     tip += " - #{cr[:hp][0]}/#{cr[:hp][1]} health" if cr[:hp] && !cr[:dead]
     key = bt[:test] ? "battle_#{cr[:id]}" : "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}"
     l << { kind: :region, key: key, x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip(tip, 200), activates: !bt[:test] }
+    { id: cr[:id], hp: cr[:hp], layers: l, box: box, pic: pic }
+  end
+
+  # The creatures onto the part, each with its damage: the red over its
+  # picture, the numbers over all of it but the region.
+  def self.battle_effects(l, line, hits, top, spare)
+    plan = battle_plan(line.to_h { |one| [one[:id], (hits[one[:id]] || []).last(8)] }, line.select { |one| one[:pic] }.map { |one| one[:id] }, spare)
+    line.each do |one|
+      *layers, region = one[:layers]
+      reds = (plan[:reds][one[:id]] || []).map do |ms|
+        layers[one[:pic]].slice(:x, :y, :w, :h, :src).merge(kind: :image, opacity: 0.8, tint: rgb(255, 70, 60), shown_from: ms, shown_until: ms + BATTLE_FLASH_MS)
+      end
+      layers.insert(one[:pic] + 1, *reds) if reds.any?
+      l.concat(layers)
+      battle_hits(l, plan[:hits][one[:id]] || [], one[:box], top, plan, one[:hp])
+      l << region
+    end
+  end
+
+  # How much of the damage is drawn: a part holds only so many layers, and the
+  # creatures come first. With many hits up at once the numbers rise in fewer
+  # steps, then have one shadow, not two; then only the newest are drawn.
+  # hits: by creature; pictured: those that can turn red; spare: the layers there are.
+  # @return [Hash] steps and shadows of each number, the hits and the reds to draw, by creature
+  def self.battle_plan(hits, pictured, spare)
+    count = hits.sum { |_, each| each.size }
+    reds = pictured.flat_map { |id| battle_flashes(hits[id] || []).map { |ms| [id, ms] } }.sort_by { |_, ms| -ms }
+    reds = reds.first(spare) if reds.size > spare
+    left = spare - reds.size
+    reds = reds.group_by(&:first).transform_values { |each| each.map(&:last).sort }
+    most = battle_steps(count)
+    looks = [most, 4, 1].uniq.select { |steps| steps <= most }.map { |steps| [steps, 2] } << [1, 1]
+    steps, shadows = looks.find { |n, dark| count * n * (1 + dark) <= left } || [1, 1]
+    if count * steps * (1 + shadows) > left
+      hits = hits.values.flatten(1).sort_by { |hit| [hit[:at], hit[:n]] }.last(left / 2).group_by { |hit| hit[:id] }
+    end
+    { steps: steps, shadows: shadows, hits: hits, reds: reds }
   end
 
   # Its picture on the floor, its shadow, and its statuses over its head.
-  # @return [Array(Integer, Integer, Integer, Integer)] where the picture is
-  def self.battle_picture(l, src, cr, at, mid, hits)
+  # @return [Array(Array, Integer)] where the picture is, and which layer (nil with none)
+  def self.battle_picture(l, src, cr, at, mid)
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
     _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
     up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
@@ -363,14 +409,10 @@ module Lode
       end
     end
     pic = art ? { src: BattleArt.url(src, art) } : (StatusArt.image(src, 'creature') if src[:pics])
-    if pic
-      l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? 0.3 : 1.0, **pic }
-      battle_flashes(hits).each do |ms|
-        l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: 0.8, src: pic[:src], tint: rgb(255, 70, 60), shown_from: ms, shown_until: ms + BATTLE_FLASH_MS }
-      end
-    end
+    l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? 0.3 : 1.0, **pic } if pic
+    layer = l.size - 1 if pic
     battle_badges(l, src, cr, at, mid, y)
-    [x, y, pw, ph]
+    [[x, y, pw, ph], layer]
   end
 
   # Its statuses, in the middle over its head: as large as chosen while they
@@ -405,7 +447,7 @@ module Lode
     y = at[:floor] - (row_px * lines.size) - 2
     lines.each_with_index { |t, i| label(l, at[:x] + 2, y + (row_px * i), at[:w] - 4, row_px, t, status_text, align: :center, size: BODY_SIZE) }
     high = (at[:floor] - at[:top]).clamp(16, 70) # the damage rises just over them
-    [at[:x] + 4, at[:floor] - high, at[:w] - 8, high]
+    [[at[:x] + 4, at[:floor] - high, at[:w] - 8, high], nil]
   end
 
   # Its health as a bar, the numbers under it, and its name.
@@ -427,7 +469,7 @@ module Lode
           size: BODY_SIZE, strong: cr[:target] == true)
   end
 
-  # How many steps a number rises in: fewer with many up at once, as a part holds only so many layers.
+  # How many steps a number rises in, at most: fewer with many up at once.
   def self.battle_steps(count)
     return 1 unless rt_clock?
 
@@ -439,10 +481,11 @@ module Lode
 
   # The damage, on its body: each number rises and is gone, by the browser's
   # clock, so the page is not drawn again for it. A larger share of its health
-  # is a larger number; several at once stand beside each other.
-  def self.battle_hits(l, hits, box, top, steps, health)
+  # is a larger number; several at once stand beside each other. plan: battle_plan.
+  def self.battle_hits(l, hits, box, top, plan, health)
     x, y, w, h = box
-    hits.last(8).each do |hit|
+    steps = plan[:steps]
+    hits.each do |hit|
       text = hit[:amount].to_s
       share = health && health[1].to_i.positive? ? hit[:amount] * 4.0 / health[1] : hit[:amount] / 150.0
       size = (15 + (15 * share.clamp(0.0, 1.0))).clamp(10, [h * 0.45, 10].max).round
@@ -456,7 +499,7 @@ module Lode
         cy = [from - (h * BATTLE_HIT_RISE * (1 - ((1 - done)**2))).round, top].max
         solid = steps > 4 && k >= steps - 2 ? [0.7, 0.35][k - steps + 2] : 1.0
         clock = battle_clock(hit[:at], k, steps)
-        [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, BATTLE_INK.merge(a: solid)]].each do |dx, dy, color|
+        [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, BATTLE_INK.merge(a: solid)]].last(1 + plan[:shadows]).each do |dx, dy, color|
           label(l, [cx + dx, 0].max, cy + dy, tw, th, text, color, align: :center, size: size, strong: true)
           l.last.merge!(clock)
         end

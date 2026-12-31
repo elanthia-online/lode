@@ -243,8 +243,18 @@ module Lode
     return nil unless part_read?(l6, 'rt')
 
     s = settings
-    { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
-      hard: rt_gauge(:hard, XMLData.roundtime_end), cast: rt_gauge(:cast, XMLData.cast_roundtime_end) }
+    rt = { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
+           hard: rt_gauge(:hard, XMLData.roundtime_end), cast: rt_gauge(:cast, XMLData.cast_roundtime_end) }
+    # The simple page has the seconds as text, which no browser clock counts: it is drawn again as they go.
+    rt[:left] = %i[hard cast].map { |kind| rt_left(rt[kind]) } if simple?
+    rt
+  end
+
+  # The whole seconds a gauge has left just now.
+  def self.rt_left(gauge)
+    return gauge[:secs].to_i unless gauge[:clock]
+
+    ((gauge[:end_ms] / 1000.0) - Time.now.to_f).ceil.clamp(0, gauge[:total])
   end
 
   def self.rt_shown?(l6) = part_shown?(l6, 'rt')

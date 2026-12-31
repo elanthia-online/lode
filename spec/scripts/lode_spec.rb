@@ -658,6 +658,53 @@ RSpec.describe 'lode.lic' do
       expect(suite.rt_gauge(:hard, ends)).to eq(secs: 0, step: 0, total: 5)
     end
 
+    describe 'on the simple page' do
+      def heard(view, look = 'text')
+        model = spec.busy_model(l6: view, design: 'l6', simple: true, simple_open: ['rt'], rt: suite.rt_state(view), icons: look)
+        spec.build(model).each.flat_map { |node| node.props[:content].to_s.lines(chomp: true) }.grep(/round ?time.*(left|now)/i)
+      end
+
+      it 'says one time for each, at the start, on the way and after, behind another tab or not' do
+        was = suite.settings.dup
+        start = Time.at(1_900_000_000)
+        stub_const('XMLData', double(roundtime_end: start.to_i + 8, cast_roundtime_end: start.to_i + 3, server_time_offset: 0))
+        hard, cast = suite::RT_KINDS.map(&:last)
+        says = ->(name, secs) { "#{name}: #{secs.zero? ? 'none now' : "#{secs} second#{'s' if secs != 1} left"}" }
+        [true, false].product(%w[room rt], %w[text icons], [true, false]).each do |clock, front, look, cast_on|
+          allow(suite).to receive(:rt_clock?).and_return(clock)
+          suite.instance_variable_set(:@rt_seen, nil)
+          suite.settings.merge!('design' => 'l6', 'simple-page' => true, 'simple-open' => ['rt'], 'rt-cast' => cast_on,
+                                'l6' => { 'rt' => [0, 0, 240, 110, true], 'room' => [0, 0, 240, 110, true], 'tabs' => [{ 'ids' => %w[room rt], 'host' => 'room', 'on' => front }] })
+          view = suite.l6_view
+          [0, 1, 2, 3, 5, 7, 8, 20].each do |passed|
+            allow(Time).to receive(:now).and_return(start + passed)
+            want = [says.(hard, [8 - passed, 0].max)]
+            want << says.(cast, [3 - passed, 0].max) if cast_on
+            expect(heard(view, look)).to eq(want), "#{[clock, front, look, cast_on, passed]}"
+          end
+        end
+      ensure
+        suite.settings.replace(was)
+        suite.instance_variable_set(:@rt_seen, nil)
+        suite.apply_icon_sizes({})
+      end
+
+      it 'is drawn again as each second goes, which the drawing never is' do
+        start = Time.at(1_900_000_000)
+        stub_const('XMLData', double(roundtime_end: start.to_i + 8, cast_roundtime_end: 0, server_time_offset: 0))
+        allow(suite).to receive_messages(rt_clock?: true, part_read?: true)
+        states = lambda do |simple|
+          allow(suite).to receive(:simple?).and_return(simple)
+          suite.instance_variable_set(:@rt_seen, nil)
+          [0, 0.4, 1, 2].map { |passed| allow(Time).to receive(:now).and_return(start + passed); suite.rt_state({}) }
+        end
+        expect(states.(false).uniq.size).to eq(1)
+        expect(states.(true).map { |state| state[:left] }).to eq([[8, 0], [8, 0], [7, 0], [6, 0]])
+      ensure
+        suite.instance_variable_set(:@rt_seen, nil)
+      end
+    end
+
     it 'validates its time-driven layers where the WebUI has them' do
       skip 'this lich-5 checkout has no time-driven composite layers' unless suite.rt_clock?
 
@@ -8854,6 +8901,148 @@ RSpec.describe 'lode.lic' do
         end
       end
       expect(words(drawn((1..30).map { |i| foe(i.to_s) }, w: 600))).to include('+21 more')
+    end
+
+    describe 'with more of a fight than one part holds' do
+      let(:now) { 1_900_000_000_000 }
+
+      before do
+        skip 'this lich-5 checkout has no time-driven composite layers' unless suite.rt_clock?
+        allow(suite).to receive(:battle_now) { @now || now }
+        @was = suite.settings.dup
+        suite.settings.merge!('design' => 'w5120x1440', 'board-w5120x1440' => {})
+        suite.l6_save('battle', on: true)
+        @view = suite.l6_view
+      end
+
+      after { suite.settings.replace(@was) if @was }
+
+      def crowd(count, dead: 0)
+        words = %w[stunned prone]
+        Array.new(count) do |i|
+          gone = i >= count - dead
+          foe(i.to_s, statuses: words, badges: suite.creature_marks(words), badge_lich: suite.creature_liches(words), dead: gone, hp: gone ? nil : [450, 600])
+        end
+      end
+
+      def strike(list, each)
+        %i[@battle_hits @battle_reds].each { |name| suite.instance_variable_set(name, nil) }
+        queue = Queue.new
+        list.reject { |cr| cr[:dead] }.each { |cr| each.times { |n| suite.battle_hit(queue, { id: cr[:id], amount: 30 + n }) } }
+      end
+
+      # BATTLE's composite as the browser gets it: through the page and the TreeBuilder.
+      def on_page(list, **more)
+        group = Array.new(6) { |i| { name: "Friend#{i}", hp: [80, 150], group: true } }
+        bt = { list: list, hits: suite.battle_hits_now, group: group, bars: 100, names: true, health: 'numbers' }.merge(more)
+        tree = spec.build(spec.busy_model(l6: @view, design: 'w5120x1440', battle: bt), window: [5120, 1440])
+        tree.each.select { |c| c.type.to_s == 'composite' }.map { |c| Array(c.props[:layers]) }.find { |ls| ls.any? { |ly| ly[:text].to_s == 'Friend0' } }
+      end
+
+      def spots(layers) = layers.select { |ly| ly[:kind].to_s == 'region' && ly[:key].to_s.start_with?('tgt_', 'loot_') }
+      def damage(layers) = layers.select { |ly| ly[:text].to_s =~ /\A3\d\z/ && ly[:shown_from] }
+
+      it 'keeps every creature and corpse to click, each over its own picture, as hits arrive and run out' do
+        [[14, 1, 2], [14, 6, 0], [18, 4, 3], [24, 3, 2], [26, 2, 0], [26, 8, 4]].each do |count, each, dead|
+          name = "#{count} creatures, #{each} hits, #{dead} dead"
+          list = crowd(count, dead: dead)
+          strike(list, 0)
+          quiet = on_page(list)
+          strike(list, each)
+          @now = now
+          fight = on_page(list)
+          @now = now + 60_000
+          over = on_page(list)
+          @now = nil
+          keys = list.map { |cr| "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}" }
+          expect(spots(quiet).map { |r| r[:key] }).to eq(keys), name
+          expect([spots(fight), spots(over)]).to all(eq(spots(quiet))), name # none moved, none lost
+          expect([quiet, fight, over].map(&:size)).to all(be <= suite::LAYER_LIMIT), name
+          expect(damage(fight)).not_to be_empty, name
+          expect(damage(quiet) + damage(over)).to be_empty, name
+          pics = fight.select { |ly| ly[:kind].to_s == 'image' && ly[:src].to_s.include?('/creatures/') && !ly[:tint] }
+          expect(pics.size).to eq(count), name
+          pics.zip(spots(fight)).each { |pic, spot| expect(pic[:x] + (pic[:w] / 2)).to be_between(spot[:x1], spot[:x2]), name }
+          expect(fight.map { |ly| ly[:text].to_s }.grep(/more\z/)).to be_empty, name
+        end
+      end
+
+      it 'counts whom it leaves off, the same with hits or without, when there are too many' do
+        list = crowd(60, dead: 5).map { |cr| cr.merge(badges: Array.new(5, 'bolt.stun'), badge_lich: Array.new(5, 'stun')) }
+        counts = [0, 6].map do |each|
+          strike(list, each)
+          layers = on_page(list)
+          expect(layers.size).to be <= suite::LAYER_LIMIT
+          left = layers.filter_map { |ly| ly[:text].to_s[/\A\+(\d+) more\z/, 1] }
+          expect(left.size).to eq(1)
+          expect(spots(layers).size + left.first.to_i).to eq(60)
+          expect(spots(layers).map { |r| r[:key] }).to eq(Array.new(spots(layers).size) { |i| "tgt_#{i}" })
+          spots(layers).size
+        end
+        expect(counts.uniq.size).to eq(1)
+        expect(counts.first).to be > 20
+      end
+
+      it 'shows as many as the page holds, and counts the rest, when it is as wide as the screen' do
+        @view = @view.merge(rects: { 'battle' => [0, 0, 5100, 300] })
+        tips = ->(layers) { layers.map { |ly| ly[:key].to_s }.grep(/\A(mine|grp)_/) }
+        strike([], 0)
+        all = tips.(on_page(crowd(1)))
+        expect(all.size).to be > 7
+        [1, 3, 5].product([0, 6]).each do |marks, each|
+          list = crowd(90).map { |cr| cr.merge(badges: Array.new(marks, 'bolt.stun'), badge_lich: Array.new(marks, 'stun')) }
+          strike(list, each)
+          layers = on_page(list)
+          name = "#{marks} statuses, #{each} hits"
+          expect(layers.size).to be_between(suite::LAYER_LIMIT - 40, suite::LAYER_LIMIT), name
+          left = layers.filter_map { |ly| ly[:text].to_s[/\A\+(\d+) more\z/, 1] }
+          expect(left.size).to eq(1), name
+          expect(spots(layers).size + left.first.to_i).to eq(90), name
+          expect(spots(layers).size).to be > 20, name
+          expect(tips.(layers)).to eq(all), name # nor is a tip of yours given up for them
+        end
+      end
+
+      it 'has the damage in the TEXT look too, with no picture to turn red' do
+        list = crowd(4)
+        strike(list, 2)
+        suite.apply_icon_sizes({ icons: 'text' })
+        layers = drawn(list, hits: suite.battle_hits_now)
+        expect(spots(layers).size).to eq(4)
+        expect(damage(layers)).not_to be_empty
+        expect(layers.select { |ly| ly[:tint] }).to be_empty
+      ensure
+        suite.apply_icon_sizes({})
+      end
+
+      it 'has every one of them on the simple page' do
+        list = crowd(60)
+        strike(list, 3)
+        read = suite.simple_read('battle', { battle: { list: list, hits: suite.battle_hits_now, names: true, health: 'numbers' } }, src)
+        expect(read.count { |kind, *| kind == :button }).to eq(60)
+      end
+    end
+
+    it 'gives up steps, then a shadow, then the oldest hits, as the room for them runs out' do
+      allow(suite).to receive(:rt_clock?).and_return(true)
+      hits = { '1' => Array.new(4) { |n| { id: '1', n: n, amount: 5, at: 1000 + (n * 130), red: n.zero? } }, '2' => [{ id: '2', n: 0, amount: 5, at: 9000, red: true }] }
+      look = lambda do |spare|
+        plan = suite.battle_plan(hits, %w[1 2], spare)
+        drawn = plan[:hits].sum { |_, each| each.size }
+        cost = (drawn * plan[:steps] * (1 + plan[:shadows])) + plan[:reds].sum { |_, each| each.size }
+        expect(cost).to be <= spare
+        [plan[:steps], plan[:shadows], drawn]
+      end
+      most = suite::BATTLE_HIT_STEPS
+      expect(look.((5 * most * 3) + 2)).to eq([most, 2, 5])
+      expect(look.((5 * most * 3) + 1)).to eq([4, 2, 5])
+      expect(look.(61)).to eq([1, 2, 5])
+      expect(look.(16)).to eq([1, 1, 5])
+      expect(look.(8)).to eq([1, 1, 3])
+      expect(suite.battle_plan(hits, %w[1 2], 8)[:hits].transform_values { |each| each.map { |hit| hit[:at] } }).to eq('1' => [1260, 1390], '2' => [9000])
+      expect(suite.battle_plan(hits, %w[1 2], 1)).to include(reds: { '2' => [9000] }, hits: {})
+      expect(look.(0)).to eq([1, 1, 0])
+      expect(suite.battle_plan(hits, ['2'], 500)[:reds]).to eq('2' => [9000]) # no picture, no red
     end
 
     it 'floats each hit up its creature by the browser\'s clock, and turns it red no more than once a second' do

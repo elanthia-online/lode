@@ -220,10 +220,11 @@ module Lode
   def self.simple_read(id, m, src)
     return simple_bars(m) if id == 'bars'
     return simple_doll(m) if id == 'doll'
+    return simple_rt(m[:rt] || {}) if id == 'rt'
 
     # Every creature in words: a place each, and no numbers flying off them.
     if id == 'battle' && (bt = m[:battle])
-      seen = m.merge(battle: bt.merge(hits: {}, bars: nil)) # (its bars are read below)
+      seen = m.merge(battle: bt.merge(hits: {}, bars: nil, whole: true)) # (its bars are read below)
       return simple_layers_read(with_font(1.0) { l6_part_layers(id, seen, src, BATTLE_SLOT_TEXT * 2 * ([bt[:list].size, 1].max + (bt[:hazards] ? 4 : 0) + bt[:group].to_a.size), 300) }) +
              (bt[:bars] ? simple_battle_bars(m, bt) : [])
     end
@@ -321,6 +322,15 @@ module Lode
     rows = simple_vitals(vital_bar_rows(m)[0])
     rows += (m[:bonuses] || []).map { |_, _, _, tip| [:text, tip.to_s] }
     rows.empty? ? [[:text, "#{BARS_NONE}. #{BARS_NONE_TIP}"]] : rows
+  end
+
+  # ROUNDTIME: the seconds left of each. The drawing has the running look and
+  # the idle one that follows it at once, for the browser's clock to choose.
+  def self.simple_rt(rt)
+    (rt[:cast_on] == false ? RT_KINDS.first(1) : RT_KINDS).map do |kind, _, long|
+      secs = rt_left(rt[kind] || {})
+      [:text, secs.positive? ? "#{long}: #{secs} #{secs == 1 ? 'second' : 'seconds'} left" : "#{long}: none now"]
+    end
   end
 
   # The wounds and scars, and a button to cure each.

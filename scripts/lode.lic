@@ -156,6 +156,7 @@
         choice on and BATTLE showing, LODE quietly sends GROUP when Lich does not know who is in your
         group, at most once a minute.
       - fix: the simple page reads the parts that are behind another tab, instead of showing them empty.
+      - fix: ROUNDTIME on the simple page says the seconds left, instead of the whole roundtime and 0.
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and
         catches five more kinds: cyclones, orbs, crimson mists, tempests and anomalies.
       - feat: with the HAZARDS module hidden, the room's hazards show large and faded behind

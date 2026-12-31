@@ -216,7 +216,8 @@ module Lode
       yes_no.('battle-dead', 'The dead stay, faded, until they are gone from the room'),
       yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
       yes_no.('battle-room', 'Everyone else in the room along the top too (your group has gold names)'),
-      yes_no.('battle-bars', 'Your health, mana, stamina, spirit, stance, encumbrance and mind along the bottom'),
+      yes_no.('battle-bars', 'Your own bars along the bottom'),
+      *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
       yes_no.('battle-hazards', "The room's hazards too, at the right end"),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
@@ -298,7 +299,7 @@ module Lode
         note: 'What each key sends: MACROS in the toolbar.' },
       { name: 'Bars', about: 'Health, mana, stamina, spirit, stance, encumbrance and mind.',
         fields: [f.('display-fxp', 'Show field experience numbers in the mind bar')],
-        more: [['Bars to show', BAR_SHOWS.values.map { |key, name| f.(key, name) }, 'The bars that are left fill the space. Your bars in BATTLE have a switch of their own.'],
+        more: [['Bars to show', BAR_SHOWS.values.map { |key, name| f.(key, name) }, 'The bars that are left fill the space. Your bars in BATTLE have switches of their own.'],
                ['Experience', [f.('display-loudxp', 'Say each experience pulse in the story')]]], note: restyle },
       { name: 'Doll', about: 'The figure that shows your wounds and scars.',
         fields: [f.('doll', 'Doll picture (right-click the doll to change it too)')],
@@ -312,7 +313,7 @@ module Lode
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
         fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-hazards'), f.('battle-group'), f.('battle-room')],
-        more: [['Your bars', [f.('battle-bars'), f.('battle-bars-size')], 'They are drawn smaller than this where the creatures would have too little room: make BATTLE taller for larger ones.']],
+        more: [['Your bars', [f.('battle-bars'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')], 'What is ticked in BARS does not count here. They are drawn smaller than this where the creatures would have too little room: make BATTLE taller for larger ones.']],
         creature_art: true,
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
               "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \

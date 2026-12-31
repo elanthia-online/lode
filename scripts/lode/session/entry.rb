@@ -89,6 +89,13 @@ module Lode
     'battle-room'            => false, # everyone else in the room too
     'battle-bars'            => false,
     'battle-bars-size'       => 100, # percent, BATTLE_BARS_SIZE
+    'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
+    'battle-bar-mana'        => true,
+    'battle-bar-stamina'     => true,
+    'battle-bar-spirit'      => true,
+    'battle-bar-stance'      => true,
+    'battle-bar-burden'      => true,
+    'battle-bar-mind'        => true,
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,

@@ -7967,6 +7967,55 @@ RSpec.describe 'lode.lic' do
         end
       end
 
+      it 'has a switch for each bar, apart from those of BARS' do
+        keys = suite::BATTLE_BAR_SHOWS.values.map(&:first)
+        was = keys.to_h { |k| [k, suite.settings[k]] }
+        allow(suite).to receive_messages(save_settings: nil, msg: nil)
+        all = %w[Health Mana Stamina Spirit Stance Encumbrance Mind]
+        named = -> { bars(barred(100, bars_off: suite.battle_state(shown, {})[:bars_off])).map { |r| r[:label][/\A\w+/] } }
+        expect(named.call).to eq(all)
+        keys.zip(all).each do |key, name|
+          suite.dialog_handle([:dialog, :battle_set, key, false])
+          expect(named.call).to eq(all - [name])
+          expect(suite.bars_off).to be_empty
+          suite.dialog_handle([:dialog, :battle_set, key, true])
+        end
+        suite.dialog_handle([:dialog, :battle_set, 'bar-mana', false]) # BARS' own is not BATTLE's to set
+        expect(suite.settings['bar-mana']).not_to be(false)
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include(*keys)
+        keys.each { |key| suite.dialog_handle([:dialog, :battle_set, key, false]) }
+        expect(barred(100, bars_off: suite.battle_state(shown, {})[:bars_off])).to eq(barred(nil)) # none left: no room taken
+        expect(suite.part_resets).to include('battle')
+        suite.part_reset('battle')
+        expect(named.call).to eq(all)
+      ensure
+        suite.settings.merge!(was)
+      end
+
+      it 'has them in a menu of their own, which the simple page leaves out' do
+        press = lambda do |look|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: look)
+          tree = tb.build
+          expect(tree.each.find { |c| c.props[:key] == 'battle-bars-menu' }.props[:menu].to_s).to eq('submenu')
+          ['battle-bars', *suite::BATTLE_BAR_SHOWS.values.map(&:first)].to_h do |key|
+            btn = tree.each.find { |c| c.props[:key] == key }
+            tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+            [key, [btn.props[:checked], btn.props[:disabled] == true, events.pop(true).last(2)]]
+          end
+        end
+        on = press.({ bars: 100, bars_off: %i[mana] })
+        expect(on).to include('battle-bars' => [true, false, ['battle-bars', false]], 'battle-bar-mana' => [false, false, ['battle-bar-mana', true]],
+                              'battle-bar-mind' => [true, false, ['battle-bar-mind', false]])
+        expect(press.({ bars_off: [] })).to include('battle-bars' => [false, false, ['battle-bars', true]], 'battle-bar-mana' => [true, true, ['battle-bar-mana', false]])
+        menu = suite::SimpleMenu.new(suite::SIMPLE_MENU_SKIP)
+        suite.style_menus(menu, Queue.new, ['battle'], {}, battle: { bars: 100 })
+        words = menu.items.map { |it| it[0] == :head ? it[1] : it[2] }.join(' ')
+        expect(words).to include('Your group along the top', 'Hide this module')
+        expect(words).not_to match(/bars|Stamina|Larger/i)
+      end
+
       it 'is switched and sized from the menu and SETTINGS, and is off until then' do
         keys = %w[battle-bars battle-bars-size battle-room]
         was = keys.to_h { |k| [k, suite.settings[k]] }

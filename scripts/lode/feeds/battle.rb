@@ -91,6 +91,7 @@ module Lode
              dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
+    look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
     look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
     return look.merge(battle_test_now) if look[:test]
@@ -103,7 +104,7 @@ module Lode
   end
 
   def self.battle_set(key, value)
-    return unless %w[battle-names battle-dead battle-health battle-hazards battle-group battle-room battle-bars].include?(key)
+    return unless %w[battle-names battle-dead battle-health battle-hazards battle-group battle-room battle-bars].include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }
 
     settings[key] = value
     save_settings

@@ -16,8 +16,10 @@ module Lode
     end
 
     def group(key:, label: nil, **)
-      @items << [:head, label.to_s] if label
       @path.push(key)
+      return if @path.size == 2 && @skip.match?(key.to_s)
+
+      @items << [:head, label.to_s] if label
       yield
     ensure
       @path.pop

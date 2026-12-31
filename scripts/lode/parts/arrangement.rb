@@ -218,13 +218,13 @@ module Lode
                 flip = lambda do |key, on, action|
                   @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
-                { bars: now[:bars], steps: [1, -1].to_h { |way| [way, @style_procs[[id, :bars, way]] ||= proc { @style_queue << [:dialog, :battle_bars_step, way] }] },
+                { own: BATTLE_BAR_SHOWS.map { |k, (key, text)| [key, text, !(now[:bars_off] || []).include?(k.to_sym)] }.map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
+                  bars: now[:bars], flip_bars: flip.('battle-bars', !now[:bars].nil?, :battle_set), steps: [1, -1].to_h { |way| [way, @style_procs[[id, :bars, way]] ||= proc { @style_queue << [:dialog, :battle_bars_step, way] }] },
                   health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
                              ['battle-group', 'Your group along the top', now.dig(:people, :group) == true, :battle_set],
                              ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true, :battle_set],
-                             ['battle-bars', 'Your bars along the bottom', !now[:bars].nil?, :battle_set],
                              ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
@@ -332,10 +332,14 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
-            if fight[:bars]
-              divider(key: 'd_battle_bars')
-              button(key: 'battle-bars-up', label: "Larger bars (now #{fight[:bars]}%)", disabled: fight[:bars] >= BATTLE_BARS_SIZE[1], on: { activate: fight[:steps][1] })
-              button(key: 'battle-bars-down', label: 'Smaller bars', disabled: fight[:bars] <= BATTLE_BARS_SIZE[0], on: { activate: fight[:steps][-1] })
+            group(key: 'battle-bars-menu', menu: :submenu, label: 'Your bars along the bottom') do
+              size = fight[:bars]
+              button(key: 'battle-bars', label: 'Show them', indicator: :check, checked: !size.nil?, on: { activate: fight[:flip_bars] })
+              divider(key: 'battle-bars-d1')
+              fight[:own].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: size.nil?, on: { activate: go }) }
+              divider(key: 'battle-bars-d2')
+              button(key: 'battle-bars-up', label: size ? "Larger (now #{size}%)" : 'Larger', disabled: size.nil? || size >= BATTLE_BARS_SIZE[1], on: { activate: fight[:steps][1] })
+              button(key: 'battle-bars-down', label: 'Smaller', disabled: size.nil? || size <= BATTLE_BARS_SIZE[0], on: { activate: fight[:steps][-1] })
             end
             divider(key: 'd_battle_art')
             busy = fight[:art][:busy]

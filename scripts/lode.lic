@@ -144,7 +144,7 @@
       - feat: the creature pictures are a download of their own: GET PICTURES in BATTLE, its
         right-click menu, or SETTINGS, Battle. A creature without one has the claw sign.
       - feat: BATTLE can show your own health, mana, stamina, spirit, stance, encumbrance and mind along
-        the bottom, at a size of their own (SETTINGS, Battle).
+        the bottom, each on or off, at a size of their own (right-click BATTLE, or SETTINGS, Battle).
       - feat: BATTLE can show your group along the top, or everyone in the room, each with their status. The game tells
         nobody else's health, so that shows for your own characters, in LODE on the same computer.
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and

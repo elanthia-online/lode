@@ -6,7 +6,9 @@ module Lode
   # (LodeFilters, copied from it) on the same saved settings.
   FILTER_HOOK = 'lode_filters'.freeze
   INV_STREAM_PUSH = /<pushStream id=['"]inv['"]/.freeze
-  FILTER_CMD = /\A\*lode\s+filter\s+(spam|animals?|flares?|combat)(?:\s+(\w+))?\s*\z/i.freeze
+  FILTER_CMD = /\A\*lode\s+filter\s+(?:(spam|animals?|flares?|combat)(?:\s+(\w+))?|preps?(?:\s+clear(?:\s+\w+)?)?)\s*\z/i.freeze
+  PREPS_CMD = /\A\*lode\s+filter\s+preps?(?:\s+(clear)(?:\s+(\w+))?)?\s*\z/i.freeze
+  PREPS_SHOWN = 100 # the newest learned preps listed
 
   def self.filter_module = (@own_filters && defined?(LodeFilters) ? LodeFilters : nil)
 
@@ -76,6 +78,8 @@ module Lode
   # messages, same saved settings). Spam and animals take on or off; no word switches them.
   def self.filter_command(text)
     f = LodeFilters
+    return preps_command(*text.strip.match(PREPS_CMD).captures) if text.strip.match?(PREPS_CMD)
+
     which = text.strip[FILTER_CMD, 1].to_s.downcase
     mode = text.strip[FILTER_CMD, 2]&.downcase
     case which
@@ -105,5 +109,24 @@ module Lode
       respond "Combat filtering is now #{f.combat_filter_mode.upcase}."
       f.update_player_setting('combat_filter_mode', f.combat_filter_mode)
     end
+  end
+
+  # *lode filter preps: the spell preps LODE learned to hide, numbered; clear 3 or clear all forgets.
+  def self.preps_command(clear, which)
+    f = LodeFilters
+    list = f.learned_preps_list
+    return respond('LODE has not learned any spell preps.') if list.empty?
+
+    unless clear
+      respond "The spam filter hides #{list.size} spell #{list.size == 1 ? 'prep' : 'preps'} it learned#{", the newest #{PREPS_SHOWN}" if list.size > PREPS_SHOWN}:"
+      list.each.with_index(1).to_a.last(PREPS_SHOWN).each { |key, n| respond format('  %3d. %s', n, f.prep_words(key)) }
+      return respond('*lode filter preps clear 3 shows number 3 again, *lode filter preps clear all every one.')
+    end
+
+    one = which.to_s.match?(/\A\d+\z/) && which.to_i.positive? ? list[which.to_i - 1] : nil
+    return respond("Which one? Its number from *lode filter preps (1 to #{list.size}), or all.") unless one || which.to_s.casecmp?('all')
+
+    f.forget_preps(one)
+    respond "#{one ? "Forgotten: #{f.prep_words(one)}" : "All #{list.size} learned preps are forgotten."} Your other characters playing now forget when their LODE starts again."
   end
 end

@@ -68,7 +68,7 @@ module LodeLookDoll
     ].freeze
 
     BEARDS = [[/braided[^,.]*beard/, 'braided'], [/goatee/, 'goatee'], [/sideburn/, 'sideburns'],
-              [/(?:tangled|bushy|grizzled|shaggy|thick)[^,.]*beard|mustache and beard/, 'bushy'], [/long[^,.]*beard/, 'long'],
+              [/(?:tangled|bushy|grizzled|shaggy|thick)[^,.]*beard|mo?ustache and [^,.]*beard/, 'bushy'], [/long[^,.]*beard/, 'long'],
               [/beard|stubble/, 'short'], [/drooping[^,.]*mustache/, 'droop'], [/mustache|moustache/, 'mustache']].freeze
 
     # The PROFILE lines that describe how one looks (the rest of the profile is left out).
@@ -107,7 +107,7 @@ module LodeLookDoll
       if (m = text.match(/(?:\bhas|\bhave) ([^.]*?)\beyes? and ([^.]*?)\b(?:skin|complexion)\b/i))
         out[:skin] = first(SKIN, m[2].downcase)
       end
-      if (m = text.match(/((?:a |an )?[^.,]*?\b(?:beard|goatee|mustache|moustache|sideburns|stubble)\b)/i))
+      if (m = text.match(/((?:a |an )?[^.,]*?\b(?:mo?ustache and (?:[\w-]+,? ){0,4}beard|beard|goatee|mustache|moustache|sideburns|stubble)\b)/i))
         out[:beard] = first(BEARDS, m[1].downcase)
         out[:beard_color] = hair_color(m[1])
       end

@@ -62,6 +62,17 @@ module Lode
                 end.freeze
   STYLE_FONT_RX = /\A[A-Za-z0-9][A-Za-z0-9 .\-]{0,59}\z/
   STYLE_SIZES = [50, 250].freeze # the size, in percent
+
+  # A number as its box can show it: the nearest step from min. The WebUI refuses
+  # the whole page for one between two steps, and a file or a command may have set any.
+  def self.on_step(value, min, max, step = 1)
+    value = value.to_f
+    value = min unless value.finite?
+    low, by = [min, step].map { |n| Rational(n.to_s) }
+    n = ((Rational(value.clamp(min, max).to_s) - low) / by).round.clamp(0, ((Rational(max.to_s) - low) / by).floor)
+    at = low + (n * by)
+    at.denominator == 1 && [min, step].all?(Integer) ? at.to_i : at.to_f
+  end
   STYLE_LINK = rgb(127, 170, 255) # a story window's links, with no Saga colour for them
   # A font's name as a font list, the usual font behind it (one the system
   # lacks falls back to it), else nil. At most 128 characters, the page's
@@ -428,7 +439,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

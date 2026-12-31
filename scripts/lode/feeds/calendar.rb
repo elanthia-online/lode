@@ -401,9 +401,12 @@ module Lode
     cal_changed
   end
 
+  CAL_SAME_START = 120 # seconds
+
   # An alarm on the Onslaught ahead follows its start when the game gives
   # another (or goes, when it began early). Before the game has answered,
-  # it stays as it is.
+  # it stays as it is. The start is worked out from the seconds the game says are
+  # left, so the same one can come out a minute either way: that is no move.
   def self.cal_onslaught_alarms!
     now = Time.now
     list = cal_alarms
@@ -416,7 +419,7 @@ module Lode
       next a unless a['calendar'] == 'onslaught' && a['start'] > now.to_i
       next if occ.start <= now
 
-      moved = occ.start.to_i != a['start']
+      moved = (occ.start.to_i - a['start']).abs >= CAL_SAME_START
       msg "Calendar: the Onslaught moved to #{cal_alarm_when('start' => occ.start.to_i)}. Its alarm moved with it." if moved
       cal_alarm_record(occ, moved ? [] : a['fired'])
     end.uniq { |a| a['key'] }

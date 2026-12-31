@@ -35,7 +35,7 @@ module Lode
     path = File.join(defined?(LICH_DIR) ? LICH_DIR : Dir.pwd, SAGA_FILE) if path.empty?
     raise "no Saga settings at #{path}" unless File.file?(path)
 
-    raw = JSON.parse(File.read(path, encoding: 'BOM|UTF-8'))
+    raw = finite_only(JSON.parse(File.read(path, encoding: 'BOM|UTF-8')))
     c = raw['characterSettings'].is_a?(Hash) ? raw['characterSettings'] : raw
     raise "#{path} is not a Saga settings export" unless c.is_a?(Hash) && SAGA_HAS.any? { |k| c[k] }
 

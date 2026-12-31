@@ -1,5 +1,7 @@
 # Saga's (and Wrayth's) scripts and %variables%, run here.
 
+require 'tempfile'
+
 module Lode
   # --- scripts: .name in the command line, a macro or a trigger ----------------
   # A Saga script is text: put, wait, match, goto and a few more, a step to a
@@ -68,8 +70,19 @@ module Lode
 
   def self.scripts_save(list)
     list = scripts_clean(list)
-    File.binwrite(scripts_path, JSON.generate(list)) if list.any? || File.file?(scripts_path)
+    scripts_write(JSON.generate(list)) if list.any? || File.file?(scripts_path)
     @saga_scripts = list
+  end
+
+  # Whole or not at all: written beside the file, then renamed over it, so a full
+  # disk leaves the scripts as they were. The error goes on to the caller.
+  def self.scripts_write(text)
+    Tempfile.create(['.lode-scripts-', '.tmp'], File.dirname(scripts_path)) do |file|
+      file.binmode
+      file.write(text)
+      file.close
+      File.rename(file.path, scripts_path)
+    end
   end
 
   def self.scripts_clean(list)

@@ -19,6 +19,7 @@ module LodeMap
   EXIT_TIPS_MAX = 80 # rooms with a list to point at: the nearest ones
   EXIT_WORDS_MAX = 40 # characters
   EXIT_NEAR = 130 # map pixels: rooms this close are joined by dots even when the map gives no line
+  EXIT_FAR = 100_000 # map pixels: no picture is larger
   EXIT_EDGE = 4 # pixels from the room a way leads to out to the frame round it
   EXIT_SIDES = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]].freeze
 
@@ -43,13 +44,18 @@ module LodeMap
       nil
     end
 
+    # What is not in the shape it should be is left out: a bad file costs the
+    # labels it was for, never the map.
     def read_exit_map(file, name)
       data = JSON.parse(File.read(file, encoding: 'UTF-8'))
       plain = data['plain']
       return nil unless plain && data['image'] == name && File.file?(File.join(MAP_DIR, plain))
 
-      { image: plain, ways: Array(data['ways']).to_h { |a, b, pts| [[a, b], pts] }, words: Array(data['words']),
-        hidden: Array(data['hidden']), numbers: (data['numbers'] || {}).transform_keys(&:to_i) }.freeze
+      spots = ->(v, n) { v.is_a?(Array) && v.size == n && v.all? { |x| x.is_a?(Numeric) && x.between?(-EXIT_FAR, EXIT_FAR) } }
+      ways = Array(data['ways']).select { |a, b, pts| a.is_a?(Integer) && b.is_a?(Integer) && pts.is_a?(Array) && pts.any? && pts.all? { |p| spots.(p, 2) } }
+      numbers = data['numbers'].is_a?(Hash) ? data['numbers'].select { |_, n| n.is_a?(Integer) || n.is_a?(String) } : {}
+      { image: plain, ways: ways.to_h { |a, b, pts| [[a, b], pts] }, words: Array(data['words']).select { |w| spots.(w, 4) },
+        hidden: Array(data['hidden']).grep(Integer), numbers: numbers.transform_keys(&:to_i) }.freeze
     end
 
     # The picture to show for the chosen map: without the words, unless all

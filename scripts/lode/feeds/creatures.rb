@@ -810,12 +810,14 @@ end
 # optional (days/hours/minutes for the countdown, hours/minutes/seconds
 # for the active-remaining line) since the game only includes the units
 # that are actually nonzero.
-# The skyships are the game's own word that an Onslaught began; the
-# groaning metal (seen once, as one ended) that it is over. Either one
-# asks the game again shortly, for the region and the time left or the
-# next start. Nothing else announces an Onslaught.
-LodeCreatures::ONSLAUGHT_ARRIVE = /\AFar above (.+?), three immense blue-grey skyships cut across the sky/.freeze
-LodeCreatures::ONSLAUGHT_LEAVE = /\AFaint vibrations roll through the space around you, punctuated by weary metallic groans\./.freeze
+# The skyships crossing the sky are the game's own word that an Onslaught
+# began; the ships departing, or the groaning metal, that one is over or
+# about to be. Any of them asks the game again shortly, for the region and
+# the time left or the next start.
+LodeCreatures::ONSLAUGHT_WORDS = /blue-grey|metallic groans/.freeze # in every line below
+LodeCreatures::ONSLAUGHT_ARRIVE = /\AFar (?:above (.+?)|overhead), three immense blue-grey (?:Empyrean )?skyships cut across the sky/.freeze
+LodeCreatures::ONSLAUGHT_LEAVE = /\A(?:Far\ (?:above\ .+?|overhead),\ three\ immense\ blue-grey\ (?:Empyrean\ )?skyships\ (?:depart|pass\ by)\b|
+                                      (?:Faint\ vibrations\ roll|A\ deep,\ uneasy\ thrum\ rolls)\ through\ the\ space\ around\ you,\ punctuated\ by\ weary\ metallic\ groans)/x.freeze
 LodeCreatures::ONSLAUGHT_LENGTH = 4 * 3600 # how long one runs; the game answers 3:59 left just after a start
 LodeCreatures::ONSLAUGHT_SAFETY = 3 * 3600 # asked at least this often, in case a GM moves one
 LodeCreatures::ONSLAUGHT_MIN_GAP = 60 # never asked more often than this
@@ -825,7 +827,7 @@ def LodeCreatures.onslaught_minute(time) = Time.at((time.to_f / 60).round * 60)
 
 def LodeCreatures.onslaught_heard(plain)
   if (m = plain.match(LodeCreatures::ONSLAUGHT_ARRIVE))
-    @cw_onslaught_town = m[1].strip
+    @cw_onslaught_town = m[1].strip if m[1] # "Far overhead" does not say which
     # The start the game gave, when this is that one; else now.
     planned = @cw_onslaught_next_at
     # (A start still ahead is not this one: it began early, and now, to the

@@ -119,6 +119,17 @@ module Lode
     end
   end
 
+  # What a file holds without the numbers too big to be one (1e999 reads as
+  # Infinity, which no page can be drawn with), wherever they are in it.
+  def self.finite_only(v)
+    bad = ->(x) { x.is_a?(Numeric) && !x.to_f.finite? }
+    case v
+    when Hash then v.reject { |_, x| bad.(x) }.transform_values { |x| finite_only(x) }
+    when Array then v.reject(&bad).map { |x| finite_only(x) }
+    else v
+    end
+  end
+
   # A highlight, ignore or stream rule Ruby can read.
   def self.transfer_rule?(r)
     r.is_a?(Hash) && r['src'].is_a?(String) && !r['src'].empty? && (saga_regexp(r['src'], r['flags'].to_s) rescue nil) ? true : false

@@ -12,6 +12,9 @@ module Lode
                <pushStream\s+id=["'](inv)["']\s*/>|<(popStream)\b[^>]*>}x.freeze
     LINK = %r{<a\s+exist=["'](-?\d+)["']\s+noun=["']([^"']*)["'][^>]*>([^<]*)</a>}.freeze
     LINES = /<(?:clearContainer|inv|left|right|pushStream|popStream)\b/.freeze
+    STOWED = /\A\s*\(stowed in\b/i.freeze # LOOT: the lines under it are what went in there
+    SOLD = /\btakes the\b.*\binspects the contents carefully\b/i.freeze # a shop took what it wanted out of it
+    WORDS = /You |\(stowed in|inspects the contents/.freeze
     PUT = /\AYou (?:put|place|tuck|slip|stow|slide|drop|stuff|sheathe|add)\b/i.freeze
     KEPT = 5000 # the most lines kept while a snapshot is read
     NEAR = 12 # lines a game line may come after a hand emptied and still say where the item went
@@ -76,7 +79,6 @@ module Lode
       @at = {} # id => [relation, the id of what holds it or nil], in the order listed
       @known = {} # id => [the snapshot's item or nil, name, noun, long]
       @hands = { 'righthand' => nil, 'lefthand' => nil }
-      @boxes = {} # the name a container is streamed under => its id
       @left = {} # id => the line it left a hand on
       @line = 0
     end
@@ -86,7 +88,13 @@ module Lode
     def asking = @lock.synchronize { @kept = [] }
 
     # No answer came, or it has been taken in: nothing more to keep, or to ask for.
-    def no_answer = @lock.synchronize { @kept = @unsure = nil }
+    # What was put on while an answer was read is still to be asked about (start drops what it kept).
+    def no_answer
+      @lock.synchronize do
+        @unsure = nil if @kept
+        @kept = nil
+      end
+    end
 
     # Starts again from a snapshot, then goes over the lines sent while it was read.
     def start(snap)
@@ -104,7 +112,7 @@ module Lode
           @at[id] = [rel, it.parent_item&.id&.to_s]
           @hands[rel] = id if @hands.key?(rel)
         end
-        @unsure = @view = @filling = @worn = nil
+        @unsure = @view = @filling = @worn = @stowing = nil
         @left.clear
         @started = Time.now
         Array(@kept).each { |line| read(line) }
@@ -115,7 +123,7 @@ module Lode
 
     def from = @from
 
-    # When something was put on that the game has not said the contents of; nil if nothing was.
+    # When something was put on, or a container sold from, that the game has not said the contents of; nil if nothing was.
     attr_reader :unsure
 
     # When the last snapshot was taken in.
@@ -131,7 +139,7 @@ module Lode
 
     # A line from the game (in the hook). @return [Boolean] whether anything moved
     def feed(chunk)
-      return false unless (@from || @kept) && (@worn || chunk.match?(LINES) || (@left.any? && chunk.include?('exist=')) || chunk.include?('You '))
+      return false unless (@from || @kept) && (@worn || @stowing || chunk.match?(LINES) || (@left.any? && chunk.include?('exist=')) || chunk.match?(WORDS))
 
       @lock.synchronize do
         chunk.each_line { |line| @kept << line } if @kept && @kept.size < KEPT
@@ -167,7 +175,9 @@ module Lode
 
       @line += 1
       @left.delete_if { |_, n| @line - n > NEAR }
-      return if rest.match?(PUT) && put_line(rest)
+      return if stowed(rest) || (rest.match?(PUT) && put_line(rest))
+
+      sold(rest) if rest.match?(SOLD)
 
       left_line(rest) if @left.any? && !rest.match?(/<component\b/) && !rest.match?(TIED)
     end
@@ -195,9 +205,10 @@ module Lode
       true
     end
 
+    # A list is about to come, or the container was shut: only its heading,
+    # which an open one with nothing in it has too, says it is a list.
     def empty_box(key)
       @filling = [key, nil]
-      fill_from(@boxes[key] || key) unless key == 'stow' && !@boxes[key]
     end
 
     def fill_from(id)
@@ -211,7 +222,6 @@ module Lode
 
       m = LINK.match(text) or return
       if text.match?(/\A(?:In|On) (?:the|your|an?) .*:\s*\z/)
-        @boxes[key] = m[1]
         fill_from(m[1]) unless @filling[1] == m[1]
         return
       end
@@ -267,12 +277,42 @@ module Lode
     def put_line(line)
       item, box = line.to_enum(:scan, LINK).map { Regexp.last_match }.first(2)
       return unless item && box && item.post_match[0...(box.begin(0) - item.end(0))].match?(INTO)
-      return if @at[item[1]]&.last == box[1] || !@at.key?(box[1]) || inside?(box[1], item[1])
+      put_in(item, item[3], box[1])
+    end
 
-      know(item[1], item[2], item[3], item[3])
+    # @return [Boolean, nil] whether it went from somewhere else into a container you carry
+    def put_in(item, text, box)
+      return if @at[item[1]]&.last == box || !@at.key?(box) || inside?(box, item[1])
+
+      know(item[1], item[2], item[3], text)
       take_out(item[1])
-      @at[item[1]] = ['in', box[1]]
+      @left.delete(item[1])
+      @at[item[1]] = ['in', box]
       true
+    end
+
+    # LOOT: "(stowed in a leather satchel)", then a line for each thing in it.
+    # @return [Boolean] whether the line was one of those
+    def stowed(line)
+      if line.match?(STOWED)
+        @stowing = LINK.match(line)&.[](1)
+        return true
+      end
+      item = LINK.match(line) if @stowing && line.match?(/\A\s+\S/)
+      unless item
+        @stowing = nil
+        return false
+      end
+
+      put_in(item, line, @stowing)
+      true
+    end
+
+    # What was sold out of a container you carry is not always listed again.
+    def sold(line)
+      return unless line.scan(LINK).any? { |(id)| @at.key?(id) }
+
+      @unsure = @changed = Time.now
     end
 
     # A line naming what just left a hand and, after it, something you carry

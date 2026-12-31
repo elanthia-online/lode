@@ -99,6 +99,7 @@ module Lode
     respond '  *lode filter animals [on|off]                the animal filter'
     respond '  *lode filter flares [all|3p|off]             the flare filter (no word: next mode)'
     respond '  *lode filter combat [all|numbers|damage|off] the combat filter (no word: next mode)'
+    respond '  *lode filter preps [clear <number>|clear all] the spell preps the spam filter learned'
     respond '  *lode roster <profession|all>                look up players\' professions'
     respond '  *lode messaging test|anntest|help            try the story markers'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'

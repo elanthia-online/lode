@@ -62,7 +62,8 @@ module Lode
   # empties a box can put what it took back in Lich's list of the box. So
   # only: for the first look, for REFRESH and the inventory manager (force),
   # after INVENTORY QUANTITY, and once when you put on something the game has
-  # not said the contents of. All but force wait for a moment nothing moves.
+  # not said the contents of or a shop buys what is in a container. All but
+  # force wait for a moment nothing moves.
   def self.inv_refresh(inv, force: false)
     return if @inv_thread&.alive? || inv_reading?
 

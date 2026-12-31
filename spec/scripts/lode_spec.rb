@@ -1147,6 +1147,67 @@ RSpec.describe 'lode.lic' do
       suite.settings['cal-alarms'] = was
     end
 
+    it 'takes the same start worked out a minute apart for the same one, its alarm still rung' do
+      said = []
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+      was = suite.settings['cal-alarms']
+      start = Time.utc(2026, 12, 23, 18, 42, 29.76r)
+      ask = lambda do |time, delay| # the game counts whole seconds; its answer takes a moment to get here
+        at(time + delay)
+        left = (start - time).floor
+        cw.parse_onslaught_text("There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (#{left / 60} minutes, #{left % 60} seconds from now).")
+        suite.onslaught_seen
+      end
+      ask.(t0, 0.05)
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ, [30])]
+      starts = [[0, 0.05], [0.7, 0.9], [0, 0.1], [0.7, 0.8], [0, 0.05]].each_with_index.map do |(part, delay), i|
+        ask.(t0 + (60 * i) + part, delay)
+        suite.cal_alarms.map { |a| a['start'] }.first
+      end
+      expect(starts.uniq.size).to eq(2) # it did come out both ways
+      expect(suite.cal_alarms.map { |a| a['fired'] }).to eq([[30]])
+      expect(said).to be_empty
+      start += 300 # and one that did move
+      ask.(t0 + 360, 0.05)
+      expect(suite.cal_alarms.map { |a| a['fired'] }).to eq([[]])
+      expect(said.last).to include('the Onslaught moved to')
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'asks the game after every wording of the skyships coming and going' do
+      hooks = {}
+      stub_const('DownstreamHook', Class.new do
+        define_singleton_method(:add) { |name, action, **_| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end)
+      stub_const('Room', Module.new.tap { |m| m.define_singleton_method(:current) { nil } })
+      allow(cw).to receive_messages(load_settings!: nil, ensure_runtime_state!: nil, reset_bounty_origin_context!: nil, capture_bounty_origin_context: nil,
+                                    parse_bounty_from_checkbounty: nil, bounty_state_signature: nil, push_recent_line: nil, track_panic_line: nil)
+      ran = suite.instance_variable_get(:@own_creatures)
+      suite.start_creatures
+      at(t0)
+      steam = 'their jagged silhouettes trailing steam as they soar.'
+      { "Far above Icemule Trace, three immense blue-grey skyships cut across the sky, #{steam}"        => [true, 'Icemule Trace'],
+        "Far overhead, three immense blue-grey skyships cut across the sky, #{steam}"                    => [true, nil],
+        'Far above Icemule Trace, three immense blue-grey Empyrean skyships depart, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
+        'Far overhead, three immense blue-grey Empyrean skyships pass by, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
+        'A deep, uneasy thrum rolls through the space around you, punctuated by weary metallic groans.'  => [nil, nil],
+        'Faint vibrations roll through the space around you, punctuated by weary metallic groans.'       => [nil, nil] }.each do |line, (on, town)|
+        ivars.each { |v| cw.instance_variable_set(v, nil) }
+        hooks.fetch(suite::CREATURE_HOOK).call("<pushBold/>#{line}\r\n")
+        expect(cw.instance_variable_get(:@cw_onslaught_ask_at)).to eq(t0 + 20), line
+        expect([cw.instance_variable_get(:@cw_onslaught_active), cw.instance_variable_get(:@cw_onslaught_town)]).to eq([on, town]), line
+      end
+      ivars.each { |v| cw.instance_variable_set(v, nil) }
+      hooks.fetch(suite::CREATURE_HOOK).call(%(<a exist="-1" noun="Pel">Pel</a> says, "Far overhead, three immense blue-grey skyships depart."\r\n))
+      expect(cw.instance_variable_get(:@cw_onslaught_ask_at)).to be_nil
+    ensure
+      suite.instance_variable_set(:@own_creatures, ran)
+    end
+
     it 'waits out a retry after a missed answer even when the start or end has gone by' do
       at(t0)
       cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
@@ -2325,6 +2386,42 @@ RSpec.describe 'lode.lic' do
       %i[@looks_dir @look @looks_read @looks_clothes].each { |v| suite.instance_variable_set(v, nil) }
     end
 
+    it 'waits for your race, and draws again once your gender is known' do
+      Dir.mktmpdir('lode-looks') do |dir|
+        known = { race: nil, gender: 'male' }
+        allow(suite).to receive(:character_race) { known[:race] }
+        allow(suite).to receive(:character_gender) { known[:gender] }
+        allow(suite).to receive(:settings).and_return({ 'styles' => nil })
+        allow(Lich::Util).to receive(:quiet_command_xml).and_return(['She has long, straight black hair.'])
+        suite.instance_variable_set(:@looks_dir, dir)
+        suite.instance_variable_set(:@looks_wanted, true)
+        expect(suite.looks_due?).to be(false) # and still wanted
+        known[:race] = 'Elf'
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        suite.instance_variable_set(:@looks_wanted, false)
+        expect(suite.looks_due?).to be(false)
+        plain = suite.instance_variable_get(:@look)['elf_f']
+        known[:gender] = 'female'
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        expect(suite.looks_due?).to be(false)
+        expect(suite.instance_variable_get(:@look)['elf_f']).not_to eq(plain)
+      end
+    ensure
+      %i[@looks_dir @look @looks_read @looks_clothes @looks_gender @looks_wanted].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    it 'gives a mustache and beard both' do
+      read = ->(words) { LodeLookDoll::Looks.read(["He has a shaven head and #{words}."]).values_at(:beard, :beard_color) }
+      expect(read.('a thick mustache and beard')[0]).to eq('bushy')
+      expect(read.('a thin black mustache and beard')).to eq(['bushy', LodeLookDoll::Looks::HAIR['black']])
+      expect(read.('a mustache and a long, braided beard')[0]).to eq('braided')
+      expect(read.('a neat moustache and beard')[0]).to eq('bushy')
+      expect(read.('a waxed mustache')[0]).to eq('mustache')
+      expect(read.('a long beard and mustache')[0]).to eq('long')
+    end
+
     it 'picks the clothes color in Text Style, and keeps it when the text style goes' do
       allow(suite).to receive_messages(style_choices: [%w[doll Doll]], save_settings: nil)
       suite.settings['styles'] = nil
@@ -3114,7 +3211,7 @@ RSpec.describe 'lode.lic' do
         filter.call("<nav rm='29906'/>", '')
         filter.call(who('Brim'), '')
         nods = "#{link('Brim')} nods to you."
-        expect([filter.call(nods, ''), filter.call(prompt, '')].join).to eq("#{nods}\r\n#{prompt}")
+        expect([filter.call(nods, ''), filter.call(prompt, '')].join).to eq("#{nods}#{prompt}") # shown at once: it names you
       end
     end
 
@@ -3190,7 +3287,29 @@ RSpec.describe 'lode.lic' do
         expect(filter.call("A grizzled #{troll} decays into compost.", '')).to be_nil
         dies = "A plaintive look passes across a #{troll}'s eyes as he goes still in death."
         allow(filters).to receive(:combat_death_line?).and_return(false) # its own NOUN DIES aside
-        expect(filter.call(dies, '')).to eq(dies) # a death, not decay
+        expect(filter.call(dies, '')).to be_nil # as in 1.0.0
+      end
+
+      it 'shows a disk dropping what it held, yours or another\'s' do
+        ['Your', "Pel's", "<a exist=\"-14\" noun=\"Pel\">Pel</a>'s", 'The Pel'].product(%w[disk coffin]).each do |whose, noun|
+          disk = %(<a exist="504" noun="#{noun}">#{noun}</a>)
+          line = "#{whose} #{disk} disintegrates, dropping everything on the ground."
+          expect([burst(["a #{disk}"], [], line), filter.call(prompt, '')].join.sub(prompt, '').strip).to eq(line), line
+        end
+        gone = 'The <a exist="505" noun="disk">Pel disk</a> disintegrates.'
+        expect(burst(['the <a exist="505" noun="disk">Pel disk</a>'], [], gone)).to eq(gone)
+      end
+
+      it 'hides the wordings 1.0.0 knew, whatever the room says, and keeps what rides on them' do
+        lying = 'After an instant of distraction, you notice that the corpse of <a exist="9" noun="kobold">a kobold</a> is no longer where it was lying.'
+        expect(filter.call(lying, '')).to be_nil
+        expect(filter.call(lying.gsub(/<[^>]*>/, ''), '')).to be_nil
+        expect(filter.call('Rivulets of golden light blush beneath the skin of a shining winged disir, rising from the lifeless flesh.', '')).to be_nil
+        list = %(<clearContainer id="9"/><inv id='9'>In the <a exist="9" noun="pack">pack</a>:</inv><inv id='9'> a <a exist="7" noun="gem">gem</a></inv>)
+        expect(filter.call("#{list}The heavy spear crumbles and decays away.", '')).to eq(list) # the INVENTORY part follows these
+        read = ->(text) { [].tap { |all| suite::StoryParser.new(game: :auto) { |segs, *| all.concat(segs) }.feed(text) }.flatten.grep(String).join }
+        expect(read.("#{list}\r\n<pushStream id=\"loot\"/>#{list}\r\n<popStream/>").strip).to eq('') # and no window shows them
+        expect(read.("#{list}A gem.\r\n").strip).to eq('A gem.')
       end
 
       it 'no longer hides a container listing' do
@@ -3269,6 +3388,45 @@ RSpec.describe 'lode.lic' do
         # Nor a line about someone else whose cast came next.
         poke = "#{pc('Pel')} pokes #{pc('Corvan')}.\r\n"
         4.times { expect(run(poke, cast, prompt)).to eq(poke + prompt) }
+      end
+
+      it 'never learns a line that names you, and forgets one learned before' do
+        FileUtils.mkdir_p(File.join(dir, 'lode'))
+        File.write(File.join(dir, 'lode', 'learned_preps2.txt'), "@ smiles at you.\n@ hums a low note.\n")
+        smile = "#{pc('Pel')} smiles at you.\r\n"
+        4.times { expect(run(smile, "#{pc('Pel')} gestures.\r\n", prompt)).to eq(smile + prompt) }
+        expect(run("#{pc('Zed')} smiles at you.\r\n", prompt)).to include('smiles at you.')
+        expect(filters.learned_preps.to_a).to eq(['@ hums a low note.'])
+        ears = "A faint song from #{pc('Pel')} reaches your ears.\r\n"
+        3.times { run(ears, "#{pc('Pel')} gestures.\r\n", prompt) }
+        expect(run(ears, prompt)).to eq(prompt)
+        expect(filters.learned_preps.to_a.last).to eq('A faint song from @ reaches your ears.')
+      end
+
+      it 'lists what it learned with *lode filter preps, and forgets one or all' do
+        said = []
+        allow(suite).to receive(:respond) { |text| said << text }
+        ask = lambda do |text|
+          expect(text).to match(suite::FILTER_CMD)
+          said.clear
+          suite.filter_command(text)
+          said.join("\n")
+        end
+        expect(ask.('*lode filter preps')).to eq('LODE has not learned any spell preps.')
+        file = File.join(dir, 'lode', 'learned_preps2.txt')
+        prep = "#{pc('Corvan')} hums as #{pro('Corvan', 'his')} eyes glow.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        3.times { run(prep, cast, prompt) }
+        File.open(file, 'ab') { |f| f.write("@ kneels.\n@ sways.\n") } # by another character's LODE
+        expect(ask.('*lode filter preps')).to include('hides 3 spell preps', '1. Someone hums as their eyes glow.', '3. Someone sways.')
+        ['clear', 'clear 0', 'clear 4', 'clear some'].each { |words| expect(ask.("*lode filter preps #{words}")).to include('1 to 3') }
+        expect(File.readlines(file).size).to eq(3)
+        expect(ask.('*lode filter preps clear 1')).to start_with('Forgotten: Someone hums as their eyes glow.')
+        expect(File.read(file)).to eq("@ kneels.\n@ sways.\n")
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) } # from the start again
+        expect(ask.('*lode filter preps clear all')).to include('All 2 learned preps are forgotten.')
+        expect(File.read(file)).to eq('')
+        expect(filters.learned_preps).to be_empty
       end
 
       it 'never takes hiding for a prep' do
@@ -3613,6 +3771,26 @@ RSpec.describe 'lode.lic' do
       expect(map.exit_words(proc_way.new("fput 'urchin guide bank'"))).to be_nil
     end
 
+    it 'leaves out what makes no sense in the map\'s file, and still draws the map' do
+      good = { 'image' => 'wild.png', 'plain' => 'wild_plain.png', 'ways' => [[2, 1, [[200, 100], [100, 100]]]], 'words' => [[0, 0, 9, 9]], 'hidden' => [5], 'numbers' => { '2' => 7 } }
+      bad = [nil, 3, 'x', { 'a' => 1 }, [1], [[1, 2]], [1, 2, 3], [1, 2, [3]], [1, 2, [[1, nil]]], [1, 2, [[1e300, 2]]], [2, 1, 'x'], [2, 1, []], [1, 2, 3, 'x'], [nil] * 4]
+      good.each_key do |key|
+        [*bad, bad].each do |value|
+          File.write("#{dir}/regional_maps/wild.json", JSON.generate(good.merge(key => value)))
+          map.instance_variable_set(:@exit_map, nil)
+          map.instance_variable_set(:@exit_view, nil)
+          expect(map.map_picture('wild.png', false)[0]).not_to be_nil
+          expect { view }.not_to raise_error, "#{key}: #{value.inspect}"
+        end
+      end
+      File.write("#{dir}/regional_maps/wild.json", JSON.generate(good.merge('ways' => bad + good['ways'], 'words' => bad + good['words'], 'hidden' => bad + [5])))
+      map.instance_variable_set(:@exit_map, nil)
+      expect(map.exit_map('wild.png')).to include(ways: { [2, 1] => [[200, 100], [100, 100]] }, words: [[0, 0, 9, 9]], numbers: { 2 => 7 })
+      File.write("#{dir}/regional_maps/wild.json", '[1, 2')
+      map.instance_variable_set(:@exit_map, nil)
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
+    end
+
     it 'labels only the room you are in, and never names a room the map hides' do
       words = view[:labels].map { |l| l[4] }
       expect(words).to contain_exactly('go cave', 'go gate > Town, Gate')
@@ -3838,6 +4016,45 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'a hotbar with more buttons than its place shows' do
+    let(:vars) { %i[@settings @l6_arrange @l6_drag @l6_motion @l6_geometry @style_procs] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+      suite::HOT_PARTS.each { |id| [suite.list_tops, suite.list_max].each { |h| h.delete(id) } }
+    end
+
+    def page(id, events = Queue.new)
+      buttons = Array.new(30) { |i| { key: "hot_s_#{i}", top: i.to_s, under: 'Name', tip: "Button #{i}", kind: 'attack' } }
+      spells = Array.new(30) { |i| { num: i, name: 'Name', kind: 'attack', type: 'attack', cost: 1 } }
+      state = { 'hotfav' => { buttons: buttons }, 'hotbar' => { moves: [{ id: 'g', title: 'G', buttons: buttons }] },
+                'hotmagic' => { groups: [{ id: 'g', title: 'G', spells: spells }] } }[id]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, lists: suite.list_tops.dup, id.to_sym => state)), spec.art, events)
+      part = tb.build.each.find { |c| c.cid.to_s.end_with?("l6p_#{id}") }
+      [part.props[:layers].select { |y| y[:kind].to_s == 'region' }.map { |r| r[:key].to_s }, tb.bindings]
+    end
+
+    %w[hotbar hotmagic hotfav].each do |id|
+      it "scrolls to the last one with the wheel: #{id}" do
+        vars.each { |v| suite.instance_variable_set(v, nil) }
+        hidden = suite::L6_IDS.to_h { |p| [p, [0, 0, 200, 150, false]] }
+        suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => hidden.merge(id => [0, 0, 200, 100, true])))
+        events = Queue.new
+        shown, bindings = page(id, events)
+        expect(shown).not_to include('hot_s_29')
+        _, turn = bindings.find { |(cid, event), _| cid.end_with?("l6w_#{id}") && event.to_s == 'scroll' }
+        40.times { turn.call(double(payload: { delta_y: 100, x: 5, y: 5 })) }
+        suite.list_scroll(*events.pop.drop(1)) until events.empty?
+        shown, = page(id)
+        expect(shown).to include('hot_s_29')
+      end
+    end
+  end
+
   describe 'modules attached as tabs' do
     let(:said) { [] }
     let(:places) { { 'story' => [0, 100, 600, 400, true], 'cs_u0000a' => [700, 0, 200, 150, true], 'cs_u0000b' => [700, 200, 200, 150, true], 'doll' => [950, 0, 94, 182, true], 'prompt' => [0, 520, 600, 24, true] } }
@@ -3894,6 +4111,23 @@ RSpec.describe 'lode.lic' do
       end
       drawn = page.find { |c| c.cid.to_s.end_with?('l6p_doll') }
       expect(drawn.props[:height] * drawn.props[:scale]).to be <= least
+    end
+
+    it 'keeps the group\'s place when its first module goes to another' do
+      %w[doll cs_u0000b].each { |id| suite.tab_attach(id, 'story') }
+      suite.tab_attach('story', 'cs_u0000a')
+      left = view[:tabs].find { |g| g[:ids].include?('cs_u0000b') }
+      expect(left).to include(ids: %w[doll cs_u0000b], host: 'cs_u0000b', rect: [0, 100, 600, 400])
+    end
+
+    it 'draws a stream of your own in the lowest tab, with the painted story' do
+      (28..34).each do |h|
+        suite.settings['l6']['cs_u0000b'] = [700, 200, 200, h, true]
+        suite.settings['l6'].delete('tabs')
+        suite.tab_attach('cs_u0000a', 'cs_u0000b')
+        suite.tab_select('cs_u0000a')
+        expect { page(story_native: false) }.not_to raise_error, "#{h} pixels"
+      end
     end
 
     it 'separates each again: the attached one back where it was, the host where the group is' do
@@ -4068,6 +4302,37 @@ RSpec.describe 'lode.lic' do
       light = was['PLTE'].bytes.each_slice(3).map { |r, g, b| (r * 0.35) + (g * 0.5) + (b * 0.15) }
       order = light.each_index.sort_by { |i| light[i] }.map { |i| grays[i].first }
       expect(order).to eq(order.sort)
+    end
+
+    it 'can make every one: 8 bits, a palette, no interlace, no row filters' do
+      Dir.glob(File.join(pictures::DIR, 'hotbar', '*.png')).each do |path|
+        parts = pictures.chunks(File.binread(path)).to_h
+        width, height, depth, type, _, _, lace = parts['IHDR'].unpack('NNC5')
+        expect([depth, type, lace]).to eq([8, 3, 0]), path
+        rows = Zlib::Inflate.inflate(parts['IDAT'])
+        expect(rows.bytesize).to eq(height * (width + 1)), path
+        expect((0...height).map { |y| rows.getbyte(y * (width + 1)) }.uniq).to eq([0]), path
+      end
+    end
+
+    it 'makes none, rather than a wrong one, of a picture saved another way' do
+      png = File.binread(File.join(pictures::DIR, 'hotbar', '901.png'))
+      parts = pictures.chunks(png)
+      again = ->(**new) { png.byteslice(0, 8) + parts.map { |type, data| pictures.chunk(type, new[type.to_sym] || data) }.join }
+      head = parts.assoc('IHDR').last
+      width, height = head.unpack('NN')
+      rows = Zlib::Inflate.inflate(parts.assoc('IDAT').last)
+      filtered = (0...height).map do |y|
+        row = rows.byteslice(y * (width + 1) + 1, width).bytes
+        [1, *row.each_with_index.map { |b, x| (b - (x.zero? ? 0 : row[x - 1])) & 255 }].pack('C*')
+      end.join
+      expect(pictures.gray_png(again.call)).not_to be_nil
+      expect(pictures.gray_png(again.call(IDAT: Zlib::Deflate.deflate(filtered)))).to be_nil
+      [[8, 4], [9, 2], [12, 1]].each do |at, value| # depth, colour type, interlace
+        bad = head.dup
+        bad.setbyte(at, value)
+        expect(pictures.gray_png(again.call(IHDR: bad))).to be_nil
+      end
     end
 
     it 'makes them once, and again only the ones that changed or are gone' do
@@ -5323,6 +5588,176 @@ RSpec.describe 'lode.lic' do
 
     def shown(key = suite.settings['design']) = suite.settings[key].select { |_, r| r[4] }
 
+    def style_page
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+      tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+    end
+
+    it 'opens Text style, and SETTINGS, whatever size Saga\'s text was' do
+      allow(suite).to receive(:msg)
+      (11..24).each do |px|
+        bring(LodeSpec.saga_export('streamFontOverrides' => { 'speech' => { 'standard' => { 'size' => px } } }))
+        saved = suite.settings['styles'].dig('speech', 'size') || 100
+        expect(saved).to eq((px * 100.0 / 12).round)
+        suite.dialog_open('style')
+        suite.instance_variable_get(:@dialog)[:draft]['part'] = 'speech'
+        size = style_page.find { |k, _| k.start_with?('dlg_sty_z_') }.last
+        expect(size.props[:value]).to eq((saved / 5.0).round * 5), "#{px} px"
+        suite.dialog_close
+        expect(suite.settings['styles'].dig('speech', 'size') || 100).to eq(saved) # looked at, not changed
+      end
+    end
+
+    it 'opens every other box on a number between two of its steps, and Okay changes none of them' do
+      allow(suite).to receive_messages(msg: nil, voice_names: [])
+      odd = { 'font-scale' => 1.03, 'scale' => 1.02, 'effect-icons' => 20.4, 'story-buffer' => 1234.5, 'reader-volume' => 53, 'silent-check-interval' => 61.5 }
+      suite.settings.merge!(odd)
+      suite.dialog_open('settings')
+      fields = suite.settings_section_fields(suite.dialog_view[:sections]).to_h { |f| [f[:key], f] }
+      names = suite.dialog_view[:sections].map { |s| s[:name] }
+      names.each do |name|
+        suite.instance_variable_get(:@dialog)[:draft]['tab'] = name
+        expect { style_page }.not_to raise_error, name
+      end
+      boxes = odd.keys & fields.keys
+      expect(boxes.size).to be >= 4
+      shown = boxes.to_h { |k| [k, suite.on_step(odd[k], *fields[k].values_at(:min, :max), fields[k][:step] || 1)] }
+      expect(suite.settings_save(shown, fields.values, odd)).to be_empty
+      expect(suite.settings).to include(odd)
+      suite.dialog_close
+      suite.dialog_open('advanced')
+      expect { style_page }.not_to raise_error
+      suite.dialog_close
+    end
+
+    it 'rounds to the steps a number box counts from its least' do
+      expect([117, 118, 49, 251, 250].map { |n| suite.on_step(n, 50, 250, 5) }).to eq([115, 120, 50, 250, 250])
+      expect(suite.on_step(1.03, 0.75, 3.0, 0.05)).to eq(1.05)
+      expect(suite.on_step(1.25, 0, 3600, 0.5)).to eq(1.5)
+      expect(suite.on_step(9, 0, 10, 4)).to eq(8)
+      expect([Float::NAN, Float::INFINITY].map { |n| suite.on_step(n, 2, 72) }).to eq([2, 2])
+    end
+
+    it 'keeps a trigger\'s time between sends that its box can only show rounded' do
+      allow(suite).to receive_messages(msg: nil, voice_names: [])
+      suite.settings['triggers'] = '/it is time/ => stand => 1.25'
+      suite.dialog_open('triggers')
+      row = suite.trigger_rows(suite.settings['triggers'].lines).first[1]
+      events = Queue.new
+      view = suite.dialog_view
+      expect(row[:cooldown]).to eq(1.25)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      view = view.merge(prompt: { kind: 'trigger', item: row, title: 'Edit' })
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, events, view, 1.0, 1400, 900, 1400) }
+      tree = tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+      box = tree.find { |k, _| k.start_with?('dlg_p_te_') }
+      expect(box.last.props[:value]).to eq(1.5)
+    ensure
+      suite.dialog_close
+    end
+
+    it 'brings in every saved layout whose names start the same, and the same ones again' do
+      grid = ->(w) { raw['characterSettings']['layout'].merge('gridLayout' => [{ 'i' => 'a', 'x' => 0, 'y' => 0, 'w' => w, 'h' => 90 }, { 'i' => 'b', 'x' => 0, 'y' => 90, 'w' => 200, 'h' => 10 }, { 'i' => 'h', 'x' => w, 'y' => 0, 'w' => 200 - w, 'h' => 90 }]) }
+      saved = { 'Hunting two monitors' => grid.(100), 'Hunting two monitor setup' => grid.(120), 'Hunting two monitor other' => grid.(140), 'Town' => grid.(160) }
+      file = raw.merge('globals' => raw['globals'].merge('savedLayouts' => saved))
+      2.times do
+        bring(file)
+        names = suite.layout_list.map(&:last).grep(/\ASaga: /).reject { |n| n.include?('drawer') }
+        expect(names).to eq(['Saga: Hunting two monito', 'Saga: Hunting two moni 2', 'Saga: Hunting two moni 3', 'Saga: Town'])
+        widths = names.map { |n| suite.settings[suite.layout_list.find { |_, x| x == n }.first]['story'][2] }
+        expect(widths).to eq(widths.uniq.sort)
+      end
+    end
+
+    it 'puts back the scripts too when the import fails at the end' do
+      suite.scripts_save([{ 'name' => 'mine', 'alias' => 'mine', 'body' => 'put bow' }])
+      mine = suite.saga_scripts
+      variables = suite.settings['variables']
+      cats = { 'scripts' => { 'scripts' => [{ 'name' => 'theirs', 'alias' => 'theirs', 'body' => 'put axe' }], 'variables' => { 'v' => 'x' } } }
+      file = { path: 'x.json', kind: 'lode', cats: cats, counts: { 'scripts' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['scripts'], 'merge' => false } })
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil)
+      allow(suite).to receive(:save_settings).and_raise(Errno::ENOSPC)
+      suite.transfer_ok({})
+      expect(suite.instance_variable_get(:@dialog)).to include(error: true, note: a_string_starting_with('Import failed'))
+      expect(suite.saga_scripts).to eq(mine)
+      expect(JSON.parse(File.read(File.join(dir, 'scripts.json')))).to eq(mine)
+      expect(suite.settings['variables']).to eq(variables)
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'still has the scripts after a restart when the disk fills while the imported ones are written' do
+      suite.scripts_save([{ 'name' => 'mine', 'alias' => 'mine', 'body' => 'put bow' }])
+      mine = suite.saga_scripts
+      cats = { 'scripts' => { 'scripts' => [{ 'name' => 'theirs', 'alias' => 'theirs', 'body' => 'put axe' }] } }
+      file = { path: 'x.json', kind: 'lode', cats: cats, counts: { 'scripts' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['scripts'], 'merge' => false } })
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil)
+      # The disk fills half way through the text, whichever way it is written.
+      full = 0
+      allow(File).to receive(:binwrite).and_wrap_original do |write, to, text, *rest|
+        next write.call(to, text, *rest) unless text.include?('theirs')
+
+        write.call(to, text[0, text.size / 2])
+        full += 1
+        raise Errno::ENOSPC
+      end
+      allow(Tempfile).to receive(:create).and_wrap_original do |create, *args, &block|
+        create.call(*args) do |f|
+          allow(f).to receive(:write).and_wrap_original do |write, text|
+            write.call(text[0, text.size / 2])
+            full += 1
+            raise Errno::ENOSPC
+          end
+          block.call(f)
+        end
+      end
+      suite.transfer_ok({})
+      expect(full).to eq(1)
+      expect(suite.instance_variable_get(:@dialog)).to include(error: true, note: a_string_starting_with('Import failed'))
+      suite.instance_variable_set(:@saga_scripts, nil) # as after a restart: read from disk
+      expect(suite.saga_scripts).to eq(mine)
+      expect(Dir.children(dir).grep(/scripts/)).to eq(['scripts.json'])
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'names two saved layouts apart when the names are cut right after a 2' do
+      names = ['Hunting monitors 2 wide', 'Hunting monitors 2 tall', 'Hunting monitors 2 old'].each_with_object([]) { |n, had| had << suite.saga_layout_name(n, had) }
+      expect(names).to eq(['Hunting monitors 2', 'Hunting monitors 3', 'Hunting monitors 4'])
+    end
+
+    it 'takes no number that is not one, from any part of a LODE or a Saga file' do
+      write = lambda do |data|
+        path = File.join(dir, 'x.json')
+        File.write(path, JSON.generate(data).gsub('"BIG"', '1e999').gsub('"HUGE"', '9' * 400))
+        suite.transfer_read(path)[:cats]
+      end
+      numbers = ->(v) { v.is_a?(Hash) ? v.values.flat_map(&numbers) : (v.is_a?(Array) ? v.flat_map(&numbers) : [v].grep(Numeric)) }
+      %w[BIG HUGE].each do |n|
+        cats = write.({ 'format' => 'lode-settings', 'categories' => {
+                        'styles' => { 'font-scale' => n, 'styles' => { 'story' => { 'size' => n, 'color' => '#102030' } } },
+                        'prefs' => { 'scale' => n, 'silent-check-interval' => n, 'my-number' => n, 'map' => { 'zoom' => n, 'dark' => true }, 'links' => true },
+                        'layout' => { 'l6' => { 'story' => [0, 0, n, 100, true], 'doll' => [0, 0, 94, 182, true] } },
+                        'streams' => { 'windows' => [{ 'id' => 'cs_u0000a', 'name' => 'A', 'rules' => [{ 'src' => 'a', 'n' => n }] }] },
+                        'window' => { 'window' => { 'width' => n, 'height' => 900 } }, 'scripts' => { 'variables' => { 'v' => n, 'w' => 'x' } }
+                      } })
+        expect(numbers.(cats).map(&:to_f)).to all(be_finite), n
+        expect(cats['styles']).to eq('styles' => { 'story' => { 'color' => '#102030' } })
+        expect(cats['prefs']).to eq('map' => { 'dark' => true }, 'links' => true)
+        expect(cats['layout']['l6'].keys).to eq(['doll'])
+        expect(cats['scripts']['variables']).to eq('w' => 'x')
+        saga = LodeSpec.saga_export('triggers' => [{ 'pattern' => 'a', 'command' => 'b', 'cooldownMs' => n }],
+                                    'fontPrefs' => { 'propSize' => n, 'infoSize' => 12, 'propColor' => '#ffeedd' })
+        saga['characterSettings']['layout'] = saga['characterSettings']['layout'].merge('gridCols' => n, 'rightPullWidthFrac' => n)
+        cats = write.(saga)
+        expect(numbers.(cats).map(&:to_f)).to all(be_finite), n
+        expect(cats).to include('styles', 'layout', 'triggers')
+      end
+    end
+
     it 'opens Saga\'s layout: every panel where it was, in a layout of its own' do
       mine = Marshal.load(Marshal.dump(suite.settings['l6']))
       bring(raw)
@@ -6456,6 +6891,59 @@ RSpec.describe 'lode.lic' do
       expect(live.view['1'].contents.map(&:name)).to eq(['a blue gem', 'steel swords'])
     end
 
+    # What *lode gone would add between two looks at what you carry.
+    def lost(before) = suite.gone_entries(before, now = suite.gone_mine(live.view), {}, before.keys - now.keys).map { |g| g['item'] }
+
+    before do
+      stub_const('XMLData', double(room_id: 1, room_title: '[Here]'))
+      allow(suite).to receive(:disarm_room).and_return(1)
+    end
+
+    it 'keeps what is in the stow container when it is closed' do
+      live.start(snap)
+      live.feed(box.('stow', '1', 'sack', ['4', 'blue gem'], ['5', 'red gem']))
+      had = suite.gone_mine(live.view)
+      live.feed("<clearContainer id=\"stow\"/>\r\n")
+      live.feed("The #{link.('1', 'leather sack')} is closed.\r\n")
+      expect(live.view['1'].contents.map(&:id)).to eq(%w[4 5])
+      live.feed('<clearContainer id="1"/>')
+      expect(lost(had)).to be_empty
+      live.feed("<clearContainer id=\"stow\"/><inv id='stow'>In the #{link.('1', 'sack')}:</inv><inv id='stow'> nothing</inv>")
+      expect(live.view['1'].contents).to be_empty # open, and nothing in it
+    end
+
+    it 'follows LOOT into each container it names' do
+      snap.all << item.new('10', 'worn', nil, 'a gem sack', [])
+      live.start(snap)
+      had = suite.gone_mine(live.view)
+      ["<pushStream id='loot'/>", 'You search the area and find:', "  (stowed in a #{link.('10', 'gem sack')})", "   a #{link.('21', 'red gem')}", "   some #{link.('22', 'gold dust')}",
+       "  (stowed in a #{link.('1', 'leather sack')})", "   a #{link.('23', 'steel wand')}", "  (stowed in a #{link.('99', 'strange sack')})", "   a #{link.('24', 'lost wand')}",
+       'Looted 4 items.', "<popStream id='loot'/>", "   a #{link.('25', 'grey rock')} is here."].each { |line| live.feed("#{line}\r\n") }
+      expect(where).to include('a red gem' => '10', 'some gold dust' => '10', 'a steel wand' => '1', 'a blue gem' => '1')
+      expect(where.keys).not_to include('a lost wand', 'a grey rock')
+      expect(lost(had)).to be_empty
+      # From a hand too, as when the last thing looted went to one first.
+      live.feed("<left exist=\"26\" noun=\"box\">iron box</left>\r\n")
+      held = suite.gone_mine(live.view)
+      live.feed("<left>Empty</left>\r\n")
+      live.feed("  (stowed in a #{link.('1', 'leather sack')})\r\n")
+      live.feed("   an #{link.('26', 'iron box')}\r\n")
+      expect(where['iron box']).to eq('1')
+      expect(lost(held)).to be_empty
+    end
+
+    it 'has the game asked once more after a shop buys out of a container of yours' do
+      live.start(snap)
+      had = suite.gone_mine(live.view)
+      jeweler = "The <pushBold/>#{link.('-28', 'jeweler Zed')}<popBold/> takes the %s, inspects the contents carefully, and removes the gems she is interested in.  She hands it back to %s.\r\n"
+      live.feed(format(jeweler, link.('88', 'black longcoat'), link.('-31', 'Pel')))
+      expect(live.unsure).to be_nil
+      live.feed(format(jeweler, link.('1', 'leather sack'), 'you'))
+      expect(live.unsure).not_to be_nil
+      expect(live.still).to be < 5
+      expect(lost(had)).to be_empty
+    end
+
     it 'goes by the lines sent while a snapshot was read, not the older snapshot' do
       live.asking
       live.feed(box.('1', '1', 'sack'))
@@ -6558,6 +7046,22 @@ RSpec.describe 'lode.lic' do
         2.times { gate << 1 }
         reads.each { |t| t.join(4) }
         %i[@feet_thread @feet_next @feet_dirty].each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      it 'asks once after a sale, and again for what was put on while it was read' do
+        tick
+        suite.inv_line("Zed takes the #{link.('1', 'leather sack')}, inspects the contents carefully and removes the items he is interested in.  Zed hands it back to you, along with 5 silver.\r\n")
+        3.times { tick }
+        expect(feed.asked).to eq(2)
+        worn = "<pushStream id='inv'/>a #{link.('1', 'leather sack')}\na #{link.('2', 'plain harness')}\na #{link.('7', 'new cloak')}\n<popStream/>"
+        allow(feed).to receive(:refresh).and_wrap_original do |ask|
+          suite.inv_line(worn) if feed.asked == 2
+          ask.call
+        end
+        tick(force: true)
+        expect(suite.inv_live.unsure).not_to be_nil # the look was older than the cloak
+        2.times { tick }
+        expect(feed.asked).to be >= 4
       end
 
       it 'takes the last one Lich had for no answer' do

@@ -130,9 +130,12 @@ module Lode
     groups = tab_groups(raw.keys)
     return if groups.any? { |g| ([id, to] - g[:ids]).empty? }
 
-    # Taken from a group it was the host of: the rest stay where they are.
+    # Taken from a group it was the host of: the rest stay where they are, by the first
+    # that can take its place. The doll and the compass keep a shape of their own, so a
+    # group of those two goes to where the first of them was.
     if (left = groups.find { |g| g[:host] == id }) && left[:ids].size > 2
-      heir = (left[:ids] - [id]).first
+      rest = left[:ids] - [id]
+      heir = rest.find { |i| !L6_NATURAL.key?(i) } || rest.first
       l6_save(heir, raw[id]) unless L6_NATURAL.key?(heir)
       left[:host] = heir
     end

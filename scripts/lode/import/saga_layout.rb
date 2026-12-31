@@ -42,7 +42,11 @@ module Lode
     who = raw['character'].to_s.split('|').first.to_s.gsub(/[^A-Za-z0-9 '-]/, '').capitalize[0, 14]
     sets = [["Saga#{" #{who}" unless who.empty?}", c['layout'], c]]
     saved = saga_dig(raw, 'globals', 'savedLayouts')
-    (saved.is_a?(Hash) ? saved : {}).first(SAGA_SAVED_MAX).each { |name, l| sets << ["Saga: #{name.to_s.strip[0, 18]}", l, l] if l.is_a?(Hash) }
+    names = []
+    (saved.is_a?(Hash) ? saved : {}).first(SAGA_SAVED_MAX).each do |name, l|
+      names << (name = saga_layout_name(name, names))
+      sets << ["Saga: #{name}", l, l] if l.is_a?(Hash)
+    end
     data = {}
     list = []
     missing = []
@@ -60,6 +64,19 @@ module Lode
     return nil if list.empty?
 
     { data: data.merge('layouts' => list, 'design' => 'custom2'), missing: missing }
+  end
+
+  SAGA_NAME = 18 # characters of a saved layout's name
+
+  # A saved layout's name, cut short; one the names before it have gets a number. Always
+  # in the file's order, so the same file brought in again replaces the same layouts.
+  def self.saga_layout_name(name, taken)
+    name = name.to_s.strip
+    (1..).each do |n|
+      number = n > 1 ? " #{n}" : ''
+      short = "#{name[0, SAGA_NAME - number.size]}#{number}"
+      return short unless taken.include?(short)
+    end
   end
 
   # One Saga layout. from holds its custom panels and windows; c the display choices.

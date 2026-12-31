@@ -70,7 +70,7 @@ module Lode
     top = title ? title_px : 2
     size = [(BODY_SIZE * font_scale).round(2), 6].max
     row_h = (size * 1.25).ceil
-    body_h = h - top - 2
+    body_h = [h - top - 2, 0].max # a low tab can be no taller than its title
     fit = { cw: size * story_char, row_h: row_h, size: size, text_w: w - 12 } # the scroll bar keeps the last 6 pixels
     fit[:cols] = [((fit[:text_w] - 4) / fit[:cw]).floor, 8].max
     live = view[:live] if back.positive? && view[:split]

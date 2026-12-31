@@ -136,6 +136,8 @@
         choices and a test. It turns on Lich's combat tracking, for the damage. While it
         shows, CREATURES can keep to its counts and your bounty (right-click CREATURES), and
         it can show the room's hazards at its right end (right-click BATTLE).
+      - fix: with the game's > prompt shown in the story, lines that an ignore hid or another window
+        took no longer leave a row of empty > behind.
       - feat: each bar of BARS can be turned off, and each of LUM, FASH, RPA and 50%: right-click it, or
         SETTINGS, Bars. What is left fills the space.
       - feat: down to its counts and bounty, CREATURES has each on a line of its own, so it can be narrow.

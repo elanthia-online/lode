@@ -53,6 +53,23 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
   all the grayscale pictures are made from LODE's own files on first run.
 
+## Disclaimer
+
+LODE is a free, independently developed fan project for GemStone IV. It is not
+affiliated with, endorsed by, sponsored by, or officially supported by
+Simutronics Corporation.
+
+GemStone® is a registered trademark of Simutronics Corporation. GemStone IV is
+© 1987–2026 Simutronics Corporation. All rights reserved.
+
+All artwork created for LODE is AI-generated under human creative direction and
+inspired by the world, creatures, races, professions, spells, and combat
+mechanics of GemStone IV. These illustrations are unofficial artistic
+interpretations and do not represent official game artwork.
+
+All trademarks, copyrighted materials, and intellectual property remain the
+property of their respective owners.
+
 ## Coming from UberSuite
 
 The first start brings each character's UberSuite settings along, and copies the

@@ -24,7 +24,7 @@ Gem::Specification.new do |spec|
   # The installer is plain Ruby; any current Ruby runs it, not only Lich's.
   spec.required_ruby_version = '>= 3.0' # rubocop:disable Gemspec/RequiredRubyVersion
 
-  spec.files = Dir.chdir(__dir__) { Dir['lib/**/*.rb', 'exe/*', 'README.md', 'LICENSE'] } +
+  spec.files = Dir.chdir(__dir__) { Dir['lib/**/*.rb', 'exe/*', 'README.md', 'LICENSE', 'NOTICE'] } +
                LichLode::Install.payload_files(File.join(__dir__, 'scripts')).map { |rel| "scripts/#{rel}" }
   spec.bindir = 'exe'
   spec.executables = ['lode']

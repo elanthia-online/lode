@@ -3065,6 +3065,57 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe "the game's prompt in the story" do
+    let(:suite) { LodeSpec.suite }
+    let(:shown) { Hash.new { |all, id| all[id] = [] } }
+    let(:game) { suite.story_parser(true) }
+
+    around do |example|
+      was = suite.settings.slice('saga', 'story-prompt', 'ignores-off', 'local-echo')
+      example.run
+    ensure
+      suite.story_prompt_take
+      %w[saga story-prompt ignores-off local-echo].each { |k| suite.settings[k] = was[k] }
+    end
+
+    before do
+      suite.settings.merge!('story-prompt' => true, 'ignores-off' => false, 'local-echo' => true,
+                            'saga' => { 'ignores' => [{ 'src' => 'hums' }],
+                                        'streams' => [{ 'id' => 'cs_moved', 'mode' => 'move', 'rules' => [{ 'src' => 'gestures' }] },
+                                                      { 'id' => 'cs_copied', 'mode' => 'copy', 'rules' => [{ 'src' => 'waves' }] }] })
+      allow(suite).to receive(:story_push) { |id, line, **| shown[id] << line[1].map(&:first).join }
+      suite.story_prompt_take
+    end
+
+    def says(*lines) = lines.each { |text| game.feed("#{text}\r\n<prompt time=\"1\">&gt;</prompt>\r\n") }
+
+    it 'leaves one above the next line, however many lines before it were moved to a window or ignored' do
+      says('The owl flies off.', *(['Mallory gestures.', 'Mallory hums.'] * 4), 'A gate opens.', 'A gate closes.')
+      expect(shown['story']).to eq(['The owl flies off.', '>', 'A gate opens.', '>', 'A gate closes.'])
+      expect(shown['cs_moved']).to eq(['Mallory gestures.'] * 4)
+    end
+
+    it 'comes above a line that a window only copies, and joins a command sent next' do
+      says('The owl flies off.', 'Mallory waves.', 'Mallory gestures.')
+      suite.story_command('look')
+      expect(shown['story']).to eq(['The owl flies off.', '>', 'Mallory waves.', '>look'])
+      expect(shown['cs_copied']).to eq(['Mallory waves.'])
+    end
+
+    it 'is not there when it is off' do
+      suite.settings['story-prompt'] = false
+      says('The owl flies off.', 'Mallory gestures.', 'A gate opens.')
+      expect(shown['story']).to eq(['The owl flies off.', 'A gate opens.'])
+    end
+  end
+
+  it 'says in NOTICE and README that its art is AI-generated and that it is not official' do
+    %w[NOTICE README.md].each do |file|
+      text = File.read(File.join(__dir__, '..', '..', file), encoding: 'UTF-8').split.join(' ')
+      expect(text).to include('All artwork created for LODE is AI-generated under human creative direction', 'not affiliated with, endorsed by'), file
+    end
+  end
+
   describe 'game lines read for an answer, and what players say meanwhile' do
     let(:filters) { ::LodeFilters }
 

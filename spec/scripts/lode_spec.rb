@@ -3232,6 +3232,13 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  it 'says in NOTICE and README that its art is AI-generated and that it is not official' do
+    %w[NOTICE README.md].each do |file|
+      text = File.read(File.join(__dir__, '..', '..', file), encoding: 'UTF-8').split.join(' ')
+      expect(text).to include('All artwork created for LODE is AI-generated under human creative direction', 'not affiliated with, endorsed by'), file
+    end
+  end
+
   describe 'game lines read for an answer, and what players say meanwhile' do
     let(:filters) { ::LodeFilters }
 
@@ -8442,8 +8449,6 @@ RSpec.describe 'lode.lic' do
         expect { art.unpack(pack({ 'NOTICE.txt' => 'x' * 20_001 }.merge(set))) }.to raise_error(/not a creature picture/)
         expect { art.unpack(pack({ 'NOTICE.txt' => :link }.merge(set))) }.to raise_error(/not a creature picture/)
         expect { art.unpack(pack('NOTICE.txt' => 'only this')) }.to raise_error('the file is empty')
-        notice, readme = %w[NOTICE README.md].map { |f| File.read(File.join(__dir__, '..', '..', f), encoding: 'UTF-8').split.join(' ') }
-        [notice, readme].each { |text| expect(text).to include('All artwork created for LODE is AI-generated under human creative direction', 'not affiliated with, endorsed by') }
       end
 
       it 'replaces what an earlier set brought, keeps a picture of your own, and deletes nothing' do

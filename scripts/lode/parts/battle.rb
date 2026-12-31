@@ -13,6 +13,8 @@ module Lode
   BATTLE_SLOT = 64 # the narrowest a creature's place gets, before the rest are a number
   BATTLE_SLOT_TEXT = 110 # the same, in text only
   BATTLE_BAR = 6
+  BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
+  BATTLE_GROUP_BAR = 4
   BATTLE_HAZARDS = 0.4 # the most of the width hazards take from the creatures
   BATTLE_HAZARD_GROW = 0.75 # their size, of the tallest creature's
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
@@ -92,6 +94,7 @@ module Lode
     section(l, 0, 'BATTLE', w: w)
     list = bt[:list] || []
     top = title_px
+    top += in_window('battle') { battle_group_row(l, src, bt, w, h, top) }
     hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
     return in_window('battle') { battle_hazard_test(l, src, w, h, top) } if bt[:hazards] && bt[:hazard_test]
 
@@ -119,6 +122,61 @@ module Lode
       mw = [wide_px(60), room].min
       label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
     end
+  end
+
+  # Your group along the top, in the middle: each one's status, name and health
+  # over a thin bar. Two rows of them where the creatures keep enough room.
+  # @return [Integer] the height they take
+  def self.battle_group_row(l, src, bt, w, h, top)
+    all = bt[:group].to_a
+    return 0 if all.empty? || w < 40
+
+    size = text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)
+    line = [row_px, size].max
+    tall = line + BATTLE_GROUP_BAR + 5
+    cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
+    rows = [(all.size.to_f / cols).ceil, cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1].min
+    wide = [(w - 8) / cols, wide_px(BATTLE_GROUP_CELL[1])].min
+    x0 = (w - (wide * cols)) / 2
+    shown = all.size > rows * cols ? (rows * cols) - 1 : all.size
+    all.first(shown).each_with_index do |pc, i|
+      battle_member(l, src, pc, bt, { x: x0 + (wide * (i % cols)), y: top + (tall * (i / cols)), w: wide - 10, line: line, size: size, n: i })
+    end
+    if shown < all.size
+      label(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", CAPTION, size: BODY_SIZE)
+    end
+    (tall * rows) + 2
+  end
+
+  def self.battle_member(l, src, pc, bt, at)
+    x, y, w = at.values_at(:x, :y, :w)
+    ty = y + ((at[:line] - row_px) / 2)
+    says = pc[:away] ? 'away' : battle_hp(pc[:hp], bt[:health])
+    status = pc[:status].to_s
+    nx = x
+    if pc[:badge] && at[:size].positive?
+      icon(l, src, pc[:badge], x, y + ((at[:line] - at[:size]) / 2), at[:size], lich: pc[:lich])
+      nx += at[:size] + 3
+    end
+    sw = says ? text_w(says, BODY_SIZE).ceil + 2 : 0
+    sw = 0 if x + w - nx - sw - 4 < 40 # no room beside the name: its bar and tip still say it
+    room = [x + w - nx - (sw.zero? ? 0 : sw + 4), 8].max
+    name = clip_w(pc[:name], room, BODY_SIZE)
+    label(l, nx, ty, room, row_px, name, pc[:away] ? CAPTION : VALUE, size: BODY_SIZE, strong: true)
+    left = room - text_w(name, BODY_SIZE, strong: true).ceil - 5
+    worded = text_mode? && !status.empty? && left >= 16
+    label(l, nx + room - left, ty, left, row_px, clip_w(status, left, BODY_SIZE), status_text, size: BODY_SIZE) if worded
+    label(l, x + w - sw, ty, sw, row_px, says, pc[:away] ? CAPTION : VALUE, align: :end, size: BODY_SIZE) if sw.positive?
+    if pc[:hp]
+      frac = pc[:hp][0].to_f / pc[:hp][1]
+      by = y + at[:line] + 1
+      l << { kind: :rectangle, mode: :fill, x: x, y: by, w: w, h: BATTLE_GROUP_BAR, color: track }
+      l << { kind: :rectangle, mode: :fill, x: x, y: by, w: (w * frac).round(1), h: BATTLE_GROUP_BAR, color: hp_color(frac) } if frac.positive?
+    end
+    # It begins as the words on it do, so a screen reader says them once.
+    tip = [pc[:name], (status if worded), (says if sw.positive?)].compact.join(' ')
+    tip += " - #{[(status unless worded || status.empty?), ("#{pc[:hp].join('/')} health" if pc[:hp] && !(sw.positive? && says.include?(pc[:hp].join('/')))), ('not in the room' if pc[:away]), 'in your group'].compact.join(', ')}"
+    l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + at[:line] + BATTLE_GROUP_BAR + 1, label: clip(tip, 200) }
   end
 
   # The room's hazards at the right end, on the creatures' floor line, the first

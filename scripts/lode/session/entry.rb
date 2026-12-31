@@ -68,6 +68,7 @@ module Lode
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
     'battle-dead'            => true,
     'battle-hazards'         => false,
+    'battle-group'           => false,
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,

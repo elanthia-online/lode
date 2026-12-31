@@ -210,6 +210,7 @@ module Lode
                 { health: now[:health],
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
+                             ['battle-group', 'Your group along the top', !now[:group].nil?, :battle_set],
                              ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }

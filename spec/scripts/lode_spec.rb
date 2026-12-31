@@ -7758,6 +7758,137 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'with your group along the top' do
+      def pal(name, more = {}) = { name: name, status: nil, badge: nil, lich: nil, hp: [212, 250], away: false }.merge(more)
+      def cells(layers) = layers.select { |ly| ly[:key].to_s.start_with?('grp_') }
+
+      let(:pals) { [pal('Ally'), pal('Friend', status: 'stunned', badge: 'bolt.stun', hp: [40, 200]), pal('Healer', hp: nil), pal('Scout', hp: nil, away: true)] }
+
+      around do |example|
+        was = suite.settings['battle-group']
+        Dir.mktmpdir('lode_group') { |dir| @dir = dir; example.run }
+      ensure
+        suite.settings['battle-group'] = was
+        %i[@group_told @group_heard @group_asked].each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      before do
+        stub_const('DATA_DIR', @dir)
+        stub_const('Lode::XMLData', double(game: 'GSIV', room_count: 1))
+        %i[@group_told @group_heard @group_asked].each { |v| suite.instance_variable_set(v, nil) }
+        allow(suite).to receive(:save_settings)
+      end
+
+      def me(name, hp, pcs: [1])
+        stub_const('Lode::Char', double(name: name, health: hp[0], max_health: hp[1]))
+        stub_const('Lode::GameObj', double(pcs: pcs))
+        suite.instance_variable_set(:@group_told, nil)
+      end
+
+      it 'has each one by name, with their status, their health in numbers and a bar, and no profession' do
+        layers = drawn([foe('1')], group: pals)
+        expect(words(layers)).to include('Ally', '212/250', 'Friend', '40/200', 'Healer', 'Scout', 'away')
+        expect(cells(layers).map { |r| r[:label] }).to eq(['Ally 212/250 - in your group', 'Friend 40/200 - stunned, in your group',
+                                                           'Healer - in your group', 'Scout away - not in the room, in your group'])
+        low = cells(layers).map { |r| r[:y2] }.max
+        expect(pictures(layers).first[:y]).to be >= low
+        expect(layers.select { |ly| ly[:kind] == :image && ly[:y] < low }.size).to eq(1) # the one status, nothing else
+        expect(words(drawn([foe('1')], group: pals, health: 'percent'))).to include('85%')
+      end
+
+      it 'takes no room with no group' do
+        expect(drawn([foe('1')], group: [])).to eq(drawn([foe('1')]))
+      end
+
+      it 'keeps every layer inside, however many there are and however small it is' do
+        [[600, 200], [160, 110], [90, 60], [30, 40], [1400, 320]].each do |w, h|
+          [1, 4, 12, 30].each do |n|
+            [false, true].each do |text|
+              allow(suite).to receive(:text_mode?).and_return(text)
+              layers = drawn([foe('1')], w: w, h: h, group: Array.new(n) { |i| pals[i % 4].merge(name: "Longestname#{i}") }, hazards: ['web'])
+              solid = layers.select { |ly| %i[image label].include?(ly[:kind]) }
+              expect(solid.flat_map { |ly| ly.values_at(:x, :y, :w, :h) }).to all(be_a(Integer))
+              expect(solid.map { |ly| [ly[:w], ly[:h]].min }.min).to be > 0
+              expect(layers.reject { |ly| ly[:kind] == :region }.all? { |ly| ly[:x] >= 0 && ly[:y] >= 0 }).to be(true), "#{w}x#{h} #{n}"
+              expect(cells(layers).all? { |r| r[:x2] <= w && r[:x1] >= 0 }).to be(true)
+              expect(layers.size).to be < 512
+            end
+          end
+        end
+        expect(words(drawn([foe('1')], group: Array.new(12) { |i| pal("P#{i}") }))).to include(/\A\+\d+ more\z/)
+      end
+
+      it 'says statuses in words as text, and each one once on the simple page' do
+        allow(suite).to receive(:text_mode?).and_return(true)
+        expect(words(drawn([foe('1')], group: pals))).to include('stunned')
+        said = suite.simple_read('battle', { battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', group: pals } }, src).select { |kind,| kind == :text }.map { |_, t| t }
+        expect(said.grep(/Friend/).size).to eq(1)
+        expect(said.grep(/Friend/).first.scan('Friend').size).to eq(1)
+      end
+
+      it 'lets your own characters tell each other their health, and drops what is old, half written or gone' do
+        me('Ally', [180, 250])
+        suite.group_tell
+        me('Boss', [90, 90])
+        expect(suite.group_health('Ally')).to eq([180, 250])
+        file = suite.group_file('Ally')
+        again = lambda do |text|
+          text ? File.write(file, text) : File.delete(file)
+          suite.instance_variable_get(:@group_heard)['Ally'][:read] = nil
+          suite.group_health('Ally')
+        end
+        expect(again.('{"hp":[1')).to eq([180, 250])
+        expect(again.('{"hp":["x",5],"at":1}')).to eq([180, 250])
+        expect(again.(JSON.generate(hp: [300, 250], at: Time.now.to_i))).to eq([250, 250])
+        expect(again.(JSON.generate(hp: [100, 250], at: Time.now.to_i - 61))).to be_nil
+        expect(again.(nil)).to be_nil
+        expect(suite.group_health('../Ally')).to be_nil
+      end
+
+      it 'writes nothing alone, no more than once a second, and takes its file along when it ends' do
+        me('Ally', [180, 250], pcs: [])
+        suite.group_tell
+        expect(File.exist?(suite.group_file('Ally'))).to be(false)
+        me('Ally', [180, 250])
+        allow(File).to receive(:write).and_call_original
+        3.times { suite.group_tell }
+        expect(File).to have_received(:write).once
+        suite.group_stop
+        expect(File.exist?(suite.group_file('Ally'))).to be(false)
+      end
+
+      it 'lists the group without you, whoever is out of the room too, and only when chosen' do
+        me('Boss', [90, 90])
+        allow(suite).to receive(:group_nouns).and_return(%w[Boss Ally Scout])
+        players = { list: [{ name: 'Ally', status: 'prone', badges: ['down.prone'], badge_lich: [nil], group: true }, { name: 'Stranger', badges: [] }] }
+        suite.settings['battle-group'] = false
+        expect(suite.battle_state(shown, {}, players)).not_to have_key(:group)
+        suite.dialog_handle([:dialog, :battle_set, 'battle-group', true])
+        expect(suite.battle_state(shown, {}, players)[:group].map { |pc| pc.values_at(:name, :status, :away) }).to eq([['Ally', 'prone', false], ['Scout', nil, true]])
+        suite.battle_test_set(true)
+        expect(suite.battle_state(shown, {}, players)[:group].map { |pc| pc[:name] }).to eq(%w[First Second Third Fourth])
+      end
+
+      it 'asks the game who is in the group only while it shows and Lich does not know, once a minute' do
+        me('Boss', [90, 90])
+        stub_const('Lode::Script', double(running?: false))
+        allow(LodeCharManager).to receive(:open?).and_return(false)
+        allow(suite).to receive_messages(quiet_job: true, model: { l6: shown })
+        known = true
+        stub_const('Lode::Group', Class.new { define_singleton_method(:checked?) { known } })
+        suite.settings['battle-group'] = true
+        suite.group_ask
+        expect(suite).not_to have_received(:quiet_job)
+        known = false
+        2.times { suite.group_ask }
+        expect(suite).to have_received(:quiet_job).once
+        suite.instance_variable_set(:@group_asked, nil)
+        suite.settings['battle-group'] = false
+        suite.group_ask
+        expect(suite).to have_received(:quiet_job).once
+      end
+    end
+
     it 'finds the picture of a kind by its name, a boss too, whatever the hyphens' do
       art = suite::BattleArt
       expect(art.find(nil, 'niveous giant warg')).to eq('niveous_giant_warg')

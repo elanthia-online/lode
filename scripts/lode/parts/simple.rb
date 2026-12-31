@@ -224,7 +224,7 @@ module Lode
     # Every creature in words: a place each, and no numbers flying off them.
     if id == 'battle' && (bt = m[:battle])
       m = m.merge(battle: bt.merge(hits: {}))
-      return simple_layers_read(with_font(1.0) { l6_part_layers(id, m, src, BATTLE_SLOT_TEXT * 2 * ([bt[:list].size, 1].max + (bt[:hazards] ? 4 : 0)), 300) })
+      return simple_layers_read(with_font(1.0) { l6_part_layers(id, m, src, BATTLE_SLOT_TEXT * 2 * ([bt[:list].size, 1].max + (bt[:hazards] ? 4 : 0) + bt[:group].to_a.size), 300) })
     end
     # (without BATTLE, so CREATURES always reads out its list)
     w, h = L6_NATURAL[id] || [SIMPLE_NARROW[id] || SIMPLE_W, SIMPLE_H]

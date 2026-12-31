@@ -67,6 +67,7 @@ module LodeFiles
     feeds/char_manager
     feeds/combat_stats
     feeds/battle
+    feeds/group
     feeds/calendar_engine
     feeds/calendar
     session/frontend

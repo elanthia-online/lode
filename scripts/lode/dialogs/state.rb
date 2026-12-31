@@ -213,6 +213,7 @@ module Lode
       yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health under the bar', BATTLE_HP_SHOWS),
       yes_no.('battle-dead', 'The dead stay, faded, until they are gone from the room'),
+      yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
       yes_no.('battle-hazards', "The room's hazards too, at the right end"),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
@@ -305,9 +306,10 @@ module Lode
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
-        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-hazards')],
+        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-hazards'), f.('battle-group')],
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
-              "The damage numbers come from Lich's combat tracking, which the part turns on.\n#{restyle}" },
+              "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \
+              "Your group: the game does not tell anyone's health but yours, so it shows for your own characters, each in LODE on this computer.\n#{restyle}" },
       { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
         note: "#{restyle}\nSpell preps the spam filter learned by itself: *lode filter preps lists them, *lode filter preps clear 3 (or all) shows them again." },
       { name: 'Hazards', about: 'Clouds, webs, voids and the like in the room.',

@@ -61,6 +61,7 @@ def LodeFilters.downstream_proc
   @pw_damage_totals = {}
   @pw_damage_actor = nil
   @pw_inbound_attack_active = false
+  @pw_named_you = false
 
   downstream_proc = proc { |line, _server_string|
     line = line.to_s # Ensure line is always a String.
@@ -85,6 +86,7 @@ def LodeFilters.downstream_proc
     if LodeFilters.prompt_line?(line)
       @pw_combat_block_active = false
       @pw_inbound_attack_active = false
+      @pw_named_you = false
       # The "second line" of a cast or item use comes before the prompt; a flag
       # still set here would hide some unrelated later line instead.
       @pw_skip_next_line = false
@@ -114,10 +116,18 @@ def LodeFilters.downstream_proc
     # the plain text, and prompts are a large share of all lines.
     plain_line = LodeFilters.plain_text(line)
 
+    # You died: this and the lines after it always show. An attack hides
+    # what follows it until the prompt, and that took your own death along.
+    if plain_line.match?(LodeFilters::OWN_DEATH)
+      @pw_combat_block_active = false
+      @pw_inbound_attack_active = false
+      next line
+    end
+
     # Combat message filtering -- recognized via lich-5's own Gemstone combat
     # definitions (LodeFilters::CombatClassifier, built the same way
     # combatstream.lic builds its own), not the hand-rolled "You swing/
-    # slash/..." + AS:/CS:/SSR/SMR regex this used before. Four modes,
+    # slash/..." + AS:/CS:/SSR/SMR regex this used before. Five modes,
     # cycled by *lode filter combat:
     #   "off"     - no combat filtering at all.
     #   "numbers" - an attack (self or otherwise) or an AS/DS/CS/TD/SMR
@@ -138,6 +148,8 @@ def LodeFilters.downstream_proc
     #   "all"     - hides attack/damage/resolution lines too, on top of
     #               everything "numbers" already drops; no damage summary
     #               either, since there's nothing left to total.
+    #   "you"     - like "all", but a creature's attack on you shows whole,
+    #               from its first line until another attack or the prompt.
     # Unlike combatstream.lic, nothing here gets moved to another window:
     # this filter only omits.
     mode = LodeFilters.combat_filter_mode
@@ -158,9 +170,9 @@ def LodeFilters.downstream_proc
         next nil
       end
 
-      # Combat ALL hides the routine stance/gear/buff upkeep messages too.
-      if mode == "all" && plain_line.strip.match?(LodeFilters::COMBAT_ALL_NOISE)
-        LodeFilters.debug_filter("COMBAT ALL (upkeep noise)", line)
+      # Combat ALL and YOU hide the routine stance/gear/buff upkeep messages too.
+      if LodeFilters.hides_combat?(mode) && plain_line.strip.match?(LodeFilters::COMBAT_ALL_NOISE)
+        LodeFilters.debug_filter("COMBAT #{mode.upcase} (upkeep noise)", line)
         next nil
       end
 
@@ -170,13 +182,26 @@ def LodeFilters.downstream_proc
       # Unclassified creature attacks can still identify the target in prose.
       inbound = (family == :attack && result.is_a?(Hash) && result[:inbound]) ||
                 LodeFilters.inbound_attack_text?(plain_line)
-      @pw_inbound_attack_active = inbound if family == :attack || inbound
+      if mode == "you"
+        mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)
+        # An attack Lich has no words for: a roll or damage right after a line that names you.
+        mine = true if mine.nil? && @pw_named_you && !@pw_combat_block_active && %i[resolution damage].include?(family)
+        @pw_inbound_attack_active = mine unless mine.nil?
+        @pw_named_you = family.nil? && LodeFilters.happens_to_you?(line, plain_line)
+      elsif family == :attack || inbound
+        @pw_inbound_attack_active = inbound
+      end
 
       # Flares follow the Flare toggle alone, for attacks at creatures and at
       # us alike: hidden when it's on, shown when it's off -- never swallowed
       # by the combat filter or let through by the inbound pass-through below.
       flare_hit = LodeFilters.flare_line?(line) unless family == :flare
       if family == :flare || flare_hit
+        # Your own gear's flares answer the attack: what follows one happens to the creature.
+        if mode == "you" && @pw_inbound_attack_active && !(plain_line.match?(/\byou\b/i) && !plain_line.match?(/\byour\b/i))
+          @pw_inbound_attack_active = false
+          @pw_combat_block_active = true
+        end
         if mode == "damage" && !plain_line.match?(LodeFilters::FLARE_FOLLOW_ON)
           (@pw_damage_totals[@pw_damage_actor] ||= [0, 0, 0])[2] += 1
         end
@@ -187,7 +212,8 @@ def LodeFilters.downstream_proc
         next line
       end
 
-      if @pw_inbound_attack_active && mode != "all"
+      # A creature that dies of attacking you is said as every other death is.
+      if @pw_inbound_attack_active && mode != "all" && !(mode == "you" && LodeFilters.combat_death_line?(line))
         LodeFilters.debug_filter("COMBAT (inbound attack, pass-through)", line)
         next line
       end
@@ -218,7 +244,7 @@ def LodeFilters.downstream_proc
         next line
       end
 
-      # mode == "all": attack/damage/resolution fall through to the generic
+      # "all" and "you": attack/damage/resolution fall through to the generic
       # combat-block drop below instead of passing through or being buffered.
       @pw_combat_block_active = true if family == :attack || family == :damage || family == :resolution
 
@@ -337,11 +363,11 @@ def LodeFilters.downstream_proc
     end
 
     # Always keep damage lines, even when mixed into larger raw XML packets --
-    # UNLESS the Combat Filter is in "all" mode, which means hide every bit of
+    # UNLESS the Combat Filter is in "all" or "you" mode, which hide every bit of
     # combat math including damage numbers; this unconditional rule predates
-    # that mode and would otherwise leak damage back in regardless of it.
+    # them and would otherwise leak damage back in regardless.
     if LodeFilters.combat_damage_line?(plain_line)
-      next nil if LodeFilters.combat_filter_mode == "all"
+      next nil if LodeFilters.hides_combat?(LodeFilters.combat_filter_mode)
       next line
     end
 

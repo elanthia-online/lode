@@ -18,7 +18,9 @@ module Lode
                  'sw' => 'SW', 's' => 'S', 'se' => 'SE', 'up' => U8[0x2191], 'down' => U8[0x2193] }.freeze
   EXIT_WORD = { 'nw' => 'northwest', 'n' => 'north', 'ne' => 'northeast', 'w' => 'west', 'out' => 'out', 'e' => 'east', 'sw' => 'southwest',
                 's' => 'south', 'se' => 'southeast', 'up' => 'up', 'down' => 'down' }.freeze
-  MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
+  MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'you' => 'YOU', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
+  COMBAT_MODE_TIPS = { 'all' => 'every attack is hidden, also those on you', 'you' => "only creatures' attacks on you show",
+                       'numbers' => 'attacks, rolls and damage show', 'damage' => 'attacks show, with their damage added up', 'off' => 'everything shows' }.freeze
 
   # One type scale for the panels, in Fira Code (Saga's font): captions
   # (uppercase titles and field names, bold), body text (every value, name
@@ -502,7 +504,7 @@ module Lode
              ['flare', "#{long ? 'FLARES' : 'FLR'}#{mode.(f[:flare])}", f[:flare] && f[:flare] != 'off',
               "Flare filter: #{f[:flare] || 'unknown'}; click for the next mode#{why}"],
              ['combat', "#{long ? 'COMBAT' : 'CMBT'}#{mode.(f[:combat])}", f[:combat] && f[:combat] != 'off',
-              "Combat filter: #{f[:combat] || 'unknown'}; click for the next mode#{why}"],
+              "Combat filter: #{[f[:combat] || 'unknown', COMBAT_MODE_TIPS[f[:combat]]].compact.join(', ')}; click for the next mode#{why}"],
              ['animals', long ? 'ANIMALS' : 'ANML', f[:animals], "Animal filter: #{f[:animals] ? 'on' : 'off'}#{why}"]]
     [chips, dim]
   end

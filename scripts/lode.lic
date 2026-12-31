@@ -155,6 +155,9 @@
         (data/<game>/lode_group/<name>.json), BATTLE or not, and deletes it when it stops. With either
         choice on and BATTLE showing, LODE quietly sends GROUP when Lich does not know who is in your
         group, at most once a minute.
+      - feat: COMBAT YOU, a new mode of the COMBAT filter: like ALL it hides the fight, but a creature's
+        attack on you shows, with its rolls, its damage and all it does to you.
+      - fix: the SPAM filter and COMBAT ALL could hide that you died. No filter does now.
       - fix: the simple page reads the parts that are behind another tab, instead of showing them empty.
       - fix: ROUNDTIME on the simple page says the seconds left, instead of the whole roundtime and 0.
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and

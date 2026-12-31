@@ -103,7 +103,7 @@ module Lode
       respond "Flare filtering is now #{f.flare_filter_mode.upcase}."
       f.update_player_setting('flare_filter_mode', f.flare_filter_mode)
     when 'combat'
-      return respond('Combat filter modes: all, numbers, damage, off.') if mode && !%w[all numbers damage off].include?(mode)
+      return respond("Combat filter modes: #{f::COMBAT_FILTER_MODES.join(', ')}.") if mode && !f::COMBAT_FILTER_MODES.include?(mode)
 
       mode ? f.combat_filter_mode = mode : f.cycle_combat_filter_mode!
       respond "Combat filtering is now #{f.combat_filter_mode.upcase}."

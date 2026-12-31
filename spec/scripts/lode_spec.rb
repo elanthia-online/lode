@@ -3323,6 +3323,134 @@ RSpec.describe 'lode.lic' do
       filters.filter_spam = was
     end
 
+    describe 'the COMBAT filter' do
+      # What Lich's combat definitions say of these lines (Combat::Parser and its families).
+      let(:families) do
+        attack = lambda do |line|
+          case line
+          when /\AYou swing/, /lashes out at/ then { name: :attack, target: { id: 7 } }
+          when /tries to bite into you!/ then { name: :natural, target: {}, foreign_target: true, attacker: { name: 'A cave troll bares its teeth as it tries to b' } }
+          when /gestures at (you|.*troll)/
+            who = line[/<a exist="(-?\d+)"/, 1].to_i
+            { name: :cast, target: Regexp.last_match(1) == 'you' ? {} : { id: 7 }, inbound: Regexp.last_match(1) == 'you', attacker: { id: who } }
+          when /\AIcy wind bites at you/ then { name: :frigid_wind, target: {}, inbound: true, attacker: { name: 'environment' } }
+          when /swings a club at/ then { name: :attack, target: {}, inbound: line.include?('at you!'), attacker: { id: 7 } }
+          end
+        end
+        [[:resolution, ->(line) { line =~ /\A\s+(?:AS|CS): / }], [:damage, ->(line) { (n = line[/\.\.\. .*?(\d+) points? of damage/, 1]) && { damage: n.to_i } }],
+         [:attack, attack], [:outcome, ->(line) { line =~ /the attack|Warding failed/ }], [:status, ->(line) { line =~ /is stunned|are stunned/ }],
+         [:spell_loss, ->(line) { line =~ /glow leaves you/ }], [:sequence, ->(line) { line =~ /weave to and fro/ }], [:crit, ->(line) { line =~ /shoulder|Here's looking at you/ }]]
+      end
+      let(:troll) { '<pushBold/>A <a exist="7" noun="troll">cave troll</a><popBold/>' }
+      let(:said) { [] }
+      let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+      let(:club) { ["#{troll} swings a club at you!", '  AS: +500 vs DS: +400 with AvD: +30 + d100 roll: +90 = +220', '   ... and hits for 40 points of damage!', '   Hard blow to the shoulder!', '   You are stunned for 2 rounds!'] }
+      let(:swing) { ["You swing a mace at #{troll}!", '  AS: +900 vs DS: +400 with AvD: +30 + d100 roll: +9 = +539', '   ... and hit for 77 points of damage!', "   #{troll} is stunned!"] }
+      let(:death) { ['It seems you have died, my friend.  Although you cannot do anything, you are keenly aware of what is going on around you...', 'You mentally give a sigh of relief.', ' ...departing in 14 mins...'] }
+
+      around do |example|
+        was = %i[filter_spam combat_filter_mode flare_filter_mode flare_patterns].to_h { |name| [name, filters.public_send(name)] }
+        example.run
+      ensure
+        was.each { |name, value| filters.public_send("#{name}=", value) }
+      end
+
+      before do
+        stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } })
+        allow(filters).to receive(:combat_families).and_return(families)
+        allow(filters).to receive(:respond) { |text| said << text }
+        filters.flare_patterns = [/\*\* .+ \*\*/]
+      end
+
+      # The lines a mode leaves, of those sent before one prompt.
+      def left(mode, *lines, spam: false, flares: 'off')
+        filters.combat_filter_mode = mode
+        filters.filter_spam = spam
+        filters.flare_filter_mode = flares
+        filter = filters.downstream_proc
+        lines.flatten.reject { |line| filter.call(line, line).to_s.gsub(/<[^>]*>/, "").strip.empty? } # the tags of a hidden line still go out
+      end
+
+      it 'shows a creature\'s attack on you whole in YOU, and hides everyone else\'s' do
+        ally = "<a exist=\"-5\" noun=\"Ally\">Ally</a> gestures at #{troll}."
+        at_ally = "#{troll} swings a club at <a exist=\"-5\" noun=\"Ally\">Ally</a>!"
+        expect(left('you', club)).to eq(club)
+        expect(left('you', swing)).to eq([])
+        expect(left('you', club, swing)).to eq(club)
+        expect(left('you', swing, club)).to eq(club)
+        expect(left('you', club, ally, swing.drop(1))).to eq(club)
+        expect(left('you', at_ally, club.drop(1))).to eq([])
+        expect(left('you', club, prompt, club.drop(1))).to eq(club + [prompt]) # a roll with no attack is nobody's
+        strikes = ['With instinctive motions, you weave to and fro!', '   ... 9 points of damage!']
+        expect(left('you', club, strikes)).to eq(club)
+        expect(left('you', swing, 'An unseen force guides you!', swing.drop(1))).to eq([])
+        expect(left('all', club)).to eq([])
+        %w[all you].each { |mode| expect(left(mode, 'You are now in an offensive stance.')).to eq([]) }
+      end
+
+      it 'leaves out a player\'s spell on you, the weather, and words that only sound like an attack' do
+        roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
+        hurt = '   ... 5 points of damage!'
+        ['<a exist="-5" noun="Ally">Ally</a> gestures at you.', 'Icy wind bites at you!'].each { |line| expect(left('you', line, roll, hurt)).to eq([]), line }
+        wind = 'Gusting winds fling shards of cutting ice at you as they sweep through the area!'
+        expect(left('you', wind, hurt)).to eq([wind]) # LODE hides the damage, as in ALL
+        expect(left('you', "Fist barely grazes the eye.  Here's looking at you, kid.", hurt)).to eq([])
+      end
+
+      it 'knows an attack on you that Lich has no words for, or takes for another\'s' do
+        roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
+        hurt = '   ... and hits for 20 points of damage!'
+        [["#{troll} tries to bite into you!", '  AS: +5 vs DS: +4 with AvD: +3 + d100 roll: +9 = +13', hurt],
+         ['Flames from the bowels of the world erupt to consume you!', roll, 'Warding failed!', hurt], ["#{troll} throws its arms around you!", roll, hurt],
+         ['An arrow flies out of the shadows toward you!', '  AS: +5 vs DS: +4 with AvD: +3 + d100 roll: +9 = +13', hurt],
+         ["#{troll} stares.", 'At the last moment, you block the attack with your shield!', hurt]].each { |lines| expect(left('you', lines)).to eq(lines), lines.first }
+      end
+
+      it 'does not show what your own gear does back as if it were done to you' do
+        ['** Sparks race along your fingertips, shocking a cave troll! **', '** Cruel flames erupt around the cave troll! **'].each do |flare|
+          back = [flare, '   ... 25 points of damage!', '   Heavy jolt to the shoulder.']
+          expect(left('you', club, back)).to eq(club + [flare]) # flares have a filter of their own
+          expect(left('you', club, back, flares: 'all')).to eq(club)
+        end
+        theirs = ['** The club flares and burns you! **', '   ... 25 points of damage!']
+        expect(left('you', club, theirs)).to eq(club + theirs)
+      end
+
+      it 'says a creature that dies of its attack on you as every other death' do
+        dies = "#{troll} collapses to the ground, dead."
+        expect(left('you', club, dies, spam: true)).to eq(club)
+        expect(said.map(&:strip)).to eq(['TROLL DIES {?}'])
+      end
+
+      it 'never hides your own death, or the time you have, in any mode' do
+        filters::COMBAT_FILTER_MODES.product([true, false]).each do |mode, spam|
+          shown = left(mode, club, 'The deep blue glow leaves you.', death, spam: spam)
+          expect(shown.last(3)).to eq(death), "#{mode} #{spam}"
+          expect(left(mode, swing, death, spam: spam).last(3)).to eq(death), "#{mode} #{spam}"
+        end
+      end
+
+      it 'steps through its modes from the button, takes them by name, and says what each shows' do
+        saved = {}
+        allow(filters).to receive(:update_player_setting) { |key, value| saved[key] = value }
+        allow(suite).to receive(:respond) { |text| said << text }
+        filters.combat_filter_mode = 'all'
+        steps = Array.new(5) { suite.filter_command('*lode filter combat'); filters.combat_filter_mode }
+        expect(steps).to eq(%w[you numbers damage off all])
+        suite.filter_command('*lode filter combat YOU')
+        expect([filters.combat_filter_mode, saved, said.last]).to eq(['you', { 'combat_filter_mode' => 'you' }, 'Combat filtering is now YOU.'])
+        suite.filter_command('*lode filter combat me')
+        expect([filters.combat_filter_mode, said.last]).to eq(['you', 'Combat filter modes: all, you, numbers, damage, off.'])
+        expect(filters.normalize_combat_filter_mode(saved)).to eq('you')
+        filters::COMBAT_FILTER_MODES.each do |mode|
+          chip = suite.filter_chips({ filters: { live: true, combat: mode } }, long: true).first.find { |key,| key == 'combat' }
+          expect(chip[1]).to eq(mode == 'off' ? 'COMBAT' : "COMBAT #{mode.upcase}")
+          expect(chip[3]).to include(suite::COMBAT_MODE_TIPS.fetch(mode))
+          expect(suite.filter_chips({ filters: { live: true, combat: mode } }).first.assoc('combat')[1]).not_to include('?')
+        end
+      end
+    end
+
     describe 'movement, known by the room-players list rather than by wording' do
       let(:said) { [] }
       let(:filter) do

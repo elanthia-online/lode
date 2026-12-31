@@ -467,6 +467,49 @@ module LodeFilters
     plain_line.match?(INBOUND_ATTACK_TEXT)
   end
 
+  # The Hinterwilds' weather, which is no creature's.
+  WEATHER_AT_YOU = /\A(?:Gusting winds fling|Howling wind blows)\b/.freeze
+
+  # For the YOU mode: whose attack a line starts.
+  # @return [Boolean, nil] true for a creature's on you, false for any other, nil when the line starts none
+  def creature_attack_on_you(line, plain_line, family, result)
+    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(WEATHER_AT_YOU)
+    case family
+    when :attack
+      found = result.is_a?(Hash) ? result : {}
+      # Lich can miss that it is you ("tries to bite into you!"): then it names no other creature.
+      at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.include?('<a exist="') && happens_to_you?(line, plain_line))
+      return false unless at_you
+
+      by = found[:attacker]
+      return true if by && by[:id].to_i.positive?
+      return false if by && (by[:id].to_i.negative? || %w[self environment].include?(by[:name]))
+    when :outcome
+      return true if plain_line.match?(YOU_DEFEND)
+      return nil unless at_you
+    when :sequence, :assault
+      return plain_line.match?(/\bbeneath you\b/i)
+    else
+      return nil unless at_you
+    end
+    # No name to go by: a hidden creature's attack names nobody, a player's has their link.
+    !line.match?(/<a exist="-/)
+  end
+
+  # Something a creature or a spell does to you ("Flames erupt to consume you!"), by no player.
+  def happens_to_you?(line, plain_line)
+    return false if plain_line.match?(/\AYou\b/) || line.match?(/<a exist="-|<preset/)
+
+    line.include?('<a exist="') ? plain_line.match?(/\byou\b/i) : plain_line.match?(/\byou!\z/i)
+  end
+
+  # You against a blow, whatever words it came in.
+  YOU_DEFEND = /\byou (?:barely |just |gracefully |skillfully )?(?:manage to )?(?:block|parry|evade|dodge|interpose|avoid|outmaneuver)\b/i.freeze
+
+  # Your own death and the time left: no filter hides them, nor what comes with them.
+  # (The SPAM filter takes a line that ends in "..." for a spell prep.)
+  OWN_DEATH = /\A(?:It seems you have died\b|\.\.\.departing in \d+ )/.freeze
+
   # Lich's combat definitions, built once. If they can't be built (an older
   # or half-loaded Lich), say so once and try again every 30 seconds rather
   # than leave the Combat Filter silently doing nothing for the session.
@@ -515,15 +558,20 @@ module LodeFilters
     link[2].match?(COMBAT_PRONOUNS) ? link[1] : link[2]
   end
 
-  # Four-state Combat Filter, cycled in this order by *lode filter combat:
+  # The Combat Filter, cycled in this order by *lode filter combat:
   #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
   #               resolution rolls and damage numbers.
+  #   "you"     - "all", but a creature's attack on you shows, with its rolls,
+  #               its damage and all it does to you. Nobody else's does.
   #   "numbers" - keeps attack/resolution lines and every damage line as-is
   #               (uncondensed); drops only the combat flavor in between.
   #   "damage"  - same as "numbers", but damage lines are rolled into one
   #               "N points of damage total (M hits)!" line per round.
   #   "off"     - no filtering or condensing at all.
-  COMBAT_FILTER_MODES = %w[all numbers damage off].freeze
+  COMBAT_FILTER_MODES = %w[all you numbers damage off].freeze
+
+  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on you).
+  def hides_combat?(mode) = %w[all you].include?(mode)
 
   # Reads the persisted mode, migrating the old boolean "filter_combat_math"
   # setting (true -> "numbers", false/missing -> "off") for anyone upgrading

@@ -115,3 +115,10 @@ kbd{font:bold .9em Consolas,monospace;color:#ffedc6;background:#1b140b;border:1p
 @media(forced-colors:active){h1{background:none;-webkit-text-fill-color:currentcolor}button[aria-pressed=true]{border:3px solid Highlight}}
 .part .pics img,.art-head>img{height:auto}
 #access .note h3{font:normal clamp(23px,2.3vw,30px)/1.2 Georgia,serif}
+
+/* Hazards */
+.haz{grid-template-columns:repeat(5,minmax(0,1fr));gap:26px 20px}
+.haz img{max-width:200px}
+.more{margin:16px 0 0}
+@media(max-width:900px){.haz{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:480px){.haz{grid-template-columns:repeat(2,minmax(0,1fr))}}

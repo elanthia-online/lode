@@ -171,7 +171,7 @@ module Lode
     ix = dx + (d - inner) / 2
     iy = dy + (d - inner) / 2
     rt_emblem(l, src, kind, ix, iy, inner)
-    l << { kind: :image, src: "#{src[:pics]}#{mono? ? 'bars_gray' : 'bars'}/rim.png", x: dx, y: dy, w: d, h: d } if src[:pics]
+    l << { kind: :image, src: Pictures.url(src, 'bars', 'rim', gray: mono?), x: dx, y: dy, w: d, h: d } if src[:pics]
     text = idle ? short : secs.to_s
     size = idle ? rt_fit(short, [ns * 0.62, 6].max.round(1), w) : rt_fit(text, ns, w)
     label(l, x, dy + d, w, nh, text, idle ? (mono? ? RT_IDLE_TEXT : RT_NAME[kind]) : rt_tint(kind), align: :center, size: size, strong: true, fixed: true)

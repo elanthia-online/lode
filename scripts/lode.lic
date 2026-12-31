@@ -33,7 +33,7 @@
   them yourself after closing the suite. What their * commands did is
   typed as *lode <word> (*lode help lists them); the old names go to the
   game as typed. The race dolls, the hair your own doll is drawn with, the
-  white feed pictures and the hotbars in grayscale are made in data/lode/ on
+  white feed pictures and all the grayscale art are made in data/lode/ on
   first run; every other picture comes with LODE.
 
   The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2

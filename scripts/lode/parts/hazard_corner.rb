@@ -3,9 +3,9 @@
 # with it, only when its right-click menu says so too.
 
 module Lode
-  # The pictures: pictures/hazards/<name>.png, named as in HAZARD_ART, and
-  # pictures/hazards_gray for grayscale. One that is not there yet falls back
-  # to the small one of the HAZARDS window, then to the warning sign.
+  # The pictures: pictures/hazards/<name>.png, named as in HAZARD_ART. One that
+  # is not there yet falls back to the small one of the HAZARDS window, then to
+  # the warning sign.
   HAZARD_CORNER_MOST = 3 # side by side; the rest are a number
   HAZARD_CORNER_SIZE = [60, 400].freeze # pixels
   HAZARD_CORNER_STRENGTH = [10, 100].freeze # percent
@@ -40,9 +40,8 @@ module Lode
 
   # The first of them there is a large one of, else the small one.
   def self.hazard_corner_image(src, arts)
-    dir = mono? ? 'hazards_gray' : 'hazards'
-    art = arts.find { |a| Pictures.have?(dir, a) }
-    return { src: "#{src[:pics]}#{dir}/#{art}.png" } if art
+    art = arts.find { |a| Pictures.have?('hazards', a) }
+    return { src: Pictures.url(src, 'hazards', art, gray: mono?) } if art
 
     StatusArt.image(src, StatusArt.pick('hazard.hazard', slug: arts.find { |a| Pictures.have?('status', a) }))
   end

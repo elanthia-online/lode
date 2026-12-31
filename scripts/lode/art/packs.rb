@@ -2,62 +2,122 @@
 
 module Lode
   # --- the pictures (scripts/lode/pictures) ---------------------------------
-  # hotbar, status and feed in full color, status_white for the statuses in
-  # grayscale, bars and bars_gray for the bars' frames and fills, and the lich dolls. All are palette PNGs, 256 colors at most, so
-  # they stay small and the hotbars' grayscale is made by changing the palette.
+  # hotbar, status and feed, bars for the bars' frames and fills, and the lich
+  # dolls: all in full color, and all palette PNGs, 256 colors at most, so they
+  # stay small and the grayscale ones are made here by changing the palette.
   module Pictures
     DIR = File.expand_path('../pictures', __dir__)
     GRAY = 'gray1' # in data/lode; the next number after a change to gray_png
+    # A folder's grayscale: where in data/lode, and what makes it.
+    GRAYS = { 'hotbar' => [GRAY, :gray_png], 'status' => ['gray_status1', :white_png], 'bars' => ['gray_bars1', :plain_gray_png],
+              'hazards' => ['gray_hazards1', :gray_png] }.freeze
     GRAY_LIST = 'made.txt'
 
+    # Forgotten when LODE is loaded again: an update can bring other pictures.
+    @names = {}
+    @unmade = {}
+
     # The names of a folder's pictures, looked up once.
-    def self.names(kind) = (@names ||= {})[kind] ||= Dir.glob(File.join(DIR, kind, '*.png')).to_h { |p| [File.basename(p, '.png'), true] }
+    def self.names(kind) = @names[kind] ||= Dir.glob(File.join(DIR, kind, '*.png')).to_h { |p| [File.basename(p, '.png'), true] }
     def self.have?(kind, name) = names(kind).key?(name.to_s)
 
-    # The hotbars' pictures in grayscale, in data/lode: made on the first
-    # start, and again when a picture changes (made.txt holds each one's check).
+    # Whether it has its grayscale one. WebUI refuses a page that names a missing
+    # picture, so one that could not be made shows in color.
+    def self.gray?(kind, name) = !@unmade[[kind, name.to_s]]
+
+    # Where a picture is for a page: the full color one LODE comes with, or the grayscale one made of it.
+    def self.url(src, kind, name, gray: false) = gray && gray?(kind, name) ? "#{src[:prefix]}#{GRAYS.fetch(kind).first}/#{name}.png" : "#{src[:pics]}#{kind}/#{name}.png"
+
+    # Every grayscale picture, in data/lode: made on the first start, and
+    # again when a picture changes (made.txt holds each one's check).
     # @return [Integer] how many were made
-    def self.ensure_gray(dir)
-      place = File.join(dir, GRAY)
+    def self.ensure_gray(dir) = GRAYS.sum { |kind, (folder, how)| make_grays(kind, File.join(dir, folder), how) }
+
+    # One that cannot be read or written is left out, and tried again at the next start.
+    def self.make_grays(kind, place, how)
       list = File.join(place, GRAY_LIST)
       made = File.file?(list) ? File.read(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
       sums = {}
-      fresh = names('hotbar').keys.count do |name|
-        bytes = File.binread(File.join(DIR, 'hotbar', "#{name}.png"))
-        sums[name] = Zlib.crc32(bytes).to_s(16)
+      fresh = names(kind).keys.count do |name|
+        @unmade[[kind, name]] = true
+        bytes = File.binread(File.join(DIR, kind, "#{name}.png"))
+        sum = Zlib.crc32(bytes).to_s(16)
         target = File.join(place, "#{name}.png")
-        next if made[name] == sums[name] && File.file?(target)
-
-        gray = gray_png(bytes) or next # shown in color
-        FileUtils.mkdir_p(place)
-        Art.place(target, gray)
+        known = made[name] == sum && File.file?(target)
+        unless known
+          gray = public_send(how, bytes) or next
+          FileUtils.mkdir_p(place)
+          Art.place(target, gray)
+        end
+        sums[name] = sum
+        @unmade.delete([kind, name])
+        !known
+      rescue SystemCallError, Zlib::Error
+        false
       end
-      Art.place(list, sums.map { |name, sum| "#{name} #{sum}\n" }.join) if fresh.positive?
+      begin
+        Art.place(list, sums.map { |name, sum| "#{name} #{sum}\n" }.join) if fresh.positive?
+      rescue SystemCallError
+        nil # they are made again at the next start
+      end
       fresh
     end
 
-    # A palette PNG in grays, its light and dark stretched over the whole
-    # range so every picture reads by them alone. Only the palette changes.
+    # A palette PNG with only its palette changed. Yields its colors, how solid
+    # each is and on how many pixels; takes a gray for each and, when that changes too, how solid.
     # Each pixel has to be one plain byte: 8 bits, a palette, no interlace, no row filters.
     # @return [String, nil] nil for a picture that is not so
-    def self.gray_png(png)
+    def self.repaint(png)
       parts = chunks(png)
       width, height, depth, type, _, _, lace = parts.assoc('IHDR')[1].unpack('NNC5')
       return nil unless [depth, type, lace] == [8, 3, 0]
 
       colors = parts.assoc('PLTE')[1].bytes.each_slice(3).to_a
       alphas = parts.assoc('tRNS')&.last.to_s.bytes
-      light = colors.map { |r, g, b| r * 0.35 + g * 0.5 + b * 0.15 }
+      alphas.fill(255, alphas.size...colors.size)
       count = Array.new(colors.size, 0)
       rows = Zlib::Inflate.inflate(parts.select { |type, _| type == 'IDAT' }.map(&:last).join)
       return nil unless rows.bytesize == height * (width + 1) && (0...height).all? { |y| rows.getbyte(y * (width + 1)).zero? }
 
       height.times { |y| rows.byteslice(y * (width + 1) + 1, width).each_byte { |i| count[i] += 1 } }
-      solid = count.each_index.select { |i| (alphas[i] || 255) > 200 && count[i].positive? }.sort_by { |i| light[i] }
-      low = share(solid, light, count, 0.08) || 0.0
-      high = [share(solid, light, count, 0.93) || 255.0, low + 40].max
-      grays = light.flat_map { |v| [(((v - low) / (high - low)).clamp(0.0, 1.0)**0.8 * 255).round] * 3 }
-      png.byteslice(0, 8) + parts.map { |type, data| chunk(type, type == 'PLTE' ? grays.pack('C*') : data) }.join
+      grays, clear = yield colors, alphas, count
+      new = { 'PLTE' => grays.flat_map { |v| [v] * 3 }.pack('C*') }
+      new['tRNS'] = clear.pack('C*') if clear
+      parts.insert(parts.index { |type, _| type == 'IDAT' }, ['tRNS', '']) if clear && !parts.assoc('tRNS')
+      png.byteslice(0, 8) + parts.map { |type, data| chunk(type, new[type] || data) }.join
+    end
+
+    # In grays, its light and dark stretched over the whole range so every
+    # picture reads by them alone.
+    def self.gray_png(png)
+      repaint(png) do |colors, alphas, count|
+        light = colors.map { |r, g, b| r * 0.35 + g * 0.5 + b * 0.15 }
+        solid = count.each_index.select { |i| alphas[i] > 200 && count[i].positive? }.sort_by { |i| light[i] }
+        low = share(solid, light, count, 0.08) || 0.0
+        high = [share(solid, light, count, 0.93) || 255.0, low + 40].max
+        [light.map { |v| (((v - low) / (high - low)).clamp(0.0, 1.0)**0.8 * 255).round }]
+      end
+    end
+
+    # As white ink, its darks see-through: for the statuses, which are small
+    # and take a color of their own (straight grays are too dim there).
+    def self.white_png(png)
+      repaint(png) do |colors, alphas, count|
+        light = colors.map { |r, g, b| r * 0.3 + g * 0.55 + b * 0.15 }
+        vivid = colors.each_with_index.map { |rgb, i| [light[i], rgb.max * 0.5].max } # a deep red or blue is not a dark
+        solid = count.each_index.select { |i| alphas[i] > 200 && count[i].positive? && light[i] > 45 }.sort_by { |i| vivid[i] }
+        high = (share(solid, vivid, count, 0.85) || 190).clamp(100, 190)
+        clear = colors.each_index.map do |i|
+          ink = ((light[i] - 30) / 34.0).clamp(0.0, 1.0)
+          (alphas[i] * ink * ink * (3 - 2 * ink) * (0.62 + 0.38 * ((vivid[i] - 60) / (high - 60.0)).clamp(0.0, 1.0))).round
+        end
+        [Array.new(colors.size, 255), clear]
+      end
+    end
+
+    # As light as the color is, a little lifted: for the bars, which are compared with each other.
+    def self.plain_gray_png(png)
+      repaint(png) { |colors, _, _| [colors.map { |r, g, b| (r * 0.37 + g * 0.504 + b * 0.199).round.clamp(0, 255) }] }
     end
 
     # How light the pixel is that this share of the solid ones are darker than.
@@ -173,7 +233,7 @@ module Lode
     end
   end
 
-  # --- the status pictures (pictures/status, and pictures/status_white) ------
+  # --- the status pictures (pictures/status) ---------------------------------
   # The statuses, effects, professions, counters and roundtimes, in full
   # color, and as white ink on nothing for grayscale.
   module StatusArt
@@ -193,9 +253,9 @@ module Lode
     # gives that one a color of its own.
     # @return [Hash] for an image layer
     def self.image(src, name, ink: nil)
-      return { src: "#{src[:pics]}status/#{name}.png" } unless Lode.mono?
+      return { src: Pictures.url(src, 'status', name) } unless Lode.mono? && Pictures.gray?('status', name)
 
-      { src: "#{src[:pics]}status_white/#{name}.png", tint: ink || MONO_INK }
+      { src: Pictures.url(src, 'status', name, gray: true), tint: ink || MONO_INK }
     end
   end
 
@@ -219,7 +279,7 @@ module Lode
     def self.url(src, drawn, gray: false)
       return unless have?(drawn)
 
-      gray ? "#{src[:prefix]}#{Pictures::GRAY}/#{name_of(drawn)}.png" : "#{src[:pics]}hotbar/#{name_of(drawn)}.png"
+      Pictures.url(src, 'hotbar', name_of(drawn), gray: gray)
     end
   end
 

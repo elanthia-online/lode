@@ -5,7 +5,7 @@ module Lode
   # that is gone, the bright front edge, then the frame (pictures/bars, its
   # icon drawn in), and the live value on top. The icon and the color say which
   # bar it is; its name is in the tooltip. In grayscale the same
-  # pieces come from pictures/bars_gray. Text mode keeps the plain bars (pill).
+  # pieces are the grayscale ones LODE made. Text mode keeps the plain bars (pill).
   # Sizes are the bar's own units: L3_BAR_W wide, about a row high.
   BAR_ART_H = 15
   BAR_FILL_X = [13, 95].freeze # where the fill starts and ends
@@ -75,11 +75,11 @@ module Lode
 
   # One bar at x, y.
   def self.bar_art(layers, src, x, y, frac, frame, fill, value)
-    dir = "#{src[:pics]}#{mono? ? 'bars_gray' : 'bars'}/"
+    pic = ->(name) { Pictures.url(src, 'bars', name, gray: mono?) }
     frac = frac.to_f.clamp(0.0, 1.0)
     whole = { kind: :image, x: x, y: y, w: L3_BAR_W, h: BAR_ART_H }
     if frac.positive?
-      layers << whole.merge(src: "#{dir}fill_#{fill}.png")
+      layers << whole.merge(src: pic.("fill_#{fill}"))
       layers << { kind: :rectangle, mode: :fill, x: x + BAR_FILL_X[0], y: y + 2, w: BAR_FILL_X[1] - BAR_FILL_X[0], h: 11,
                   color: fill == 'spirit' ? BAR_SHADE_PALE : BAR_SHADE }
     end
@@ -89,12 +89,12 @@ module Lode
       [[2, 6], [8, 5]].zip(BAR_COVER) do |(top, h), color|
         layers << { kind: :rectangle, mode: :fill, x: x + at, y: y + top, w: BAR_TAIL_X - at, h: h, color: color }
       end
-      layers << whole.merge(src: "#{dir}tail.png")
+      layers << whole.merge(src: pic.('tail'))
       if frac.positive?
-        layers << { kind: :image, x: x + at - 2, y: y, w: 3, h: BAR_ART_H, src: "#{dir}edge.png", tint: mono? ? MONO_INK : BAR_LIGHT.fetch(fill) }
+        layers << { kind: :image, x: x + at - 2, y: y, w: 3, h: BAR_ART_H, src: pic.('edge'), tint: mono? ? MONO_INK : BAR_LIGHT.fetch(fill) }
       end
     end
-    layers << whole.merge(src: "#{dir}frame_#{frame}.png")
+    layers << whole.merge(src: pic.("frame_#{frame}"))
     bar_value(layers, x, y, value.to_s)
   end
 

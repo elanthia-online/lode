@@ -361,11 +361,10 @@ RSpec.describe 'lode.lic' do
     def drawn(mod = {}) = suite.l6_part_layers('bars', model.merge(mod), src, 306, 66, bar_rows: [4, false])
     def pictures(layers) = layers.select { |l| l[:kind] == :image }.map { |l| l[:src] }
 
-    it 'has every picture a bar can ask for, in color and in gray' do
+    it 'has every picture a bar can ask for' do
       frames = %w[health mana stamina spirit stance stance_mid stance_open burden mind weekly total paladin].concat(suite::BAR_RESOURCES.values).uniq.map { |k| "frame_#{k}" }
       fills = suite::BAR_LIGHT.keys.map { |k| "fill_#{k}" }
-      %w[bars bars_gray].each { |d| expect(suite::Pictures.names(d).keys).to include(*frames, *fills, 'tail', 'edge', 'rim') }
-      expect(suite::Pictures.names('bars').keys).to include('chip_on', 'chip_off')
+      expect(suite::Pictures.names('bars').keys).to include(*frames, *fills, 'tail', 'edge', 'rim', 'chip_on', 'chip_off')
       suite::BAR_RESOURCES.each_key do |type|
         frame, fill = suite.bar_look(:resource, type.upcase, { resource_type: type })
         expect(frames).to include("frame_#{frame}"), type
@@ -427,7 +426,7 @@ RSpec.describe 'lode.lic' do
 
     it 'uses the gray pictures in grayscale, and the plain bars in text mode' do
       Thread.current[:lode_mono] = true
-      expect(pictures(drawn)).to all(start_with('/pics/bars_gray/'))
+      expect(pictures(drawn)).to all(start_with('/art/gray_bars1/'))
       Thread.current[:lode_mono] = nil
       Thread.current[:lode_status] = 'text'
       expect(pictures(drawn).grep(/bars/)).to be_empty
@@ -4272,7 +4271,6 @@ RSpec.describe 'lode.lic' do
     it 'has one for every spell, move, status and feed, all as palette PNGs' do
       expect(suite::Line::USES.keys.reject { |id| suite::HotArt.have?(suite::Line.name_of(id)) }).to be_empty
       expect((suite::HOT_SPELL_DRAWN.values + suite::HOT_STANCE_DRAWN.values).reject { |d| suite::HotArt.have?(d.split('.').first) }).to be_empty
-      expect(pictures.names('status').keys).to match_array(pictures.names('status_white').keys)
       expect(pictures.names('status').keys).to include('other_buff', 'other_debuff', *suite::RT_ART.values)
       expect(pictures.names('feed').keys).to match_array(Lode::Traced::MSG.keys)
       suite::DOLLS.each_value { |d| expect(File.file?(File.join(pictures::DIR, d[:file]))).to be(true) if d[:pics] }
@@ -4304,8 +4302,28 @@ RSpec.describe 'lode.lic' do
       expect(order).to eq(order.sort)
     end
 
+    it 'makes the statuses white, as solid as they are light, and the bars as light as they were' do
+      read = ->(png) { pictures.chunks(png).to_h.then { |c| [c['PLTE'].bytes.each_slice(3).to_a, c['tRNS'].to_s.bytes, c['IDAT']] } }
+      dot = lambda do |rgbs| # a picture of one row, a pixel of each color
+        head = [rgbs.size, 1, 8, 3, 0, 0, 0].pack('NNC5')
+        "\x89PNG\r\n\x1A\n".b + [['IHDR', head], ['PLTE', rgbs.flatten.pack('C*')], ['IDAT', Zlib::Deflate.deflate([0, *rgbs.each_index].pack('C*'))], ['IEND', '']]
+          .map { |type, data| pictures.chunk(type, data) }.join
+      end
+      colors, clear, = read.(pictures.white_png(dot.([[0, 0, 0], [90, 90, 90], [250, 250, 250], [220, 20, 20]])))
+      expect(colors.uniq).to eq([[255, 255, 255]])
+      expect(clear.values_at(0, 2)).to eq([0, 255])
+      expect(clear[1]).to be_between(158, 200)
+      expect(clear[3]).to be > 180 # a strong red is not a dark
+      colors, clear, = read.(pictures.plain_gray_png(dot.([[0, 0, 0], [100, 100, 100], [255, 255, 255]])))
+      expect(colors).to eq([[0] * 3, [107] * 3, [255] * 3])
+      expect(clear).to be_empty
+      stun = File.binread(File.join(pictures::DIR, 'status', 'stun.png'))
+      expect(read.(pictures.white_png(stun)).last).to eq(read.(stun).last) # the same drawing
+    end
+
     it 'can make every one: 8 bits, a palette, no interlace, no row filters' do
-      Dir.glob(File.join(pictures::DIR, 'hotbar', '*.png')).each do |path|
+      expect(Dir.children(pictures::DIR)).to match_array(%w[bars dolls feed hazards hotbar looks status]) # no grayscale copies
+      Dir.glob(File.join(pictures::DIR, "{#{pictures::GRAYS.keys.join(',')}}", '*.png')).each do |path|
         parts = pictures.chunks(File.binread(path)).to_h
         width, height, depth, type, _, _, lace = parts['IHDR'].unpack('NNC5')
         expect([depth, type, lace]).to eq([8, 3, 0]), path
@@ -4338,6 +4356,7 @@ RSpec.describe 'lode.lic' do
     it 'makes them once, and again only the ones that changed or are gone' do
       allow(pictures).to receive(:names).and_call_original
       allow(pictures).to receive(:names).with('hotbar').and_return({ '901' => true, '902' => true, '903' => true })
+      %w[status bars hazards].each { |kind| allow(pictures).to receive(:names).with(kind).and_return({}) }
       gray = File.join(dir, pictures::GRAY)
       expect(pictures.ensure_gray(dir)).to eq(3)
       expect(pictures.ensure_gray(dir)).to eq(0)
@@ -4348,6 +4367,31 @@ RSpec.describe 'lode.lic' do
       File.write(list, "901\n\n") # cut short
       expect(pictures.ensure_gray(dir)).to eq(3)
       expect(Dir.children(gray)).to contain_exactly('901.png', '902.png', '903.png', 'made.txt')
+      allow(pictures).to receive(:names).with('status').and_return({ 'stun' => true })
+      allow(pictures).to receive(:names).with('bars').and_return({ 'rim' => true })
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      expect(%w[gray_status1/stun.png gray_bars1/rim.png].map { |f| File.file?(File.join(dir, f)) }).to all(be(true))
+      white, gray = %w[gray_status1/stun.png gray_bars1/rim.png].map { |f| pictures.chunks(File.binread(File.join(dir, f))).to_h['PLTE'].bytes.uniq }
+      expect([white == [255], gray.size > 10]).to eq([true, true]) # each in its own way
+    end
+
+    it 'shows one in color when its grayscale could not be made, and still makes the others' do
+      allow(pictures).to receive(:names).and_call_original
+      { 'hotbar' => %w[gone 901], 'status' => %w[stun sleep], 'bars' => [], 'hazards' => [] }.each do |kind, list|
+        allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] })
+      end
+      allow(suite::Art).to receive(:place).and_wrap_original { |real, path, data| path.end_with?('stun.png') ? raise(Errno::EACCES) : real.call(path, data) }
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      expect(pictures.url(src, 'hotbar', 'gone', gray: true)).to eq('/pics/hotbar/gone.png')
+      expect(pictures.url(src, 'hotbar', '901', gray: true)).to eq('/data/gray1/901.png')
+      allow(suite).to receive(:mono?).and_return(true)
+      expect(suite::StatusArt.image(src, 'stun')).to eq(src: '/pics/status/stun.png')
+      expect(suite::StatusArt.image(src, 'sleep')).to include(src: '/data/gray_status1/sleep.png', tint: suite::MONO_INK)
+      allow(suite::Art).to receive(:place).and_call_original
+      expect(pictures.ensure_gray(dir)).to eq(1) # the next start
+      expect(pictures.url(src, 'status', 'stun', gray: true)).to eq('/data/gray_status1/stun.png')
+    ensure
+      pictures.instance_variable_get(:@unmade).clear
     end
 
     it 'draws a hotbar button in full color or grayscale, never tinted, and dims it when not ready' do
@@ -4359,7 +4403,7 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'draws a status in full color, or white in grayscale' do
-      { false => { src: '/pics/status/stun.png' }, true => { src: '/pics/status_white/stun.png', tint: suite::MONO_INK } }.each do |mono, want|
+      { false => { src: '/pics/status/stun.png' }, true => { src: '/data/gray_status1/stun.png', tint: suite::MONO_INK } }.each do |mono, want|
         layers = []
         suite.in_window('buffs', mono: mono) { suite.icon(layers, src, 'bolt.stun', 0, 0, 24) }
         expect(layers.first).to include(want)
@@ -7630,6 +7674,13 @@ RSpec.describe 'lode.lic' do
       expect(suite.hazard_arts('ominous cloud')).to eq(%w[hazard_fire_cloud hazard_cloud])
       ['churning cloud', 'dark cloud'].each { |n| expect(suite.hazard_arts(n)).to eq(['hazard_cloud']) }
       expect(suite.hazard_arts('putrid green cloud').first).to eq('hazard_acid_mist')
+    end
+
+    it 'uses the gray pictures LODE made in grayscale' do
+      allow(suite).to receive(:mono?).and_return(true)
+      expect(suite.hazard_corner_image({ pics: '/pics/', prefix: '/data/' }, ['hazard_web'])).to eq(src: '/data/gray_hazards1/hazard_web.png')
+      allow(suite).to receive(:mono?).and_return(false)
+      expect(suite.hazard_corner_image({ pics: '/pics/', prefix: '/data/' }, ['hazard_web'])).to eq(src: '/pics/hazards/hazard_web.png')
     end
 
     it 'does the same in a story LODE draws itself, and shows no pictures as TEXT' do

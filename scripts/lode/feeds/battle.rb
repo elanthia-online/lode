@@ -85,6 +85,7 @@ module Lode
 
     look = { names: settings['battle-names'] != false, health: BATTLE_HP_SHOWS.key?(settings['battle-health']) ? settings['battle-health'] : 'numbers',
              dead: settings['battle-dead'] != false, test: battle_test? }
+    look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     return look.merge(battle_test_now) if look[:test]
 
     list = battle_order((creatures || {})[:list] || [])
@@ -95,7 +96,7 @@ module Lode
   end
 
   def self.battle_set(key, value)
-    return unless %w[battle-names battle-dead battle-health].include?(key)
+    return unless %w[battle-names battle-dead battle-health battle-hazards].include?(key)
 
     settings[key] = value
     save_settings

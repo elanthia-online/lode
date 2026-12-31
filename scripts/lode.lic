@@ -134,7 +134,8 @@
         them, and their health is a bar with the numbers under it. Click one to target it, a
         dead one to loot it. CUSTOMIZE LAYOUT, HIDDEN, Battle shows it; right-click it for its
         choices and a test. It turns on Lich's combat tracking, for the damage. While it
-        shows, CREATURES can keep to its counts and your bounty (right-click CREATURES).
+        shows, CREATURES can keep to its counts and your bounty (right-click CREATURES), and
+        it can show the room's hazards at its right end (right-click BATTLE).
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and
         catches five more kinds: cyclones, orbs, crimson mists, tempests and anomalies.
       - feat: with the HAZARDS module hidden, the room's hazards show large and faded behind

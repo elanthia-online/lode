@@ -205,12 +205,14 @@ module Lode
       fight = if id == 'battle'
                 now = battle || {}
                 flip = lambda do |key, on, action|
-                  @style_procs[[id, key, on]] ||= proc { @style_queue << (action == :battle_test ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
+                  @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
                 { health: now[:health],
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
-                             ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
+                             ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
+                             (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
+                             ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
               end
       # The parts that fill rows of items: left to right, or top to bottom,
       # and the lists that can start from the bottom.

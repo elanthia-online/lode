@@ -1,6 +1,6 @@
 # The room's hazards, large and faded in the story's bottom right corner,
-# behind its words. They are there while the HAZARDS module is not on the page;
-# with it, only when its right-click menu says so too.
+# behind its words. They are there while no module shows them (HAZARDS, or
+# BATTLE when chosen); with one, only when told so too.
 
 module Lode
   # The pictures: pictures/hazards/<name>.png, named as in HAZARD_ART. One that
@@ -11,8 +11,8 @@ module Lode
   HAZARD_CORNER_STRENGTH = [1, 100].freeze # percent
   HAZARD_CORNER_EDGE = 18 # clear of the story's scroll bar
 
-  # auto: while the HAZARDS module is hidden; both: beside it too.
-  HAZARD_CORNER_MODES = { 'auto' => 'When the HAZARDS module is hidden', 'both' => 'Always, in the story and the HAZARDS module', 'off' => 'Never' }.freeze
+  # auto: while neither HAZARDS nor BATTLE shows them; both: beside those too.
+  HAZARD_CORNER_MODES = { 'auto' => 'When no module shows them (HAZARDS, or BATTLE)', 'both' => 'Always, in the story and the modules', 'off' => 'Never' }.freeze
 
   def self.hazard_corner_mode = HAZARD_CORNER_MODES.key?(settings['story-hazards'].to_s) ? settings['story-hazards'].to_s : 'auto'
 
@@ -93,7 +93,7 @@ module Lode
   # over them. The first hazard is in the corner, the others to its left; more
   # of one name are one picture with x2. No larger than fits the lower part.
   # The names are at the pictures' top, off the story's newest lines.
-  # listed: the HAZARDS module is on the page.
+  # listed: a module on the page shows them.
   # @return [Array<Array<Hash>>] two lists of layers, empty with nothing to show
   def self.hazard_corner_layers(m, src, w, h, listed)
     look = m[:hazard_corner]

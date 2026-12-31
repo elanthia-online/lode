@@ -13,6 +13,8 @@ module Lode
   BATTLE_SLOT = 64 # the narrowest a creature's place gets, before the rest are a number
   BATTLE_SLOT_TEXT = 110 # the same, in text only
   BATTLE_BAR = 6
+  BATTLE_HAZARDS = 0.4 # the most of the width hazards take from the creatures
+  BATTLE_HAZARD_GROW = 0.75 # their size, of the tallest creature's
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_UP = %w[flying hovering airborne].freeze # these are drawn off the floor
   BATTLE_INK = rgb(255, 226, 120) # the damage
@@ -90,25 +92,84 @@ module Lode
     section(l, 0, 'BATTLE', w: w)
     list = bt[:list] || []
     top = title_px
-    if list.empty?
-      label(l, 4, top, w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE)
-      return
-    end
+    hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
+    return in_window('battle') { battle_hazard_test(l, src, w, h, top) } if bt[:hazards] && bt[:hazard_test]
+
+    label(l, 4, top, w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty?
+    return if list.empty? && hazards.empty?
+
     in_window('battle') do
       words = text_mode?
       px = list_px(:battle)
       under = BATTLE_BAR + (row_px * (bt[:names] == false ? 1 : 2)) + 6
       floor = [h - under, top + 16].max # a part too low for it all shows the top of it
       tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
-      shown, wide, x0 = battle_places(list.size, w, tall, words ? BATTLE_SLOT_TEXT : BATTLE_SLOT)
+      # The hazards take the right end; the creatures stay in the middle as long as they keep clear of them.
+      room = [w, 16].max - battle_hazards(l, src, hazards, bt, { w: w, top: top, floor: floor, tall: tall, h: h }, alone: list.empty?)
+      return if list.empty?
+
+      shown, wide, = battle_places(list.size, room, tall, words ? BATTLE_SLOT_TEXT : BATTLE_SLOT)
+      x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
       hits = bt[:hits] || {}
       steps = battle_steps(hits.sum { |_, each| each.size })
       list.first(shown).each_with_index do |cr, i|
         battle_creature(l, src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }, hits[cr[:id]] || [], steps)
       end
       more = list.size - shown
-      mw = [wide_px(60), w].min
-      label(l, [w - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+      mw = [wide_px(60), room].min
+      label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+    end
+  end
+
+  # The room's hazards at the right end, on the creatures' floor line, the first
+  # one outermost: a picture with its name under it, x2 for two of a kind.
+  # alone: there are no creatures to leave room for.
+  # @return [Integer] how much of the width they take
+  def self.battle_hazards(l, src, names, bt, at, alone: false)
+    return 0 if names.empty?
+
+    most = [alone ? at[:w] - 8 : (at[:w] * BATTLE_HAZARDS).floor, 16].max
+    least = text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT
+    shown = names.first([HAZARD_CORNER_MOST, [most / least, 1].max].min)
+    size = (at[:tall] * BATTLE_HAZARD_GROW).round
+    wide = [most / shown.size, [size + 8, wide_px(BATTLE_SLOT_TEXT)].max].min
+    size = [size, wide - 4].min
+    shown.each_with_index { |(name, count), i| battle_hazard(l, src, name, count, bt, at, at[:w] - 4 - (wide * (i + 1)), wide, size) }
+    more = names.drop(shown.size).sum(&:last)
+    taken = [(wide * shown.size) + 4, at[:w]].min
+    label(l, at[:w] - taken, at[:top], taken - 4, row_px, clip_w("+#{more} more #{more == 1 ? 'hazard' : 'hazards'}", taken - 4, BODY_SIZE), CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+    taken
+  end
+
+  def self.battle_hazard(l, src, name, count, bt, at, x, wide, size)
+    x = [x, 0].max
+    l << { kind: :image, x: x + ((wide - size) / 2), y: [at[:floor] - size, at[:top]].max, w: size, h: size, **hazard_corner_image(src, hazard_arts(name)) } if src[:pics] && !text_mode?
+    full = "#{name[0].to_s.upcase}#{name[1..]}#{" x#{count}" if count > 1}"
+    named = bt[:names] != false || text_mode?
+    says = if named
+             lines = wrap_words(full, wide - 6, BODY_SIZE)
+             lines.size > (bt[:names] == false ? 1 : 2) ? [hazard_plate_name(name, count, wide)] : lines
+           else
+             count > 1 ? ["x#{count}"] : []
+           end
+    says.each_with_index { |t, i| label(l, x, at[:floor] + BATTLE_BAR + 5 + (row_px * i), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE) }
+    l << { kind: :region, key: "tip_haz_#{x}", x1: x, y1: at[:top], x2: x + wide, y2: at[:h], label: clip("#{full} (hazard)", 200) }
+  end
+
+  # HAZARDS' test, here: every picture there is, by name, in the creatures' place until it is over.
+  def self.battle_hazard_test(l, src, w, h, top)
+    names = hazard_test_arts.map { |art| hazard_test_name(art) }
+    places = src[:pics] && !text_mode? ? hazard_test_places({ size: HAZARD_CORNER_SIZE.last }, w, h - top) : []
+    if places.empty?
+      wrap_words(names.join(', '), [w - 8, 8].max, BODY_SIZE).first([(h - top) / row_px, 1].max)
+                                                             .each_with_index { |t, i| label(l, 4, top + (row_px * i), w - 8, row_px, t, VALUE, size: BODY_SIZE) }
+      return
+    end
+    wide = places.size > 1 ? [places[1][1] - places[0][1], places[0][3]].max : places[0][3] # a name has the gap beside its picture too
+    places.each_with_index do |(art, x, y, size), i|
+      l << { kind: :image, x: x, y: y + top, w: size, h: size, **hazard_corner_image(src, [art]) }
+      hazard_plate(l, names[i], [x - ((wide - size) / 2), 0].max, y + top + size - row_px, wide)
+      l << { kind: :region, key: "tip_haz_#{i}", x1: x, y1: y + top, x2: x + size, y2: y + top + size, label: "#{names[i]} (hazard)" }
     end
   end
 

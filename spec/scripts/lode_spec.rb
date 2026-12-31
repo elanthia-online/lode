@@ -7683,6 +7683,81 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'with the hazards in it' do
+      def hazy(names, list: [foe('1'), foe('2')], **more) = drawn(list, hazards: names, **more)
+      def clouds(layers) = layers.select { |ly| ly[:kind] == :image && ly[:src].to_s =~ /hazard/ }
+      def tips(layers) = layers.select { |ly| ly[:key].to_s.start_with?('tip_haz_') }
+
+      it 'gives them the right end, on the floor line, clear of the creatures, by name and x2' do
+        layers = hazy(['roiling gas cloud', 'roiling gas cloud', 'frigid cyclone'])
+        expect(tips(layers).map { |r| r[:label] }).to eq(['Roiling gas cloud x2 (hazard)', 'Frigid cyclone (hazard)'])
+        expect(tips(layers).none? { |r| r[:activates] }).to be(true)
+        expect(tips(layers).map { |r| r[:x2] }.max).to be > 580
+        creatures = layers.select { |ly| ly[:key].to_s.start_with?('tgt_') }
+        expect(creatures.map { |r| r[:x2] }.max).to be <= tips(layers).map { |r| r[:x1] }.min
+        expect(clouds(layers).size).to eq(2)
+        expect(clouds(layers).map { |ly| ly[:y] + ly[:h] }.uniq.size).to eq(1)
+        expect(words(layers).join(' ')).to include('gas cloud x2', 'Frigid cyclone')
+      end
+
+      it 'leaves the creatures in the middle while there is room' do
+        without = pictures(drawn([foe('1')])).first
+        expect(pictures(hazy(['web'], list: [foe('1')])).first[:x]).to eq(without[:x])
+      end
+
+      it 'keeps every layer inside, with a crowd, many hazards, a small part, and words' do
+        names = ['gas cloud', 'web', 'fire cloud', 'frigid cyclone', 'black void']
+        crowd = Array.new(15) { |i| foe(i.to_s) }
+        [[600, 200], [160, 110], [90, 60], [1400, 320]].each do |w, h|
+          [crowd, [], [foe('1')]].each do |list|
+            [true, false].each do |named|
+              layers = hazy(names, list: list, w: w, h: h, names: named)
+              layers += hazy(names, list: list, w: w, h: h, names: named, hazard_test: true)
+              expect(layers.reject { |ly| ly[:kind] == :region }.all? { |ly| ly[:x] >= 0 && ly[:y] >= 0 }).to be(true), "#{w}x#{h}"
+              expect(layers.select { |ly| %i[image label].include?(ly[:kind]) }.flat_map { |ly| ly.values_at(:x, :y, :w, :h) }).to all(be_a(Integer))
+              expect(layers.select { |ly| %i[image label].include?(ly[:kind]) }.map { |ly| [ly[:w], ly[:h]].min }.min).to be > 0
+            end
+          end
+        end
+        expect(words(hazy(names))).to include(/\+\d more hazards?/)
+      end
+
+      it 'says so when there are no creatures, and still shows them' do
+        layers = hazy(['web'], list: [])
+        expect(words(layers)).to include('No creatures', 'Web')
+      end
+
+      it 'shows every one in the test, in pictures or in words' do
+        layers = hazy([], hazard_test: true)
+        expect(clouds(layers).size).to eq(suite.hazard_test_arts.size)
+        expect(tips(layers).map { |r| r[:label] }).to include('Crimson mist (hazard)')
+        expect(pictures(layers)).to eq([])
+        allow(suite).to receive(:text_mode?).and_return(true)
+        expect(words(hazy([], hazard_test: true)).join(' ')).to include(suite.hazard_test_name(suite.hazard_test_arts.last))
+        expect(words(hazy(['web', 'web']))).to include('Web x2')
+      end
+
+      it 'reads each of them, and every creature, on the simple page' do
+        bt = { list: Array.new(8) { |i| foe(i.to_s) }, hits: {}, names: true, health: 'numbers', hazards: ['web', 'web', 'frigid cyclone'] }
+        said = suite.simple_read('battle', { battle: bt }, src)
+        expect(said.count { |kind,| kind == :button }).to eq(8)
+        expect(said.select { |kind,| kind == :text }.map { |_, t| t }.join("\n")).to match(/web x2/i).and match(/frigid cyclone/i)
+        expect(said.join("\n").scan(/frigid cyclone/i).size).to eq(1) # once, not its tip as well
+      end
+
+      it 'is off until chosen, from its menu, and then the story leaves them to it' do
+        allow(suite).to receive(:save_settings)
+        was = suite.settings['battle-hazards']
+        suite.settings['battle-hazards'] = false
+        expect(suite.battle_state(shown, { list: [], hazards: ['web'] })).not_to have_key(:hazards)
+        suite.dialog_handle([:dialog, :battle_set, 'battle-hazards', true])
+        expect(suite.battle_state(shown, { list: [], hazards: ['web'] })).to include(hazards: ['web'], hazard_test: false)
+        expect(suite.settings_catalog).to have_key('battle-hazards') if suite.settings_catalog.is_a?(Hash)
+      ensure
+        suite.settings['battle-hazards'] = was
+      end
+    end
+
     it 'finds the picture of a kind by its name, a boss too, whatever the hyphens' do
       art = suite::BattleArt
       expect(art.find(nil, 'niveous giant warg')).to eq('niveous_giant_warg')
@@ -7894,6 +7969,13 @@ RSpec.describe 'lode.lic' do
     def corner(m) = drawn(m).find { |c| c.cid.to_s.end_with?('l6h_story') }
     def marks(m) = drawn(m).find { |c| c.cid.to_s.end_with?('l6h_names') }&.props&.fetch(:layers)&.filter_map { |l| l[:text] }
     def pics(m) = corner(m)&.props&.fetch(:layers)&.select { |l| l[:kind].to_s == 'image' }
+
+    it 'leaves them to BATTLE when that shows them, unless told both' do
+      battle = { list: [], hits: {}, hazards: ['a frigid cyclone'] }
+      expect(pics(model(['a frigid cyclone']).merge(battle: battle)).to_a).to eq([])
+      expect(pics(model(['a frigid cyclone'], mode: 'both').merge(battle: battle)).size).to eq(1)
+      expect(pics(model(['a frigid cyclone']).merge(battle: battle.except(:hazards))).size).to eq(1) # BATTLE without them
+    end
 
     it 'is there while HAZARDS is hidden, and with it only when told' do
       expect(pics(model(['a frigid cyclone'])).size).to eq(1)

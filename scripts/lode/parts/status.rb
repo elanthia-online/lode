@@ -94,7 +94,7 @@ module Lode
   # its right-click Reset to default settings.
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
                                     'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false' },
-                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers' },
+                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false' },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
                     'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
@@ -109,7 +109,7 @@ module Lode
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
-                        'battle' => 'its names, health numbers and the dead',
+                        'battle' => 'its names, health numbers, the dead and the hazards',
                         'hazards' => 'whether they show behind the story too, and their names there',
                         'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',

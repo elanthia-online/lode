@@ -324,7 +324,7 @@ module Lode
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
     respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
-    respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while HAZARDS is hidden, always, never"
+    respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while no module shows them, always, never"
     respond '  --story-hazard-size=60-400, --story-hazard-strength=1-100   their pixels, and how solid (percent)'
     respond '  --story-hazard-names=on|off          each one\'s name on its picture there'
     respond '  --story-prompt=on|off                the game\'s > prompt (R> in roundtime) in the story, as Saga shows it'

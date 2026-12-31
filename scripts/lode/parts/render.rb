@@ -358,7 +358,7 @@ module Lode
         back << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: top + y + 0.5, w: w - 1, h: h - 1, color: edge, line_width: 1 } if outline
       end
       if id == 'story' && !arrange
-        listed = order.any? { |o| o == 'hazards' || Array((v[:panels] || {}).dig(o, :parts)).include?('hazards') }
+        listed = order.any? { |o| o == 'hazards' || Array((v[:panels] || {}).dig(o, :parts)).include?('hazards') } || !(m[:battle] || {})[:hazards].nil?
         corner_art[id], corner_names = hazard_corner_layers(m, src, pw, ph, listed)
       end
       layers.concat(corner_art[id]) if corner_art[id] && !window.(id)

@@ -7559,4 +7559,165 @@ RSpec.describe 'lode.lic' do
       end
     end
   end
+
+  describe 'hazards behind the story' do
+    def model(names, mode: 'auto', hidden: true, **extra)
+      m = spec.busy_model(**extra)
+      v = m[:l6] || { rects: suite.l6_layout[0] }
+      rects = v[:rects].dup
+      hidden ? rects.delete('hazards') : (rects['hazards'] ||= [0, 0, 200, 60])
+      m.merge(l6: v.merge(rects: rects), story_native: true, hazard_corner: { mode: mode, size: 180, strength: 50 },
+              suite: m[:suite].merge(creatures: m[:suite][:creatures].merge(hazards: names)))
+    end
+
+    def drawn(m)
+      tree, = [spec.build(m)].flatten(1)
+      tree = tree.respond_to?(:build) ? tree.build : tree
+      tree.each.to_a
+    end
+
+    def corner(m) = drawn(m).find { |c| c.cid.to_s.end_with?('l6h_story') }
+    def marks(m) = drawn(m).find { |c| c.cid.to_s.end_with?('l6h_names') }&.props&.fetch(:layers)&.filter_map { |l| l[:text] }
+    def pics(m) = corner(m)&.props&.fetch(:layers)&.select { |l| l[:kind].to_s == 'image' }
+
+    it 'is there while HAZARDS is hidden, and with it only when told' do
+      expect(pics(model(['a frigid cyclone'])).size).to eq(1)
+      expect(corner(model(['a frigid cyclone'], hidden: false))).to be_nil
+      expect(pics(model(['a frigid cyclone'], hidden: false, mode: 'both')).size).to eq(1)
+      expect(corner(model(['a frigid cyclone'], mode: 'off'))).to be_nil
+      expect(corner(model([]))).to be_nil
+    end
+
+    it 'counts HAZARDS inside a module of your own as on the page' do
+      m = model(['a frigid cyclone'])
+      v = m[:l6]
+      m = m.merge(l6: v.merge(rects: v[:rects].merge('cp_u0000a' => [0, 0, 200, 100]), panels: { 'cp_u0000a' => { parts: ['hazards'] } }, names: { 'cp_u0000a' => 'Mine' }))
+      expect(corner(m)).to be_nil
+    end
+
+    it 'sits in the bottom right, is faint, and leaves the story window clear over it' do
+      all = drawn(m = model(['a frigid cyclone']))
+      x, y, w, h = m[:l6][:rects]['story']
+      pic = pics(m).first
+      expect(pic).to include(opacity: 0.5, w: 180, h: 180, x: w - 18 - 180, y: h - 184)
+      story = all.find { |c| c.cid.to_s.end_with?('l6n_story') }
+      expect(story.props[:background][:a]).to eq(0)
+      expect(all.index { |c| c.cid.to_s.end_with?('l6h_story') }).to be < all.index(story)
+      plain = drawn(model([])).find { |c| c.cid.to_s.end_with?('l6n_story') }
+      expect(plain.props[:background][:a]).to eq(1)
+      expect(plain.cid).to eq(story.cid)
+    end
+
+    it 'puts three side by side and counts the rest' do
+      allow(suite::Pictures).to receive(:have?).and_return(true)
+      m = model(['a frigid cyclone', 'a web', 'a vine', 'a sandstorm', 'a black void', 'a frigid cyclone'])
+      got = pics(m)
+      expect(got.map { |p| p[:src][%r{hazards/\w+}] }).to eq(%w[hazards/hazard_cyclone hazards/hazard_web hazards/hazard_vine])
+      expect(got.map { |p| p[:x] }.each_cons(2)).to all(satisfy { |a, b| a - b == got[0][:w] })
+      expect(marks(m)).to eq(%w[x2 +2])
+    end
+
+    it 'counts more of one name, and never merges two that share a picture' do
+      m = model(['frigid cyclone', 'fire cloud', 'gas cloud', 'gas cloud'])
+      expect(pics(m).size).to eq(3)
+      expect(marks(m)).to eq(['x2'])
+      expect(marks(model(['frigid cyclone']))).to be_nil
+      allow(suite::Pictures).to receive(:have?).and_return(true)
+      expect(pics(m).map { |p| p[:src][/hazard_\w+/] }).to eq(%w[hazard_cyclone hazard_fire_cloud hazard_gas_cloud])
+      allow(suite::Pictures).to receive(:have?) { |_, name| !%w[hazard_fire_cloud hazard_gas_cloud].include?(name) }
+      expect(pics(m).map { |p| p[:src][/hazard_\w+/] }).to eq(%w[hazard_cyclone hazard_cloud hazard_cloud])
+      expect(suite.hazard_arts('cloud of acidic mist').first).to eq('hazard_acid_mist')
+      expect(suite.hazard_arts('ominous cloud')).to eq(%w[hazard_fire_cloud hazard_cloud])
+      ['churning cloud', 'dark cloud'].each { |n| expect(suite.hazard_arts(n)).to eq(['hazard_cloud']) }
+      expect(suite.hazard_arts('putrid green cloud').first).to eq('hazard_acid_mist')
+    end
+
+    it 'does the same in a story LODE draws itself, and shows no pictures as TEXT' do
+      m = model(['a frigid cyclone']).merge(story_native: false)
+      story = drawn(m).find { |c| c.cid.to_s.end_with?('l6p_story') }
+      expect(story.props[:layers].index { |l| l[:kind].to_s == 'image' }).to eq(1)
+      expect(corner(model(['a frigid cyclone']).merge(icons: 'text'))).to be_nil
+    end
+
+    it 'switches from the right click on HAZARDS, and in SETTINGS' do
+      item = lambda do |mode|
+        drawn(model([], hidden: false, mode: mode)).find { |c| c.props[:label] == 'Show in the story too' }
+      end
+      expect(item.('auto').props[:checked]).to be(false)
+      expect(item.('both').props[:checked]).to be(true)
+      allow(suite).to receive(:save_settings)
+      suite.dialog_handle([:dialog, :hazard_both, true])
+      expect(suite.hazard_corner_state[:mode]).to eq('both')
+      suite.dialog_handle([:dialog, :hazard_both, false])
+      expect(suite.hazard_corner_state).to eq(mode: 'auto', test: false, size: 180, strength: 50)
+      section = suite.settings_sections_grouped.find { |s| s[:name] == 'Hazards' }
+      expect(section[:fields].map { |f| f[:key] }).to eq(%w[story-hazards story-hazard-size story-hazard-strength])
+    end
+
+    it 'tests every hazard at once, named, inside the story, and ends by itself' do
+      [[1500, 900], [640, 480], [1920, 1080]].each do |win|
+        m = model([], hidden: false, mode: 'off')
+        m = m.merge(hazard_corner: m[:hazard_corner].merge(test: true))
+        box = [win[0] * 0.5, win[1] * 0.4].map(&:to_i)
+        l, names = suite.hazard_corner_layers(m, spec.art.merge(pics: 'x/'), *box, true)
+        images = l.select { |x| x[:kind] == :image }
+        expect(images.size).to eq(19)
+        expect(names.filter_map { |x| x[:text] }.uniq.size).to eq(19)
+        names.select { |x| x[:text] }.zip(images).each { |n, i| expect([n[:x] >= i[:x], n[:x] + n[:w] <= i[:x] + i[:w], n[:y] >= i[:y], n[:y] + n[:h] <= i[:y] + i[:h]]).to all(be(true)) }
+        l += names
+        expect(l.map { |i| i[:x] }.min).to be >= 0
+        expect(l.map { |i| i[:y] }.min).to be >= 0
+        expect(l.map { |i| i[:y] + i[:h] }.max).to be <= win[1] * 0.4
+        expect(images.combination(2).none? { |a, b| (a[:x] - b[:x]).abs < a[:w] && (a[:y] - b[:y]).abs < a[:h] }).to be(true)
+        expect(l.flat_map { |i| i.values_at(:x, :y, :w, :h) }).to all(be_an(Integer))
+      end
+      m = model([], hidden: false, mode: 'auto')
+      expect(pics(m.merge(hazard_corner: m[:hazard_corner].merge(test: true))).size).to eq(19)
+      all = drawn(m.merge(hazard_corner: m[:hazard_corner].merge(test: true)))
+      at = ->(key) { all.index { |c| c.cid.to_s.end_with?(key) } }
+      expect([at.('l6h_story'), at.('l6n_story'), at.('l6h_names')]).to eq([at.('l6h_story'), at.('l6n_story'), at.('l6h_names')].sort)
+      expect(all[at.('l6h_names')].placement).to include(pass_through: true) if all[0].respond_to?(:placement)
+      expect(drawn(m).none? { |c| c.cid.to_s.end_with?('l6h_names') }).to be(true)
+      suite.dialog_handle([:dialog, :hazard_test, true])
+      expect(suite.hazard_corner_state[:test]).to be(true)
+      allow(Time).to receive(:now).and_return(Time.now + 61)
+      expect(suite.hazard_corner_state[:test]).to be(false)
+    ensure
+      suite.hazard_test_set(false)
+    end
+
+    it 'catches every hazard by name, and gives each a picture of its own or the warning sign' do
+      ['cloud of acidic mist', 'gas cloud', 'gigantic sticky web', 'long thorny vine', 'windy vortex', 'swirling sandstorm', 'frigid cyclone',
+       'large fiery tempest', 'black void', 'spiraling ghostly rift', 'chaotic spatial anomaly', 'unearthly silvery blue globe',
+       'swirling sanguine orb', 'eerie crimson mist', 'pale hovering runestone', 'glimmering boltstone apparatus', 'whorled black metal bomb']
+        .map { |n| [n, suite::HAZARD_ART.find { |rx, _| n.match?(rx) }&.last] }.tap do |found|
+          expect(found.map(&:first)).to all(match(suite::HAZARD_RX))
+          expect(found.map(&:last).compact.uniq.size).to eq(17)
+        end
+      ['dark fissure', 'swirling whirlpool', 'silver-shot ancient black runestone'].each { |n| expect(n).not_to match(suite::HAZARD_RX) }
+      expect(suite::StatusArt.pick('hazard.hazard', slug: 'hazard_not_made')).to eq('hazard')
+      kinds = { 'gas cloud' => 'gas_cloud', 'ominous cloud' => 'fire_cloud', 'fire cloud' => 'fire_cloud', 'churning cloud' => 'cloud', 'dark cloud' => 'cloud',
+                'putrid green cloud' => 'acid_mist' }
+      kinds.each { |n, art| expect(suite::HAZARD_ART.find { |rx, _| n.match?(rx) }.last).to eq("hazard_#{art}"), n }
+      suite::HAZARD_ART.each { |_, art| expect(suite::Pictures.have?('status', art)).to be(true), art }
+    end
+
+    it 'draws hazards with a large picture while all fit, a small one when they do not, and none as text' do
+      suite.apply_icon_sizes({})
+      expect(suite.hazard_row_h(2, 100, 1)).to eq(34)
+      expect(suite.hazard_row_h(4, 100, 1)).to eq(25)
+      expect(suite.hazard_row_h(4, 50, 2)).to eq(25)
+      expect(suite.hazard_row_h(30, 100, 1)).to eq(suite.row_px)
+      draw = lambda do |names, src|
+        suite.hazards_layers(l = [], src, { creatures: { hazards: names } }, 0, 2, w: 200, col_w: 200, scroll: 0, row_h: 34)
+        l
+      end
+      names = ['frigid cyclone', 'a remarkably long name of a poisonous roiling cloud of acidic mist']
+      l = draw.(names, { pics: '/p/' })
+      expect(l.count { |y| y[:kind] == :image }).to eq(2)
+      expect(l.select { |y| y[:kind] == :region }.map { |y| y[:label] }).to eq([names[1]]) # only the cut one needs its tip
+      expect(draw.(names, {}).none? { |y| y[:kind] == :image }).to be(true)
+      expect(draw.([], { pics: '/p/' }).none? { |y| y[:kind] == :image }).to be(true)
+    end
+  end
 end

@@ -160,8 +160,20 @@ module Lode
 
   def self.hazards_h(rows) = title_px + 1 + row_px * rows
 
-  # Hazards across w, filling cols columns of 200 pixels row by row.
-  def self.hazards_layers(l, _src, s, y0, rows, w: SUITE_W, cols: 1, col_w: SUITE_W, scroll: nil)
+  HAZARD_PX = 32 # a hazard's picture at its largest
+
+  # A hazard's row: as tall as lets all of them show in h pixels and cols
+  # columns, up to HAZARD_PX for its picture; a line of text when they do not
+  # fit even so (then they scroll), or when statuses show as text.
+  def self.hazard_row_h(count, h, cols)
+    return row_px if text_mode? || count.zero?
+
+    [h / ((count + cols - 1) / cols), [HAZARD_PX + 2, row_px].max].min.clamp(row_px, nil)
+  end
+
+  # Hazards across w, filling cols columns of 200 pixels row by row, each
+  # with its picture unless statuses show as text.
+  def self.hazards_layers(l, src, s, y0, rows, w: SUITE_W, cols: 1, col_w: SUITE_W, scroll: nil, row_h: row_px)
     list = (s[:creatures] || {})[:hazards] || []
     section(l, y0, "HAZARDS #{list.size}", w: w)
     cells = rows * cols
@@ -169,14 +181,21 @@ module Lode
       total = (list.size + cols - 1) / cols
       first = list_clamp('hazards', scroll, total - rows)
       shown = list[first * cols, cells] || []
-      list_bar(l, w - 3, y0 + title_px, rows * row_px, first, rows, total)
+      list_bar(l, w - 3, y0 + title_px, rows * row_h, first, rows, total)
     else
       shown = list.size > cells ? list.first(cells - 1) : list
     end
+    px = src && src[:pics] && !text_mode? ? [row_h - 2, HAZARD_PX].min : 0
+    left = px.zero? ? 8 : px + 9
     shown.each_with_index do |name, i|
       x = col_w * (i % cols)
-      y = y0 + title_px + row_px * (i / cols)
-      label(l, x + 8, y, col_w - 14, row_px, clip_w(name, col_w - 16, BODY_SIZE), VALUE, size: BODY_SIZE)
+      y = y0 + title_px + row_h * (i / cols)
+      text = clip_w(name, col_w - left - 8, BODY_SIZE)
+      if px.positive?
+        icon(l, src, 'hazard.hazard', x + 4, y + (row_h - px) / 2, px, text == name ? nil : name,
+             lich: hazard_arts(name).find { |art| Pictures.have?('status', art) })
+      end
+      label(l, x + left, y + (row_h - row_px) / 2, col_w - left - 6, row_px, text, VALUE, size: BODY_SIZE)
     end
     if list.size > cells && !scroll
       label(l, col_w * (cols - 1) + 8, y0 + title_px + row_px * (rows - 1), col_w - 14, row_px, "+#{list.size - cells + 1} more", CAPTION,

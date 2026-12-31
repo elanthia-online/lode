@@ -19,6 +19,7 @@ module LodeFiles
     parts/people
     parts/effects
     parts/page
+    parts/hazard_corner
     parts/vitals
     parts/bar_look
     parts/timers

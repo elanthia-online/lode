@@ -135,13 +135,14 @@ module Lode
     suite = m[:suite] || {}
     creatures = suite[:creatures] || {}
     style_menus(b, events, ids, m[:styles] || {}, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], creatures.fetch(:target_row, true), src, m[:rt],
-                suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show], tabbed: tabbed)
+                suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show],
+                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed)
   end
 
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, tabbed: [])
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [])
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -189,6 +190,13 @@ module Lode
                  on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
+             end
+      # HAZARDS: behind the story's corner too.
+      both = if id == 'hazards'
+               on = hazards_show[:mode] == 'both'
+               test = hazards_show[:test] ? true : false
+               { test: test, flip_test: @style_procs[[id, :test, test]] ||= proc { @style_queue << [:dialog, :hazard_test, !test] },
+                 on: on, flip: @style_procs[[id, :both, on]] ||= proc { @style_queue << [:dialog, :hazard_both, !on] } }
              end
       # The parts that fill rows of items: left to right, or top to bottom,
       # and the lists that can start from the bottom.
@@ -279,6 +287,11 @@ module Lode
                    on: { activate: hero[:flip] })
             divider(key: 'd_hp')
             hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
+          end
+          if both
+            divider(key: 'd_haz')
+            button(key: 'haz_story', label: 'Show in the story too', indicator: :check, checked: both[:on], on: { activate: both[:flip] })
+            button(key: 'haz_test', label: 'Test: show every hazard in the story', indicator: :check, checked: both[:test], on: { activate: both[:flip_test] })
           end
           if rtm
             divider(key: 'd_rt')

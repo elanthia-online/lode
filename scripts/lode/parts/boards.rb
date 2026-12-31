@@ -457,9 +457,11 @@ module Lode
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
     when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
-      rows = [(h - title_px - 1) / row_px, 1].max
-      n = cols.(((s[:creatures] || {})[:hazards] || []).size, rows)
-      hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i)
+      count = ((s[:creatures] || {})[:hazards] || []).size
+      row_h = src[:pics] ? hazard_row_h(count, h - title_px - 1, [w / wide_px(L6_COL), 1].max) : row_px
+      rows = [(h - title_px - 1) / row_h, 1].max
+      n = cols.(count, rows)
+      hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i, row_h: row_h)
     when 'creatures'
       # As players: a column for every L6_COL pixels (wider for larger text), filled as its fill order says.
       rows = l6_creature_rows(h, cr_info_extra((s[:creatures] || {})[:lines], w))

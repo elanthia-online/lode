@@ -603,7 +603,8 @@ LODE_TEST_CREATURE = Struct.new(:id, :noun, :name, :status, :contents)
 
 LODE_TEST_STATUSES = [nil, nil, nil, "kneeling", "prone", "stunned", "webbed", "rooted", "held", "frozen", "calmed", "unconscious", "flying", "dead"].freeze
 LODE_TEST_CREATURE_NOUNS = %w[rat bat wolf ghast troll orc goblin spider snake bear lion tiger ogre imp wraith zombie skeleton golem harpy wyvern kobold].freeze
-LODE_TEST_HAZARD_NAMES = ["acidic cloud of mist", "glimmering boltstone apparatus", "pale hovering runestone", "unearthly silvery blue globe", "spiraling ghostly rift", "windy vortex", "gigantic sticky web", "swirling sandstorm", "black metal bomb", "black void", "raging whirlwind"].freeze
+LODE_TEST_HAZARD_NAMES = ["acidic cloud of mist", "glimmering boltstone apparatus", "pale hovering runestone", "unearthly silvery blue globe", "spiraling ghostly rift", "windy vortex", "gigantic sticky web", "swirling sandstorm", "black metal bomb", "black void", "raging whirlwind",
+                          "frigid cyclone", "swirling sanguine orb", "eerie crimson mist", "fiery tempest", "chaotic spatial anomaly"].freeze
 
 def LodeCreatures.generate_test_data!
   @cw_test_targets = (1..24).map do |i|
@@ -662,6 +663,6 @@ def LodeCreatures.current_hazards
   GameObj.loot.select do |obj|
     obj.name &&
       obj.name !~ /disk/i &&
-      obj.name =~ /\b(acidic cloud of mist|glimmering boltstone apparatus|pale hovering runestone|cloud|unearthly silvery blue globe|spiraling ghostly rift|sandstorm|vine|black metal bomb|black void|windy vortex|web|whirlwind)\b/i
+      obj.name =~ Lode::HAZARD_RX
   end
 end

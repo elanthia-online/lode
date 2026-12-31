@@ -157,6 +157,20 @@ module Lode
       when 'story-prompt'
         settings['story-prompt'] = BOOLEAN.fetch(value.to_s.downcase, false)
         msg "the story #{settings['story-prompt'] ? 'now shows' : 'no longer shows'} the game's > prompt"
+      when 'story-hazards'
+        want = value.to_s.downcase
+        raise "--story-hazards takes #{HAZARD_CORNER_MODES.keys.join(', ')}" unless HAZARD_CORNER_MODES.key?(want)
+
+        settings['story-hazards'] = want
+        msg "the room's hazards behind the story: #{HAZARD_CORNER_MODES[want].downcase.sub('hazards', 'HAZARDS')}"
+      when 'story-hazard-size', 'story-hazard-strength'
+        size = name == 'story-hazard-size'
+        range = size ? HAZARD_CORNER_SIZE : HAZARD_CORNER_STRENGTH
+        want = value.to_s[/\A\s*(\d+)\s*(?:px|%)?\s*\z/, 1]&.to_i
+        raise "--#{name} takes #{size ? 'pixels' : 'a percent'}, #{range.join(' to ')}" unless want&.between?(*range)
+
+        settings[name] = want
+        msg "the hazard pictures in the story are now #{want}#{size ? ' pixels' : '% strong'}"
       when 'story-times'
         settings['story-times'] = BOOLEAN.fetch(value.to_s.downcase, false)
         msg "the story #{settings['story-times'] ? 'now shows' : 'no longer shows'} the time of each line (the story window only)"
@@ -307,6 +321,8 @@ module Lode
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
     respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
+    respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while HAZARDS is hidden, always, never"
+    respond '  --story-hazard-size=60-400, --story-hazard-strength=10-100   their pixels, and how solid (percent)'
     respond '  --story-prompt=on|off                the game\'s > prompt (R> in roundtime) in the story, as Saga shows it'
     respond '  --links=on|off                       story links: click to send, an object for its verbs (or Alt+L while it runs)'
     respond '  --triggers=on|off                    run the triggers (TRIGGERS in the toolbar sets them)'
@@ -365,6 +381,11 @@ module Lode
     fields << { key: 'story-native', type: :checkbox, label: 'The story as a scrolling window when Lich has it (select, find, click links)', group: 'Window' }
     fields << { key: 'feed-pictures', type: :checkbox, label: 'Speech, thoughts and announcements with their pictures (no select, find or links there)', group: 'Window' }
     fields << { key: 'story-times', type: :checkbox, label: 'Show the time of each line in the story window', group: 'Window' }
+    fields << { key: 'story-hazards', type: :select, label: "The room's hazards behind the story's bottom right corner", group: 'Window',
+                options: HAZARD_CORNER_MODES.map { |k, text| { value: k, label: text } } }
+    fields << { key: 'story-hazard-size', type: :number_input, label: 'Hazard picture size in the story (pixels)', min: HAZARD_CORNER_SIZE[0], max: HAZARD_CORNER_SIZE[1], group: 'Window' }
+    fields << { key: 'story-hazard-strength', type: :number_input, label: 'How solid the hazard pictures in the story are (percent)', min: HAZARD_CORNER_STRENGTH[0],
+                max: HAZARD_CORNER_STRENGTH[1], group: 'Window' }
     fields << { key: 'story-prompt', type: :checkbox, label: "Show the game's > prompt in the story (R> in roundtime), as Saga does",
                 group: 'Window' }
     fields << { key: 'creature-names', type: :select, label: 'Creature names', group: 'Window',

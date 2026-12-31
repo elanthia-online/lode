@@ -323,6 +323,8 @@ module Lode
     track_was = Thread.current[:lode_track]
     chips = Thread.current[:lode_chips] = {}.compare_by_identity
     panel_slots = {}
+    corner_art = {} # the hazards behind the story
+    corner_names = [] # how many and what they are, over it
     tabs = v[:tabs] || []
     tabbed = arrange ? [] : tabs.flat_map { |g| g[:ids] }
     parts = order.map do |id|
@@ -355,6 +357,11 @@ module Lode
       if window.(id) || id == 'map'
         back << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: top + y + 0.5, w: w - 1, h: h - 1, color: edge, line_width: 1 } if outline
       end
+      if id == 'story' && !arrange
+        listed = order.any? { |o| o == 'hazards' || Array((v[:panels] || {}).dig(o, :parts)).include?('hazards') }
+        corner_art[id], corner_names = hazard_corner_layers(m, src, pw, ph, listed)
+      end
+      layers.concat(corner_art[id]) if corner_art[id] && !window.(id)
       if window.(id)
         section(layers, 0, l6_name(v, id).upcase, w: pw) unless id == 'story' || tabbed.include?(id) # its tab names it
       else
@@ -372,6 +379,7 @@ module Lode
         end
         layers += part
       end
+      layers += corner_names if id == 'story' && !window.(id)
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
       live = drag && drag[:id] == id
       if arrange
@@ -459,8 +467,18 @@ module Lode
               composite(key: "l6x_#{id}", placement: at.(x + w - 26, y), width: 12, height: 12, scale: scale, layers: shut.(id), on: handler)
             elsif window.(id)
               composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y))) unless id == 'story' || bare || tabbed.include?(id)
-              Lode.story_window(self, events, id, views[id], *inset.(x, y, w, h), scale, Lode.part_back(styles[id], bg), top: bare || tabbed.include?(id) ? 0 : nil,
+              seen = Lode.part_back(styles[id], bg)
+              if corner_art[id]&.any?
+                # Under a clear story window: its background, then the hazards.
+                composite(key: 'l6h_story', placement: at.(x, y), width: w, height: h, scale: scale, clip_layers: true,
+                          layers: [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: seen }, *corner_art[id]])
+                seen = Lode.rgb(0, 0, 0, 0)
+              end
+              Lode.story_window(self, events, id, views[id], *inset.(x, y, w, h), scale, seen, top: bare || tabbed.include?(id) ? 0 : nil,
                                           style: styles[id], menu: menus.include?(id) ? "l6cm_#{id}" : nil)
+              if id == 'story' && corner_names.any?
+                composite(key: 'l6h_names', placement: at.(x, y).merge(pass_through: true), width: w, height: h, scale: scale, clip_layers: true, layers: corner_names)
+              end
             elsif id == 'map'
               Lode.with_font(Lode.l6_part_font(id, w, h)) do
                 composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y)))

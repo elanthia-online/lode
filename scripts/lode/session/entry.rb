@@ -131,6 +131,9 @@ module Lode
     'story-native'           => true,
     'feed-pictures'          => true,
     'story-times'            => false,
+    'story-hazards'          => 'auto',
+    'story-hazard-size'      => 180,
+    'story-hazard-strength'  => 50,
     'story-prompt'           => false,
     'map-command'            => true,
     # Read aloud (1.47.0): new game text to your screen reader, the computer's voice or both.

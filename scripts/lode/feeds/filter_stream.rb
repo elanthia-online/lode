@@ -65,7 +65,9 @@ def LodeFilters.downstream_proc
   @pw_inbound_resolved = false
   @pw_inbound_answered = false
   @pw_not_yours = false
+  @pw_other_attack = false
   @pw_held_roll = nil
+  @pw_held_opener = nil
 
   downstream_proc = proc { |line, _server_string|
     line = line.to_s # Ensure line is always a String.
@@ -94,7 +96,9 @@ def LodeFilters.downstream_proc
       @pw_inbound_resolved = false
       @pw_inbound_answered = false
       @pw_not_yours = false
+      @pw_other_attack = false
       @pw_held_roll = nil
+      @pw_held_opener = nil
       # The "second line" of a cast or item use comes before the prompt; a flag
       # still set here would hide some unrelated later line instead.
       @pw_skip_next_line = false
@@ -193,16 +197,22 @@ def LodeFilters.downstream_proc
                 LodeFilters.inbound_attack_text?(plain_line)
       flare_hit = LodeFilters.flare_line?(line) unless family == :flare
       flare = family == :flare || flare_hit
-      held_roll = nil
+      held = nil
       if mode == "you"
         mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)
-        # An attack Lich has no words for: a roll or damage right after a line that names you.
-        mine = true if mine.nil? && @pw_named_you && !@pw_combat_block_active && %i[resolution damage].include?(family)
+        # A dodge or a block right after an attack known to be somebody else's belongs to that attack.
+        mine = nil if mine && family == :outcome && @pw_other_attack
+        # An attack Lich has no words for: a roll or damage right after a line that names you. Inside a hidden block
+        # only a creature's line that says it was done to you counts; it was hidden, so it goes out with the roll.
+        if mine.nil? && @pw_named_you && (!@pw_combat_block_active || @pw_held_opener) && %i[resolution damage].include?(family)
+          mine = true
+          held = @pw_held_opener
+        end
         # Or the roll came first, and only the next line says it was you ("Searing lightning strikes you ...").
         # Nothing since the prompt may have been yours or another's, and the roll that was held back goes out with it.
         if mine.nil? && family.nil? && !flare && @pw_held_roll && LodeFilters.done_to_you?(line, plain_line)
           mine = true
-          held_roll = @pw_held_roll
+          held = @pw_held_roll
         end
         @pw_held_roll = nil
         @pw_not_yours ||= mine == false || (mine.nil? && plain_line.match?(/\AYou [a-z]/))
@@ -212,10 +222,16 @@ def LodeFilters.downstream_proc
         unless mine.nil?
           @pw_inbound_resolved = @pw_inbound_answered = false if mine # each attack on you starts over
           @pw_inbound_attack_active = mine
+          @pw_other_attack = !mine unless family == :outcome
         end
+        @pw_other_attack = false if %i[resolution damage].include?(family) # that attack has moved on
         @pw_inbound_resolved = true if @pw_inbound_attack_active && (family == :damage || plain_line.match?(LodeFilters::ATTACK_OVER))
         # Your armor answering between the line that names you and the roll changes nothing.
-        @pw_named_you = family.nil? && LodeFilters.happens_to_you?(line, plain_line) unless flare
+        unless flare
+          @pw_named_you = mine != false && family.nil? && LodeFilters.happens_to_you?(line, plain_line)
+          hidden = @pw_combat_block_active && !@pw_inbound_attack_active
+          @pw_held_opener = (line if @pw_named_you && hidden && LodeFilters.creature_does_to_you?(line, plain_line))
+        end
       elsif family == :attack || inbound
         @pw_inbound_attack_active = inbound
       end
@@ -253,7 +269,7 @@ def LodeFilters.downstream_proc
       # A creature that dies of attacking you is said as every other death is.
       if @pw_inbound_attack_active && mode != "all" && !(mode == "you" && LodeFilters.combat_death_line?(line))
         LodeFilters.debug_filter("COMBAT (inbound attack, pass-through)", line)
-        next held_roll ? "#{held_roll.sub(/\r?\n\z/, '')}\r\n#{line}" : line
+        next held ? "#{held.sub(/\r?\n\z/, '')}\r\n#{line}" : line
       end
 
       if family == :damage && mode == "numbers"

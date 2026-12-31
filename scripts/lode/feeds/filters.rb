@@ -467,18 +467,26 @@ module LodeFilters
     plain_line.match?(INBOUND_ATTACK_TEXT)
   end
 
-  # "At you" that is no creature's attack: the Hinterwilds' weather, and the creature you knocked off its feet
-  # (when it lands on you instead, the line goes on "In a vain attempt, you leap ...").
-  NO_ATTACK_AT_YOU = /\A(?:Gusting winds fling|Howling wind blows)\b|\btopples toward you!\s+You leap to the side and avoid\b/.freeze
+  # The Hinterwilds' storms, as they come and as they hurt: no creature's, and they end a creature's attack on you.
+  # (Lich knows the other cold lines as the environment's.)
+  WEATHER_STARTS = ["Gusting winds fling", "Howling wind blows", "Bitter polar winds whip", "Stormwinds whip", "The fury of the storm assails",
+                    "A brief lull in the cutting wind", "Terrible cold rips at your", "You shiver uncontrollably as the cold",
+                    "An illusion of warmth blossoms in your flesh", "The freezing cold winds shriek"].freeze
+  WEATHER = /\A#{Regexp.union(WEATHER_STARTS)}\b/.freeze
+  # The creature you knocked off its feet, falling past you (when it lands on you, the line goes on "In a vain attempt, you leap ...").
+  TOPPLES_PAST_YOU = /\btopples toward you!\s+You leap to the side and avoid\b/.freeze
   # A creature's link: the game puts creatures in bold, and your own gear and other things not.
   CREATURE_LINK = /<pushBold\/>(?:[A-Za-z]+ )?<a exist="\d/.freeze
+  CREATURE_FIRST = /\A\s*#{CREATURE_LINK.source}/.freeze
   # What is done to you without a word before it.
   STRUCK = /\AYou are struck!/.freeze
 
   # For the YOU mode: whose attack a line starts.
   # @return [Boolean, nil] true for a creature's on you, false for any other, nil when the line starts none
   def creature_attack_on_you(line, plain_line, family, result)
-    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(NO_ATTACK_AT_YOU)
+    return false if family.nil? && plain_line.match?(WEATHER)
+
+    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(TOPPLES_PAST_YOU)
     return true if family.nil? && plain_line.match?(STRUCK)
     case family
     when :attack
@@ -518,6 +526,12 @@ module LodeFilters
     return false if line.include?('<a exist="') || line.include?("<preset") || plain_line.match?(/(?:\A|[.!?]\s+)You\b/)
 
     plain_line.match?(DONE_TO_YOU)
+  end
+
+  # A line that starts with a creature and says what it did to you ("A troll throws its arms around you!"):
+  # this alone may start an attack on you inside a block that is hidden.
+  def creature_does_to_you?(line, plain_line)
+    line.match?(CREATURE_FIRST) && plain_line.match?(DONE_TO_YOU)
   end
 
   # A flare in asterisks is gear striking: yours at the creature ("** A spike on your shield jabs into the troll! **"),

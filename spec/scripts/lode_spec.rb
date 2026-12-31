@@ -3335,7 +3335,7 @@ RSpec.describe 'lode.lic' do
             who = line[/<a exist="(-?\d+)"/, 1].to_i
             { name: :cast, target: Regexp.last_match(1) == 'you' ? {} : { id: 7 }, inbound: Regexp.last_match(1) == 'you', attacker: { id: who } }
           when /\AIcy wind bites at you/ then { name: :frigid_wind, target: {}, inbound: true, attacker: { name: 'environment' } }
-          when /swings a club at/ then { name: :attack, target: {}, inbound: line.include?('at you!'), attacker: { id: 7 } }
+          when /swings a club at/ then { name: :attack, target: {}, inbound: line.include?('at you!'), attacker: { id: line[/<a exist="(-?\d+)"/, 1].to_i } }
           end
         end
         [[:resolution, ->(line) { line =~ /\A\s+(?:AS|CS): / }], [:damage, ->(line) { (n = line[/\.\.\. .*?(\d+) points? of damage/, 1]) && { damage: n.to_i } }],
@@ -3387,6 +3387,53 @@ RSpec.describe 'lode.lic' do
         expect(left('you', swing, 'An unseen force guides you!', swing.drop(1))).to eq([])
         expect(left('all', club)).to eq([])
         %w[all you].each { |mode| expect(left(mode, 'You are now in an offensive stance.')).to eq([]) }
+      end
+
+      # What goes out, line by line: a line that was held back goes out with the next one.
+      def sent(mode, *lines)
+        filters.combat_filter_mode = mode
+        filters.filter_spam = false
+        filter = filters.downstream_proc
+        lines.flatten.flat_map { |line| filter.call("#{line}\r\n", line).to_s.split("\r\n") }.reject { |text| text.gsub(/<[^>]*>/, "").strip.empty? }
+      end
+
+      it 'opens on a creature inside your own hidden attack, with the line that came before its roll' do
+        roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
+        grab = ["#{troll} throws its arms around you!", roll, '   ... 5 points of damage!']
+        expect(sent('you', swing, grab)).to eq(grab)
+        expect(sent('you', swing, prompt, grab)).to eq([prompt, *grab])
+        expect(sent('you', grab, swing)).to eq(grab)
+        expect(sent('you', swing, grab, swing)).to eq(grab)
+        expect(sent('you', swing, club.first(3), grab)).to eq(club.first(3) + grab) # each line once
+        # not for words with no creature to say them, nor for what goes past you at one
+        expect(sent('you', swing, 'An unseen force guides you!', swing.drop(1))).to eq([])
+        expect(sent('you', swing, "A wall of water washes past you, engulfing #{troll}.", grab.drop(1))).to eq([])
+        expect(sent('you', swing, "#{troll} glares as you step back.", grab.drop(1))).to eq([])
+      end
+
+      it 'ends a creature\'s attack on you at the weather, and shows the next one' do
+        hurt = '   ... 5 points of damage!'
+        ['Gusting winds fling shards of cutting ice at you as they sweep through the area!', 'Howling wind blows at you, carrying shards of ice!',
+         'Bitter polar winds whip around you with a hateful screech!', 'Stormwinds whip around you, shrieking like a chorus of banshees!',
+         'The fury of the storm assails you, its icy talons searching for exposed flesh!', 'A brief lull in the cutting wind heralds a sudden, cruel gust!',
+         'Terrible cold rips at your veins like a bitter knife.', 'You shiver uncontrollably as the cold slices at your exposed flesh!',
+         'An illusion of warmth blossoms in your flesh against the cold.', 'The freezing cold winds shriek all around you, numbing your extremities.'].each do |storm|
+          expect(left('you', club, storm, hurt)).to eq(club + [storm]), storm
+          expect(left('you', club, storm, hurt, club)).to eq(club + [storm] + club), storm
+        end
+        expect(left('you', 'Howling wind blows at you!', hurt)).to eq(['Howling wind blows at you!']) # whatever its last word
+      end
+
+      it 'takes a dodge of a player\'s attack for that attack, and a dodge of nobody\'s for a creature\'s' do
+        ally = '<a exist="-5" noun="Ally">Ally</a> swings a club at you!'
+        dodge = 'You evade the attack by inches!'
+        hurt = '   ... and hits for 20 points of damage!'
+        expect(left('you', ally, dodge)).to eq([])
+        expect(left('you', club[0], dodge)).to eq([club[0], dodge])
+        expect(left('you', ally, club[0], dodge)).to eq([club[0], dodge])
+        expect(left('you', dodge, hurt)).to eq([dodge, hurt])
+        expect(left('you', ally, club[1], dodge, hurt)).to eq([dodge, hurt]) # the player's attack went on to its roll: this is another
+        expect(left('you', ally, prompt, dodge, hurt)).to eq([prompt, dodge, hurt])
       end
 
       it 'leaves out a player\'s spell on you, the weather, and words that only sound like an attack' do
@@ -3444,6 +3491,11 @@ RSpec.describe 'lode.lic' do
           flock = '** Letting out an ear-splitting shriek, a tall ethereal ostrich charges forward! **'
           evade = ["#{troll} swings a club at you!", 'As you evade the attack, an angry shriek reverberates through your boots!']
           expect(left('you', evade, flock, '   ... 25 points of damage!')).to eq(evade + [flock])
+        end
+
+        it 'knows the creature inside your own attack through them' do
+          grab = ["#{troll} throws its arms around you!", roll, '   ... 5 points of damage!']
+          expect(sent('you', swing, grab[0], lattice, grab.drop(1))).to eq([lattice, *grab])
         end
 
         it 'takes a miss, a ward and a dodge for the end of the blow too' do

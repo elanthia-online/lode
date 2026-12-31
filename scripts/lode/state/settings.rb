@@ -36,7 +36,7 @@ module Lode
         s['doll'] = 'auto' unless %w[custom figure robed].include?(s['doll'].to_s)
         s['defaults-rev'] = 6
       end
-      # 1.1.0: shadow essence shows among the buffs; until now its switch did nothing, and was off.
+      # 1.2.0: shadow essence shows among the buffs; until now its switch did nothing, and was off.
       if s['defaults-rev'].to_i < 7
         s['display-shadow-essence'] = true
         s['defaults-rev'] = 7

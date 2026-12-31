@@ -111,10 +111,10 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.1.0
+  Version: 1.2.0
 
   Recently changed:
-    v1.1.0 (2026-12-23)
+    v1.2.0 (2026-12-31)
       - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
         and the arrows step through every button and row, Enter presses, the Menu
         key or Shift+F10 opens the right-click menu, Esc goes back to the command
@@ -158,14 +158,14 @@
       - feat: COMBAT YOU, a new mode of the COMBAT filter: like ALL it hides the fight, but a creature's
         attack on you shows, with its rolls, its damage and all it does to you.
       - fix: the SPAM filter and COMBAT ALL could hide that you died. No filter does now.
-      - fix: the simple page reads the parts that are behind another tab, instead of showing them empty.
-      - fix: ROUNDTIME on the simple page says the seconds left, instead of the whole roundtime and 0.
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and
         catches five more kinds: cyclones, orbs, crimson mists, tempests and anomalies.
       - feat: with the HAZARDS module hidden, the room's hazards show large and faded behind
         the story's bottom right corner, by name, x2 for two of a kind. Right-click HAZARDS
         to have both, to hide the names, or to see every one as a test. SETTINGS, Hazards
         has their size and how solid they are, from 1 to 100 percent.
+
+    v1.1.0 (2026-12-23)
       - feat: creature health as numbers beside the health bar: current, maximum and
         percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
       - feat: hold the mouse over a chat picture to read what the channel is.

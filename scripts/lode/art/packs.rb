@@ -30,15 +30,25 @@ module Lode
     # Every grayscale picture, in data/lode: made on the first start, and
     # again when a picture changes (made.txt holds each one's check).
     # @return [Integer] how many were made
-    def self.ensure_gray(dir) = GRAYS.sum { |kind, (folder, how)| make_grays(kind, File.join(dir, folder), how) }
+    def self.ensure_gray(dir)
+      # Each counts as not made until it is, so whatever goes wrong, no page names a missing one.
+      GRAYS.each_key { |kind| names(kind).each_key { |name| @unmade[[kind, name]] = true } }
+      GRAYS.sum { |kind, (folder, how)| make_grays(kind, File.join(dir, folder), how) }
+    end
 
-    # One that cannot be read or written is left out, and tried again at the next start.
+    # What made.txt lists. One that cannot be read counts as empty: every picture is then made again.
+    def self.made_list(list)
+      File.file?(list) ? File.binread(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
+    rescue SystemCallError
+      {}
+    end
+
+    # One that cannot be read, made or written is left out, whatever its error, and tried again at the next start.
     def self.make_grays(kind, place, how)
       list = File.join(place, GRAY_LIST)
-      made = File.file?(list) ? File.read(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
+      made = made_list(list)
       sums = {}
       fresh = names(kind).keys.count do |name|
-        @unmade[[kind, name]] = true
         bytes = File.binread(File.join(DIR, kind, "#{name}.png"))
         sum = Zlib.crc32(bytes).to_s(16)
         target = File.join(place, "#{name}.png")
@@ -51,7 +61,7 @@ module Lode
         sums[name] = sum
         @unmade.delete([kind, name])
         !known
-      rescue SystemCallError, Zlib::Error
+      rescue StandardError
         false
       end
       begin

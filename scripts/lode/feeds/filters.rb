@@ -467,18 +467,24 @@ module LodeFilters
     plain_line.match?(INBOUND_ATTACK_TEXT)
   end
 
-  # The Hinterwilds' weather, which is no creature's.
-  WEATHER_AT_YOU = /\A(?:Gusting winds fling|Howling wind blows)\b/.freeze
+  # "At you" that is no creature's attack: the Hinterwilds' weather, and the creature you knocked off its feet
+  # (when it lands on you instead, the line goes on "In a vain attempt, you leap ...").
+  NO_ATTACK_AT_YOU = /\A(?:Gusting winds fling|Howling wind blows)\b|\btopples toward you!\s+You leap to the side and avoid\b/.freeze
+  # A creature's link: the game puts creatures in bold, and your own gear and other things not.
+  CREATURE_LINK = /<pushBold\/>(?:[A-Za-z]+ )?<a exist="\d/.freeze
+  # What is done to you without a word before it.
+  STRUCK = /\AYou are struck!/.freeze
 
   # For the YOU mode: whose attack a line starts.
   # @return [Boolean, nil] true for a creature's on you, false for any other, nil when the line starts none
   def creature_attack_on_you(line, plain_line, family, result)
-    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(WEATHER_AT_YOU)
+    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(NO_ATTACK_AT_YOU)
+    return true if family.nil? && plain_line.match?(STRUCK)
     case family
     when :attack
       found = result.is_a?(Hash) ? result : {}
       # Lich can miss that it is you ("tries to bite into you!"): then it names no other creature.
-      at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.include?('<a exist="') && happens_to_you?(line, plain_line))
+      at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.match?(CREATURE_LINK) && happens_to_you?(line, plain_line))
       return false unless at_you
 
       by = found[:attacker]
@@ -503,8 +509,37 @@ module LodeFilters
     line.include?('<a exist="') ? plain_line.match?(/\byou\b/i) : plain_line.match?(/\byou!\z/i)
   end
 
+  # "you" as the one it is done to: "strikes you in a blinding flash", "engulf you!", and not "as you turn", "you feel".
+  DONE_TO_YOU = /\b[a-z]+ (?<!\bas |\band |\bbut |\bif |\bwhen |\bwhile |\bthat |\bthen |\bso |\bor |\buntil )you(?:[!.,;]|\z| (?:in|with|to|into|from|off|back|down|across|aside|away|for|on|at|by|like|through|over|under)\b)/.freeze
+
+  # After a roll nobody claimed: a line that says it struck you ("Searing lightning strikes you in a blinding flash ...").
+  # It names nobody else, and no sentence of it starts with "You", which is you acting.
+  def done_to_you?(line, plain_line)
+    return false if line.include?('<a exist="') || line.include?("<preset") || plain_line.match?(/(?:\A|[.!?]\s+)You\b/)
+
+    plain_line.match?(DONE_TO_YOU)
+  end
+
+  # A flare in asterisks is gear striking: yours at the creature ("** A spike on your shield jabs into the troll! **"),
+  # unless it only names you, which is the creature's at you ("** The club flares and burns you! **").
+  # One that names no creature may be your cloak flaring before the blow: that counts only once the attack is over.
+  # The lines of armor and shields taking a blow have no asterisks.
+  def flare_strikes_back?(line, plain_line, attack_over)
+    return false unless plain_line.lstrip.start_with?("**") && (attack_over || line.match?(CREATURE_LINK))
+
+    !(plain_line.match?(/\byou\b/i) && !plain_line.match?(/\byour\b/i))
+  end
+
+  # A line about a creature and not about you ("your" may be in it: "... seeps out of your lips toward a troll").
+  def creature_alone?(line, plain_line)
+    line.match?(CREATURE_LINK) && !plain_line.match?(/\byou\b/i)
+  end
+
   # You against a blow, whatever words it came in.
-  YOU_DEFEND = /\byou (?:barely |just |gracefully |skillfully )?(?:manage to )?(?:block|parry|evade|dodge|interpose|avoid|outmaneuver)\b/i.freeze
+  YOU_DEFEND = /\byou (?:barely |just |gracefully |skillfully |easily )?(?:manage to )?(?:block|parry|evade|dodge|interpose|avoid|outmaneuver)\b/i.freeze
+
+  # An attack on you that is over without damage: you defended, or it missed.
+  ATTACK_OVER = Regexp.union(YOU_DEFEND, /\A\s*(?:A clean miss\.|Warded off!)/).freeze
 
   # Your own death and the time left: no filter hides them, nor what comes with them.
   # (The SPAM filter takes a line that ends in "..." for a spell prep.)

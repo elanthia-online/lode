@@ -3329,6 +3329,7 @@ RSpec.describe 'lode.lic' do
         attack = lambda do |line|
           case line
           when /\AYou swing/, /lashes out at/ then { name: :attack, target: { id: 7 } }
+          when /you weave your/ then { name: :attack, target: {} }
           when /tries to bite into you!/ then { name: :natural, target: {}, foreign_target: true, attacker: { name: 'A cave troll bares its teeth as it tries to b' } }
           when /gestures at (you|.*troll)/
             who = line[/<a exist="(-?\d+)"/, 1].to_i
@@ -3414,6 +3415,116 @@ RSpec.describe 'lode.lic' do
         end
         theirs = ['** The club flares and burns you! **', '   ... 25 points of damage!']
         expect(left('you', club, theirs)).to eq(club + theirs)
+      end
+
+      # Real line shapes, with other names. flare_patterns.rb makes flares of what armor and shields say too.
+      context 'with armor, a shield and a cloak that answer a blow' do
+        let(:lattice) { 'A volatile red latticework springs up from the surface of your <a exist="31" noun="plate">plate</a> and shields you from some of the damage!' }
+        let(:ward) { 'Weeping darkness, a translucent red shield springs into being between you and your attacker to temper the blow!' }
+        let(:corona) { '** Branching filaments of power snap outward from your <a exist="32" noun="cloak">cloak</a> in a lambent red corona! **' }
+        let(:anklet) { 'Your <a exist="33" noun="anklet">anklet</a> pulses briefly, deflecting some of the burning damage!' }
+        let(:wave) { ' ** Exploding in a tumbling current of frothy foam, a wave of sea water suddenly materializes at the call of your <a exist="31" noun="plate">plate</a> and courses through the area. **' }
+        let(:roll) { '  AS: +500 vs DS: +400 with AvD: +30 + d100 roll: +90 = +220' }
+
+        before { filters.flare_patterns = [/\*\* .+ \*\*/, /springs up from the surface of your|springs into being between you|pulses briefly, deflecting/] }
+
+        it 'shows the roll and the damage that come after them' do
+          [[club[0], lattice, club.drop(1)], [club[0], ward, lattice, club.drop(1)], [club[0], corona, club.drop(1), 'Roundtime: 20 sec.'],
+           [club, anklet, '   ... 1 point of damage!', '   Minor burns to chest.'], [club, club[0], corona, club.drop(1)],
+           ["#{troll} bounds forward, trying to crush you beneath its mass!", lattice, club.drop(1)]].each { |lines| expect(left('you', lines)).to eq(lines.flatten), lines.flatten[1] }
+          expect(left('you', club[0], lattice, club.drop(1), flares: 'all')).to eq(club) # the flare itself still follows FLARES
+        end
+
+        it 'still ends the attack when your gear strikes back, after the blow or at a creature by name' do
+          tugged = ["Strong currents tug at #{troll}, pulling it about.", '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125', "#{troll} is thrown to the ground."]
+          expect(left('you', club[0], lattice, club.drop(1), wave, tugged)).to eq([club[0], lattice, *club.drop(1), wave])
+          mist = "A green mist seeps out of #{troll}'s lips toward you, but you are unaffected."
+          sparks = "** Sparks race along your fingertips, shocking #{troll} with a brilliant flash!  A surge of power rushes through you! **"
+          expect(left('you', mist, sparks, '   ... 25 points of damage!')).to eq([mist, sparks])
+          flock = '** Letting out an ear-splitting shriek, a tall ethereal ostrich charges forward! **'
+          evade = ["#{troll} swings a club at you!", 'As you evade the attack, an angry shriek reverberates through your boots!']
+          expect(left('you', evade, flock, '   ... 25 points of damage!')).to eq(evade + [flock])
+        end
+
+        it 'takes a miss, a ward and a dodge for the end of the blow too' do
+          hurt = '   ... 25 points of damage!'
+          [[club[0], roll, '   A clean miss.'], ['Flames from the bowels of the world erupt to consume you!', '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125', '   Warded off!'],
+           [club[0], 'You easily dodge the blow!']].each { |lines| expect(left('you', lines, corona, hurt)).to eq(lines + [corona]), lines.last }
+        end
+
+        it 'leaves the weather hidden when your armor answers it' do
+          wind = 'Bitter polar winds whip around you with a hateful screech!'
+          expect(left('you', wind, lattice, '   ... 5 points of damage!')).to eq([wind, lattice])
+        end
+      end
+
+      it 'keeps showing what is left of a blow after a line about the creature, and not a roll or damage that follows it' do
+        roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
+        hurt = '   ... 25 points of damage!'
+        film = "The dark film covering #{troll}'s club shrivels away."
+        howl = "A deafening howl impacts #{troll} with a gust of displaced air!"
+        mist = "A green mist seeps out of your lips toward #{troll}, infecting it."
+        expect(left('you', club.first(3), film, club.drop(3), 'Roundtime: 5 sec.')).to eq([*club.first(3), film, *club.drop(3), 'Roundtime: 5 sec.'])
+        expect(left('you', club, howl, roll, hurt, "   #{troll} is stunned!")).to eq(club + [howl])
+        expect(left('you', club, mist, hurt)).to eq(club + [mist])
+        expect(left('you', club[0], "#{troll} bares its teeth.", club.drop(1))).to eq([club[0], "#{troll} bares its teeth.", *club.drop(1)]) # before the roll it is still the attack
+        expect(left('you', club, howl, club)).to eq(club + [howl] + club) # the next attack on you starts over
+        hums = 'The <a exist="61" noun="club">club</a> hums as it is drawn back.' # a thing is no creature
+        expect(left('you', club, hums, roll, hurt)).to eq([*club, hums, roll, hurt])
+      end
+
+      it 'shows a trap or a hazard that a roll says went for you' do
+        patch = '<a exist="51" noun="mushrooms">patch of mushrooms</a>'
+        trap = ["Moving too quickly, you disturb a #{patch}, setting off an explosive reaction.", "One of the #{patch} explodes beside you.",
+                '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125', '   ... 5 points of damage!', '[Marsh, Road]', 'Obvious paths: north, east']
+        expect(left('you', trap)).to eq(trap)
+      end
+
+      it 'shows an attack whose roll comes before the line that says it struck you, roll first' do
+        opens = "#{troll} shapes lightning between its hands, sending it forward in a forking blast!"
+        roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
+        struck = ['Searing lightning strikes you in a blinding flash and the air around you burns!', '   ... 10 points of damage!', '   Heavy spark to chest.']
+        filters.combat_filter_mode = 'you'
+        filters.filter_spam = false
+        filter = filters.downstream_proc
+        out = [opens, roll, *struck].map { |line| filter.call("#{line}\r\n", line).to_s }
+        expect(out[1]).to eq('')
+        expect(out[2]).to eq("#{roll}\r\n#{struck[0]}\r\n")
+        expect(out.join.lines.map(&:chomp)).to eq([opens, roll, *struck])
+        web = ['Crackling tendrils of electricity engulf you in a dazzling web!', '   ... 1 point of damage!']
+        expect(left('you', opens, roll, web)).to eq([opens, *web]) # the roll rides on the next line here
+        # not after something of your own, and not for a line that names a creature or has you acting
+        expect(left('you', 'You gesture.', roll, struck)).to eq(['You gesture.'])
+        ice = "A shard of ice crystallizes in the air before you and streaks towards #{troll}."
+        expect(left('you', roll, ice, struck.drop(1))).to eq([])
+        expect(left('you', roll, 'The glow fades as you steady yourself.  You feel calm.', struck.drop(1))).to eq([])
+        expect(left('you', swing, roll, struck)).to eq([])
+        expect(left('you', roll, "A wall of water washes past you, engulfing #{troll}.", struck.drop(1))).to eq([])
+        expect(left('you', roll, 'The blast rolls over you.  You shrug it off and hurl it back.', struck.drop(1))).to eq([])
+        expect(left('you', roll, 'The air shimmers as you watch.', struck.drop(1))).to eq([])
+        surge = '** Your cloak surges with power, energizing you! **'
+        expect(left('you', roll, surge, struck.drop(1))).to eq([surge]) # a flare claims no roll
+        from_ally = '<a exist="-5" noun="Ally">Ally</a> hurls a bolt toward you!'
+        expect(left('you', from_ally, roll, struck)).to eq([from_ally])
+        back = "** Sparks race along your fingertips, shocking #{troll}! **"
+        expect(left('you', club.first(3), back, roll, 'Ice splinters shower you.', struck.drop(1))).to eq(club.first(3) + [back])
+        # each prompt starts over
+        expect(left('you', 'You gesture.', prompt, roll, struck)).to eq(['You gesture.', prompt, *struck])
+        expect(left('you', roll, prompt, struck)).to eq([prompt, struck[0]])
+      end
+
+      it 'shows a blow that reaches you through somebody else, and keeps your own moves hidden' do
+        at_ally = "#{troll} swings a club at <a exist=\"-5\" noun=\"Ally\">Ally</a>!"
+        hit = ['You are struck!', '  AS: +500 vs DS: +400 with AvD: +30 + d100 roll: +90 = +220', '   ... and hits for 9 points of damage!']
+        expect(left('you', at_ally, club.drop(1), hit)).to eq(hit)
+        topples = "Despite desperate windmilling to catch its balance, #{troll} topples toward you!  You leap to the side and avoid being flattened."
+        expect(left('you', swing, topples, swing.drop(1))).to eq([])
+        lands = ["Despite desperate windmilling to catch its balance, #{troll} topples toward you!  In a vain attempt, you leap to dodge the collapsing troll!", '   ... 1 point of damage!']
+        expect(left('you', swing, lands)).to eq(lands)
+        flourish = 'With a broad flourish, you weave your <a exist="41" noun="blade">blade</a> and <a exist="42" noun="blade">blade</a> into a whirling display!'
+        expect(left('you', flourish, swing.drop(1))).to eq([])
+        sparks = "** Needles of light spark from your fingertips, dancing towards #{troll}!  Your mind clears as a wave of energy washes over you! **"
+        expect(left('you', sparks, '   ... 20 points of damage!')).to eq([sparks])
       end
 
       it 'says a creature that dies of its attack on you as every other death' do

@@ -4445,6 +4445,61 @@ RSpec.describe 'lode.lic' do
       pictures.instance_variable_get(:@unmade).clear
     end
 
+    describe 'a damaged file' do
+      let(:few) { { 'hotbar' => %w[901 902 903], 'status' => %w[stun sleep], 'bars' => %w[rim], 'hazards' => %w[hazard_acid_mist] } }
+
+      before do
+        allow(pictures).to receive(:names).and_call_original
+        few.each { |kind, list| allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] }) }
+        pictures.instance_variable_get(:@unmade).clear
+      end
+
+      after { pictures.instance_variable_get(:@unmade).clear }
+
+      # Those a page shows in color; each of the others has its grayscale file.
+      def colored
+        few.flat_map { |kind, list| list.map { |name| [kind, name, pictures.url(src, kind, name, gray: true)] } }.filter_map do |kind, name, url|
+          next name if url == "/pics/#{kind}/#{name}.png"
+
+          expect(File.file?(url.sub('/data', dir))).to be(true), "#{url} is named on the page and is not there"
+        end.grep(String)
+      end
+
+      it 'stops at its own picture when that is cut off, at every start' do
+        cut = File.join(pictures::DIR, 'hotbar', '901.png')
+        whole = File.binread(cut)
+        allow(File).to receive(:binread).and_call_original
+        allow(File).to receive(:binread).with(cut).and_return(whole.byteslice(0, 9)) # inside a length: a TypeError, in Lich too
+        expect { pictures.chunks(File.binread(cut)) }.to raise_error(TypeError)
+        2.times do
+          safe = suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }
+          expect([safe.nil?, colored]).to eq([false, %w[901]])
+        end
+        allow(File).to receive(:binread).with(cut).and_return(whole)
+        expect([pictures.ensure_gray(dir), colored]).to eq([1, []]) # once it is whole again
+      end
+
+      it 'stops at one a converter fails on, whatever the error' do
+        allow(pictures).to receive(:white_png).and_wrap_original { |real, png| png == File.binread(File.join(pictures::DIR, 'status', 'stun.png')) ? raise(NoMethodError, 'odd') : real.call(png) }
+        expect([pictures.ensure_gray(dir), colored]).to eq([6, %w[stun]])
+      end
+
+      it 'makes them all again when their list is not text, or cannot be read' do
+        pictures.ensure_gray(dir)
+        list = File.join(dir, pictures::GRAY, pictures::GRAY_LIST)
+        File.binwrite(list, "\xFF\xFE\x00 \xC3\n")
+        expect([suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }, colored]).to eq([3, []])
+        %i[read binread].each { |how| allow(File).to receive(how).and_wrap_original { |real, path, *more| path == list ? raise(Errno::EACCES) : real.call(path, *more) } }
+        expect([suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }, colored]).to eq([3, []])
+      end
+
+      it 'leaves every folder in color when the work ends early' do
+        allow(pictures).to receive(:make_grays).and_raise(IOError)
+        suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }
+        expect(colored).to match_array(few.values.flatten)
+      end
+    end
+
     it 'draws a hotbar button in full color or grayscale, never tinted, and dims it when not ready' do
       expect(picture('full')).to include(src: '/pics/hotbar/901.png')
       expect(picture('bw')).to include(src: '/data/gray1/901.png')

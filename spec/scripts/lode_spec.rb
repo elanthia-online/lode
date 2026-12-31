@@ -7663,8 +7663,10 @@ RSpec.describe 'lode.lic' do
             expect(chip[:y2]).to be <= h, scale.to_s
           end
         end
-        big = suite.with_font(2.0) { suite.l6_part_font('creatures', 600, 600, model) }
-        expect(big).to eq(2.0)
+        low = suite.with_font(2.0) { suite.creatures_top(0) } + 2 # just enough for the heading, far too low for a list
+        with, without = suite.with_font(2.0) { [model, model(battle: nil)].map { |m| suite.l6_part_font('creatures', 600, low, m) } }
+        expect(with).to eq(2.0)
+        expect(without).to be < 2.0
       end
 
       it 'is chosen from the right-click menu and saved' do
@@ -7842,7 +7844,7 @@ RSpec.describe 'lode.lic' do
         expect(again.(JSON.generate(hp: [300, 250], at: Time.now.to_i))).to eq([250, 250])
         expect(again.(JSON.generate(hp: [100, 250], at: Time.now.to_i - 61))).to be_nil
         expect(again.(nil)).to be_nil
-        expect(suite.group_health('../Ally')).to be_nil
+        expect(['../Ally', 'Ally.x', 'Al ly', '', nil].map { |name| suite.group_file(name) }.compact).to eq([]) # a name, never a path
       end
 
       it 'writes nothing alone, no more than once a second, and takes its file along when it ends' do
@@ -7859,7 +7861,7 @@ RSpec.describe 'lode.lic' do
 
       it 'lists the group without you, whoever is out of the room too, and only when chosen' do
         me('Boss', [90, 90])
-        allow(suite).to receive(:group_nouns).and_return(%w[Boss Ally Scout])
+        allow(suite).to receive(:group_nouns).and_return(['Boss', 'Ally', '', 'Scout'])
         players = { list: [{ name: 'Ally', status: 'prone', badges: ['down.prone'], badge_lich: [nil], group: true }, { name: 'Stranger', badges: [] }] }
         suite.settings['battle-group'] = false
         expect(suite.battle_state(shown, {}, players)).not_to have_key(:group)
@@ -7867,6 +7869,13 @@ RSpec.describe 'lode.lic' do
         expect(suite.battle_state(shown, {}, players)[:group].map { |pc| pc.values_at(:name, :status, :away) }).to eq([['Ally', 'prone', false], ['Scout', nil, true]])
         suite.battle_test_set(true)
         expect(suite.battle_state(shown, {}, players)[:group].map { |pc| pc[:name] }).to eq(%w[First Second Third Fourth])
+      end
+
+      it 'knows the game\'s answer to that, so none of it reaches the story' do
+        name = %(<a exist="-1" noun="Ally">Ally</a>)
+        ["You are leading #{name}.", "You are grouped with #{name} who is leading.", 'You are not currently in a group.',
+         "<indicator id='IconJOINED' visible='n'/>You are not currently in a group."].each { |line| expect(line).to match(suite::GROUP_ANSWER) }
+        [%(#{name} says, "You are leading."), 'You are leading-edge.'.sub('leading', 'lead'), '[Bigshot: You are leading Ally.]'].each { |line| expect(line).not_to match(suite::GROUP_ANSWER) }
       end
 
       it 'asks the game who is in the group only while it shows and Lich does not know, once a minute' do
@@ -8031,6 +8040,16 @@ RSpec.describe 'lode.lic' do
       expect(suite.battle_state(shown, { list: [plain.('3')], names: 'noun' })[:list].first).to include(name: 'warg', art: 'niveous_giant_warg')
     ensure
       suite.settings['battle-dead'] = true
+    end
+
+    it 'starts the places over in another room' do
+      room = 1
+      stub_const('Lode::XMLData', double.tap { |d| allow(d).to receive(:room_count) { room } })
+      go = ->(ids) { suite.battle_order(ids.map { |id| { id: id } }).map { |cr| cr[:id] } }
+      go.(%w[1 2 3])
+      expect(go.(%w[3 2 1])).to eq(%w[1 2 3])
+      room = 2
+      expect(go.(%w[3 2 1])).to eq(%w[3 2 1])
     end
 
     it 'takes its room from the foot of the story, and gives it back' do

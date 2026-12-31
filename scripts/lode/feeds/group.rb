@@ -10,6 +10,8 @@ module Lode
   GROUP_STILL = 20 # told again after this long with no change, so it is known to be fresh
   GROUP_STALE = 60 # not shown when it is older
   GROUP_ASK = 60 # seconds between two quiet GROUPs, while Lich does not know the group
+  # Its answer; the first one after you leave a group has the game's indicator before it.
+  GROUP_ANSWER = /^(?:<indicator [^>]*>)*You are (?:not currently in a group|leading|grouped with)\b/.freeze
 
   def self.group_folder = File.join(DATA_DIR, XMLData.game.to_s, 'lode_group')
   def self.group_file(name) = name.to_s.match?(/\A[A-Za-z]+\z/) ? File.join(group_folder, "#{name}.json") : nil
@@ -47,7 +49,7 @@ module Lode
     return unless Group.respond_to?(:checked?) && !Group.checked?
     return if (@group_asked && Time.now - @group_asked < GROUP_ASK) || Script.running?('go2') || LodeCharManager.open?
 
-    asked = quiet_job { Lich::Util.quiet_command_xml('group', /^You are (?:not currently in a group|leading|grouped with)/, /<prompt/) }
+    asked = quiet_job { Lich::Util.quiet_command_xml('group', GROUP_ANSWER, /<prompt/) }
     @group_asked = Time.now if asked
   end
 
@@ -75,7 +77,7 @@ module Lode
   # Your group without you, for BATTLE. players: players_state, which PLAYERS shows too.
   def self.battle_group(players)
     here = ((players || {})[:list] || []).to_h { |pc| [pc[:name], pc] }
-    (group_nouns.uniq - [Char.name.to_s]).map do |name|
+    (group_nouns.uniq - [Char.name.to_s, '']).map do |name| # (Lich has no name for one it has not seen yet)
       pc = here[name] || {}
       { name: name, status: pc[:status], badge: (pc[:badges] || []).first, lich: (pc[:badge_lich] || []).first, hp: group_health(name), away: pc.empty? }
     end

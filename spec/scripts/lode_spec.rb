@@ -3286,7 +3286,7 @@ RSpec.describe 'lode.lic' do
         expect(filter.call("A grizzled #{troll} decays into compost.", '')).to be_nil
         dies = "A plaintive look passes across a #{troll}'s eyes as he goes still in death."
         allow(filters).to receive(:combat_death_line?).and_return(false) # its own NOUN DIES aside
-        expect(filter.call(dies, '')).to eq(dies) # a death, not decay
+        expect(filter.call(dies, '')).to be_nil # as in 1.0.0
       end
 
       it 'shows a disk dropping what it held, yours or another\'s' do
@@ -3306,6 +3306,9 @@ RSpec.describe 'lode.lic' do
         expect(filter.call('Rivulets of golden light blush beneath the skin of a shining winged disir, rising from the lifeless flesh.', '')).to be_nil
         list = %(<clearContainer id="9"/><inv id='9'>In the <a exist="9" noun="pack">pack</a>:</inv><inv id='9'> a <a exist="7" noun="gem">gem</a></inv>)
         expect(filter.call("#{list}The heavy spear crumbles and decays away.", '')).to eq(list) # the INVENTORY part follows these
+        read = ->(text) { [].tap { |all| suite::StoryParser.new(game: :auto) { |segs, *| all.concat(segs) }.feed(text) }.flatten.grep(String).join }
+        expect(read.("#{list}\r\n<pushStream id=\"loot\"/>#{list}\r\n<popStream/>").strip).to eq('') # and no window shows them
+        expect(read.("#{list}A gem.\r\n").strip).to eq('A gem.')
       end
 
       it 'no longer hides a container listing' do

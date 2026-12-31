@@ -774,9 +774,9 @@ module LodeFilters
   # falls back on the decay messages in Lich's creature templates, and the
   # wordings below are decay whatever the room says: some come with no link,
   # some as you walk in, some name you ("you notice that the corpse of").
-  # A creature dying ("goes still in death") is not decay, and shows.
+  # "goes still in death" is with them for a death that got no NOUN DIES line.
   DECAY_WORDS = Regexp.new([
-    /immense form decays away into a mound of|crumbles and decays away\./,
+    /goes still in death|immense form decays away into a mound of|crumbles and decays away\./,
     /sublimates rapidly into luminous mist that swiftly disperses into the air|seep into the ground and vanish/,
     /collapsing into a lightless sphere that erupts soundlessly\, bathing the area in momentary darkness|falls away to reveal only crumbling bones/,
     /quickly decays away|flesh crumbles to reveal the corpse of|Traceries of mold race to reclaim|Rivulets of golden light blush beneath the skin of/,

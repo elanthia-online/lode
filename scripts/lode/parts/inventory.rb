@@ -249,7 +249,7 @@ module Lode
   end
 
   def self.inventory_state(l6)
-    return nil unless part_shown?(l6, 'inventory')
+    return nil unless part_read?(l6, 'inventory')
 
     d = @inv_drag
     base = { drag_on: item_drag?, busy: @inv_busy, note: inv_note,

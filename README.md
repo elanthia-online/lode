@@ -58,6 +58,10 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
 - The creature pictures for BATTLE are a download of their own: GET PICTURES in
   its heading. Your own go in Lich's `data/lode/creatures/`, named as the
   creature (`cave_troll.png`).
+- For BATTLE's group row, each LODE keeps its character's health in a small file
+  on this computer (`data/<game>/lode_group/`) while someone else is in the room,
+  and deletes it when it stops. Your other characters here read it; nothing is
+  sent anywhere.
 
 ## Disclaimer
 

@@ -44,10 +44,22 @@ module Lode
       list.reject! { |hit| hit[:at] + BATTLE_HIT_MS <= now }
       last = list.reverse_each.find { |hit| hit[:id] == id }
       @battle_n = @battle_n.to_i + 1
-      list << { id: id, n: @battle_n, amount: amount, at: [now, last ? last[:at] + BATTLE_HIT_GAP : 0].max }.freeze
+      at = [now, last ? last[:at] + BATTLE_HIT_GAP : 0].max
+      list << { id: id, n: @battle_n, amount: amount, at: at, red: battle_red?(id, at, now) }.freeze
       events << [:battle] unless @battle_due
       @battle_due = true
     end
+  end
+
+  # Whether a creature turns red at a hit: not again within BATTLE_FLASH_REST.
+  # Settled once, as the hit lands; the numbers on the page come and go.
+  def self.battle_red?(id, at, now)
+    reds = (@battle_reds ||= {})
+    reds.reject! { |_, was| was + BATTLE_FLASH_REST <= now }
+    return false if reds[id] && at - reds[id] < BATTLE_FLASH_REST
+
+    reds[id] = at
+    true
   end
 
   # The hits still up, by creature.
@@ -85,7 +97,7 @@ module Lode
   # The part's state while it shows (nil otherwise, so a hidden part costs nothing).
   # creatures and players: creatures_state and players_state, which CREATURES and PLAYERS show too.
   def self.battle_state(l6, creatures, players = nil)
-    return nil unless part_shown?(l6, 'battle')
+    return nil unless part_read?(l6, 'battle')
 
     look = { names: settings['battle-names'] != false, health: BATTLE_HP_SHOWS.key?(settings['battle-health']) ? settings['battle-health'] : 'numbers',
              dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
@@ -161,7 +173,7 @@ module Lode
   def self.battle_test_hits(set, i, max, start)
     (@battle_test_hits ||= {})[[set, i]] ||= begin
       parts = i == 1 ? [0.2, 0.3, 0.5] : [0.04, 0.12, 0.25]
-      parts.each_with_index.map { |part, k| { id: "t#{i}", n: k, amount: (max * part).ceil, at: start + 900 + (i * 450) + (k * 1900) } }
+      parts.each_with_index.map { |part, k| { id: "t#{i}", n: k, amount: (max * part).ceil, at: start + 900 + (i * 450) + (k * 1900), red: true } }
     end
   end
 end

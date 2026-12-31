@@ -11,7 +11,7 @@ module Lode
   # something it shows changed, or the minute did (its clock line).
   def self.calendar_state(l6)
     @cal_part_on = part_on_board?(l6, 'calendar')
-    return nil unless part_shown?(l6, 'calendar')
+    return nil unless part_read?(l6, 'calendar')
 
     cal_load!
     key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today, (story_rules rescue nil).object_id]

@@ -434,12 +434,8 @@ module Lode
     count > 12 ? 1 : (count > 5 ? 4 : BATTLE_HIT_STEPS)
   end
 
-  # When a creature turns red: at a hit, but not again within BATTLE_FLASH_REST.
-  def self.battle_flashes(hits)
-    return [] unless rt_clock?
-
-    hits.map { |hit| hit[:at] }.sort.each_with_object([]) { |ms, out| out << ms if out.empty? || ms - out.last >= BATTLE_FLASH_REST }
-  end
+  # When a creature turns red (battle_red?).
+  def self.battle_flashes(hits) = rt_clock? ? hits.filter_map { |hit| hit[:at] if hit[:red] } : []
 
   # The damage, on its body: each number rises and is gone, by the browser's
   # clock, so the page is not drawn again for it. A larger share of its health

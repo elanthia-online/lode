@@ -223,8 +223,9 @@ module Lode
 
     # Every creature in words: a place each, and no numbers flying off them.
     if id == 'battle' && (bt = m[:battle])
-      m = m.merge(battle: bt.merge(hits: {}, bars: nil)) # (BARS reads them out)
-      return simple_layers_read(with_font(1.0) { l6_part_layers(id, m, src, BATTLE_SLOT_TEXT * 2 * ([bt[:list].size, 1].max + (bt[:hazards] ? 4 : 0) + bt[:group].to_a.size), 300) })
+      seen = m.merge(battle: bt.merge(hits: {}, bars: nil)) # (its bars are read below)
+      return simple_layers_read(with_font(1.0) { l6_part_layers(id, seen, src, BATTLE_SLOT_TEXT * 2 * ([bt[:list].size, 1].max + (bt[:hazards] ? 4 : 0) + bt[:group].to_a.size), 300) }) +
+             (bt[:bars] ? simple_battle_bars(m, bt) : [])
     end
     # (without BATTLE, so CREATURES always reads out its list)
     w, h = L6_NATURAL[id] || [SIMPLE_NARROW[id] || SIMPLE_W, SIMPLE_H]
@@ -306,8 +307,18 @@ module Lode
     words.size > 90 ? "#{words[0, 88]}.." : words
   end
 
+  def self.simple_vitals(rows) = rows.map { |_, _, name, _, value, tip| [:text, tip && tip.include?(value.to_s) ? tip : "#{name.capitalize}: #{value}"] }
+
+  # Your bars in BATTLE, without those BARS reads out on the page already.
+  def self.simple_battle_bars(m, bt)
+    said = simple_ids(m[:l6] || {}).include?('bars') && (m[:simple_open] || SIMPLE_OPEN).include?('bars')
+    rows = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))[0]
+    rows -= vital_bar_rows(m.merge(resources: nil))[0] if said
+    rows.empty? ? [] : [[:text, 'You'], *simple_vitals(rows)]
+  end
+
   def self.simple_bars(m)
-    rows = vital_bar_rows(m)[0].map { |_, _, name, _, value, tip| [:text, tip && tip.include?(value.to_s) ? tip : "#{name.capitalize}: #{value}"] }
+    rows = simple_vitals(vital_bar_rows(m)[0])
     rows += (m[:bonuses] || []).map { |_, _, _, tip| [:text, tip.to_s] }
     rows.empty? ? [[:text, "#{BARS_NONE}. #{BARS_NONE_TIP}"]] : rows
   end

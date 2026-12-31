@@ -44,7 +44,7 @@ module Lode
 
   # The parts' state while they show, nil otherwise (a hidden part costs nothing).
   def self.hotbar_state(l6)
-    return nil unless part_shown?(l6, 'hotbar')
+    return nil unless part_read?(l6, 'hotbar')
 
     @hot_shared = part_on_board?(l6, 'hotmagic')
     @hot_fav_on = part_on_board?(l6, 'hotfav')
@@ -82,7 +82,7 @@ module Lode
 
   # The magic bar: [{ title:, spells: [...] }] by circle, or why there is none.
   def self.hotmagic_state(l6)
-    return nil unless part_shown?(l6, 'hotmagic')
+    return nil unless part_read?(l6, 'hotmagic')
 
     @hot_shared = true
     @hot_fav_on = part_on_board?(l6, 'hotfav')

@@ -363,7 +363,7 @@ module Lode
   HOT_FAV_EMPTY = 'No favorites yet. Right-click a button on the Hotbar or Magic hotbar: Add to favorites'.freeze
   def self.hotfav_state(l6)
     @hot_fav_on = part_on_board?(l6, 'hotfav')
-    return nil unless part_shown?(l6, 'hotfav')
+    return nil unless part_read?(l6, 'hotfav')
 
     hot_moves_known unless hot_list('hotbar', :favorites).empty?
     circles = HOT_CIRCLES[Stats.prof.to_s]

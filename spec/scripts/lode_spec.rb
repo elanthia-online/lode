@@ -549,6 +549,27 @@ RSpec.describe 'lode.lic' do
         expect(suite.setup_main_fields.map { |f| f[:key] }).to include('bar-lum', 'bar-health').and(satisfy { |keys| (keys & suite::BAR_GROUPS.keys).empty? })
       end
 
+      it 'takes them on and off from a file of 1.0.0, and a file of now as it is' do
+        allow(suite).to receive_messages(msg: nil, story_repaint: nil)
+        read = lambda do |prefs, merge|
+          suite.transfer_apply({ kind: 'lode', cats: { 'prefs' => suite.transfer_clean('prefs', prefs) } }, ['prefs'], merge: merge)
+          suite.bars_off
+        end
+        both = suite::BAR_GROUPS.keys
+        six = %i[weekly total lum fash rpa scroll]
+        [true, false].each do |merge|
+          expect(read.(both.to_h { |k| [k, false] }, merge)).to eq(six)
+          expect(read.({ 'display-resources' => true }, merge)).to eq(six - %i[weekly total])
+          expect(read.({ 'display-bonuses' => true }, merge)).to be_empty
+          suite.settings.merge!('bar-lum' => false, 'bar-total' => false)
+          now = suite.transfer_collect(['prefs'])['prefs']
+          expect(read.(both.to_h { |k| [k, false] }, merge)).to eq(six)
+          expect(read.(now, merge)).to eq(%i[total lum])
+          expect(read.({ 'links' => true }, merge)).to eq(%i[total lum]) # one that says nothing of them
+          suite.settings.merge!('bar-lum' => true, 'bar-total' => true)
+        end
+      end
+
       it 'leaves your bars in BATTLE alone' do
         m = model.merge(bars_off: %i[health mana], battle: { list: [], hits: {}, names: true, health: 'numbers', bars: 100 })
         mine = suite.l6_part_layers('battle', m, src, 800, 200).select { |l| l[:key].to_s.start_with?('mine_') }
@@ -7763,6 +7784,44 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'a part behind another tab, on the simple page' do
+      it 'is read when it is open there, and is not taken for one that shows' do
+        was = suite.settings.dup
+        parts = %w[battle hotbar hotmagic hotfav inventory calendar bigshot rt]
+        parts.each do |id|
+          tabs = { id => [20, 20, 600, 240, true], 'room' => [20, 20, 600, 240, true], 'tabs' => [{ 'ids' => ['room', id], 'host' => 'room', 'on' => 'room' }] }
+          suite.settings.merge!('design' => 'l6', 'l6' => tabs, 'simple-page' => true, 'simple-open' => [id])
+          view = suite.l6_view
+          expect([suite.part_read?(view, id), suite.part_shown?(view, id)]).to eq([true, false]), id
+          suite.settings['simple-open'] = []
+          expect(suite.part_read?(view, id)).to be(false), id
+          suite.settings.merge!('simple-open' => [id], 'simple-page' => false)
+          expect(suite.part_read?(view, id)).to be(false), id
+          suite.settings['simple-page'] = true
+          expect(suite.part_read?({ rects: {} }, id)).to be(false), id # not on the layout at all
+        end
+      ensure
+        suite.settings.replace(was)
+      end
+
+      it 'has what is on it: the fight, the spells, the calendar and the rest' do
+        kept = %i[@cal_model @cal_model_key @cal_shown @cal_sections @bigshot_shown @hot_shared @hot_fav_on].to_h { |name| [name, suite.instance_variable_get(name)] }
+        allow(suite).to receive(:part_shown?).and_return(false)
+        allow(suite).to receive_messages(hot_added: [], hot_own: {}, inv_feed: nil, bigshot_scripts: [nil, nil], bigshot_profiles: [], bigshot_current: '', cal_load!: nil, cal_build: { lines: [] },
+                                         hot_targets: [nil, nil], hot_row_state: {}, rt_gauge: {}, hot_move_groups: [], hot_key_names: {}, hot_moves_known: [], hot_known: [])
+        stub_const('Stats', double(prof: 'None'))
+        stub_const('XMLData', double(roundtime_end: 0, cast_roundtime_end: 0, room_count: 1, game: 'GSIV'))
+        states = %w[battle hotbar hotmagic hotfav inventory calendar bigshot rt]
+        call = ->(id) { id == 'battle' ? suite.battle_state({}, {}) : suite.public_send("#{id}_state", {}) }
+        allow(suite).to receive(:part_read?).and_return(false)
+        expect(states.map(&call)).to all(be_nil)
+        allow(suite).to receive(:part_read?).and_return(true)
+        expect(states.reject(&call)).to be_empty
+      ensure
+        kept.each { |name, value| suite.instance_variable_set(name, value) }
+      end
+    end
+
     describe 'the simple page' do
       it 'is one column of headings, text and buttons, at any width and text size' do
         [320, 480, 900, 1920].product([0.75, 1.0, 2.0]).each do |w, font|
@@ -8233,9 +8292,19 @@ RSpec.describe 'lode.lic' do
         suite.settings.merge!(was)
       end
 
-      it 'leaves them to BARS on the simple page' do
-        said = suite.simple_read('battle', mine.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', bars: 100 }), src)
-        expect(said.flatten.join(' ')).not_to match(/Stamina|Encumbrance/i)
+      it 'reads them on the simple page, but for those BARS reads there' do
+        said = lambda do |shown, open, off: [], bars: 100, bars_off: []|
+          m = mine.merge(l6: { rects: shown.to_h { |id| [id, [0, 0, 300, 200]] } }, simple_open: open, bars_off: off, resources: [1, 2], resource_type: 'Essence',
+                         battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', bars: bars, bars_off: bars_off })
+          suite.simple_read('battle', m, src).map { |it| it[1] }.drop_while { |text| text != 'You' }.map { |text| text[/\A\w+/] }
+        end
+        all = %w[You Health Mana Stamina Spirit Stance Encumbrance Mind]
+        expect(said.(%w[battle], %w[battle bars])).to eq(all) # BARS is not on the layout
+        expect(said.(%w[battle bars], %w[battle])).to eq(all) # there, and shut
+        expect(said.(%w[battle bars], %w[battle bars])).to eq([])
+        expect(said.(%w[battle bars], %w[battle bars], off: %i[mana mind])).to eq(%w[You Mana Mind])
+        expect(said.(%w[battle], %w[battle], bars_off: %i[mana mind])).to eq(all - %w[Mana Mind])
+        expect(said.(%w[battle], %w[battle], bars: nil)).to eq([])
       end
     end
 
@@ -8790,7 +8859,7 @@ RSpec.describe 'lode.lic' do
     it 'floats each hit up its creature by the browser\'s clock, and turns it red no more than once a second' do
       allow(suite).to receive(:rt_clock?).and_return(true)
       at = 1_800_000_000_000
-      hits = { '1' => [{ id: '1', n: 0, amount: 118, at: at }, { id: '1', n: 1, amount: 9, at: at + 130 }] }
+      hits = { '1' => [{ id: '1', n: 0, amount: 118, at: at, red: true }, { id: '1', n: 1, amount: 9, at: at + 130, red: false }] }
       l = drawn([foe('1'), foe('2')], hits: hits)
       steps = l.select { |ly| ly[:text] == '118' && ly[:foreground][:r] == suite::BATTLE_INK[:r] }
       expect(steps.first[:shown_from]).to eq(at)
@@ -8800,7 +8869,6 @@ RSpec.describe 'lode.lic' do
       expect(steps).to all(satisfy { |ly| ly[:y].between?(pic[:y] - ly[:h], pic[:y] + pic[:h]) })
       expect(steps.first[:font_size]).to be > l.find { |ly| ly[:text] == '9' }[:font_size]
       expect(l.count { |ly| ly[:shown_from] && ly[:kind] == :image }).to eq(1)
-      expect(suite.battle_flashes([0, 100, 999, 1000, 1500, 2100].map { |ms| { at: ms } })).to eq([0, 1000, 2100])
       allow(suite).to receive(:rt_clock?).and_return(false)
       expect(drawn([foe('1')], hits: hits).select { |ly| ly.key?(:shown_from) || ly.key?(:shown_until) }).to be_empty
     end
@@ -8831,6 +8899,25 @@ RSpec.describe 'lode.lic' do
       expect(events.size).to eq(2)
       now += suite::BATTLE_HIT_MS + 261
       expect(suite.battle_hits_now).to be_empty
+    end
+
+    it 'turns a creature red once a second at most, though the page is drawn again as its hits go' do
+      allow(suite).to receive(:rt_clock?).and_return(true)
+      now = 0
+      allow(suite).to receive(:battle_now) { 1_900_000_000_000 + now }
+      red = Hash.new { |all, id| all[id] = [] }
+      [[0, 'a'], [850, 'a'], [900, 'b'], [1500, 'a'], [1860, 'a'], [2350, 'a'], [2500, 'a'], [9000, 'a']].each do |ms, id|
+        now = ms
+        suite.battle_hit(Queue.new, { id: id, amount: 20 })
+        up = suite.battle_hits_now
+        expect(up[id].last).to include(at: 1_900_000_000_000 + ms, amount: 20) # each has its number
+        up.each { |key, hits| red[key] |= suite.battle_flashes(hits).map { |at| at - 1_900_000_000_000 } }
+      end
+      expect(red).to eq('a' => [0, 1500, 2500, 9000], 'b' => [900])
+      expect(suite.instance_variable_get(:@battle_reds).keys).to eq(['a']) # none kept for long
+      now = 20_000
+      12.times { suite.battle_hit(Queue.new, { id: 'c', amount: 1 }) } # landing together: 130 ms apart
+      expect(suite.battle_flashes(suite.battle_hits_now['c']).map { |at| at - 1_900_000_020_000 }).to eq([0, 1040])
     end
 
     it 'hears the combat tracker only while it shows' do

@@ -188,6 +188,7 @@ module Lode
 
   # A category from a LODE file, only the keys it may hold, checked.
   def self.transfer_clean(cat, data)
+    data = bar_groups_read(data) if cat == 'prefs'
     data.select { |k, _| k.is_a?(String) && (TRANSFER_KEYS.key?(cat) ? TRANSFER_KEYS[cat].include?(k) || (cat == 'layout' && transfer_slot?(k)) : cat == 'prefs' && !TRANSFER_SKIP.include?(k) && !transfer_slot?(k) && !TRANSFER_KEYS.values.flatten.include?(k)) }
         .to_h { |k, v| [k, transfer_value(k, v)] }.reject { |_, v| v == :bad }
   end

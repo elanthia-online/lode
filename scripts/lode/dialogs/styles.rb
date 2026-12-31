@@ -240,7 +240,7 @@ module Lode
   # The Roundtime part's gauges while it shows, on the board or in a module
   # of your own (nil otherwise, so a hidden part never redraws the page).
   def self.rt_state(l6)
-    return nil unless rt_shown?(l6)
+    return nil unless part_read?(l6, 'rt')
 
     s = settings
     { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
@@ -253,6 +253,13 @@ module Lode
   def self.part_shown?(l6, part)
     rects = (l6 || {})[:rects] || {}
     rects.key?(part) || ((l6 || {})[:panels] || {}).any? { |id, pn| rects.key?(id) && Array(pn[:parts]).include?(part) }
+  end
+
+  # Whether what is on a part is needed: it shows, or it is open on the simple
+  # page, which lists the parts behind another tab too. Only for what a part
+  # says: what LODE does because a part shows goes by part_shown?.
+  def self.part_read?(l6, part)
+    part_shown?(l6, part) || (simple? && simple_open.include?(part) && simple_ids(l6 || {}).include?(part))
   end
 
   # One gauge: the seconds left (as checkrt and checkcastrt count them),
@@ -330,6 +337,17 @@ module Lode
       all[group] = true
     end
     all
+  end
+
+  # The same for a file being read, on or off: its groups become the switches
+  # they stand for, where the file does not have those itself.
+  def self.bar_groups_read(data)
+    BAR_GROUPS.each_with_object(data.dup) do |(group, keys), all|
+      next unless [true, false].include?(all[group])
+
+      keys.each { |key| all[key] = all[group] unless all.key?(key) }
+      all[group] = true
+    end
   end
 
   def self.bar_group_on?(group) = BAR_GROUPS.fetch(group).any? { |key| settings[key] != false }

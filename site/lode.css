@@ -77,3 +77,41 @@ footer .legal{max-width:900px;flex:1 1 620px}
 footer .legal h2{display:block;font:600 16px/1.5 Arial,sans-serif;color:#d0ccc7}
 footer .legal h2::before,footer .legal h2::after{content:none}
 footer a{white-space:nowrap}
+
+/* Accessibility */
+.skip{position:absolute;left:12px;top:-80px;z-index:9;background:var(--gold);color:#140d03;font:bold 17px Arial,sans-serif;padding:12px 18px;border-radius:4px}
+.skip:focus{top:10px}
+.skip:hover{color:#140d03}
+main:focus{outline:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.u{text-decoration:underline;text-underline-offset:3px}
+.by{margin:22px 0 0}
+button,select{border-color:#8c6838}
+summary:focus-visible,.scroll:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#told{border:1px solid #6d5230;border-radius:5px;margin:0 0 30px;font:16px/1.55 Arial,sans-serif;color:#d8d2c8}
+#told summary{cursor:pointer;padding:12px 18px;color:#ffe2ad}
+#told>ol{margin:0;padding:4px 24px 18px 44px}
+#told li{margin:6px 0}
+#told b{color:#ffedc6}
+#told ul{padding-left:20px}
+kbd{font:bold .9em Consolas,monospace;color:#ffedc6;background:#1b140b;border:1px solid #8c6838;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.gap{margin-top:34px}
+.plain{font:17px/1.55 Arial,sans-serif;color:#d8d2c8;padding-left:24px;margin:0 0 18px}
+.plain li{margin:7px 0}
+.plain b{color:#ffe2ad}
+.plain em.v{margin-left:4px}
+#access .part p,#access .note p,#access .wide{max-width:none;margin:0 0 16px;font-size:17px}
+#access .note{margin-bottom:0}
+#access .two p{margin:0 0 14px;font-size:17px}
+#access .part{border-top:1px solid var(--line);margin-top:20px}
+#access table{margin:0 0 18px}
+#access caption{text-align:left;font:bold 16px/1.4 Arial,sans-serif;color:#ffe2ad;padding:0 0 6px}
+#access td:nth-child(2){color:#d8d2c8;background:none}
+.slim{max-width:320px}
+.keys{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 24px;font:17px/1.5 Arial,sans-serif;color:#d8d2c8}
+.keys kbd{display:inline-block;min-width:62px;margin-right:6px;text-align:center}
+@media(max-width:900px){.keys{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.keys{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){h1{background:none;-webkit-text-fill-color:currentcolor}button[aria-pressed=true]{border:3px solid Highlight}}
+.part .pics img,.art-head>img{height:auto}
+#access .note h3{font:normal clamp(23px,2.3vw,30px)/1.2 Georgia,serif}

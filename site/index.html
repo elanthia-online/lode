@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LODE for GemStone IV</title>
-<meta name="claude:search" content="A guide to LODE, the Lich Omnibus Display Environment, a one-window front end for GemStone IV. It explains every part of the window, steps through the 11-scene demo with pictures and captions, shows the art, and gives install steps. Black page with gold lettering and fantasy icons.">
+<meta name="claude:search" content="A guide to LODE, the Lich Omnibus Display Environment, a one-window front end for GemStone IV. It explains every part of the window, steps through the 11-scene demo with pictures and captions, covers keyboard and screen reader play, shows the art, and gives install steps. Black page with gold lettering and fantasy icons.">
 <meta name="description" content="LODE puts all of GemStone IV in one window. See the demo, what every part does, the art, and how to install it.">
 <link rel="icon" type="image/png" href="lode_icon.png"><link rel="stylesheet" href="bars.css">
 <style>
@@ -16,9 +16,10 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 @media(max-width:700px){header{flex-direction:column;gap:12px}nav{flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:14px}.hero{display:flex;flex-direction:column;text-align:center;gap:20px}.eyebrow,.tray{justify-content:center}.eyebrow:before{display:none}h1 i{display:inline;font-size:.49em;vertical-align:middle}h1{font-size:13vw;margin:10px 0}p{font-size:16px;margin:0 auto 18px}.hero>img{max-width:350px}.grid{gap:20px 10px}figure,.hair figure{font-size:15px}section{padding:18px 0 35px}.magic small{letter-spacing:1px}.controls select{width:100%}button{font-size:14px;padding:7px}.title,h2{gap:10px}footer{font-size:13px}}
 </style>
 <link rel="stylesheet" href="lode.css"></head><body>
-<header id="top"><a href="#top" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav><a href="#what">What it is</a><a href="#demo">Demo</a><a href="#parts">Every part</a><a href="#yours">Make it yours</a><a href="#art">Art</a><a href="#get">Get it</a></nav></header>
-<main>
-<div class="hero home"><div><div class="eyebrow">GemStone IV</div><h1>LODE</h1><h2>The Lich Omnibus Display Environment</h2><p>Your whole game in one window: story, map, creatures, spells, hotbars, inventory and calendar. Every part can be moved, sized, restyled or hidden.</p><div class="go"><a href="#demo">See the demo</a><a href="#get">Get LODE</a></div></div><img src="window.webp" width="1920" height="1010" alt="The LODE window during a hunt, with the story in the middle, the map and character on the left, and creatures, inventory and calendar on the right"></div>
+<a class="skip" href="#main">Skip to content</a><a class="skip" href="#access">Skip to accessibility</a>
+<header id="top"><a href="#top" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav aria-label="Sections"><a href="#what">What it is</a><a href="#demo">Demo</a><a href="#parts">Every part</a><a href="#yours">Make it yours</a><a href="#access">Accessibility</a><a href="#art">Art</a><a href="#get">Get it</a></nav></header>
+<main id="main" tabindex="-1">
+<div class="hero home"><div><div class="eyebrow">GemStone IV</div><h1>LODE</h1><h2>The Lich Omnibus Display Environment</h2><p>Your whole game in one window: story, map, creatures, spells, hotbars, inventory and calendar. Every part can be moved, sized, restyled or hidden.</p><div class="go"><a href="#demo">See the demo</a><a href="#get">Get LODE</a></div><p class="by"><a class="u" href="#access">Playing by keyboard or with a screen reader? Start here.</a></p></div><img src="window.webp" width="1920" height="1010" alt="The LODE window during a hunt, with the story in the middle, the map and character on the left, and creatures, inventory and calendar on the right"></div>
 
 <section id="what"><div class="title"><h2>What Is LODE?</h2></div>
 <p class="lead">LODE is a script for Lich, the free add-on that many GemStone IV players run alongside the game. It reads what the game sends and draws it as a set of parts you can see and click.</p>
@@ -31,15 +32,26 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <div id="stage"><img id="shot" src="d00.webp" alt=""></div>
 <div id="cap"><h3 id="ct"></h3><span id="cs"></span><p id="cx" aria-live="polite"></p></div>
 <div id="bar"><i></i></div>
-<div class="controls"><button id="prev">Back</button><button id="play">Play</button><button id="next">Next</button><button id="near" aria-pressed="true">Close up</button><a id="full" href="d00.webp" target="_blank" rel="noopener">Open full picture</a></div>
-<div id="scenes"></div>
+<div class="controls"><button id="prev">Back</button><button id="play">Play</button><button id="next">Next</button><button id="near" aria-pressed="true">Close up</button><a id="full" href="d00.webp" target="_blank" rel="noopener">Open full picture<span class="vh"> (opens in a new tab)</span></a></div>
+<div id="scenes" role="group" aria-label="Scenes"></div>
+<details id="told"><summary>Read the whole demo as text</summary><ol><li><b>LODE: the Lich Omnibus Display Environment</b><ul><li>Lich's WebUI front end. The whole game in one window, and every part of it yours to arrange.</li><li>This is LODE itself, playing a made-up character on repeat. Every part you see is live.</li></ul></li>
+<li><b>Bring your settings with you</b><ul><li>IMPORT reads a Wrayth or Saga settings file: your layout, highlights, triggers, macros, scripts and text colors.</li><li>Tick what you want and press Import. Your windows open where you left them, and what you had is backed up first.</li><li>Nothing to rebuild by hand: your highlights arrive with their colors, sounds and alerts.</li><li>Sounds are built in. Under Custom, every highlight has its own sound: Select, Listen, Clear.</li><li>Whispers and announcements have alert sounds too, picked from the sounds your own Windows, Linux or Mac already has.</li><li>Your triggers and your macros come too, every set, on the keys you already use.</li></ul></li>
+<li><b>Make it yours</b><ul><li>CUSTOMIZE LAYOUT: drag any part, size it from a corner, hide what you do not use.</li><li>Double-click a corner to type an exact size: width and height in pixels, or how many lines the part should show.</li><li>Attach any part to another as a tab: right-click it, then Attach to another module.</li><li>Your own streams work too: deaths and arrivals here, each a tab on the story. A mark shows which has news.</li><li>Layouts for every screen, from a tablet to an ultrawide, and as many of your own as you like.</li></ul></li>
+<li><b>Your colors, your text</b><ul><li>A background for the window, and a font, size, color and background for each part.</li><li>Right-click any part, then Text style: its own background, font and size, saved with the layout.</li><li>A- and A+ scale all text from 75% to 300%. No part moves, resizes or hides when you do.</li><li>Pick a doll: your race with your own looks, the Lich outline, or a picture of your own.</li></ul></li>
+<li><b>Menus and options</b><ul><li>Everything is a button or a menu. No commands to remember, no files to edit.</li><li>Settings in that menu opens SETTINGS on that module: here Creatures, then Inventory.</li><li>ADVANCED holds the finer options: links, echo, scroll back, sound and the quick links under the story.</li><li>Training in a window: maneuvers, feats, techniques and more, with what the next rank costs and needs.</li><li>Ascension too: -10, -1, +1 and +10 on every row, columns that sort, and the price of the whole goal before you spend.</li></ul></li>
+<li><b>Built-in filters</b><ul><li>SPAM, FLARES, COMBAT and ANIMALS on the toolbar: one click each, and the story keeps only what matters.</li><li>With SPAM off, the story shows every line the game sends.</li><li>SPAM on: empty searches, refresh pulses, spell wear-offs, decay and other people's spell preps never reach the story.</li><li>FLARES off: every flare in the room scrolls past, yours and everyone else's.</li><li>FLARES 3P hides other players' flares and keeps your own.</li><li>FLARES ALL hides them all.</li><li>COMBAT off: every line of every exchange.</li><li>COMBAT NUMBERS keeps the attack, the roll and the damage, and drops the rest.</li><li>COMBAT ALL hides the exchange. The creature's health bar and status icons still tell you how the fight is going.</li><li>ANIMALS on: pets, familiars and animates stay quiet. Here a cat has just rubbed against your leg, and the story never said so.</li></ul></li>
+<li><b>The hunt</b><ul><li>Status effects drawn as icons made for LODE: on every creature, on every player, and under your own BUFFS and DEBUFFS.</li><li>BIGSHOT profiles sit on screen: click one to load it, HUNT to start, STOP to stop. No commands to type.</li><li>Knocked down, stunned, webbed, dead: each status has its own icon on the creature, beside a health bar with the numbers.</li><li>A hit lands: health drops, the wound shows on the doll, and the stun and the bleed count down under DEBUFFS.</li><li>PLAYERS shows who is here with their profession, and the same status icons: stunned, kneeling, prone, dead.</li><li>Disarmed: LODE notes the item and the room and opens a box with a Go button back to it. FEET shows what lies at your feet.</li><li>The gone list keeps everything that ever left you: what it was, the room, what the game said, and a Go button back.</li><li>You are an empath: click the wound on the doll and LODE sends the cure. First the wound closes, then the scar.</li></ul></li>
+<li><b>The healer</b><ul><li>A friend limps in. PLAYERS shows who needs you at a glance, and the doll shows what you have taken on.</li><li>Numbers on the doll are how bad each wound is. Hold the mouse on one for its name, click it to cure it.</li><li>Too many to click? Regeneration is a button like any other, and the button counts it down while it runs.</li></ul></li>
+<li><b>Hotbars</b><ul><li>Every spell and maneuver you know as a button, drawn for what it does. Click to cast, right-click for more.</li><li>New art for every spell. The pictures come with LODE, for every profession: nothing to download.</li><li>Favorites get a bar of their own. Buttons show what a spell costs, and when it is running or cooling down.</li><li>ART or TEXT, FULL COLOR or GRAYSCALE, for every status and every button at once.</li><li>GRAYSCALE: the same pictures in shades of grey. Clean and quiet, for any background.</li><li>TEXT: plain words, friendly to screen readers. READ on the toolbar speaks new game text aloud.</li><li>Each part can also pick its own look and its own icon size, from 2 to 72 pixels.</li></ul></li>
+<li><b>The spoils</b><ul><li>Treasure on the ground, your inventory, experience and bounty: each has its part, each updates as you play.</li><li>TREASURE lists what is on the ground. Click an item to pick it up, or drag it into a container.</li><li>INVENTORY: + ALL lists what is in every container you carry, - ALL folds them away. FIND searches the lot.</li><li>MIND fills as you learn. The bounty in CREATURES counts down, and its button walks you to turn it in.</li><li>GEMSTONES is built in: searches, your weekly and monthly gemstones, codex and dust, and the time to each reset.</li><li>The calendar reads the game calendars and TownCrier, so player-run events sit beside official ones, with reminders.</li><li>The next Gem Onslaught is in it too, and your highlights work there: here Onslaught stands out in pink.</li></ul></li>
+<li><b>How to start it</b><ul><li>Type ;lode beside your front end, or pick LODE in the Lich launcher to play in it alone.</li></ul></li></ol></details>
 <div class="two"><div><h3>What demo mode does</h3><p>It starts a pretend game on your own computer and connects the real LODE to it. The rooms, fights and conversations are scripted, but every bar, button and icon is LODE working as it does in play. One showing takes about 11 minutes.</p></div><div><h3>What it leaves alone</h3><p>It never contacts the game and uses no account or real character. The settings it changes on screen aren't saved, so every showing starts the same. The demo isn't part of the LODE download.</p></div></div>
 <p class="note">In these pictures the map is a plain drawing and the calendar events are invented. In LODE you see your own maps and the real game calendars.</p>
 </section>
 
 <section id="parts"><div class="title"><h2>Every Part of the Window</h2></div>
 <p class="lead">Right-click any part for its own menu. Features marked <em class="v" style="margin:0">1.1</em> are coming in version 1.1.0, which is still being tested.</p>
-<div class="part"><div class="pics"><img loading="lazy" src="p-creatures.webp" alt="The Creatures part: two creatures with health bars and status icons"><img loading="lazy" src="p-hotbars.webp" alt="The magic hotbar, hotbar and favorites"><img loading="lazy" src="p-bigshot.webp" alt="Bigshot profiles as buttons"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-creatures.webp" width="460" height="185" alt="The Creatures part: two creatures with health bars and status icons"><img loading="lazy" src="p-hotbars.webp" width="1000" height="250" alt="The magic hotbar, hotbar and favorites"><img loading="lazy" src="p-bigshot.webp" width="460" height="72" alt="Bigshot profiles as buttons"></div>
 <div><h3>The fight</h3><dl>
 <dt>Creatures</dt><dd>Everything in the room, with an icon for each status: stunned, webbed, knocked down, dead and more. Click one to target it. Your target can have a larger row of its own.</dd>
 <dt>Creature health in numbers <em class="v">1.1</em></dt><dd>Current, maximum and percent beside the health bar, when the health is known.</dd>
@@ -50,7 +62,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <dt>AS, CS, DS and TD</dt><dd>Your current numbers for the stance you're in, or the average of recent rolls.</dd>
 <dt>Bigshot</dt><dd>Your saved hunting profiles as buttons, with HUNT, STOP and SETUP.</dd></dl></div></div>
 
-<div class="part"><div class="pics"><img loading="lazy" src="p-you.webp" alt="The character doll with a numbered wound, status bars and roundtime dials"><img loading="lazy" src="p-timers.webp" alt="Active spells, buffs, cooldowns and debuffs with their time left"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-you.webp" width="460" height="360" alt="The character doll with a numbered wound, status bars and roundtime dials"><img loading="lazy" src="p-timers.webp" width="460" height="190" alt="Active spells, buffs, cooldowns and debuffs with their time left"></div>
 <div><h3>Your character</h3><dl>
 <dt>The doll</dt><dd>Your race and gender, with hair and skin read from your PROFILE. Wounds and scars show where they are and how bad they are. Click one to send CURE for it.</dd>
 <dt>Bars</dt><dd>Health, mana, stamina, spirit, stance, encumbrance, mind and your profession's resource. Turn each one on or off.</dd>
@@ -58,7 +70,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <dt>Hands and feet</dt><dd>What you're holding, your prepared spell, and what's lying at your feet.</dd>
 <dt>Training window</dt><dd>Maneuvers, feats, techniques and Ascension, with what each rank costs. The -10 and +10 buttons and sortable columns are new. <em class="v" style="margin-left:0">1.1</em></dd></dl></div></div>
 
-<div class="part"><div class="pics"><img loading="lazy" src="p-story.webp" alt="The story window with highlighted game text"><img loading="lazy" src="p-feeds.webp" alt="Announcements, thoughts and speech in their own parts"><img loading="lazy" src="p-map.webp" alt="The room, compass and map"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-story.webp" width="1000" height="440" alt="The story window with highlighted game text"><img loading="lazy" src="p-feeds.webp" width="1000" height="170" alt="Announcements, thoughts and speech in their own parts"><img loading="lazy" src="p-map.webp" width="460" height="230" alt="The room, compass and map"></div>
 <div><h3>The world around you</h3><dl>
 <dt>Story and command line</dt><dd>Game text with clickable links and your own highlights. You can scroll back, search with Ctrl+F, and recall earlier commands.</dd>
 <dt>Speech, thoughts and announcements</dt><dd>Each has a part of its own, so a conversation doesn't scroll away in a fight.</dd>
@@ -68,7 +80,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <dt>Room, compass and hazards</dt><dd>Exits light up when they're open, and you can click them to walk. Webs, vortexes and storms are called out.</dd>
 <dt>Filters</dt><dd>SPAM, FLARES, COMBAT and ANIMALS on the toolbar cut the noise from the story, one click each.</dd></dl></div></div>
 
-<div class="part"><div class="pics"><img loading="lazy" src="p-loot.webp" alt="Inventory with open containers beside the calendar"><img loading="lazy" src="p-gems.webp" alt="Gemstone progress for the week and month"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-loot.webp" width="460" height="330" alt="Inventory with open containers beside the calendar"><img loading="lazy" src="p-gems.webp" width="1000" height="44" alt="Gemstone progress for the week and month"></div>
 <div><h3>Loot and planning</h3><dl>
 <dt>Inventory</dt><dd>Your hands, your containers and what's in them. FIND searches everything you carry. You can turn on dragging to move items, and LODE never puts them on the ground.</dd>
 <dt>Treasure</dt><dd>What's on the ground. Click an item to pick it up.</dd>
@@ -80,19 +92,19 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 </section>
 
 <section id="yours"><div class="title"><h2>Make It Yours</h2></div>
-<div class="part"><div class="pics"><img loading="lazy" src="p-layout.webp" alt="Customize layout: every part shown as a frame that can be moved and sized"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-layout.webp" width="1920" height="1010" alt="Customize layout: every part shown as a frame that can be moved and sized"></div>
 <div><h3>Arrange it</h3><dl>
 <dt>Customize layout</dt><dd>Drag a part to move it, drag a corner to size it, or hide it. Edges snap together. You can also type an exact size.</dd>
 <dt>Text from 75% to 300%</dt><dd>A- and A+ change the size of all text. No part moves or disappears when you do.</dd>
 <dt>Tabs <em class="v">1.1</em></dt><dd>Attach one part to another and they share a spot. A gold mark shows which tab has something new.</dd>
 <dt>Your own windows</dt><dd>Send lines you choose, or streams such as deaths and arrivals, to a window of their own.</dd></dl></div></div>
-<div class="part"><div class="pics"><img loading="lazy" src="p-looks.webp" alt="LODE with a different background color for several parts"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-looks.webp" width="1920" height="1010" alt="LODE with a different background color for several parts"></div>
 <div><h3>Style it</h3><dl>
 <dt>Pictures or words</dt><dd>Show statuses and buttons as art or as text, for the whole window or one part. Icons go from 2 to 72 pixels.</dd>
 <dt>Full color or grayscale <em class="v">1.1</em></dt><dd>The same pictures in color or shades of gray. They come with LODE, so there's nothing extra to download.</dd>
 <dt>Fonts and colors</dt><dd>Each part can have its own font, size and color. A background for each part is new. <em class="v" style="margin-left:0">1.1</em></dd>
 <dt>READ</dt><dd>Sends new game text to a screen reader, or reads it aloud in your computer's own voice.</dd></dl></div></div>
-<div class="part"><div class="pics"><img loading="lazy" src="p-import.webp" alt="The import window with categories to bring in"></div>
+<div class="part"><div class="pics"><img loading="lazy" src="p-import.webp" width="720" height="900" alt="The import window with categories to bring in"></div>
 <div><h3>Bring your setup with you</h3><dl>
 <dt>Highlights, triggers and macros</dt><dd>Laid out the way Wrayth does it. Highlights can play a sound or pop up a note.</dd>
 <dt>Import</dt><dd>Reads Wrayth's highlights, names, ignores, macro keys and text colors, and Saga's settings. You tick what you want.</dd>
@@ -100,8 +112,94 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <dt>Export</dt><dd>Saves your setup to one file, as a backup or for your next character.</dd></dl></div></div>
 </section>
 
+<section id="access"><div class="title"><h2>Accessibility</h2></div>
+<p class="lead">LODE is being built so you can play without a mouse, with a screen reader, or with very large text. Use the full window, or a simple page made of text and plain buttons.</p>
+<p class="note">Everything marked <em class="v" style="margin:0">testing</em> is finished but not in a release yet, so version 1.0.0 doesn't have it. The rest works today.</p>
 
-<section id="art"><div class="art-head"><div><h2>The Art of LODE</h2><p>A closer look at the moves, magic and characters. This new art arrives with version 1.1.0.</p><div class="tray"></div></div><img loading="lazy" src="709-1.webp" alt="Energy Maelstrom (710) envelops a skeletal pirate in fire, ice and lightning"></div>
+<h3 class="gap">Which one to use</h3>
+<ul class="plain">
+<li><b>You use a screen reader:</b> type <code>*lode simple</code> for the simple page. <em class="v">testing</em></li>
+<li><b>You use the keyboard but can see the window:</b> press <kbd>Alt+K</kbd> for the keyboard cursor. <em class="v">testing</em></li>
+<li><b>You need larger text:</b> press A+ for text up to 300%. If you need everything larger, use the simple page, where your browser's zoom also works.</li>
+<li><b>You want the game read to you without a screen reader:</b> press READ, or type <code>*lode read voice</code>.</li>
+<li><b>Icons or colors are hard to tell apart:</b> switch to TEXT, which shows statuses as words.</li>
+</ul>
+
+<div class="part"><div class="pics"><img loading="lazy" src="a-simple.webp" width="1280" height="1000" alt="The simple page. A row of plain buttons is at the top, then the story, a labeled command line, and the Bars heading with health, mana and stamina written as text."><img loading="lazy" class="slim" src="a-narrow.webp" width="320" height="400" alt="The simple page at 320 pixels wide. The command line, buttons and bars are stacked in one column and nothing is cut off."></div>
+<div><h3>The simple page <em class="v">testing</em></h3>
+<p>The same game in one column: the story, the command line, then each module under its own heading.</p>
+<ol class="plain">
+<li>Type <code>*lode simple</code> in the command line and press Enter.</li>
+<li>Move by heading or with Tab. Each module has a button to show or hide it.</li>
+<li>To go back, type <code>*lode simple</code> again or press the Full window button.</li>
+</ol>
+<ul class="plain">
+<li>The map is in words: your room, each way out and where it leads. Each way out is a button that walks you there.</li>
+<li>Right-click menus are ordinary buttons, under each module's options.</li>
+<li>Wounds are listed with their severity, each with a button to cure it.</li>
+<li>Browser zoom works, and the page never needs sideways scrolling, even at 320 pixels wide.</li>
+</ul></div></div>
+
+<div class="part"><div class="pics"><img loading="lazy" src="a-letters.webp" width="1920" height="1010" alt="The full window with the keyboard cursor on. Each module shows a small gold letter, such as C on Creatures, M on Map and S on Story."><img loading="lazy" src="a-cursor.webp" width="480" height="165" alt="The Hotbar with a gold box around the OFFENSE button and its description below: You are in this stance."></div>
+<div><h3>The keyboard cursor <em class="v">testing</em></h3>
+<p>In the full window, press <kbd>Alt+K</kbd>. A gold box marks where you are, and a screen reader is given the name of each button you reach.</p>
+<table><caption>Keys while the cursor is on</caption><thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead><tbody>
+<tr><th scope="row"><kbd>Alt+K</kbd></th><td>Turns the cursor on or off</td></tr>
+<tr><th scope="row"><kbd>Tab</kbd> or <kbd>Right</kbd></th><td>Next button</td></tr>
+<tr><th scope="row"><kbd>Shift+Tab</kbd> or <kbd>Left</kbd></th><td>Previous button</td></tr>
+<tr><th scope="row"><kbd>Down</kbd>, <kbd>Up</kbd></th><td>Next or previous module</td></tr>
+<tr><th scope="row"><kbd>Home</kbd>, <kbd>End</kbd></th><td>First or last button</td></tr>
+<tr><th scope="row"><kbd>Enter</kbd></th><td>Presses the button</td></tr>
+<tr><th scope="row"><kbd>Menu</kbd> or <kbd>Shift+F10</kbd></th><td>Opens the right-click menu</td></tr>
+<tr><th scope="row"><kbd>Page Up</kbd>, <kbd>Page Down</kbd></th><td>Scrolls the module</td></tr>
+<tr><th scope="row"><kbd>Alt</kbd> and a letter</th><td>Goes straight to a module</td></tr>
+<tr><th scope="row"><kbd>Esc</kbd></th><td>Back to the command line</td></tr>
+</tbody></table>
+<p>On the map, <kbd>Shift</kbd> and an arrow moves the view and <kbd>Shift+Home</kbd> returns to your room. In CUSTOMIZE LAYOUT, arrows move a module, <kbd>Shift</kbd> and an arrow sizes it, and <kbd>Delete</kbd> hides it.</p>
+<p>If <kbd>Alt+K</kbd> is taken by a macro or another program, choose a different key in SETTINGS, under Command line.</p></div></div>
+
+<h3 class="gap" id="letters">Letters for each module <em class="v">testing</em></h3>
+<p class="wide">Press <kbd>Alt+K</kbd> first, then <kbd>Alt</kbd> and the letter. Each letter is also shown on its module. If two modules share a letter, press it again for the other one.</p>
+<ul class="keys"><li><kbd>Alt+A</kbd> Announcements</li><li><kbd>Alt+B</kbd> Buffs, Bigshot</li><li><kbd>Alt+C</kbd> Creatures</li><li><kbd>Alt+D</kbd> Debuffs</li><li><kbd>Alt+E</kbd> Treasure</li><li><kbd>Alt+F</kbd> Favorites hotbar</li><li><kbd>Alt+G</kbd> Gemstones</li><li><kbd>Alt+H</kbd> Hotbar, Magic hotbar</li><li><kbd>Alt+I</kbd> Inventory</li><li><kbd>Alt+J</kbd> Doll</li><li><kbd>Alt+L</kbd> Calendar</li><li><kbd>Alt+M</kbd> Map</li><li><kbd>Alt+N</kbd> Hands and feet</li><li><kbd>Alt+O</kbd> Compass</li><li><kbd>Alt+P</kbd> Players</li><li><kbd>Alt+Q</kbd> Quick links</li><li><kbd>Alt+R</kbd> Room</li><li><kbd>Alt+S</kbd> Story</li><li><kbd>Alt+T</kbd> Timers</li><li><kbd>Alt+U</kbd> Roundtime</li><li><kbd>Alt+V</kbd> Bars</li><li><kbd>Alt+W</kbd> Speech</li><li><kbd>Alt+X</kbd> AS, CS, DS and TD</li><li><kbd>Alt+Y</kbd> Thoughts</li><li><kbd>Alt+Z</kbd> Hazards</li></ul>
+
+<h3 class="gap">What a screen reader is given</h3>
+<p class="wide">These lines were recorded from LODE during the demo hunt. Your screen reader adds its own words, such as &ldquo;button&rdquo;.</p>
+<table class="said"><caption>Recorded names</caption><thead><tr><th scope="col">Where</th><th scope="col">Words</th></tr></thead><tbody>
+<tr><th scope="row">Alt+C in the full window</th><td>Creatures: 6 items, Tab for the first. Alt+C</td></tr>
+<tr><th scope="row">An attack button</th><td>Attack niveous giant warg: kill</td></tr>
+<tr><th scope="row">A stance button</th><td>OFFENSE: You are in this stance. Right-click to pick another for this button</td></tr>
+<tr><th scope="row">A creature on the simple page</th><td>niveous giant warg 177 57%: your target: niveous giant warg - prone, stunned - 177/310 health</td></tr>
+<tr><th scope="row">The compass on the simple page</th><td>N: go north</td></tr>
+</tbody></table>
+
+<div class="two gap"><div><h3>READ: new game text, spoken</h3>
+<p>READ sends new text to your screen reader, or speaks it in your computer's own voice. In SETTINGS, under Screen reader, choose what is read, the voice, its speed and its volume.</p>
+<ul class="plain">
+<li><code>*lode read</code> turns it on or off.</li>
+<li><code>*lode read screen</code> uses your screen reader.</li>
+<li><code>*lode read voice</code> uses the computer's voice.</li>
+<li><code>*lode read stop</code> or the <kbd>Ctrl</kbd> key stops the voice.</li>
+<li><code>*lode read test</code> reads one line so you can check it.</li>
+</ul>
+<p>If your screen reader says new lines twice, turn READ off. The story may already be announcing them.</p></div>
+<div><h3>What doesn't work yet</h3>
+<ul class="plain">
+<li>In the full window, browser zoom makes nothing larger. A+ doesn't enlarge the toolbar, bars, quick links or compass. The simple page does both.</li>
+<li>Pictures in the full window have no description of their own. Use the cursor or the simple page to get the words.</li>
+<li>On the simple page, all headings are at the same level.</li>
+<li>Whether a button is on is said in its name, not as a separate state.</li>
+<li>Some outlines and box edges are fainter than they should be, and so is the hint inside the full window's command line.</li>
+</ul></div></div>
+
+<div class="note"><h3>How we measure this</h3>
+<p>We're working toward the W3C's Web Content Accessibility Guidelines (WCAG) 2.1, Level AA. LODE doesn't fully meet them yet. What's left depends mostly on Lich, the program LODE runs on.</p>
+<p>LODE was checked on December 30 and 31, 2026, in Chrome, with an automated checker and with the keyboard alone. It hasn't been tested with a real screen reader, or by players with disabilities. If that's you, your experience would help more than any tool.</p>
+<p>This website is one page for everyone, not a separate version. Its pictures are described, the demo can be read as text, and it works by keyboard.</p>
+<p>Did something get in your way, in LODE or on this page? <a class="u" href="https://github.com/elanthia-online/lode/issues">Report it on GitHub</a>. Tell us what you were trying to do and which screen reader or browser you use.</p></div>
+</section>
+
+
+<section id="art"><div class="art-head"><div><h2>The Art of LODE</h2><p>A closer look at the moves, magic and characters. This new art arrives with version 1.1.0.</p><div class="tray"></div></div><img loading="lazy" src="709-1.webp" width="420" height="420" alt="Energy Maelstrom (710) envelops a skeletal pirate in fire, ice and lightning"></div>
 <div class="controls"><a href="#moves">Moves</a><a href="#spells">Spell circles</a><a href="#status">Status bars</a><a href="#races">Race dolls</a><a href="#hair">Hairstyles</a></div></section>
 <section id="moves"><div class="title"><h2>Combat Moves</h2></div><div class="grid moves"></div></section>
 <section id="spells"><div class="title"><h2>Spell Circles</h2></div><div class="grid magic"></div></section>
@@ -109,7 +207,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <section id="races"><div class="title"><h2>Race Dolls</h2></div><div class="grid races"></div></section>
 <section id="hair"><div class="title"><h2>Hairstyles</h2></div><div class="grid hair"></div></section>
 <section id="get"><div class="title"><h2>Get LODE</h2></div>
-<p class="lead">LODE is free. It needs Lich 5.28.0 or later, which was still in beta on December 30, 2026.</p>
+<p class="lead">LODE is free. It needs Lich 5.28.0 or later, which was still in beta on December 31, 2026.</p>
 <ol class="steps">
 <li><h3>Update Lich</h3>In the game, type the first line and read the notice. Then type the second line within 60 seconds. Restart Lich when it finishes.<pre>;lich5-update --beta
 ;lich5-update --beta --confirm</pre></li>
@@ -127,13 +225,14 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <p>All artwork created for LODE is AI-generated under human creative direction and inspired by the world, creatures, races, professions, spells, and combat mechanics of GemStone IV. These illustrations are unofficial artistic interpretations and do not represent official game artwork.</p>
 <p>All trademarks, copyrighted materials, and intellectual property remain the property of their respective owners.</p>
 </div>
-<a href="#top">Back to top</a></footer>
+<a href="#access">Accessibility</a><a href="#top">Back to top</a></footer>
 <script>
-function gallery(cls,items){document.querySelector('.'+cls).innerHTML=items.map(([src,label,cat])=>`<figure><img loading="lazy" src="${src}" alt=""><figcaption>${cat?'<small>'+cat+'</small>':''}${label}</figcaption></figure>`).join('')}
+const ALT={"045.png":"A cloaked fighter crouches low as two goblins swing a club and a sword overhead","091.png":"A red-cloaked warrior slams a blue shield into a gray troll with a pick raised in the other hand","047.png":"A bald monk punches two scaled beasts at once","048.png":"An armored warrior shouts, and the sound knocks two skeletons back","046.png":"A warrior in red sweeps a glowing blade over a fallen ghoul as another looms behind","092.png":"An archer in green throws a round shield over three startled goblins","610-1.webp":"A gray wolf howls in a beam of blue moonlight under a full moon","709-0.webp":"Bony arms reach out of the ground and grab a terrified halfling","901-2.webp":"A blonde elf blasts a tawny wildcat with a jet of water","1603-2.webp":"Two people raise their fists, joined by a band of silver light","610-0.webp":"Thorny green vines wrap around a snarling boar","709-3.webp":"A robed sorcerer stands with open arms in a swirl of purple shadow","901-3.webp":"A purple-robed wizard sprays green acid on a crystal-backed crab","1603-3.webp":"A white-bearded dwarf stares down a roaring boar, nose to nose","r01.webp":"Male and female human dolls in white tunics, of average height and build","r03.webp":"Male and female dwarf dolls, broad and stocky","r07.webp":"Male and female dark elf dolls, tall and slim with long pointed ears","r04.webp":"Male and female halfling dolls, short and round with bare feet","r09.webp":"Male and female half-krolvin dolls, muscular and broad-shouldered","r12.webp":"Male and female Aelotoi dolls, slender with folded wings behind them","h0.webp":"Swept to one side, with long waves on the left and short locks on the right","h1.webp":"Very long and straight, parted in the middle","h2.webp":"Many long, thin braids from a center part","h3.webp":"Long and straight with crimson ends","h4.webp":"Long, loose ringlets from a center part","h5.webp":"Short spikes swept back","h6.webp":"Two low pigtails tied beside the neck","h7.webp":"Curls piled on top with corkscrews at the sides","h8.webp":"Two large coils wrapped in silk above the ears","h9.webp":"Long waves on one side and closely cropped on the other","h10.webp":"Five small knots around the head","h11.webp":"Long curls falling in loose waves"}
+function gallery(cls,items){document.querySelector('.'+cls).innerHTML=items.map(([src,label,cat])=>`<figure><img loading="lazy" src="${src}" alt="${ALT[src]||''}"><figcaption>${cat?'<small>'+cat+'</small>':''}${label}</figcaption></figure>`).join('')}
 gallery('moves',['Duck and Weave','Shield Strike','Flurry of Blows','Griffin’s Voice','Executioner’s Stance','Shield Throw'].map((n,i)=>['0'+[45,91,47,48,46,92][i]+'.png',n]))
 gallery('magic',[['610-1','Moonbeam · 611','Ranger'],['709-0','Grasp of the Grave · 709','Sorcerer'],['901-2','Minor Water · 903','Wizard'],['1603-2','Arm of the Arkati · 1605','Paladin'],['610-0','Tangleweed · 610','Ranger'],['709-3','Cloak of Shadows · 712','Sorcerer'],['901-3','Minor Acid · 904','Wizard'],['1603-3','Dauntless · 1606','Paladin']].map(([s,n,c])=>[s+'.webp',n,c]))
 gallery('races',['Human','Dwarf','Dark Elf','Halfling','Half-Krolvin','Aelotoi'].map((n,i)=>['r'+['01','03','07','04','09','12'][i]+'.webp',n]))
 gallery('hair',['Asymmetric','Heel-length','Braided','Crimson-tipped','Ringleted','Spiked','Pigtails','Corkscrew pile','Silk-wrapped coils','Left crop','Scalp knots','Cascading curls'].map((n,i)=>['h'+i+'.webp',n]))
 document.querySelector('.tray').innerHTML=['091.png','610-1.webp','709-1.webp','047.png','901-3.webp','1603-2.webp','092.png'].map(s=>'<img src="'+s+'" alt="">').join('')+'<span>44 px hotbar</span>'
 </script>
-<script src="bars.js"></script><script src="steps.js"></script><script src="demo.js"></script></body></html>
+<script src="bars.js"></script><script src="steps.js"></script><script src="demo.js"></script><script src="access.js"></script></body></html>

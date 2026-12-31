@@ -209,7 +209,7 @@ module Lode
     fresh = list.map { |w| w['id'] } - before
     return if fresh.empty?
 
-    rects = l6_layout[0].reject { |id, _| fresh.include?(id) }
+    rects = l6_framed(arrange: true)[0].reject { |id, _| fresh.include?(id) }
     fresh.each do |id|
       spot = l6_free_spot(rects, 360, L6_STREAM_H)
       rects[id] = spot

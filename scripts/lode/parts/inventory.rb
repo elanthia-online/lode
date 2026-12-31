@@ -2,9 +2,9 @@
 
 module Lode
   # --- inventory (L6): containers, and items dragged between them -------------
-  # What you wear and hold that holds things, from Lich's Inventory snapshot
+  # What you wear and hold that holds things: one of Lich's Inventory snapshots
   # (the game's inventory feed, which a session started as LODE or Saga
-  # has). Click a container to open or shut its list. With SETTINGS >
+  # has), kept up from the game's own lines after that (InvLive). Click a container to open or shut its list. With SETTINGS >
   # Inventory's drag option on, an item is dragged onto a container, or onto
   # an empty hand.
   #
@@ -18,12 +18,15 @@ module Lode
   INV_WAIT = 3 # seconds the game is given to answer each step of a move
   INV_REFRESH = 3 # seconds between inventory requests
   INV_PROBE = 30 # seconds between requests while the game has sent none
+  INV_STILL = 2 # seconds nothing has moved before LODE asks by itself
+  INV_QUIET = 10 # the same, for what something just put on holds
   INV_SLOP = 4 # page pixels the pointer moves before a press is a drag
   INV_DEPTH = 8 # containers inside containers that are listed
   INV_MINE = %w[worn righthand lefthand].freeze
   INV_ID = /\A-?\d+\z/.freeze
 
   def self.inv_feed = defined?(Lich::Common::Inventory) ? Lich::Common::Inventory : nil
+  def self.inv_live = (@inv_live ||= InvLive.new)
   def self.inv_open = (@inv_open ||= {})
   def self.item_drag? = settings['item-drag'] == true
   def self.inv_name(item) = item.name.to_s.sub(/\A(?:an?|some|the)\s+/i, '')
@@ -49,24 +52,60 @@ module Lode
     text && l6_now < till ? text : nil
   end
 
-  # Asks the game for the inventory again when the hands changed, a move
-  # ended or REFRESH was pressed: one request at a time, INV_REFRESH apart.
-  def self.inv_refresh(inv, force: false, gap: INV_REFRESH)
-    return if @inv_thread&.alive?
+  # What you carry now; nil until a snapshot has been read this session.
+  # @return [InvLive::View, nil]
+  def self.inv_view(inv) = inv&.current ? inv_live.view : nil
+
+  # Asks the game for a snapshot, one request at a time. A snapshot is one
+  # look, not something to follow what you carry with (InvLive does that from
+  # the lines the game sends anyway), and one that is asked for while a script
+  # empties a box can put what it took back in Lich's list of the box. So
+  # only: for the first look, for REFRESH and the inventory manager (force),
+  # after INVENTORY QUANTITY, and once when you put on something the game has
+  # not said the contents of or a shop buys what is in a container. All but
+  # force wait for a moment nothing moves.
+  def self.inv_refresh(inv, force: false)
+    return if @inv_thread&.alive? || inv_reading?
 
     now = l6_now
-    hands = inv_hands.values.map { |hd| hd && hd[:id] }
-    @inv_dirty = true if hands != @inv_hands_seen
-    @inv_hands_seen = hands
-    if !inv.current && now >= @inv_probe.to_f
-      @inv_probe = now + INV_PROBE
-      @inv_dirty = true
-    end
-    return unless force || (@inv_dirty && now >= @inv_next.to_f)
+    return unless force || (now >= @inv_next.to_f && inv_wanted?(inv, now))
 
-    @inv_dirty = false
-    @inv_next = now + gap
-    @inv_thread = Thread.new { inv.refresh rescue nil }
+    @inv_ask = false
+    @inv_next = now + INV_REFRESH
+    @inv_thread = Thread.new { inv_read(inv) rescue nil }
+  end
+
+  def self.inv_wanted?(inv, now)
+    still = inv_live.still
+    return false if still < INV_STILL
+    return @inv_ask || (!inv_live.unsure.nil? && still >= INV_QUIET) if inv_view(inv)
+    return false if now < @inv_probe.to_f
+
+    @inv_probe = now + INV_PROBE
+    true
+  end
+
+  @inv_reads ||= Mutex.new
+  def self.inv_reading? = @inv_reads.locked?
+
+  # Waits for a snapshot and starts the live list again from it. One at a
+  # time: the end of one request drops the lines another is keeping. A look
+  # or a check of the ground is dropped while one is out (inv_reading?); a
+  # move, which needs a list of its own, waits its turn here.
+  # @return the snapshot, or nil when the game did not send one
+  def self.inv_read(inv)
+    @inv_reads.synchronize do
+      had = inv.current
+      inv_live.asking
+      snap = inv.refresh
+      # With no feed Lich hands back the last one it had.
+      next if snap.nil? || snap.equal?(had)
+
+      inv_live.start(snap)
+      snap
+    ensure
+      inv_live.no_answer
+    end
   end
 
   # How many items you carry. The feed lists all but what is inside locked
@@ -74,7 +113,6 @@ module Lode
   # kept (with the locked containers it was for) and added from then on.
   INV_TOLD_RE = /\A(?:<[^>]*>|\s)*You are carrying ([\d,]+) items?\.\s*\z/.freeze
   INV_TOLD_WAIT = 8 # seconds the feed is given to answer after the game's own count
-  INV_CONTENTS_RE = /<clearContainer\b/.freeze # the game resent what a container holds
 
   # @return [Array] the items the snapshot lists on you, and the locked containers' names
   def self.inv_tally(snap)
@@ -97,23 +135,26 @@ module Lode
     tally
   end
 
-  # A line from the game: its own count, or a container's contents sent again.
+  # A line from the game: what moved, or its own count.
   def self.inv_line(line)
-    if line.include?('You are carrying ') && (n = line[INV_TOLD_RE, 1])
-      @inv_told = [n.delete(',').to_i, Time.now]
-      @inv_dirty = true
-    elsif line.match?(INV_CONTENTS_RE)
-      @inv_dirty = true
+    begin
+      inv_live.feed(line)
+    rescue StandardError => e
+      debug "inventory: #{e.class}: #{e.message}"
     end
+    return unless line.include?('You are carrying ') && (n = line[INV_TOLD_RE, 1])
+
+    @inv_told = [n.delete(',').to_i, Time.now]
+    @inv_ask = true
   end
 
   # Once the feed has answered after the game's count, keeps the difference.
-  def self.inv_settle(inv, snap)
+  def self.inv_settle(snap)
     told = @inv_told
     return unless told
     return @inv_told = nil if Time.now - told[1] > INV_TOLD_WAIT
 
-    read = inv.last_updated
+    read = inv_live.started
     return unless read && read > told[1]
 
     @inv_told = nil
@@ -188,6 +229,25 @@ module Lode
     rows
   end
 
+  # Opens the list of every container you hold or wear and of those inside
+  # them (not locked ones: the game does not say what they hold).
+  def self.inv_open_all
+    snap = inv_view(inv_feed)
+    return unless snap
+
+    seen = {}
+    walk = lambda do |box, depth|
+      id = box.id.to_s
+      next if seen[id] || box.locked? || depth > INV_DEPTH
+
+      seen[id] = true
+      inv_open[id] = true
+      box.contents.select(&:container?).each { |kid| walk.(kid, depth + 1) }
+    end
+    held = inv_hands.values.compact.filter_map { |hd| snap[hd[:id]] }
+    (held + Array(snap.worn)).select(&:container?).each { |box| walk.(box, 0) }
+  end
+
   def self.inventory_state(l6)
     return nil unless part_shown?(l6, 'inventory')
 
@@ -198,12 +258,12 @@ module Lode
     return base.merge(rows: [], none: 'The inventory needs Lich 5.27 or later') unless inv
 
     inv_refresh(inv)
-    snap = inv.current
+    snap = inv_view(inv)
     unless snap
       return base.merge(rows: [], none: inv.feed_available? ? 'Reading your inventory...' : 'Nothing yet: start the session as LODE, then REFRESH')
     end
 
-    inv_settle(inv, snap)
+    inv_settle(snap)
     base.merge(rows: inv_rows(snap, inv_hands), count: inv_count(snap))
   end
 
@@ -242,6 +302,15 @@ module Lode
     chip(l, src, 8 + cw, y, fw, 'FIND', false, key: 'inv_find', tip: 'Search everything you wear, hold and carry, and see what an item does (*lode inventory)', activates: false)
     hits << [8 + cw, y, 8 + cw + fw, y + chip_h, { kind: :find }]
     cw += fw + 4
+    # Every container's list at once, the ones inside other containers too.
+    [['+ ALL', :open_all, 'List what is in every container'], ['- ALL', :shut_all, 'Hide every container\'s list']].each do |text, kind, tip|
+      aw = chip_width(text) + 8
+      break if 8 + cw + aw > w - 4
+
+      chip(l, src, 8 + cw, y, aw, text, false, key: "inv_#{kind}", tip: tip, activates: false)
+      hits << [8 + cw, y, 8 + cw + aw, y + chip_h, { kind: kind }]
+      cw += aw + 4
+    end
     sw = w - cw - 14 - (no_titles? && st[:count] ? text_w('99,999+ items', CAP_SIZE, strong: true).ceil + 10 : 0)
     status = st[:busy] || st[:note] || (st[:drag_on] ? 'Drag an item onto a container' : 'Dragging is off: SETTINGS > Inventory')
     label(l, cw + 10, y, sw, chip_h, clip_w(status, sw, BODY_SIZE), st[:busy] ? GOLD : CAPTION, size: BODY_SIZE) if sw > 12
@@ -415,6 +484,8 @@ module Lode
       inv = inv_feed
       inv_refresh(inv, force: true) if inv
     elsif row[:kind] == :find then inv_find_open
+    elsif row[:kind] == :open_all then inv_open_all
+    elsif row[:kind] == :shut_all then inv_open.clear
     elsif row[:kind] == :count then do_client(+'inventory quantity')
     elsif row[:kind] == :box && row[:toggle]
       inv_open[row[:id]] ? inv_open.delete(row[:id]) : inv_open[row[:id]] = true
@@ -512,7 +583,6 @@ module Lode
       inv_say("Not moved: #{e.message}")
     ensure
       @inv_busy = nil
-      @inv_dirty = true
     end
   end
 
@@ -521,7 +591,7 @@ module Lode
   # @return [String] what happened, for the part's status line
   def self.inv_move(id, to)
     inv = inv_feed
-    snap = inv&.refresh
+    snap = inv && inv_read(inv)
     return 'Not moved: the game did not send your inventory, so nothing was sent.' unless snap
 
     plan = inv_plan(snap, id, to, inv_hands)

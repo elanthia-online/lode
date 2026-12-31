@@ -242,14 +242,14 @@ module Lode
 
   # --- where things went --------------------------------------------------------
   # *lode gone: the items that left you, newest first, with the room and what the
-  # game said. Each inventory the game sends is compared with the one before; an
+  # game said. What you carry (InvLive) is compared with what you did a moment before; an
   # item that was in a hand has the room and the line from the moment it left
   # it. Kept in settings['gone'] (the newest GONE_MAX); one you get back in the
   # same session goes off the list.
   GONE_CMD = /\A\*lode\s+(?:gone|lost)(?:\s+(\S.*?))?\s*\z/i.freeze
   GONE_MAX = 150
   GONE_SHOWN = 8
-  GONE_GAP = 10 # seconds between inventory requests while the Inventory part is hidden
+  GONE_STILL = 4 # seconds nothing has moved before it is compared: what leaves a hand can turn up in a container a line or two later
   GONE_LINE = 3 # seconds around its leaving that a game line naming it counts
   GONE_USED = /\AYou (?:take a (?:bite|drink)|eat|drink|chew|swallow|munch)\b/i.freeze
   GONE_AMMO = /\b(?:arrows?|bolts?|darts?|quarrels?|coins?)\z/i.freeze
@@ -317,19 +317,21 @@ module Lode
     gone_state
   end
 
-  # Compares the newest inventory with the last one read.
+  # Compares what you carry with what you did when it was last still.
   def self.gone_tick(l6)
     inv = inv_feed
     return if settings['item-log'] == false || inv&.current.nil? || LodeCharManager.open?
 
-    inv_refresh(inv, gap: GONE_GAP) unless part_shown?(l6, 'inventory')
-    snap = inv.current
-    return if snap.equal?(@gone_snap)
+    inv_refresh(inv) unless part_shown?(l6, 'inventory')
+    return if inv_live.still < GONE_STILL
+
+    snap = inv_view(inv)
+    return if snap.nil? || snap.equal?(@gone_snap)
 
     @gone_snap = snap
     had = @gone_had || {}
     mine = @gone_had = gone_mine(snap)
-    left = gone_take_left(inv.last_updated || Time.now).reject { |id, _| mine.key?(id) }
+    left = gone_take_left(Time.now - 1).reject { |id, _| mine.key?(id) }
     gone = had.keys - mine.keys - left.keys
     # New ids for everything: another session, not a loss.
     return @gone_live = nil if gone.size > 10 && gone.size > had.size / 2

@@ -14,14 +14,9 @@
 #          creatures, regardless of room claim, never reset by inactivity)
 #   Row 2: Dead count     | complete-task button (bounty_action_line/
 #          bounty_action_cmd, clickable), same column as the status line
-#          above it                                          | Onslaught
-#          detail (local start time, 12-hour, or hours/minutes left with
-#          seconds skipped) -- see onslaught_texts/refresh_onslaught!,
-#          polled every ONSLAUGHT_POLL_SECONDS whenever *cwonslaught timer
-#          is on (off by default), independent of whether this layout is
-#          active -- the normal, non-custom1 panel shows the exact same
-#          text via the same onslaught_texts call -- plus a fixed
-#          right-edge slot, directly under row 1's alien counter, for the
+#          above it                                          | (the
+#          Onslaught time is in the calendar now: Lode.cal_onslaught_events)
+#          -- plus a fixed right-edge slot, directly under row 1's alien counter, for the
 #          flying-saucer "kills since last captain" counter
 #          (EMPYREAN_SINCE_CAPTAIN_ICON) -- resets to 0 whenever a
 #          battle-worn Empyrean captain's encounter ends (see
@@ -148,7 +143,7 @@ module LodeFilters
   end
 
   def claim_label
-    defined?(Lich::Claim) && Lich::Claim.mine? ? "True" : "False"
+    LodeCreatures.claim_owned_room? ? "True" : "False"
   rescue StandardError
     "False"
   end
@@ -649,6 +644,249 @@ module LodeFilters
     /skin as \w+ face furrows in fierce concentration\./,
     /With a wild look in \w+ eyes, .+ flails \w+ hand through the air\./
   ).freeze
+
+  # Spell preps LODE learns. Custom preps change only the prep wording; the
+  # cast line after one is always the game's own ("Name gestures."). With
+  # INCANT or a script casting at once, the prep and that cast line come
+  # together before the prompt, so a player's line right before their own
+  # cast line is their prep. It is saved as a key (player names "@", their
+  # pronouns "~", titles dropped) in data/lode/learned_preps2.txt, so the
+  # same prep is hidden later when its cast comes separately.
+  #
+  # One cast after a line proves nothing ("Pel nods." then Pel casts): a
+  # line is learned only once its cast has followed it PREP_PROOF times and
+  # at least half the times it was seen. A nod seen all day without a cast
+  # never gets there. Lines learned before this rule (learned_preps.txt) are
+  # not read: they are learned again.
+  PREP_CAST_LINE = /\A(?:<[^>]+>)*(?:[\w'-]+ )*<a exist="-\d+" noun="(\w+)">[^<]*<\/a> (?:gestures|makes a complex gesture|channels|sings a melody|skillfully begins to weave|continues to wax|concentrates)/.freeze
+  PREP_PRONOUN = /\A(?:he|she|they|it|him|her|them|his|hers|its|their|theirs|himself|herself|itself|themselves|themself)\z/i.freeze
+  PREP_PRONOUN_WORDS = /\b(?:he|she|they|him|her|them|his|hers|their|theirs|himself|herself|themselves|themself)\b/i.freeze
+  PREP_AT_YOU = /\byou\b/i.freeze # not "your": a prep can reach your ears
+  LEARNED_PREPS_MAX = 2000
+  LEARNED_PREPS_LOCK = Mutex.new # the game's thread learns, *lode filter preps clear forgets
+  PREP_PROOF = 3
+  PREP_SEEN_MAX = 5000
+
+  # The text without tags, as the lists above are written: a tag becomes
+  # nothing, so "<a ...>Pel</a>'s" reads "Pel's" and a linked pronoun reads
+  # "his". (plain_text puts a space for each tag.)
+  def prep_text(line) = line.to_s.gsub(/<[^>]*>/, '').gsub(/\s+/, ' ').strip
+
+  def prep_key(line)
+    s = line.to_s.gsub(/<a exist="-\d+" noun="[^"]*">([^<]*)<\/a>/) { Regexp.last_match(1).strip.match?(PREP_PRONOUN) ? '~' : '@' }
+    return nil unless s.include?('@')
+
+    s = s.gsub(/<[^>]*>/, '').gsub(PREP_PRONOUN_WORDS, '~')
+    s.gsub(/(?:\b[A-Z][\w'-]* )+@/, '@').gsub(/\s+/, ' ').strip
+  end
+
+  # The players a line could be the prep of, or nil when it can't be one:
+  # no player in it, game state, speech, the player's own lines, a cast
+  # line, hiding (shown, as for movement), or something done to you: someone
+  # could do it before each of their casts to have it hidden from then on.
+  def prep_candidate(line)
+    s = line.to_s
+    return nil unless s.include?('exist="-')
+    return nil if s =~ /<(?:component|compDef|prompt|preset|pushStream|dialogData|nav)\b/ || s =~ PREP_CAST_LINE
+
+    text = prep_text(s)
+    return nil if text.empty? || text.start_with?('You') || text.match?(PREP_AT_YOU) || text.include?('"') || text =~ /\bhid(?:e|es|ing|den)\b/i
+
+    who = s.scan(/<a exist="-\d+" noun="(\w+)">/).flatten.uniq
+    who.empty? ? nil : who
+  end
+
+  def learned_preps_file = File.join(DATA_DIR, 'lode', 'learned_preps2.txt')
+
+  # Counts a line that could be a prep (seen) or one its own cast followed
+  # (cast: true). @return [Boolean] whether it is now clearly a prep
+  def prep_seen(key, cast: false)
+    return false if key.nil?
+
+    @prep_counts = {} if @prep_counts.nil? || @prep_counts.size > PREP_SEEN_MAX
+    c = (@prep_counts[key] ||= [0, 0])
+    unless cast
+      c[0] += 1
+      return false
+    end
+
+    c[1] += 1
+    c[1] >= PREP_PROOF && c[1] * 2 >= c[0]
+  end
+
+  def learned_preps
+    @learned_preps ||= begin
+      learned_preps_read
+    rescue StandardError
+      Set.new
+    end
+  end
+
+  # The file's, but for lines about you learned before those were refused.
+  def learned_preps_read
+    file = learned_preps_file
+    return Set.new unless File.exist?(file)
+
+    File.readlines(file, chomp: true, encoding: 'UTF-8').map(&:scrub).reject { |key| key.empty? || key.match?(PREP_AT_YOU) }.to_set
+  end
+
+  # For *lode filter preps: read again, as every character's LODE adds to the one file.
+  # @return [Array<String>] in the order they were learned
+  def learned_preps_list = LEARNED_PREPS_LOCK.synchronize { (@learned_preps = learned_preps_read).to_a }
+
+  # Forgets one learned prep, or all of them; each takes PREP_PROOF casts to be learned again.
+  def forget_preps(key = nil)
+    LEARNED_PREPS_LOCK.synchronize do
+      left = key ? learned_preps_read.delete(key) : Set.new
+      File.binwrite(learned_preps_file, left.map { |k| "#{k}\n" }.join) if File.exist?(learned_preps_file)
+      @learned_preps = left
+      key ? @prep_counts&.delete(key) : @prep_counts = nil
+    end
+  end
+
+  # A learned prep as it reads in the game, near enough.
+  def prep_words(key) = key.gsub('@', 'Someone').gsub('~', 'their')
+
+  def learned_prep?(line)
+    return false if learned_preps.empty? || !line.to_s.include?('exist="-')
+
+    (key = prep_key(line)) ? learned_preps.include?(key) : false
+  end
+
+  def learn_prep(key)
+    return if key.nil? || key.size > 400 || learned_preps.include?(key) || learned_preps.size >= LEARNED_PREPS_MAX
+
+    LEARNED_PREPS_LOCK.synchronize do
+      learned_preps << key
+      FileUtils.mkdir_p(File.dirname(learned_preps_file))
+      File.open(learned_preps_file, 'ab') { |out| out.write("#{key}\n") }
+    end
+  rescue StandardError
+    nil
+  end
+
+  # Corpse and gear decay, known by the room as well as by a list of phrases.
+  # When a corpse rots away (or a dead creature's gear crumbles) the game takes
+  # it out of the room objects in the same burst as the text, so a line whose
+  # every link is something that just left the room, that is not about you
+  # and not a loot line, is decay. A living creature leaving (it walked or
+  # fled) doesn't count. The odd burst whose room update comes after the text
+  # falls back on the decay messages in Lich's creature templates, and the
+  # wordings below are decay whatever the room says: some come with no link,
+  # some as you walk in, some name you ("you notice that the corpse of").
+  # "goes still in death" is with them for a death that got no NOUN DIES line.
+  DECAY_WORDS = Regexp.new([
+    /goes still in death|immense form decays away into a mound of|crumbles and decays away\./,
+    /sublimates rapidly into luminous mist that swiftly disperses into the air|seep into the ground and vanish/,
+    /collapsing into a lightless sphere that erupts soundlessly\, bathing the area in momentary darkness|falls away to reveal only crumbling bones/,
+    /quickly decays away|flesh crumbles to reveal the corpse of|Traceries of mold race to reclaim|Rivulets of golden light blush beneath the skin of/,
+    /Shadows coil around the broken form of|body rots away\, leaving only a small stain on the ground|decays away, leaving behind little more than dust/,
+    /finally stops twitching and decays away|body\, leaving little behind\.|corpse succumbs to rot|^Creeping decay races across/,
+    /collapses into a pile of tangled wool and huge bones|remnants rapidly dissolving into the air\.|dissolve away\, leaving nothing behind\./,
+    /decays into compost\.|quickly scattering and dissolving out of sight\.|body crumbles until only a pile of rubble marks/,
+    /then fades from view like a dissipating phantom|decays into a pile|bony form as fingers of rust race to consume/,
+    /collapses into blanched powder and blows away\.|dance before drifting away\.|leaving little but brittle bones\.|breaking into fine black powder\./,
+    /yellowing bones and stinking effluvia\.|the remaining folds of skin\.|into shards of inert ice\.|ruined meat and patchy bristles\./,
+    /and soon nothing more than a grim| pile of reddish\-black grit\.|surrenders to decay\.|erupts into a cloud of dust\!|fades into nothingness\,/,
+    /body crumbles|then fades from view like a dissipating phantom\.|\, leaving nothing behind\.|leaves no corpse behind\./,
+    /body is engulfed by shimmers of luminous color|^Colors race over the still form of|exoskeleton cracks and dries\, collapsing in upon itself in places/,
+    /naught but glittering black dust left to mark/,
+    /sags inward\, the caustic fluids within (?:<[^>]*>)*(?:him|her|it)(?:<[^>]*>)* eating away at flesh and bone until only a grisly smudge remains/,
+    /vast abdomen deflates\, oozing fluids as (?:<[^>]*>)*the (?:<[^>]*>)*ravager(?:<[^>]*>)* succumbs to rapid decay/,
+    /the corpse of .+? is no longer where it was lying|Scales flake to the ground in an iridescent cascade|leaving only glowing green cinders behind\./,
+    /flesh crumbles away until only bones remain\.|dissipating until .+? is no more\.|consumed in a cloud of corrosive yellow smoke\./
+  ].map(&:source).join('|'), Regexp::IGNORECASE).freeze
+  # Things on the ground because what held them went: a disk, whatever it is made to look like.
+  DECAY_DROPS = /\bdropping\b.*\b(?:on|to|onto) the (?:ground|floor)\b|<a [^>]*noun="disk"/i
+  DECAY_LOOT = /\d[\d,]* (?:silvers?|coins?)\b|nothing (?:of interest|else of value)|didn't carry any silver/i
+  DECAY_LINK = /<a exist="(-?\d+)"/
+  DECAY_NEVER = /(?!)/
+  DECAY_YOU = /\byou(?:r|rs|rself)?\b/i
+  DECAY_SMALL_WORDS = %w[a an the some].freeze
+  DECAY_IDS_MAX = 4000
+  DECAY_TAKEN = /\b(?:picks?|gathers?|scoops?|snatch(?:es)?|lifts?) up\b|\b(?:grabs?|takes?|retrieves?|pockets?|stows?)\b/i
+
+  def decay_dead = (@decay_dead ||= Set.new)
+
+  def decay_creatures = (@decay_creatures ||= Set.new)
+  def decay_gone = (@decay_gone ||= Set.new)
+
+  # Creatures (and which of them are dead) from any <crtrStatus> tag.
+  def decay_marks(line)
+    return unless line.include?('<crtrStatus')
+
+    # The oldest half goes, not all: gear crumbles a while after its creature died.
+    [decay_dead, decay_creatures].each { |set| set.replace(set.to_a.last(DECAY_IDS_MAX / 2)) if set.size > DECAY_IDS_MAX }
+    line.scan(/<crtrStatus exist="(\d+)"([^>]*)>/) do |id, rest|
+      decay_creatures << id
+      rest.include?('dead="1"') ? decay_dead << id : decay_dead.delete(id) # it got back up
+    end
+  end
+
+  # A room objs update: what left the room since the last one.
+  def decay_room_objs(line)
+    decay_marks(line)
+    # Bold in the room list is a creature, whether or not a status came with it.
+    line.scan(%r{<pushBold/>(.*?)<popBold/>}) { |(seg)| seg.scan(DECAY_LINK) { |(id)| decay_creatures << id } }
+    now = line.scan(DECAY_LINK).flatten
+    (@decay_objs - now).each { |id| decay_gone << id if decay_dead.include?(id) || !decay_creatures.include?(id) } if @decay_objs
+    @decay_objs = now
+  end
+
+  # Each prompt ends a burst; moving rooms empties the old room at once.
+  def decay_prompt = decay_gone.clear
+
+  def decay_moved
+    @decay_objs = nil
+    decay_prompt
+  end
+
+  def decay_line?(line, _plain = nil)
+    return false if line.match?(DECAY_DROPS)
+    return true if line =~ LodeFilters.fast(DECAY_WORDS) && !line.match?(/<comp(?:onent|Def)\b/)
+    return false unless line.include?('<a exist="')
+
+    ids = line.scan(DECAY_LINK).flatten
+    text = line.gsub(/<[^>]*>/, '').gsub(/\s+/, ' ').strip
+    return false if ids.empty? || text =~ DECAY_YOU || text =~ DECAY_LOOT
+    # A bare item name ("a golden hinterboar mane") is a find going into your
+    # pack, not decay: decay says what happens to the thing.
+    return false if (line.gsub(%r{<a [^>]*>.*?</a>}, ' ').gsub(/<[^>]*>/, ' ').scan(/[a-z']+/i).map(&:downcase) - DECAY_SMALL_WORDS).empty?
+    # Someone taking a thing ("Someone picks up a spear.", the actor plain
+    # text) is not the thing rotting, though all its links just left too.
+    return false if text =~ DECAY_TAKEN
+    return true if ids.all? { |id| decay_gone.include?(id) }
+
+    ids.all? { |id| decay_dead.include?(id) && Array(@decay_objs).include?(id) } && text.match?(decay_shapes)
+  end
+
+  # Every decay message in Lich's creature templates, the creature's name
+  # (and the article and adjectives before it) left open so one shape fits
+  # every creature that rots the same way.
+  def decay_shapes
+    @decay_shapes ||= begin
+      shapes = Lich::Gemstone::CreatureTemplate.all.flat_map do |t|
+        name = t.name.to_s.downcase
+        Array(t.messaging.decay).flat_map { |m| Array(m.respond_to?(:template) ? m.template : m) }.map { |x| decay_shape(x.to_s, name) }
+      end.compact.uniq
+      shapes.empty? ? DECAY_NEVER : Regexp.new("\\A(?:#{shapes.join('|')})\\z", Regexp::IGNORECASE)
+    rescue StandardError, LoadError
+      DECAY_NEVER
+    end
+  end
+
+  def decay_shape(text, name)
+    text = text.gsub(/\s+/, ' ').strip
+    return nil if text.empty?
+
+    esc = lambda do |part|
+      Regexp.escape(part).gsub('\\ ', '\\s+').gsub(/\\\{\w+\\\}/, '\\w+')
+    end
+    at = name.empty? ? nil : text.downcase.index(name)
+    return esc.call(text) unless at
+
+    "#{esc.call(text[0, at].sub(/\b(?:an?|the) \z/i, ''))}.+?#{esc.call(text[(at + name.size)..])}"
+  end
 
   def flare_line?(line)
     return false if line =~ NOT_A_FLARE

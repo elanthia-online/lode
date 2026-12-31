@@ -4,12 +4,14 @@
 module LodeFiles
   ORDER = %w[
     setup
+    art/hair_styles
     art/look_doll
     version
     session/entry
     art/doll
     art/drawn
     art/line
+    art/packs
     art/traced
     art/app_icon
     parts/layers
@@ -18,11 +20,13 @@ module LodeFiles
     parts/effects
     parts/page
     parts/vitals
+    parts/bar_look
     parts/timers
     parts/roundtime
     parts/combat_stats
     parts/bigshot
     parts/calendar
+    parts/inventory_live
     parts/inventory
     parts/inventory_manager
     parts/hotbars
@@ -38,8 +42,8 @@ module LodeFiles
     dialogs/box
     dialogs/pages
     parts/map
-    art/packs
-    art/install
+    parts/map_window
+    parts/tabs
     parts/story
     feeds/messaging
     feeds/creature_rows
@@ -53,6 +57,7 @@ module LodeFiles
     feeds/timer_actions
     feeds/timer_view
     feeds/map
+    feeds/map_exits
     feeds/char_manager
     feeds/combat_stats
     feeds/calendar_engine
@@ -74,12 +79,14 @@ module LodeFiles
     state/treasure
     feeds/speech
     state/arrangement
+    state/tabs
     story/parser
     story/quick_links
     story/disarm
     dialogs/training
     story/paint
     input/triggers
+    input/saga_scripts
     input/macros
     input/verb_menus
     sound/reader
@@ -88,9 +95,14 @@ module LodeFiles
     sound/sounds
     input/prompt
     import/saga
+    import/saga_layout
+    import/saga_look
     import/transfer
+    import/buttons
     import/wrayth
+    import/warnings
     import/files
+    import/window
     main
   ].freeze
 

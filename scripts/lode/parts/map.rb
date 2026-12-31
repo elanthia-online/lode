@@ -9,10 +9,17 @@ module Lode
   # Ctrl+wheel to zoom, click a room to walk there, Shift+click to show it,
   # Ctrl+click for the map coordinates, right-click (or MENU) for the rest.
   # The grip in its corner sizes it at any time, not only while arranging.
+  # DETACH opens it in a window of its own (parts/map_window.rb).
   MAP_GRIP = 12 # the size grip in the map's corner, board pixels
   MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
   MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
+  MAP_EXIT_BACK = rgb(10, 12, 16, 0.9)
+  MAP_EXIT_TEXT = rgb(236, 235, 231) # a way off this map: no room here to match
+  # One for each way out of your room: its words, its dots and the room it
+  # leads to. No red: that is the ring round you.
+  MAP_EXIT_COLORS = [rgb(255, 176, 46), rgb(53, 214, 200), rgb(255, 134, 211), rgb(111, 224, 111), rgb(96, 170, 255),
+                     rgb(255, 238, 100), rgb(181, 139, 255), rgb(190, 150, 110)].freeze
   MAP_START = [400, 300].freeze # the part's size when it first appears, as ;map's window
   MAP_MIN_SPOT = [240, 180].freeze # the smallest free space it is put in
 
@@ -81,6 +88,8 @@ module Lode
     tool.('FOLLOW', mv[:follow], 'map_follow',
           mv[:follow] ? 'Following you from room to room: click to stay on this map' : 'Not following you: click to follow again')
     tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
+    tool.(mv[:detached] ? 'ATTACH' : 'DETACH', false, 'map_detach',
+          mv[:detached] ? 'Put the map back in the LODE window' : 'Open the map in a window of its own')
     title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
     tw = [x - 8, 1].max
     label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
@@ -89,7 +98,9 @@ module Lode
   end
 
   # The map canvas: the image, links to other maps, tag and location
-  # crosses, note pins (hover for the note) and the ring on your room.
+  # crosses, note pins (hover for the note), the commands out of your room
+  # in the colours of the rooms they lead to (hover another room for its own)
+  # and the ring on your room.
   def self.map_layers(mv)
     ox, oy = mv[:offset]
     iw, ih = mv[:size]
@@ -97,6 +108,10 @@ module Lode
     (mv[:links] || []).each_with_index do |(x1, y1, x2, y2, tip), i|
       l << { kind: :region, key: "map_link_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: tip }
     end
+    exits = mv[:exits] || {}
+    (exits[:tips] || []).each_with_index { |(x1, y1, x2, y2, words), i| l << { kind: :region, key: "map_exit_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: words } }
+    (exits[:dots] || []).each { |x, y, c| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 3, h: 3, color: c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT } }
+    (exits[:rooms] || []).each { |square| map_exit_room(l, *square, mv[:zoom].to_f) }
     { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
       (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
     end
@@ -109,7 +124,22 @@ module Lode
       x, y, w, h, lw = mk
       l << { kind: :marker, shape: :ring, x: x, y: y, w: w, h: h, line_width: lw, color: MAP_RING }
     end
+    (exits[:labels] || []).each do |x, y, w, h, words, c|
+      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_BACK }
+      label(l, x, y, w, h, words, c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT, align: :center, size: exits[:size], strong: true, fixed: true)
+    end
     trim(l)
+  end
+
+  # A room one of your exits leads to: filled in its colour with a frame
+  # round it, and the number printed on it (a shop's) written again.
+  def self.map_exit_room(l, x, y, w, h, color, number, zoom)
+    e = LodeMap::EXIT_EDGE
+    fx, fy = [x - e, y - e].map { |v| [v, 0].max }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_COLORS[color] }
+    l << { kind: :rectangle, mode: :stroke, x: fx, y: fy, w: x + w + e - fx, h: y + h + e - fy, line_width: 2, color: MAP_EXIT_COLORS[color] }
+    size = 13 * zoom
+    label(l, x, y, w, h, number.to_s, MAP_EXIT_BACK, align: :center, size: size, strong: true, fixed: true) if number && size >= 6
   end
 
   # The handlers the map's canvas and box report through.
@@ -173,13 +203,14 @@ module Lode
 
   # The map's box, canvas, dialog and corner grip, in page pixels, under its
   # strip. @return [String, nil] the dialog's text box, to take the focus
-  def self.map_window(b, events, mv, x, y, w, h, scale, bg, grip)
+  # top: where the board starts, board pixels; grip: nil in the map's own window, which its edges size.
+  def self.map_window(b, events, mv, x, y, w, h, scale, bg, grip, top: Lode.l6_top)
     mv ||= {}
     pr = map_procs(events)
     bw = [(w * scale).round, 1].max
     bh = [((h - title_px) * scale).round, 1].max
     px = (x * scale).round
-    py = ((Lode.l6_top + y + title_px) * scale).round
+    py = ((top + y + title_px) * scale).round
     if mv[:src]
       cw, ch = mv[:canvas]
       box = { key: 'l6map', placement: { x: px, y: py }, width: bw, height: bh, scrollbars: !mv[:hide_scrollbars],
@@ -213,7 +244,9 @@ module Lode
               { kind: :rectangle, mode: :fill, x: 2, y: 8, w: 8, h: 2, color: GOLD },
               { kind: :region, key: 'map_grip', x1: 0, y1: 0, x2: MAP_GRIP, y2: MAP_GRIP, label: 'Drag to make the map bigger or smaller' }]
     b.instance_exec do
-      overlay(key: 'l6g_map', placement: { x: ((x + w - MAP_GRIP) * scale).round, y: ((Lode.l6_top + y + h - MAP_GRIP) * scale).round },
+      next unless grip
+
+      overlay(key: 'l6g_map', placement: { x: ((x + w - MAP_GRIP) * scale).round, y: ((top + y + h - MAP_GRIP) * scale).round },
               pointer_events: true, pointer_tracking: true, on: grip) do
         composite(key: 'l6gc_map', width: MAP_GRIP, height: MAP_GRIP, scale: scale, layers: corner)
       end
@@ -262,7 +295,7 @@ module Lode
   # The map's menu: what ;map's right-click menu has, grouped by what it is
   # for. Maps, Tags and Locations fill in only while the menu is open (they
   # run to hundreds of entries). pos opens it there (MENU was clicked).
-  def self.map_menu(b, events, mv, pos)
+  def self.map_menu(b, events, mv, pos, tabbed: false)
     mn = mv[:menu] || {}
     pr = map_procs(events)
     act = ->(*a) { proc { events << [:map, :menu, *a] } }
@@ -327,11 +360,22 @@ module Lode
             pick.("o#{j}", "#{(v * 100).round}%", (mn[:opacity].to_f - v).abs < 0.001, :opacity, v)
           end
         end
+        group(key: 'exit_labels', menu: :submenu, label: 'Exit labels (go, climb...)') do
+          if mn[:exit_choice]
+            { 'room' => 'The room you are in', 'all' => 'Every room', 'none' => 'None' }.each do |v, words|
+              pick.("e_#{v}", words, mn[:exit_labels] == v, :exit_labels, v)
+            end
+          else
+            waiting.('(printed on this map)')
+          end
+        end
         check.('dark', 'Dark Mode', mn[:dark], :dark)
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
         check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
-        check.('on_top', 'Keep window on top', mn[:on_top], :on_top)
+        check.('detached', 'In its own window', mv[:detached], :detached)
+        check.('on_top', mv[:detached] ? 'Keep the map window on top' : 'Keep window on top', mn[:on_top], :on_top)
+        Lode.tab_menu_entries(self, events, 'map', tabbed) unless mv[:detached]
         divider(key: 'd3')
         if mn[:note_room]
           button(key: 'note', label: "#{mn[:note_exists] ? 'Edit' : 'Add'} Note (room #{mn[:note_room]})...", on: { activate: act.(:note) })

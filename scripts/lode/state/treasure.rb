@@ -32,12 +32,13 @@ module Lode
   FEET_NOISE_RE = /dead at your feet|nothing (?:stowable )?placed alongside you|placed alongside you:|roomDesc|<compo|<compDef|<dialogData|<pushStream id=.(?:thoughts|talk|whisper|lnet|speech)/i.freeze
   FEET_HOOK = 'lode_feet'.freeze
 
+  # First in line: what a script keeps out of the window (a quiet LOOK IN) still moves things.
   def self.watch_feet
     DownstreamHook.add(FEET_HOOK, proc do |line|
       @feet_dirty = true if line.is_a?(String) && line =~ FEET_LINE_RE && line !~ FEET_NOISE_RE
       inv_line(line) if line.is_a?(String)
       line
-    end, persist: false)
+    end, persist: false, priority: 100)
   end
 
   def self.item_rec(obj)
@@ -58,7 +59,8 @@ module Lode
     return [] if here.positive? && there.positive? && here != there
 
     hands = [GameObj.right_hand&.id, GameObj.left_hand&.id].compact.map(&:to_s)
-    Array(snap.at_feet).reject { |item| hands.include?(item.id.to_s) }
+    mine = inv_view(inv)
+    Array(snap.at_feet).reject { |item| hands.include?(item.id.to_s) || mine&.[](item.id) }
   end
 
   # The inventory request returns the whole tree, so ask only after a feet
@@ -69,12 +71,12 @@ module Lode
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     return if now < @feet_next.to_f
     return unless @feet_dirty || (!inv.current && !@feet_tried)
-    return unless checkrt.to_i.zero?
+    return unless checkrt.to_i.zero? && inv_live.still >= INV_STILL && !@inv_thread&.alive? && !inv_reading?
 
     @feet_dirty = false
     @feet_tried = true
     @feet_next = now + 3
-    @feet_thread = Thread.new { inv.refresh rescue nil }
+    @feet_thread = Thread.new { inv_read(inv) rescue nil }
   end
 
   def self.reset_text(seconds)

@@ -201,10 +201,11 @@ module Lode
   end
 
   # The bars vital_bars draws, as [kind, gradient, name, fraction, value,
-  # tip], and the one text size they share.
+  # tip], and the one text size they share. With art (src) the names are in
+  # the tips, so only the values share the size.
   # @return [Array(Array<Array>, Float)]
   BAR_TEXT_MAX = 1.25 # the largest text a bar holds, top to bottom
-  def self.vital_bar_rows(m)
+  def self.vital_bar_rows(m, src = nil)
     rows = VITALS.map do |key, name|
       cur, max = m[key]
       [:pill, key, name, max.to_i.positive? ? cur.to_f / max : 0, "#{cur}/#{max}", nil]
@@ -224,6 +225,11 @@ module Lode
       rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
                "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
     end
+    if src && bar_art?(src)
+      rows.each { |r| r[5] ||= "#{r[2].capitalize}: #{r[4]}" } # the art shows no names
+      return [rows, bar_value_scale(rows)]
+    end
+
     # One text size for every bar: as large as A- / A+ asks while each name
     # and value fits; the resource bars drop their fixed maximum first.
     room = L3_BAR_W - 16
@@ -248,37 +254,42 @@ module Lode
   # channel icon) gets a slot of its own, so a wrapped line lines up with the
   # text above it. The mouse wheel scrolls back through the session; a bar on
   # the right shows where, and NEWER jumps to the latest.
-  # The picture a feed line starts with (data/lode/msg1), and the line without
+  # The picture a feed line starts with (pictures/feed; msg1/line in data/lode for grayscale), and the line without
   # its tag: a death, an announcement, a thought channel. None while statuses show as text
   # or without the art: the line keeps its tag.
   MSG_DIR = 'msg1'
-  # The sets, as the folders under msg1 hold them: the white icon art, the
-  # drawn line art and both colored in.
-  MSG_SETS = %w[icons line full fullline].freeze
-  # COLOR's ink for each picture: what it is drawn of.
-  MSG_TINTS = { 'death' => [174, 180, 189], 'announcement' => [234, 185, 60], 'thoughts' => [159, 211, 247], 'weekly' => [143, 220, 245],
-                'monthly' => [176, 108, 240], 'codex' => [214, 165, 102], 'dust' => [243, 212, 137], 'searches' => [234, 185, 60],
-                'since_gem' => [234, 185, 60], 'general' => [236, 217, 168], 'help' => [255, 181, 46], 'invoker' => [176, 108, 240],
-                'merchant' => [234, 185, 60], 'onslaught' => [176, 108, 240], 'realm' => [174, 180, 189], 'wyrmwatch' => [216, 35, 47] }.freeze
 
   # How much wider than tall each picture is (those not named: square).
-  MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
+  MSG_ASPECT = { 'announcement' => 1.4, 'dust' => 1.21, 'help' => 1.08, 'invoker' => 1.13, 'merchant' => 1.09, 'monthly' => 1.5, 'realm' => 1.19 }.freeze
   def self.msg_w(name, h) = (h * MSG_ASPECT.fetch(name, 1.0)).round
 
-  # A picture's image layer in the look drawn just now: line or icon art, full color, tinted or white.
+  # A picture's image layer: full color, or white in grayscale.
   def self.msg_image(src, name, x, y, sz)
-    sets = Array(src[:msg_sets])
-    set = (full? ? 'full' : '') + (line_mode? ? 'line' : '')
-    set = 'icons' if set.empty? || !sets.include?(set)
-    # Without the icon art, the drawn line art stands in for it.
-    set = 'line' if set == 'icons' && !sets.include?('icons') && sets.include?('line')
-    l = { kind: :image, src: "#{src[:prefix]}#{MSG_DIR}/#{set}/#{name}.png", x: x, y: y, w: msg_w(name, sz), h: sz }
-    return l if set.start_with?('full')
-
-    l.merge(tint: mono? || full? ? MONO_INK : rgb(*MSG_TINTS.fetch(name, [240, 243, 248])))
+    l = { kind: :image, x: x, y: y, w: msg_w(name, sz), h: sz }
+    mono? ? l.merge(src: "#{src[:prefix]}#{MSG_DIR}/line/#{name}.png", tint: MONO_INK) : l.merge(src: "#{src[:pics]}feed/#{name}.png")
   end
   MSG_CHANNELS = { 'merchant' => 'merchant', 'general' => 'general', 'help' => 'help', 'wyrmwatch' => 'wyrmwatch',
                    'onslaughts' => 'onslaught', 'realm' => 'realm', 'invoker' => 'invoker' }.freeze
+  # What each feed picture stands for, shown when the mouse is over it.
+  MSG_TIPS = {
+    'general'      => 'General: the ESP channel for everyday talk with everyone',
+    'help'         => 'Help: the ESP channel for questions; other players and volunteer helpers answer',
+    'merchant'     => 'Merchant: the ESP channel for buying, selling and offering services',
+    'wyrmwatch'    => "Wyrmwatch: the players' ESP channel for wyrm hunts (ESP TUNE Wyrmwatch)",
+    'onslaught'    => 'Onslaughts: the ESP channel for Onslaught events',
+    'realm'        => 'Realm: news the game sends to the whole land, such as where the Invoker is going',
+    'invoker'      => 'Invoker: where and when the Invoker is offering spells',
+    'announcement' => 'Announcement: a notice the game sends to everyone',
+    'death'        => 'Death: an adventurer has fallen',
+    'thoughts'     => "Thoughts: someone's thoughts you heard, or an ESP channel with no picture of its own"
+  }.freeze
+
+  def self.msg_tip(pic, text)
+    return MSG_TIPS[pic] unless pic == 'thoughts' && (m = text.to_s.match(/\A\[([A-Za-z]+)\]/))
+
+    "#{m[1]}: an ESP channel (ESP TUNE #{m[1]} to follow it)"
+  end
+
   def self.msg_pic(line, src)
     t = line.to_s
     return [nil, t] if text_mode? || !src[:msg]
@@ -355,30 +366,43 @@ module Lode
 
     slot = 4 + (BODY_SIZE * 1.45 * font_scale).ceil
     text_w_max = w - 12 # the scroll bar keeps the last 6 pixels
+    times = feed[:times] || [] # when each line came, for a feed that shows it
+    time_w = text_w('12:00 PM', BODY_SIZE).ceil + 6
     rows = []
-    lines.reverse_each do |entry|
+    lines.each_with_index.reverse_each do |entry, li|
       painted = entry.is_a?(Hash) ? entry : nil # coloured by the presets and highlights (feed_painted)
       raw = painted ? painted[:text].to_s : entry.to_s
       pic, line = msg_pic(raw, src)
       mark = pic ? [:pic, pic] : line.to_s[LEAD_EMOJI, 1]
       x = pic ? 4 + msg_w(pic, row_px) + 3 : (mark ? slot : 4) # the text after the picture, however wide
+      # The time has a column of its own, or its own row where the text would have too little left.
+      time = times[li] && Time.at(times[li]).strftime('%-I:%M %p')
+      over = time && text_w_max - x - time_w < 2 * time_w
+      tx = x
+      x += time_w if time && !over
       parts = wrap_w(mark && !pic ? line.sub(LEAD_EMOJI, '') : line, text_w_max - x, BODY_SIZE)
       styles = painted && feed_part_styles(painted[:runs], raw, parts, line.to_s)
-      rows = parts.each_with_index.map { |part, i| [i.zero? ? mark : nil, x, part, styles&.at(i), painted && painted[:bg]] } + rows
+      own = parts.each_with_index.map { |part, i| [i.zero? && !over ? mark : nil, x, part, styles&.at(i), painted && painted[:bg], line, i.zero? && !over ? time : nil, tx] }
+      own.unshift([mark, x, '', nil, painted && painted[:bg], line, time, tx]) if over
+      rows = own + rows
       break if rows.size >= room
     end
     rows = rows.last(room)
     label(l, 4, y0 + title_px, w - 8, row_px, none, CAPTION, size: BODY_SIZE) if rows.empty?
-    rows.each_with_index do |(mark, x, text, styles, line_bg), i|
+    rows.each_with_index do |(mark, x, text, styles, line_bg, whole, time, time_x), i|
       y = y0 + title_px + row_px * i
       (c = story_rgb(line_bg)) && l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: text_w_max + 2, h: row_px, color: c }
       if mark.is_a?(Array)
         sz = row_px # as tall as the line of text beside it
         l << msg_image(src, mark[1], 4, y, sz)
+        if (tip = msg_tip(mark[1], whole))
+          l << { kind: :region, key: "feed_pic_#{kind}_#{i}", x1: 4, y1: y, x2: 4 + msg_w(mark[1], sz), y2: y + sz, label: tip }
+        end
       elsif mark
         label(l, 4, y, slot - 5, row_px, mark, VALUE, align: :center, size: BODY_SIZE)
       end
-      feed_text(l, x, y, [text_w_max - x, 0].max, text, styles)
+      label(l, time_x, y, [time_w, text_w_max - time_x].min, row_px, time, CAPTION, size: BODY_SIZE) if time && text_w_max > time_x
+      feed_text(l, x, y, [text_w_max - x, 0].max, text, styles) unless text.empty?
     end
     return unless total > room / 2 || back.positive?
 

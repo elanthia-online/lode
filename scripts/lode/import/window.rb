@@ -1,0 +1,168 @@
+# Import and export: the window's own size and place on the screen.
+
+module Lode
+  WINDOW_TRIES = 6 # moves before what the window has is taken
+  WINDOW_SETTLE = 0.6 # seconds for the page to report where a move left it
+  WINDOW_NEAR = 2 # pixels off that still count as there
+  WINDOW_SIZES = (100..16_384)
+  WINDOW_PLACES = (-65_536..65_536)
+
+  # Moves this script's window. Windows only: a page may not move itself to
+  # another screen, and WebUI has no call for it.
+  module WindowMover
+    CLASS = 'Chrome_WidgetWin_1'.freeze
+    PER_MONITOR = -4 # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: real pixels on every screen
+    NOZORDER_NOACTIVATE = 0x14
+    SHOWNOACTIVATE = 4
+    TITLE_BAR = 32
+    NEAREST = 2
+
+    class << self
+      def api
+        return @api if defined?(@api)
+
+        @api = Gem.win_platform? ? load_api : nil
+      rescue StandardError, LoadError
+        @api = nil
+      end
+
+      def ready? = !api.nil?
+
+      # Moves and sizes the window by what the page says it is off, in the
+      # page's pixels.
+      # @return [Symbol, nil] :moved, :away when no screen shows that place, nil
+      #   when there is no single window of that title or Windows refused
+      def nudge(title, left, top, width, height)
+        return unless ready?
+
+        before = api.SetThreadDpiAwarenessContext(PER_MONITOR)
+        hwnd = window(title) or return
+        if !api.IsZoomed(hwnd).zero? || !api.IsIconic(hwnd).zero?
+          api.ShowWindow(hwnd, SHOWNOACTIVATE) # measured again before it is moved
+          return :moved
+        end
+        rect = [0, 0, 0, 0].pack('l4')
+        return if api.GetWindowRect(hwnd, rect).zero?
+
+        x, y, right, bottom = rect.unpack('l4')
+        by = [api.GetDpiForWindow(hwnd), 96].max / 96.0
+        w = right - x + (width * by).round
+        h = bottom - y + (height * by).round
+        x += (left * by).round
+        y += (top * by).round
+        unless on_screen?(x, y, w)
+          # Off by this screen's scale, maybe: the nearest one's is the one to
+          # measure with, so go there first. From there, it is off for real.
+          near = api.MonitorFromRect([x, y, x + w, y + TITLE_BAR].pack('l4'), NEAREST)
+          return :away if near == api.MonitorFromWindow(hwnd, NEAREST)
+
+          info = [40, *([0] * 9)].pack('L l8 L')
+          return if api.GetMonitorInfoW(near, info).zero?
+
+          x, y = info.unpack('L l8 L')[5, 2]
+        end
+
+        api.SetWindowPos(hwnd, nil, x, y, w, h, NOZORDER_NOACTIVATE).zero? ? nil : :moved
+      ensure
+        api.SetThreadDpiAwarenessContext(before) if before
+      end
+
+      private
+
+      def on_screen?(x, y, width) = !api.MonitorFromRect([x, y, x + width, y + TITLE_BAR].pack('l4'), 0).null?
+
+      # Two windows of one title (the same name in two games) are told apart by
+      # nothing here, so neither is moved.
+      def window(title)
+        wide = ->(s) { "#{s}\0".encode('UTF-16LE') }
+        first = api.FindWindowExW(nil, nil, wide.(CLASS), wide.(title))
+        return if first.null?
+
+        api.FindWindowExW(nil, first, wide.(CLASS), wide.(title)).null? ? first : nil
+      end
+
+      def load_api
+        require 'fiddle/import'
+        Module.new do
+          extend Fiddle::Importer
+          dlload 'user32'
+          extern 'void* FindWindowExW(void*, void*, void*, void*)'
+          extern 'intptr_t SetThreadDpiAwarenessContext(intptr_t)'
+          extern 'unsigned int GetDpiForWindow(void*)'
+          extern 'int GetWindowRect(void*, void*)'
+          extern 'void* MonitorFromRect(void*, unsigned int)'
+          extern 'void* MonitorFromWindow(void*, unsigned int)'
+          extern 'int GetMonitorInfoW(void*, void*)'
+          extern 'int IsZoomed(void*)'
+          extern 'int IsIconic(void*)'
+          extern 'int ShowWindow(void*, int)'
+          extern 'int SetWindowPos(void*, void*, int, int, int, int, unsigned int)'
+        end
+      end
+    end
+  end
+
+  def self.window_title = "#{Char.name} - LODE"
+
+  # The window's size and place now, as the page last reported them.
+  # @return [Hash, nil] as settings['window'] keeps them
+  def self.window_now
+    g = @suite_page&.window_geometry
+    g && { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => g[:position].to_a.map(&:to_i) }
+  end
+
+  # A window from a file, or :bad. Its place may be missing, not half there.
+  def self.window_clean(v)
+    return :bad unless v.is_a?(Hash) && %w[width height].all? { |k| v[k].is_a?(Integer) && WINDOW_SIZES.cover?(v[k]) }
+
+    at = v['position']
+    ok = at.is_a?(Array) && at.size == 2 && at.all? { |n| n.is_a?(Integer) && WINDOW_PLACES.cover?(n) }
+    v.slice('width', 'height').merge(ok ? { 'position' => at } : {})
+  end
+
+  # Takes the window to an imported size and place: now where it can be moved,
+  # else when LODE next starts.
+  # @return [Symbol] :now or :later
+  def self.window_go(want)
+    @scale_changed = false # the file's size wins over a new Size not yet used
+    return window_later(want) unless WindowMover.ready? && window_now
+
+    @window_kept = nil
+    @window_goal = { want: want, tries: 0, at: Time.now }
+    :now
+  end
+
+  # Kept as it is, whatever the window does, until LODE starts again.
+  def self.window_later(want)
+    @window_goal = nil
+    @window_kept = want
+    settings['window'] = want
+    save_settings
+    :later
+  end
+
+  # From the main loop: moves by how far off the page says the window is, and
+  # looks again. Screens of different scales take more than one move.
+  def self.window_goal_tick(now = Time.now)
+    goal = @window_goal
+    return if goal.nil? || now < goal[:at]
+
+    is = window_now
+    want = goal[:want]
+    off = ->(k, i = nil) { i ? want[k][i] - is[k][i] : want[k] - is[k] }
+    move = (want['position'] ? [off.('position', 0), off.('position', 1)] : [0, 0]) + [off.('width'), off.('height')]
+    return @window_goal = nil if move.all? { |n| n.abs <= WINDOW_NEAR } || goal[:tries] >= WINDOW_TRIES
+
+    goal[:tries] += 1
+    goal[:at] = now + WINDOW_SETTLE
+    case WindowMover.nudge(window_title, *move)
+    when :away
+      goal[:want] = want.reject { |k, _| k == 'position' }
+      goal[:at] = now
+      msg 'The file\'s window was on a screen this computer does not have, so it is on the nearest one.'
+    when nil
+      window_later(want)
+      msg 'The window could not be moved from here: it takes the file\'s size and place when LODE starts again.'
+    end
+  end
+end

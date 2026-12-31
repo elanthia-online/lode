@@ -1,10 +1,164 @@
-# The optional picture packs, and which picture stands for what.
+# The pictures LODE comes with, and which one stands for what.
 
 module Lode
-  # --- which picture a status, effect or spell has, by name, and the lich dolls -----
-  # (data/lode/lich/lich_doll_*.png)
+  # --- the pictures (scripts/lode/pictures) ---------------------------------
+  # hotbar, status and feed, bars for the bars' frames and fills, and the lich
+  # dolls: all in full color, and all palette PNGs, 256 colors at most, so they
+  # stay small and the grayscale ones are made here by changing the palette.
+  module Pictures
+    DIR = File.expand_path('../pictures', __dir__)
+    GRAY = 'gray1' # in data/lode; the next number after a change to gray_png
+    # A folder's grayscale: where in data/lode, and what makes it.
+    GRAYS = { 'hotbar' => [GRAY, :gray_png], 'status' => ['gray_status1', :white_png], 'bars' => ['gray_bars1', :plain_gray_png] }.freeze
+    GRAY_LIST = 'made.txt'
+
+    # Forgotten when LODE is loaded again: an update can bring other pictures.
+    @names = {}
+    @unmade = {}
+
+    # The names of a folder's pictures, looked up once.
+    def self.names(kind) = @names[kind] ||= Dir.glob(File.join(DIR, kind, '*.png')).to_h { |p| [File.basename(p, '.png'), true] }
+    def self.have?(kind, name) = names(kind).key?(name.to_s)
+
+    # Whether it has its grayscale one. WebUI refuses a page that names a missing
+    # picture, so one that could not be made shows in color.
+    def self.gray?(kind, name) = !@unmade[[kind, name.to_s]]
+
+    # Where a picture is for a page: the full color one LODE comes with, or the grayscale one made of it.
+    def self.url(src, kind, name, gray: false) = gray && gray?(kind, name) ? "#{src[:prefix]}#{GRAYS.fetch(kind).first}/#{name}.png" : "#{src[:pics]}#{kind}/#{name}.png"
+
+    # Every grayscale picture, in data/lode: made on the first start, and
+    # again when a picture changes (made.txt holds each one's check).
+    # @return [Integer] how many were made
+    def self.ensure_gray(dir)
+      # Each counts as not made until it is, so whatever goes wrong, no page names a missing one.
+      GRAYS.each_key { |kind| names(kind).each_key { |name| @unmade[[kind, name]] = true } }
+      GRAYS.sum { |kind, (folder, how)| make_grays(kind, File.join(dir, folder), how) }
+    end
+
+    # What made.txt lists. One that cannot be read counts as empty: every picture is then made again.
+    def self.made_list(list)
+      File.file?(list) ? File.binread(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
+    rescue SystemCallError
+      {}
+    end
+
+    # One that cannot be read, made or written is left out, whatever its error, and tried again at the next start.
+    def self.make_grays(kind, place, how)
+      list = File.join(place, GRAY_LIST)
+      made = made_list(list)
+      sums = {}
+      fresh = names(kind).keys.count do |name|
+        bytes = File.binread(File.join(DIR, kind, "#{name}.png"))
+        sum = Zlib.crc32(bytes).to_s(16)
+        target = File.join(place, "#{name}.png")
+        known = made[name] == sum && File.file?(target)
+        unless known
+          gray = public_send(how, bytes) or next
+          FileUtils.mkdir_p(place)
+          Art.place(target, gray)
+        end
+        sums[name] = sum
+        @unmade.delete([kind, name])
+        !known
+      rescue StandardError
+        false
+      end
+      begin
+        Art.place(list, sums.map { |name, sum| "#{name} #{sum}\n" }.join) if fresh.positive?
+      rescue SystemCallError
+        nil # they are made again at the next start
+      end
+      fresh
+    end
+
+    # A palette PNG with only its palette changed. Yields its colors, how solid
+    # each is and on how many pixels; takes a gray for each and, when that changes too, how solid.
+    # Each pixel has to be one plain byte: 8 bits, a palette, no interlace, no row filters.
+    # @return [String, nil] nil for a picture that is not so
+    def self.repaint(png)
+      parts = chunks(png)
+      width, height, depth, type, _, _, lace = parts.assoc('IHDR')[1].unpack('NNC5')
+      return nil unless [depth, type, lace] == [8, 3, 0]
+
+      colors = parts.assoc('PLTE')[1].bytes.each_slice(3).to_a
+      alphas = parts.assoc('tRNS')&.last.to_s.bytes
+      alphas.fill(255, alphas.size...colors.size)
+      count = Array.new(colors.size, 0)
+      rows = Zlib::Inflate.inflate(parts.select { |type, _| type == 'IDAT' }.map(&:last).join)
+      return nil unless rows.bytesize == height * (width + 1) && (0...height).all? { |y| rows.getbyte(y * (width + 1)).zero? }
+
+      height.times { |y| rows.byteslice(y * (width + 1) + 1, width).each_byte { |i| count[i] += 1 } }
+      grays, clear = yield colors, alphas, count
+      new = { 'PLTE' => grays.flat_map { |v| [v] * 3 }.pack('C*') }
+      new['tRNS'] = clear.pack('C*') if clear
+      parts.insert(parts.index { |type, _| type == 'IDAT' }, ['tRNS', '']) if clear && !parts.assoc('tRNS')
+      png.byteslice(0, 8) + parts.map { |type, data| chunk(type, new[type] || data) }.join
+    end
+
+    # In grays, its light and dark stretched over the whole range so every
+    # picture reads by them alone.
+    def self.gray_png(png)
+      repaint(png) do |colors, alphas, count|
+        light = colors.map { |r, g, b| r * 0.35 + g * 0.5 + b * 0.15 }
+        solid = count.each_index.select { |i| alphas[i] > 200 && count[i].positive? }.sort_by { |i| light[i] }
+        low = share(solid, light, count, 0.08) || 0.0
+        high = [share(solid, light, count, 0.93) || 255.0, low + 40].max
+        [light.map { |v| (((v - low) / (high - low)).clamp(0.0, 1.0)**0.8 * 255).round }]
+      end
+    end
+
+    # As white ink, its darks see-through: for the statuses, which are small
+    # and take a color of their own (straight grays are too dim there).
+    def self.white_png(png)
+      repaint(png) do |colors, alphas, count|
+        light = colors.map { |r, g, b| r * 0.3 + g * 0.55 + b * 0.15 }
+        vivid = colors.each_with_index.map { |rgb, i| [light[i], rgb.max * 0.5].max } # a deep red or blue is not a dark
+        solid = count.each_index.select { |i| alphas[i] > 200 && count[i].positive? && light[i] > 45 }.sort_by { |i| vivid[i] }
+        high = (share(solid, vivid, count, 0.85) || 190).clamp(100, 190)
+        clear = colors.each_index.map do |i|
+          ink = ((light[i] - 30) / 34.0).clamp(0.0, 1.0)
+          (alphas[i] * ink * ink * (3 - 2 * ink) * (0.62 + 0.38 * ((vivid[i] - 60) / (high - 60.0)).clamp(0.0, 1.0))).round
+        end
+        [Array.new(colors.size, 255), clear]
+      end
+    end
+
+    # As light as the color is, a little lifted: for the bars, which are compared with each other.
+    def self.plain_gray_png(png)
+      repaint(png) { |colors, _, _| [colors.map { |r, g, b| (r * 0.37 + g * 0.504 + b * 0.199).round.clamp(0, 255) }] }
+    end
+
+    # How light the pixel is that this share of the solid ones are darker than.
+    def self.share(solid, light, count, part)
+      left = solid.sum { |i| count[i] } * part
+      light[solid.find { |i| (left -= count[i]).negative? } || solid.last || (return nil)]
+    end
+
+    # @return [Array<Array(String, String)>] a PNG's chunks: type, data
+    def self.chunks(png)
+      at = 8
+      out = []
+      while at < png.bytesize
+        size = png.byteslice(at, 4).unpack1('N')
+        out << [png.byteslice(at + 4, 4), png.byteslice(at + 8, size)]
+        at += size + 12
+      end
+      out
+    end
+
+    def self.chunk(type, data) = [data.bytesize].pack('N') + type.b + data.b + [Zlib.crc32(type.b + data.b)].pack('N')
+  end
+
+  # --- which picture a status, effect or spell has, by name -----
   module LichArt
-    DIR = 'lich'
+    # The seven armor skills, by number and name, each with a picture of its own.
+    ARMOR = {
+      9504 => ['Armor Support', 'armored_support'], 9505 => ['Armored Evasion', 'armored_evasion'],
+      9506 => ['Armored Casting', 'armored_casting'], 9507 => ['Armored Fluidity', 'armored_fluidity'],
+      9508 => ['Armored Stealth', 'armored_stealth'], 9509 => ['Armor Reinforcement', 'armor_reinforcement'],
+      9510 => ['Armor Blessing', 'armor_blessing']
+    }.freeze
     # eeffectsbar's effects by name.
     EFFECTS = {
       'Bleeding' => 'bleeding', 'Major Bleed' => 'major_bleed', 'Blinded' => 'blinded', 'Poisoned' => 'poisoned',
@@ -28,15 +182,14 @@ module Lode
       'Mystic Impedance' => 'mystic_impedance', 'Demoralized' => 'demoralized', 'Holding Song' => 'holding_song',
       'Off Balance' => 'off_balance', 'Off-Balance' => 'off_balance', 'Hardened' => 'hardened',
       'Tangleweed' => 'tangleweed', 'Mass Calm' => 'mass_calm', 'Amputated' => 'amputated', 'Flaming Aura' => 'flaming_aura'
-    }.merge(['Armor Support', 'Armored Evasion', 'Armored Casting', 'Armored Fluidity', 'Armored Stealth',
-             'Armor Reinforcement', 'Armor Blessing'].to_h { |n| [n, 'armor_support'] }).freeze
+    }.merge(ARMOR.values.to_h).freeze
     # The same, by lower-case name, for names the game sends with a count or
     # time after them ("Hypothermia (3) 1 mins", "Demoralized (-1)").
     EFFECT_KEYS = EFFECTS.transform_keys(&:downcase).freeze
     # Active spells the effects list shows, by number.
     SPELLS = { 506 => 'celerity', 515 => 'rapid_fire', 1035 => 'song_of_tonis', 1212 => 'shroud_of_deception',
                140 => 'wall_of_force', 919 => 'wizard_s_shield', 240 => 'magic_shield' }
-             .merge((9504..9510).to_h { |n| [n, 'armor_support'] }).freeze
+             .merge(ARMOR.transform_values(&:last)).freeze
     # ecreature's status words, first match wins.
     CREATURE = [
       [/\Astun/, 'stun'], [/\A(?:unconscious|sleep)/, 'sleep'], [/\Aweb/, 'webbed'], [/\A(?:frozen|immobil)/, 'frozen'],
@@ -77,11 +230,6 @@ module Lode
     def self.creature(word) = CREATURE.find { |rx, _| word.to_s =~ rx }&.last
     def self.player(status) = PLAYER.find { |rx, _| status.to_s =~ rx }&.last
     def self.for_spec(spec) = SPECS[spec.to_s]
-
-    # True when the dolls are in dir (data/lode).
-    def self.installed?(dir)
-      %w[lich_doll_robed.png lich_doll_outline.png].all? { |f| File.file?(File.join(dir, DIR, f)) }
-    end
   end
 
   # The professions with a picture, by name; nil for anyone whose is not known.
@@ -94,55 +242,37 @@ module Lode
     end
   end
 
-  # --- the status pictures (data/lode/bw1) -------------------------
-  # The statuses, effects, professions, counters and roundtimes as white ink
-  # on nothing, so a tint colors them. Optional: each is in Line::STATUS as
-  # line art too, which stands in for whatever is missing. A changed set goes
-  # in a folder with the next number, so no open page keeps an old picture.
-  module BwArt
-    DIR = 'bw1'
+  # --- the status pictures (pictures/status) ---------------------------------
+  # The statuses, effects, professions, counters and roundtimes, in full
+  # color, and as white ink on nothing for grayscale.
+  module StatusArt
     SPECS = { 'claw.creature' => 'creature', 'hazard.hazard' => 'hazard', 'alien.alien' => 'empyrean', 'saucer.saucer' => 'skyship',
               'portal.onslaught' => 'onslaught', 'person.unknown' => 'unknown_player' }.freeze
     # Effects that go by another's name in LichArt but have a picture of their own.
     EFFECTS = { 'Next Group Bounty' => 'next_group_bounty' }.freeze
 
-    # The set's names on disk, for art[:bw].
-    def self.found(dir) = Dir[File.join(dir, DIR, '*.png')].to_h { |p| [File.basename(p, '.png'), true] }
-    def self.installed?(dir) = File.file?(File.join(dir, DIR, 'stun.png'))
-
-    # The same pictures colored in, as icon art and as line art, for art[:full].
-    FULL_DIRS = { icons: 'full1', line: 'full1line' }.freeze
-    def self.found_full(dir) = FULL_DIRS.values.flat_map { |d| Dir[File.join(dir, d, '*.png')].map { |p| ["#{d}/#{File.basename(p)}", true] } }.to_h
-
-    # The colored in picture's file while a window draws in full color, nil when there is none.
-    def self.full(src, name)
-      return unless Lode.full?
-
-      file = "#{FULL_DIRS[Lode.line_mode? ? :line : :icons]}/#{name}.png"
-      file if src[:full]&.key?(file)
-    end
-
     # The picture's name; Other debuff or Other buff for what has none.
     def self.pick(spec, slug: nil, prof: nil, name: nil)
-      [EFFECTS[name], ("prof_#{prof}" if prof), slug, LichArt.for_spec(spec), SPECS[spec]].find { |n| n && Line::STATUS.key?(n) } ||
+      [EFFECTS[name], ("prof_#{prof}" if prof), slug, LichArt.for_spec(spec), SPECS[spec]].find { |n| n && Pictures.have?('status', n) } ||
         (spec.to_s.end_with?('.debuff') ? 'other_debuff' : 'other_buff')
     end
 
-    # Its file, as the window drawing now shows it: the art, or line art.
-    def self.file(src, name) = !Lode.line_mode? && src[:bw]&.key?(name) ? "#{DIR}/#{name}.png" : Line.file_name("bw_#{name}")
+    # Its file and tint, as the window drawing now shows it. In grayscale it is
+    # the white picture (straight grays are too dim to read at this size); ink
+    # gives that one a color of its own.
+    # @return [Hash] for an image layer
+    def self.image(src, name, ink: nil)
+      return { src: Pictures.url(src, 'status', name) } unless Lode.mono? && Pictures.gray?('status', name)
+
+      { src: Pictures.url(src, 'status', name, gray: true), tint: ink || MONO_INK }
+    end
   end
 
-  # --- the hotbars' pictures (data/lode/hotbar1) -------------------
-  # One for every spell, maneuver, stance and basic button, white on nothing
-  # as Line's are, so the same tint colors them. Optional: a button without
-  # one shows its drawn picture. A changed set goes in a folder with the
-  # next number, so no open page keeps an old picture.
+  # --- the hotbars' pictures (pictures/hotbar) -------------------
+  # One for every spell, maneuver, stance and basic button. A button without
+  # one shows its drawn picture (Line).
   module HotArt
-    DIR = 'hotbar1'
     SAME = { 'c_sbash' => 's_bash' }.freeze # one move in two lists
-
-    # The set's names on disk, for art[:hot].
-    def self.found(dir) = Dir[File.join(dir, DIR, '*.png')].to_h { |p| [File.basename(p, '.png'), true] }
 
     # A drawn picture's name ("s901", "c_feint", "heal", "kill") as the set has it.
     def self.name_of(drawn)
@@ -151,16 +281,14 @@ module Lode
       SAME[name] || @spells[name] || name
     end
 
-    def self.file(drawn) = "#{DIR}/#{name_of(drawn)}.png"
+    def self.have?(drawn) = Pictures.have?('hotbar', name_of(drawn))
 
-    # The same pictures colored in, as icon art and as line art, for art[:hot_full].
-    FULL_DIRS = { icons: 'hotfull1', line: 'hotfull1line' }.freeze
-    def self.found_full(dir) = FULL_DIRS.values.flat_map { |d| Dir[File.join(dir, d, '*.png')].map { |p| ["#{d}/#{File.basename(p)}", true] } }.to_h
+    # Its picture in full color, or in grayscale (made in data/lode), never
+    # tinted; nil when it has none.
+    def self.url(src, drawn, gray: false)
+      return unless have?(drawn)
 
-    # The colored in picture's file, nil when there is none.
-    def self.full(src, drawn, line)
-      file = "#{FULL_DIRS[line ? :line : :icons]}/#{name_of(drawn)}.png"
-      file if src[:hot_full]&.key?(file)
+      Pictures.url(src, 'hotbar', name_of(drawn), gray: gray)
     end
   end
 

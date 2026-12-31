@@ -5,8 +5,6 @@ module Lode
     lines = []
     action = nil
     if cw
-      head, detail = cw.onslaught_texts
-      lines << ["#{head}#{" - #{detail}" if detail}", :gold, 'portal.onslaught'] if head
       task = cw.bounty_task_line.to_s
       status = cw.bounty_status_line.to_s
       text = [task, status].reject(&:empty?).join(' - ')
@@ -54,11 +52,23 @@ module Lode
     (words + [text]).compact.reject(&:empty?).uniq
   end
 
+  # [current, max]: the game's own numbers when it sends them, else Lich's
+  # estimate from the creature's kind (its template) and the damage it has
+  # taken, as creaturewindow showed. Nothing when Lich knows neither: its
+  # max_hp then guesses (400), which would read as exact. Overkill shows as 0.
   def self.creature_hp(id)
     rec = creature_record(id)
-    return unless rec.respond_to?(:health) && rec.health && rec.max_health.to_i.positive?
+    return unless rec
 
-    [rec.health.to_i, rec.max_health.to_i]
+    if rec.respond_to?(:health) && rec.health.is_a?(Integer) && rec.max_health.is_a?(Integer) && rec.max_health.positive?
+      return [[rec.health, 0].max, rec.max_health]
+    end
+    kind_max = rec.respond_to?(:template) ? rec.template&.max_hp.to_i : 0
+    return unless kind_max.positive? && rec.respond_to?(:current_hp)
+
+    [[rec.current_hp.to_i, 0].max, kind_max]
+  rescue StandardError
+    nil
   end
 
   def self.creatures_state
@@ -92,7 +102,8 @@ module Lode
     lines, action = bounty_lines(cw)
     { counts: counts, list: list.select { |c| c[:id] =~ /\A\d+\z/ }, lines: lines, action: action,
       hazards: hazards.map { |h| h.name.to_s },
-      names: settings['creature-names'] == 'noun' ? 'noun' : 'full', target_row: settings['target-row'] != false }
+      names: settings['creature-names'] == 'noun' ? 'noun' : 'full', target_row: settings['target-row'] != false,
+      hp_show: CREATURE_HP_SHOWS.select { |k| settings["creature-hp-#{k}"] == true } }
   end
 
   # Rounded up, so 2h 59m shows as 3h.

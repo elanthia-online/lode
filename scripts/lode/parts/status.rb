@@ -43,6 +43,18 @@ module Lode
   # Fira Code is monospaced: every character 0.6 of the font size, regular
   # and bold alike (measured in Chrome).
   MONO_W = 60
+  # Capitals are wider in most other fonts: about how wide, plain and bold, so
+  # a title never runs into what is beside it. The rest is no wider than MONO_W.
+  FACE_CAPS = { 'Arial' => [68, 73], 'Helvetica Neue' => [68, 73], 'Liberation Sans' => [68, 73], 'Segoe UI' => [66, 70], 'Tahoma' => [62, 71],
+                'Calibri' => [60, 62], 'Verdana' => [71, 81], 'DejaVu Sans' => [71, 81], 'Georgia' => [72, 82], 'Times New Roman' => [70, 74] }.freeze
+  FACE_CAPS_OTHER = [70, 78].freeze
+  FACE_MONO = /mono|code|courier|consol|console|menlo|monaco|terminal/i
+  # A part's font as glyph_w's widths, nil for one as wide as ours.
+  def self.face_caps(name)
+    name = name.to_s.strip
+    name.empty? || name.match?(FACE_MONO) ? nil : FACE_CAPS.fetch(name, FACE_CAPS_OTHER)
+  end
+
   # A leading emoji (with its joiners and variation selectors) and the space after it.
   LEAD_EMOJI = Regexp.new("\\A(\\p{Extended_Pictographic}[#{U8[0xFE0F]}#{U8[0x200D]}#{U8[0x1F3FB]}-#{U8[0x1F3FF]}" \
                            '\p{Extended_Pictographic}]*)\s*').freeze
@@ -50,9 +62,8 @@ module Lode
   LARGE = { players: 10, creatures: 20, creature_h: ROW + 1, badges: 6, hp: true, effects: 2, buffs: 2, debuffs: 2,
             hazards: 3, feet: 4, treasure: 8 }.freeze
 
-  # The status windows: each shows its statuses as text, line art (what this
-  # script draws itself, art packs or not) or icon art, its icons any size
-  # from 2 to 72 pixels, in color, full color or black and white. The two toolbar
+  # The status windows: each shows its statuses as text or art, its icons any
+  # size from 2 to 72 pixels, in full color or grayscale. The two toolbar
   # buttons set the mode ('icons') and the ink ('icon-color') for all;
   # setup's Window tab the usual sizes
   # ('effect-icons' for buffs and debuffs, 'creature-icons', 'player-icons');
@@ -60,11 +71,11 @@ module Lode
   # 'status', 'ink' and 'icons'). A combined effects window goes by buffs. Taken
   # from the model by page_size and render (apply_icon_sizes).
   STATUS_WINDOWS = %w[buffs debuffs players creatures hotbar hotmagic hotfav gems].freeze
-  STATUS_MODES = %w[text line icons].freeze
-  STATUS_MODE_NAMES = { 'text' => 'text only', 'line' => 'line art', 'icons' => 'icon art' }.freeze
-  STATUS_INKS = %w[color full bw].freeze
-  STATUS_INK_NAMES = { 'color' => 'color', 'full' => 'full color', 'bw' => 'black and white' }.freeze
-  STATUS_STYLE_KEYS = %w[status ink icons tile].freeze # a part's style keys that are not its text style
+  STATUS_MODES = %w[text icons].freeze
+  STATUS_MODE_NAMES = { 'text' => 'text only', 'icons' => 'art' }.freeze
+  STATUS_INKS = %w[full bw].freeze
+  STATUS_INK_NAMES = { 'full' => 'full color', 'bw' => 'grayscale' }.freeze
+  STATUS_STYLE_KEYS = %w[status ink icons tile clothes].freeze # a part's style keys that are not its text style
   # A part's fill order: its items row by row (across) or column by column
   # (down). The usual one of each part: TIMERS' fills as it fits (its columns
   # go down a kind at a time, its tiles across).
@@ -79,7 +90,9 @@ module Lode
   BOTTOM_PARTS = %w[creatures players buffs debuffs].freeze
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
-  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full' }, 'treasure' => { 'treasure-names' => 'full' },
+  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
+                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false' },
+                    'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
                     'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
                     'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
@@ -92,7 +105,8 @@ module Lode
                   .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
-  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN', 'treasure' => 'NAME or NOUN', 'rt' => 'its look and gauges',
+  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row and the health numbers', 'treasure' => 'NAME or NOUN',
+                        'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
                         'hotmagic' => 'what it shows, its keys, and the buttons you added, customized, moved or removed',
                         'hotfav' => 'what it shows, and which buttons are favorites and their order' }
@@ -110,27 +124,27 @@ module Lode
     n&.clamp(*ICON_PX_RANGE)
   end
 
-  # A status mode; older ones (art, lich, emoji) are icon art now.
+  # A status mode; older ones (line, lich, emoji) are art now.
   def self.status_mode(value)
     v = value.to_s
-    STATUS_MODES.include?(v) ? v : (%w[art lich emoji].include?(v) ? 'icons' : nil)
+    STATUS_MODES.include?(v) ? v : (%w[art line lich emoji].include?(v) ? 'icons' : nil)
   end
 
-  # 'color' (one color, by use), 'full' (colored in) or 'bw', nil for anything else.
-  def self.status_ink(value) = STATUS_INKS.include?(value.to_s) ? value.to_s : nil
+  # 'full' (full color) or 'bw' (grayscale), nil for anything else. 'color' was one color, by use.
+  def self.status_ink(value) = { 'full' => 'full', 'color' => 'full', 'bw' => 'bw', 'gray' => 'bw', 'grey' => 'bw', 'grayscale' => 'bw' }[value.to_s]
 
-  # { window => { px:, mode:, mono:, full: } }, from the toolbar's mode and ink, the usual sizes
+  # { window => { px:, mode:, mono: } }, from the toolbar's mode and ink, the usual sizes
   # and each part's own style.
   def self.status_windows(m)
     given = m[:icon_sizes] || {}
     styles = m[:styles] || {}
     global = status_mode(m[:icons]) || 'icons'
-    ink = status_ink(m[:icon_color]) || 'color'
+    ink = status_ink(m[:icon_color]) || 'full'
     STATUS_WINDOWS.to_h do |win|
       st = styles[win].is_a?(Hash) ? styles[win] : {}
       px = icon_px(st['icons']) || icon_px(given[ICON_SIZE_SETTING[win]]) || ICON_PX_DEFAULTS[win]
       own = status_ink(st['ink']) || ink
-      look = { px: px, mode: status_mode(st['status']) || global, mono: own == 'bw', full: own == 'full' }
+      look = { px: px, mode: status_mode(st['status']) || global, mono: own == 'bw' }
       if HOT_PARTS.include?(win) # the buttons' own color, and what is behind them
         tile = hex_rgb(st['tile'])
         look.merge!(tile: tile ? true : false, back: tile || hex_rgb(m[:background]) || BG)
@@ -182,8 +196,7 @@ module Lode
   def self.window_mode(win) = icon_sizes.fetch(win.to_s)[:mode]
   def self.text_window?(win) = window_mode(win) == 'text'
   def self.window_mono?(win) = icon_sizes.fetch(win.to_s)[:mono] ? true : false
-  def self.window_full?(win) = icon_sizes.fetch(win.to_s)[:full] ? true : false
-  def self.window_ink(win) = window_mono?(win) ? 'bw' : (window_full?(win) ? 'full' : 'color')
+  def self.window_ink(win) = window_mono?(win) ? 'bw' : 'full'
 
   # An effect: its icon, the ring around it, the step to the next, a row with its time under it.
   # Over 100% text the icons grow with it, so they stay as easy to see as their times.
@@ -281,15 +294,10 @@ module Lode
   # True while a window shows its statuses as words.
   def self.text_mode? = status_now == 'text'
 
-  # True while a window shows its statuses as line art.
-  def self.line_mode? = status_now == 'line'
-
-  # True while a window draws in black and white: white on its background.
+  # True while a window draws in grayscale: white and grays on its background.
   def self.mono? = Thread.current[:lode_mono] ? true : false
   MONO_INK = rgb(240, 243, 248)
 
-  # True while a window draws its pictures colored in.
-  def self.full? = Thread.current[:lode_full] ? true : false
   MONO_STATUS = rgb(186, 192, 204) # a status as words, a shade under the name beside it
   def self.status_text = mono? ? MONO_STATUS : STATUS_TEXT
 
@@ -325,22 +333,19 @@ module Lode
   def self.in_window(win, mono: window_mono?(win))
     was = Thread.current[:lode_status]
     was_mono = Thread.current[:lode_mono]
-    was_full = Thread.current[:lode_full]
     Thread.current[:lode_status] = window_mode(win)
     Thread.current[:lode_mono] = mono
-    Thread.current[:lode_full] = !mono && window_full?(win)
     yield
   ensure
     Thread.current[:lode_status] = was
     Thread.current[:lode_mono] = was_mono
-    Thread.current[:lode_full] = was_full
   end
 
-  # The toolbar buttons' order: text only, line art, icon art; color, full color, black and white.
+  # The toolbar buttons' order: text only, art; full color, grayscale.
   def self.next_status_mode(current) = STATUS_MODES[((STATUS_MODES.index(status_mode(current) || 'icons') || 0) + 1) % STATUS_MODES.size]
-  STATUS_CHIP = { 'text' => 'TEXT', 'line' => 'LINE ART', 'icons' => 'ICON ART' }.freeze
-  def self.next_status_ink(current) = STATUS_INKS[((STATUS_INKS.index(status_ink(current) || 'color') || 0) + 1) % STATUS_INKS.size]
-  STATUS_INK_CHIP = { 'color' => 'COLOR', 'full' => 'FULL COLOR', 'bw' => 'B&W' }.freeze
+  STATUS_CHIP = { 'text' => 'TEXT', 'icons' => 'ART' }.freeze
+  def self.next_status_ink(current) = STATUS_INKS[((STATUS_INKS.index(status_ink(current) || 'full') || 0) + 1) % STATUS_INKS.size]
+  STATUS_INK_CHIP = { 'full' => 'FULL COLOR', 'bw' => 'GRAYSCALE' }.freeze
 
   # Where READ sends what it reads, in its tip and the settings.
   READER_TO = { 'auto' => "your screen reader when one is running, else the computer's voice",
@@ -366,22 +371,15 @@ module Lode
       '(right-click a window for its own)'
   end
 
-  # A status's color, by what its icon is for; white in black and white.
-  def self.line_tint(spec) = mono? ? MONO_INK : rgb(*Icons::COLORS.fetch(spec.to_s.split('.').last.to_sym, [192, 128, 28]).map { |c| (c + (255 - c) * 0.4).round })
-
-  # A status, effect, profession or count: its picture (BwArt), or the same
-  # one as line art, which also stands in when the pack is not installed.
-  # Both are white, tinted by what the icon is for, or left white in black
-  # and white; in full color each comes colored in, unless it is given an
-  # ink. lich: the picture's name, when its spec alone does not say;
-  # name: an effect with a picture of its own; ink: a color of its own.
+  # A status, effect, profession or count: its picture (StatusArt), in full
+  # color, or white in grayscale. lich: the picture's name, when its spec
+  # alone does not say; name: an effect with a picture of its own; ink: a
+  # color of its own in grayscale.
   def self.icon(layers, src, spec, x, y, size, tip = nil, lich: nil, prof: nil, name: nil, ink: nil)
-    return unless spec && src[:prefix]
+    return unless spec && src[:pics]
 
-    art = BwArt.pick(spec, slug: lich, prof: prof, name: name)
-    full = BwArt.full(src, art) unless ink
-    layers << { kind: :image, src: src[:prefix] + (full || BwArt.file(src, art)), x: x, y: y, w: size, h: size }
-    layers.last[:tint] = ink || line_tint(spec) unless full
+    art = StatusArt.pick(spec, slug: lich, prof: prof, name: name)
+    layers << { kind: :image, x: x, y: y, w: size, h: size, **StatusArt.image(src, art, ink: ink) }
     layers << { kind: :region, key: "tip_#{x}_#{y}", x1: x, y1: y, x2: x + size, y2: y + size, label: tip } if tip
   end
 
@@ -413,9 +411,12 @@ module Lode
 
   # One character's width in hundredths of the font size. Joiners and
   # variation selectors take none; symbols (another script's emoji too) about 1.37.
-  def self.glyph_w(char, _strong)
+  def self.glyph_w(char, strong)
     o = char.ord
-    return MONO_W if o.between?(32, 126)
+    if o.between?(32, 126)
+      face = o.between?(65, 90) && Thread.current[:lode_face] # a capital in a part's own font
+      return face ? face[strong ? 1 : 0] : MONO_W
+    end
     return 0 if o == 0xFE0F || o == 0x200D || o.between?(0x1F3FB, 0x1F3FF)
 
     o >= 0x2600 ? 137 : 60

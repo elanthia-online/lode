@@ -10,11 +10,11 @@ module Lode
   # The part's state while it shows (nil otherwise). Built again only when
   # something it shows changed, or the minute did (its clock line).
   def self.calendar_state(l6)
-    @cal_part_on = part_shown?(l6, 'calendar')
-    return nil unless @cal_part_on
+    @cal_part_on = part_on_board?(l6, 'calendar')
+    return nil unless part_shown?(l6, 'calendar')
 
     cal_load!
-    key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today]
+    key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today, (story_rules rescue nil).object_id]
     return @cal_model if @cal_model && @cal_model_key == key
 
     @cal_model_key = key
@@ -32,7 +32,7 @@ module Lode
              end
     m = { view: view, grouped: cal_grouped?, nav: %w[week month day].include?(view), back: %w[day event].include?(view),
           group_chip: %w[upcoming week day].include?(view), downloading: @cal_downloading ? true : false,
-          status: "#{now.strftime('%-I:%M %p')} #{cal_zone(now)}, #{status}", zone_note: cal_zone_note, lines: [], rev: @cal_rev.to_i }
+          status: "#{now.strftime('%-I:%M %p')} #{cal_zone(now)}, #{status}", zone_note: cal_zone_note, lines: [], rev: @cal_rev.to_i, tools_open: @cal_tools_open ? true : false }
     m[:back] = false if view == 'day' && (@cal_stack || []).empty?
     case view
     when 'week' then cal_build_week(m)
@@ -44,11 +44,27 @@ module Lode
     m
   end
 
+  # A calendar whose events have a picture either side of the name.
+  CAL_ART = { 'onslaught' => 'portal.onslaught' }.freeze
+
   def self.cal_event_line(occ, date = nil)
     @cal_shown << occ
     note = date.nil? || date == Date.today ? cal_until(occ) : ''
-    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: cal_title(occ.event) + note,
-      alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil }
+    title = cal_title(occ.event) + note
+    { k: :event, ref: cal_ref(occ), time: cal_time_label(occ, date), title: title, note: note,
+      art: CAL_ART[occ.event.cal], alarm: cal_alarmable?(occ) ? cal_alarm?(occ) : nil, **cal_highlight(title) }
+  end
+
+  # The player's text highlights on an event's line: { bg: a whole-line
+  # highlight's background, styles: each character's, as feed_text draws them }.
+  # Colors only: a highlight's sound and toast are for lines as they arrive.
+  def self.cal_highlight(title)
+    painted = feed_paint_line(title, [[title, nil]], story_rules)
+    return {} unless painted.is_a?(Hash)
+
+    { bg: painted[:bg], styles: painted[:runs].flat_map { |r| [r[1..].freeze] * r[0].length } }
+  rescue StandardError
+    {}
   end
 
   def self.cal_day_line(date)
@@ -138,7 +154,7 @@ module Lode
   # calendar says now (moved, changed or gone).
   def self.cal_build_event(m)
     saved = @cal_detail
-    source = saved && (saved.event.cal == 'mine' ? cal_my_events : Array(cal_events_by[saved.event.cal]))
+    source = saved && Array(cal_source(saved.event.cal))
     series = Array(source).select { |event| event.uid == saved.event.uid }
     occ = saved && cal_find_occurrence(series, saved.start.to_i, cal_recurrence_start(saved))
     m[:heading] = 'Event'
@@ -166,6 +182,21 @@ module Lode
   # --- drawn -----------------------------------------------------------------------
 
   # Chips left to right, onto the next row when one does not fit. @return the y under them
+  # How many rows cal_chips takes for list at width w.
+  def self.cal_chip_rows(list, w)
+    x = 4
+    rows = 1
+    list.each do |text, *|
+      cw = chip_width(text) + 6
+      if x > 4 && x + cw > w - 4
+        x = 4
+        rows += 1
+      end
+      x += cw + 4
+    end
+    rows
+  end
+
   def self.cal_chips(l, src, y, w, list)
     x = 4
     list.each do |text, key, tip, lit|
@@ -188,17 +219,31 @@ module Lode
     rh = row_px
     view = m[:view]
     views = CAL_VIEWS.map { |v| [v.upcase, "cal_v_#{v}", "The #{v} view", v == view] }
-    y = cal_chips(l, src, y, w, views + [['+ ADD', 'cal_add', 'Add an event of your own'],
-                                         [m[:downloading] ? 'UPDATING' : 'REFRESH', 'cal_refresh', 'Download the calendars again now'],
-                                         ['OPTIONS', 'cal_options', 'Which calendars show, alarms, removed events and your own events']])
+    tools = views + [['+ ADD', 'cal_add', 'Add an event of your own'],
+                     [m[:downloading] ? 'UPDATING' : 'REFRESH', 'cal_refresh', 'Download the calendars again now'],
+                     ['OPTIONS', 'cal_options', 'Which calendars show, alarms, removed events and your own events']]
     nav = []
     nav << ['BACK', 'cal_back', 'Back to where you were'] if m[:back]
     nav.concat([['<', 'cal_prev', 'Back one'], %w[TODAY cal_today Today], ['>', 'cal_next', 'On one']]) if m[:nav]
     nav << ['BY CALENDAR', m[:grouped] ? 'cal_combine' : 'cal_group', m[:grouped] ? 'All calendars in one list' : 'A section for each calendar', m[:grouped]] if m[:group_chip]
-    y = cal_chips(l, src, y, w, nav) unless nav.empty?
+    # Too narrow for the buttons in two rows: they fold behind MENU, which
+    # shares a row with BACK and the others, so the events show. Measured
+    # with UPDATING, the wider word, so a download does not fold them.
+    if cal_chip_rows(tools.map { |t| t[1] == 'cal_refresh' ? ['UPDATING'] : t }, w) > 2
+      menu = ['MENU', 'cal_tools', m[:tools_open] ? 'Fold the views, + ADD, REFRESH and OPTIONS away' : 'The views, + ADD, REFRESH and OPTIONS', m[:tools_open]]
+      y = cal_chips(l, src, y, w, [menu] + (m[:tools_open] ? tools : nav))
+      y = cal_chips(l, src, y, w, nav) if m[:tools_open] && !nav.empty?
+    else
+      y = cal_chips(l, src, y, w, tools)
+      y = cal_chips(l, src, y, w, nav) unless nav.empty?
+    end
     label(l, 4, y, w - 8, rh, clip_w(m[:heading].to_s, w - 8, BODY_SIZE, strong: true), VALUE, size: BODY_SIZE, strong: true)
     y += rh
-    label(l, 4, y, w - 8, rh, clip_w(m[:status].to_s, w - 8, CAP_SIZE), CAPTION, size: CAP_SIZE)
+    status = m[:status].to_s
+    # Where it does not fit, the clock stays and the rest shows on the mouse.
+    shown = text_w(status, CAP_SIZE) > w - 8 ? status.split(', ').first.to_s : status
+    label(l, 4, y, w - 8, rh, clip_w(shown, w - 8, CAP_SIZE), CAPTION, size: CAP_SIZE)
+    l << { kind: :region, key: 'cal_status', x1: 4, y1: y, x2: w - 4, y2: y + rh, label: status } if shown != status
     y += rh
     if m[:zone_note]
       label(l, 4, y, w - 8, rh, clip_w(m[:zone_note], w - 8, CAP_SIZE), GOLD, size: CAP_SIZE)
@@ -207,11 +252,13 @@ module Lode
     y += 2
     if m[:month] then cal_month_layers(l, m[:month], y, w)
     elsif m[:detail] then cal_detail_layers(l, src, m[:detail], y, w)
-    else cal_lines_layers(l, m[:lines], y, w)
+    else cal_lines_layers(l, m[:lines], y, w, src)
     end
   end
 
-  def self.cal_lines_layers(l, lines, y, w)
+  CAL_TITLE_MIN = 40 # narrowest an event's title is put beside its time
+
+  def self.cal_lines_layers(l, lines, y, w, src = nil)
     rh = row_px
     time_w = text_w('12:00 PM', BODY_SIZE).ceil + 6
     mark_w = (rh * 0.9).round
@@ -240,21 +287,70 @@ module Lode
         end
       when :event
         x = 4
+        # Too narrow for the title beside the time: it goes on the line under.
+        narrow = w - (x + mark_w + 2 + time_w) - mark_w - 6 < CAL_TITLE_MIN
+        cal_line_back(l, ln, y, w, rh) unless narrow
         unless ln[:alarm].nil?
           label(l, x, y, mark_w, rh, ln[:alarm] ? CAL_BELL : '+', ln[:alarm] ? GOLD : CAPTION, align: :center, size: BODY_SIZE, strong: true)
           l << { kind: :region, key: "cal_a_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + mark_w, y2: y + rh,
                  label: ln[:alarm] ? 'Alarm set: click to turn it off' : 'Set an alarm', activates: true }
         end
         x += mark_w + 2
-        label(l, x, y, time_w, rh, ln[:time], CAPTION, size: BODY_SIZE)
+        rx = w - mark_w - 4
+        label(l, x, y, [[time_w, rx - x - 2].min, 1].max, rh, ln[:time], CAPTION, size: BODY_SIZE)
         x += time_w
         room = w - x - mark_w - 6
-        label(l, x, y, room, rh, clip_w(ln[:title], room, BODY_SIZE), VALUE, size: BODY_SIZE)
+        if narrow
+          label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
+          l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+          y += rh
+          x = 8
+          room = [w - 12, 1].max
+          cal_line_back(l, ln, y, w, rh)
+        end
+        if ln[:art] && src && src[:prefix] && !text_mode? && (tag = ln[:title][/\A\[[^\]]*\] /])
+          cal_art_title(l, src, ln, tag, x, y, room, rh)
+        else
+          feed_text(l, x, y, room, clip_w(ln[:title], room, BODY_SIZE), ln[:styles])
+        end
         l << { kind: :region, key: "cal_e_#{ln[:ref]}_n#{n}", x1: x, y1: y, x2: x + room, y2: y + rh, label: ln[:title], activates: true }
-        rx = w - mark_w - 4
-        label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
-        l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+        unless narrow
+          label(l, rx, y, mark_w, rh, CAL_REMOVE, TIMER_RED, align: :center, size: 7, fixed: true)
+          l << { kind: :region, key: "cal_h_#{ln[:ref]}_n#{n}", x1: rx, y1: y, x2: rx + mark_w, y2: y + rh, label: 'Remove from your calendar', activates: true }
+        end
         y += rh
+      end
+    end
+  end
+
+  # A whole-line highlight's background, under the event's row.
+  def self.cal_line_back(l, ln, y, w, rh)
+    color = story_rgb(ln[:bg])
+    l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: w, h: rh, color: color } if color
+  end
+
+  # [Onslaught] (picture) Next Empyrean Attack (picture) (in 2h): as much as fits in room.
+  def self.cal_art_title(l, src, ln, tag, x, y, room, rh)
+    note = ln[:note].to_s
+    name = ln[:title][tag.size...(ln[:title].size - note.size)].to_s.strip
+    px = [rh - 2, 4].max
+    tx = x
+    # Where the tag, the name and the note start in the title: their highlights.
+    starts = { 0 => 0, 2 => ln[:title].index(name, tag.size), 4 => ln[:title].size - note.lstrip.size }
+    [tag.rstrip, ln[:art], name, ln[:art], note.strip].each_with_index do |part, i|
+      left = x + room - tx
+      if i.odd?
+        break if left < px
+
+        icon(l, src, part, tx + 1, y + (rh - px) / 2, px)
+        tx += px + 3
+      elsif !part.empty?
+        break if left < 8
+
+        text = clip_w(part, left, BODY_SIZE)
+        styles = ln[:styles] && ln[:styles][starts[i], text.length]
+        feed_text(l, tx, y, left, text, styles)
+        tx += text_w(text, BODY_SIZE, strong: styles&.any? { |st| st[2] }).ceil + 3
       end
     end
   end
@@ -315,7 +411,13 @@ module Lode
 
   # A click in the part.
   def self.cal_click(region)
-    case region.to_s.sub(/_n\d+\z/, '')
+    key = region.to_s.sub(/_n\d+\z/, '')
+    # MENU opens and folds; any other button folds it again.
+    if key == 'cal_tools' || @cal_tools_open
+      @cal_tools_open = key == 'cal_tools' && !@cal_tools_open
+      cal_changed
+    end
+    case key
     when /\Acal_v_(\w+)\z/ then cal_show_view(Regexp.last_match(1)) if CAL_VIEWS.include?(Regexp.last_match(1))
     when 'cal_prev' then cal_step(-1)
     when 'cal_next' then cal_step(1)
@@ -342,7 +444,7 @@ module Lode
 
   def self.cal_add_open
     @cal_add_rev = @cal_add_rev.to_i + 1
-    @quick_box = { cal_add: true, rev: @cal_add_rev, rect: l6_layout[0]['calendar'], error: nil }
+    @quick_box = { cal_add: true, rev: @cal_add_rev, rect: l6_framed[0]['calendar'], error: nil }
   end
 
   # From the box: its fields made into what *lode calendar add reads.

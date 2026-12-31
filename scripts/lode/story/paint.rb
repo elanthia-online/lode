@@ -3,7 +3,7 @@
 module Lode
   # Under the link, in page pixels.
   def self.quick_menu_at(key)
-    r = l6_layout[0]['quick']
+    r = l6_framed[0]['quick']
     return [0, 0] unless r
 
     scale = l6_geometry[0]
@@ -118,9 +118,6 @@ module Lode
   # story when a stream moves its lines), coloured and highlighted, and its
   # highlight's sound played and toast shown.
   def self.story_route(segs, markup, game = false, prompted: false)
-    if !prompted && (pending = story_prompt_take)
-      story_route([[pending, 'commands']], pending, false, prompted: true)
-    end
     plain = segs.map(&:first).join
     story_triggers(plain) if game
     rules = story_rules
@@ -133,6 +130,11 @@ module Lode
 
       to << st[:id]
       moved ||= st[:move]
+    end
+    # The waiting prompt goes above what the story shows; it waits on past a
+    # line that was ignored or moved, else each of those would leave a bare >.
+    if !moved && !prompted && (pending = story_prompt_take)
+      story_route([[pending, 'commands']], pending, false, prompted: true)
     end
     to.unshift('story') unless moved
     line, sound, toast = story_paint(segs, plain, rules)

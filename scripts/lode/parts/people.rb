@@ -74,13 +74,49 @@ module Lode
     [TARGET_PX + 6, row_px + 10 + 2 * (target_badge_px + 2)].max
   end
 
+  # A creature's health as the numbers chosen (CREATURE_HP_SHOWS): "150/300",
+  # "150", "max 300", "50%", or several ("150/300 50%"). nil: none chosen, or
+  # its health is not known.
+  def self.hp_text(hp, show)
+    show = Array(show)
+    return if hp.nil? || show.empty? || hp[1].to_i <= 0
+
+    cur, max = hp
+    parts = []
+    if show.include?('current') && show.include?('max') then parts << "#{cur}/#{max}"
+    elsif show.include?('current') then parts << cur.to_s
+    elsif show.include?('max') then parts << "max #{max}"
+    end
+    parts << "#{(cur * 100.0 / max).round}%" if show.include?('percent')
+    parts.join(' ')
+  end
+
+  # The health bar's colour for a share of health left.
+  def self.hp_color(frac) = frac > 0.5 ? rgb(84, 168, 148) : (frac > 0.25 ? rgb(224, 154, 30) : rgb(214, 72, 80))
+
+  # The health numbers at the right end of a row (right edge at right): the
+  # width they take, 0 when there are none or the row has no room for them
+  # beside min_left pixels of name.
+  def self.hp_numbers(l, cr, show, right, y, room)
+    text = cr[:dead] ? nil : hp_text(cr[:hp], show)
+    return 0 unless text
+
+    tw = text_w(text, BODY_SIZE).ceil + 2
+    return 0 if room - tw - 6 < 40
+
+    frac = (cr[:hp][0].to_f / cr[:hp][1]).clamp(0.0, 1.0)
+    label(l, right - tw, y, tw, row_px - 1, text, hp_color(frac), align: :end, size: BODY_SIZE)
+    tw + 6
+  end
+
   def self.target_row(l, src, cr, y, w)
     h = target_row_h
     outlined(l, {}, 4, y, [w - 8, 0].max, h - 1, GOLD)
     if text_mode?
       nx = 10
       tw = [w - nx - 8, 0].max
-      label(l, nx, y + 2, tw, row_px - 1, clip_w(cr[:name], tw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
+      nw = tw - hp_numbers(l, cr, cr[:hp_show], nx + tw, y + 2, tw)
+      label(l, nx, y + 2, nw, row_px - 1, clip_w(cr[:name], nw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
       words = (cr[:statuses] || []).map { |wd| wd.to_s.tr('_', ' ') }.join(', ')
       label(l, nx, y + 2 + row_px, tw, row_px - 1, clip_w(words.empty? ? 'no statuses' : words, tw, BODY_SIZE),
             words.empty? ? CAPTION : status_text, size: BODY_SIZE)
@@ -91,7 +127,8 @@ module Lode
       icon(l, src, cr[:icon], 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
       nx = 9 + ipx + 8
       tw = [w - nx - 8, 0].max
-      label(l, nx, y + 3, tw, row_px - 1, clip_w(cr[:name], tw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
+      nw = tw - hp_numbers(l, cr, cr[:hp_show], nx + tw, y + 3, tw)
+      label(l, nx, y + 3, nw, row_px - 1, clip_w(cr[:name], nw, BODY_SIZE), GOLD, size: BODY_SIZE, strong: true)
       bar_y = y + 3 + row_px + 1
       # The statuses, wrapped onto as many lines as the row has room for.
       bpx = target_badge_px
@@ -129,8 +166,7 @@ module Lode
       bw = [tw - 4, 0].max
       l << { kind: :rectangle, mode: :fill, x: nx, y: bar_y, w: bw, h: 3, color: track }
       if frac.positive?
-        color = frac > 0.5 ? rgb(84, 168, 148) : (frac > 0.25 ? rgb(224, 154, 30) : rgb(214, 72, 80))
-        l << { kind: :rectangle, mode: :fill, x: nx, y: bar_y, w: (bw * frac).round(1), h: 3, color: color }
+        l << { kind: :rectangle, mode: :fill, x: nx, y: bar_y, w: (bw * frac).round(1), h: 3, color: hp_color(frac) }
       end
     end
     words = (cr[:statuses] || []).join(', ')
@@ -180,6 +216,7 @@ module Lode
       # room for them, down to 60% of the row).
       nx = 8
       name_w = [cw - 16, 0].max
+      name_w -= hp_numbers(l, cr, opts[:hp_show], nx + name_w, ty, name_w)
       words = (cr[:statuses] || []).map { |wd| wd.to_s.tr('_', ' ') }.join(', ')
       room = words.empty? ? name_w - 2 : [name_w * 0.6, name_w - 6 - text_w(words, BODY_SIZE)].max
       shown = clip_w(cr[:name], room, BODY_SIZE)
@@ -192,12 +229,13 @@ module Lode
       nx = px + 12
       icon(l, src, cr[:icon], 8, y + dy, px + 1)
       all = cr[:badges] || []
-      bpx, per, _lines, keep = creature_badge_fit(all.size, px, cw - nx - 8 - 40, h - 2)
+      hpw = hp_numbers(l, cr, opts[:hp_show], cw - 6, ty, cw - nx - 8) # at the right end, the statuses before them
+      bpx, per, _lines, keep = creature_badge_fit(all.size, px, cw - nx - 8 - 40 - hpw, h - 2)
       places = keep < all.size ? keep + 1 : keep # the last one says how many are left off
       down = places.positive? && per.positive? ? (places + per - 1) / per : 0 # lines in use, as even as they go
       across = down.positive? ? (places + down - 1) / down : 0
       # Never a negative width (the schema refuses the whole refresh).
-      name_w = [cw - nx - 8 - (bpx + 1) * across, 0].max
+      name_w = [cw - nx - 8 - hpw - (bpx + 1) * across, 0].max
       shown = clip_w(cr[:name], name_w - 2, BODY_SIZE)
       label(l, nx, ty, name_w, row_px - 1, shown, color, size: BODY_SIZE)
       liches = cr[:badge_lich] || []
@@ -222,8 +260,7 @@ module Lode
       frac = (cur.to_f / max).clamp(0.0, 1.0)
       l << { kind: :rectangle, mode: :fill, x: nx, y: ty + row_px - 1, w: name_w - 4, h: 1.5, color: track }
       if frac.positive?
-        color = frac > 0.5 ? rgb(84, 168, 148) : (frac > 0.25 ? rgb(224, 154, 30) : rgb(214, 72, 80))
-        l << { kind: :rectangle, mode: :fill, x: nx, y: ty + row_px - 1, w: ((name_w - 4) * frac).round(1), h: 1.5, color: color }
+        l << { kind: :rectangle, mode: :fill, x: nx, y: ty + row_px - 1, w: ((name_w - 4) * frac).round(1), h: 1.5, color: hp_color(frac) }
       end
     end
     words = (cr[:statuses] || []).join(', ')
@@ -336,7 +373,8 @@ module Lode
     if hero
       th = target_row_h
       hy = low ? base - th : top
-      in_window('creatures') { target_row(l, src, noun && hero[:noun] ? hero.merge(name: hero[:noun]) : hero, hy, w) }
+      card = (noun && hero[:noun] ? hero.merge(name: hero[:noun]) : hero).merge(hp_show: c[:hp_show])
+      in_window('creatures') { target_row(l, src, card, hy, w) }
       if low then base -= th
       else top += th
       end
@@ -348,12 +386,13 @@ module Lode
     top = base - h * rows if low # the rows hug the bottom, whatever is left over goes above them
     cells = rows * cols
     col_w = opts[:col_w] || SUITE_W
+    row_opts = opts.merge(hp_show: c[:hp_show]) # before the loop: c is a column number in it
     # Rows of cols across, or as one tall list down each column; the wheel moves a row at a time.
     placed, first, total = grid_place(list, cols, rows, !across, scroll_id: 'creatures', scroll: scroll)
     list_bar_for('creatures', l, w - 3, top, h * rows, first, rows, total) if scroll
     in_window('creatures') do
       placed.each do |cr, _, c, r|
-        creature_row(l, src, noun && cr[:noun] ? cr.merge(name: cr[:noun]) : cr, top + h * view_row('creatures', r, rows), h, opts, col_w * c)
+        creature_row(l, src, noun && cr[:noun] ? cr.merge(name: cr[:noun]) : cr, top + h * view_row('creatures', r, rows), h, row_opts, col_w * c)
       end
     end
     if list.size > cells && !scroll

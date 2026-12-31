@@ -34,9 +34,13 @@ module Lode
   MACRO_FUNCS = {
     'clear' => 'systemEscape', 'repeat last' => 'repeatLast', 'repeat second' => 'repeatSecondToLast',
     'return or repeat' => 'returnOrRepeatLast', 'links' => 'toggleLinks', 'toasts' => 'toggleToasts',
-    'next set' => 'nextMacroSet', 'previous set' => 'prevMacroSet',
+    'next set' => 'nextMacroSet', 'previous set' => 'prevMacroSet', 'pause script' => 'pauseScript',
+    'left drawer' => 'toggleLeftPull', 'right drawer' => 'toggleRightPull', 'top drawer' => 'togglePulldown', 'map' => 'toggleMinimap',
+    'edit highlights' => 'openHighlights', 'edit macros' => 'openMacros', 'import' => 'openImport',
     **(0..9).to_h { |i| ["set #{i}", "macroSet#{i}"] }
   }.freeze
+  MACRO_FUNC_ALSO = { 'toggleMap' => 'map' }.freeze # other Saga functions one of these does
+  MACRO_DIALOGS = { 'edit highlights' => 'highlights', 'edit macros' => 'macros', 'import' => 'transfer' }.freeze
   # These work from any set, unless the set gives the key something else (as in Saga).
   MACRO_SYSTEM = ['clear', 'next set', 'previous set', *(0..9).map { |i| "set #{i}" }].freeze
   MACRO_MAX_SENDS = 20 # commands one macro sends
@@ -207,8 +211,11 @@ module Lode
       end
       map << { code: 'Tab', state: 0, in_text: true } if tab_target? && map.none? { |k| k[:code] == 'Tab' && k[:state].zero? }
     end
-    # While a macro asks (\?), Esc gives up, whatever the set says.
-    map << { code: 'Escape', state: 0, in_text: true, pass: true } if @macro_ask && map.none? { |k| k[:code] == 'Escape' && k[:state].zero? }
+    # While a macro asks (\?), Esc gives up, and while a script runs, Esc stops
+    # it: whatever the set says, with macros off too, and while you type.
+    if @macro_ask || script_running?
+      map = map.reject { |k| k[:code] == 'Escape' && k[:state].zero? } << { code: 'Escape', state: 0, in_text: true, pass: true }
+    end
     # Ctrl on its own hushes the voice, as screen readers do; the key still works as Ctrl.
     %w[ControlLeft ControlRight].each { |c| map << { code: c, state: 4, in_text: true, pass: true } } if reader_voice?
     map
@@ -220,13 +227,19 @@ module Lode
 
     return hot_key_pick(code.to_s, state.to_i) if @quick_box && @quick_box[:key_for]
 
+    if code.to_s == 'Escape' && state.to_i.zero?
+      stopped = script_stop
+      # A press that stops a script or gives up a macro's question never runs what
+      # Esc is set to, but one set to clear the command line does that as well.
+      return macro_func('clear') if @macro_ask || (stopped && macros_on? && macro_bindings.dig(['Escape', 0], :func) == 'clear')
+      return if stopped
+    end
     region = hot_keys[[code.to_s, state.to_i]]
     if region && hot_keys_on?
       # Removed from its bar, a button's key does nothing either.
       return hot_list(hot_bar_of(region), :hidden).include?(region) ? nil : hot_press(region)
     end
     mac = macro_bindings[[code.to_s, state.to_i]]
-    mac ||= { func: 'clear' } if @macro_ask && code.to_s == 'Escape' && state.to_i.zero?
     mac = nil unless macros_on?
     step = PROMPT_RECALL_KEYS[code.to_s]
     return prompt_recall(step) if mac.nil? && step && state.to_i.zero?
@@ -242,6 +255,7 @@ module Lode
     h = prompt_history
     case name
     when 'clear'
+      script_stop
       @macro_ask = nil
       prompt_set('')
     when 'repeat last' then macro_send(h[-1]) if h[-1]
@@ -251,6 +265,10 @@ module Lode
       elsif h[-1] then macro_send(h[-1])
       end
     when 'links' then links_toggle
+    when 'pause script' then script_pause
+    when 'map' then map_toggle
+    when /\A(left|right|top) drawer\z/ then drawer_toggle(Regexp.last_match(1))
+    when *MACRO_DIALOGS.keys then dialog_open(MACRO_DIALOGS[name])
     when 'toasts'
       settings['toasts'] = settings['toasts'] == false
       save_settings
@@ -286,7 +304,9 @@ module Lode
 
   def self.macro_send(text)
     text = text.to_s.strip
-    do_client(text.dup) unless text.empty?
+    return if text.empty?
+
+    script_named(text) ? script_start(text) : do_client(text.dup)
   end
 
   # Your target's name for \a ("" with none), as Saga gives it.
@@ -303,28 +323,29 @@ module Lode
   # Saga's macro text: \r (or \n) is Enter, \p waits a second, \x clears what
   # is gathered (and the command line), \a is your target, \? asks first.
   # A sending macro ends with an Enter; one that does not leaves its text in
-  # the command line, the caret at its @.
+  # the command line, the caret at its @. The macro's own text is cut into
+  # commands before its %variables% go in, as in Saga: a value, which a script
+  # may have set, is only ever part of one command.
   def self.macro_run(cmd, send, answer = nil)
     text = cmd.to_s
     text = text.gsub('\a') { macro_target } if text.include?('\a')
     if text.include?('\?')
       if answer.nil?
-        hint = text.gsub('\?', U8[0x2026]).gsub(/\\[rn]/, ' / ').gsub('\p', ' ').gsub('\x', '').squeeze(' ').strip[0, 80]
+        hint = vars_expand(text).gsub('\?', U8[0x2026]).gsub(/\\[rn]/, ' / ').gsub('\p', ' ').gsub('\x', '').squeeze(' ').strip[0, 80]
         @macro_ask = { cmd: cmd, send: send, hint: hint }
         prompt_set('')
         return
       end
       text = text.gsub('\?') { answer }
     end
-    ops = macro_ops(text, send)
+    ops = macro_gather(macro_ops(text, send))
     pause = ops.index { |op| op == :pause }
-    buf = +''
-    sent = macro_exec(pause ? ops[0...pause] : ops, buf, 0, threaded: false)
+    sent = macro_exec(pause ? ops[0...pause] : ops, 0, threaded: false)
     return unless pause
 
     rest = ops[pause..]
     Thread.new do
-      macro_exec(rest, buf, sent, threaded: true)
+      macro_exec(rest, sent, threaded: true)
     rescue StandardError => e
       Lich.log "error: lode macro: #{e.message}"
     end
@@ -360,30 +381,42 @@ module Lode
     ops
   end
 
-  # Runs steps; buf is what is gathered so far, sent how many went out.
+  # Those steps with the text gathered: [:send, s] for an Enter, :pause, :clear
+  # and [:line, s]. The import warning reads a macro through this too.
+  def self.macro_gather(ops)
+    buf = +''
+    ops.filter_map do |op|
+      case op
+      when :enter then [:send, buf.dup].tap { buf.clear }
+      when :line then [:line, buf]
+      when :clear then op.tap { buf.clear }
+      when :pause then op
+      else (buf << op[1]) && nil
+      end
+    end
+  end
+
+  # Runs gathered steps; sent is how many went out before.
   # @return [Integer] sent, after these
-  def self.macro_exec(ops, buf, sent, threaded:)
+  def self.macro_exec(ops, sent, threaded:)
     line = lambda do |text, caret|
       threaded ? @macro_events&.push([:macro_line, text, caret]) : prompt_set(text, caret)
     end
-    ops.each do |op|
+    ops.each do |op, piece|
       case op
       when :pause then sleep 1
-      when :clear
-        buf.clear
-        line.('', nil)
-      when :enter
-        cmd = buf.strip
-        buf.clear
+      when :clear then line.('', nil)
+      when :send
+        cmd = vars_expand(piece).strip
         next if cmd.empty? || sent >= MACRO_MAX_SENDS
 
         sent += 1
         macro_send(cmd)
       when :line
-        at = buf.index('@')
-        text = at ? buf.dup.tap { |t| t.slice!(at) } : buf.dup
+        text = vars_expand(piece).dup
+        at = text.index('@')
+        text.slice!(at) if at
         line.(text, at)
-      else buf << op[1]
       end
     end
     sent
@@ -455,7 +488,7 @@ module Lode
     sets = [{ 'id' => 'default', 'name' => 'Default', 'macros' => Array(c['macros']) }] if sets.empty? && c['macros'].is_a?(Array)
     return nil if sets.empty?
 
-    funcs = MACRO_FUNCS.invert
+    funcs = MACRO_FUNCS.invert.merge(MACRO_FUNC_ALSO)
     count = 0
     skipped = 0 # kept, turned off: they need Saga
     dropped = 0 # Saga's window functions (its own scrolling, panels...) and keys with no name here

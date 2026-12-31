@@ -11,11 +11,13 @@ module Lode
     if wrayth_file?(File.open(path, 'rb') { |io| io.read(4096) })
       p = wrayth_parse(path)
       note, notes = wrayth_notes(p)
-      file = { path: path, kind: 'wrayth', note: note, character: p[:character], made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: wrayth_transfer(p) }
+      cats = wrayth_transfer(p)
+      notes += transfer_warnings(cats)
+      file = { path: path, kind: 'wrayth', note: note, character: p[:character], made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: cats }
       return file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
     end
 
-    raw = JSON.parse(File.read(path, encoding: 'BOM|UTF-8'))
+    raw = finite_only(JSON.parse(File.read(path, encoding: 'BOM|UTF-8')))
     notes = []
     if raw.is_a?(Hash) && TRANSFER_FORMATS.include?(raw['format'])
       got = raw['categories'].is_a?(Hash) ? raw['categories'] : {}
@@ -24,16 +26,24 @@ module Lode
       file = { path: path, kind: kind, character: raw['character'].to_s, made: raw['exported'].to_s, cats: cats }
     elsif raw.is_a?(Hash) && (raw['characterSettings'] || raw['customHighlights'] || raw['customStreams'])
       p = saga_parse(path)
-      file_note = "Saga's layout, fonts, hotbar, aliases and scripts stay in Saga: they have no place here."
+      layouts = begin
+        saga_layouts(raw, saga_shape)
+      rescue StandardError => e
+        notes << "Its layout could not be read (#{e.message[0, 120]}); the rest can come in."
+        nil
+      end
+      file_note = 'Its layout comes in as a layout of your own and opens; yours stay. Saga\'s side drawers are layouts too: their keys switch to them and back.' if layouts
+      notes.concat(saga_left_out(p[:own], layouts ? layouts[:missing] : []))
       notes << "Skipped #{p[:skipped].size} patterns Ruby cannot read." unless p[:skipped].empty?
       notes << "Only the main window feeds a stream here (#{p[:other_sources].join(', ')} use others too)." unless p[:other_sources].empty?
       mac = p[:macros]
       notes << "#{mac[:skipped]} macros stay off: they need Saga." if mac && mac[:skipped].to_i.positive?
       who, where = p[:character].split('|', 2)
-      file = { path: path, kind: 'saga', note: file_note, character: where ? "#{who.to_s.capitalize} (#{where})" : who.to_s, made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: saga_transfer(p) }
+      file = { path: path, kind: 'saga', note: file_note, character: where ? "#{who.to_s.capitalize} (#{where})" : who.to_s, made: File.mtime(path).strftime('%Y-%m-%d %H:%M'), cats: saga_transfer(p, layouts) }
     else
       raise "#{File.basename(path)} is not a LODE, Saga or Wrayth settings file."
     end
+    notes.concat(transfer_warnings(file[:cats])) unless kind == 'backup'
     file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
   end
 
@@ -59,6 +69,11 @@ module Lode
     end
     found = found.sort_by { |f, kind, _| [kind == 'saga' ? 0 : 1, -File.mtime(f).to_i] }
     found += wrayth_own_files.map { |f, label| [f, 'wrayth', label] }
+    # Saga saves its export where the browser puts downloads.
+    home = (Dir.home rescue nil)
+    found += Dir.glob(File.join(home.to_s, 'Downloads', 'saga-settings*.json')).sort_by { |f| -File.mtime(f).to_i }.first(5).filter_map do |f|
+      [f, 'saga', "#{File.basename(f)} (Saga, in Downloads, #{File.mtime(f).strftime('%Y-%m-%d %H:%M')})"] if File.size(f) <= TRANSFER_MAX_BYTES
+    end
     backups = Dir.glob(File.join(transfer_dir, 'lode-backup-*.json')).sort.reverse.map do |f|
       at = File.basename(f)[/(\d{8})-(\d{6})\.json\z/] ? "#{$1[0, 4]}-#{$1[4, 2]}-#{$1[6, 2]} #{$2[0, 2]}:#{$2[2, 2]}" : File.basename(f)
       who = File.basename(f)[/\Alode-backup-(.+)-\d{8}-\d{6}\.json\z/, 1]
@@ -175,6 +190,30 @@ module Lode
     added
   end
 
+  # The LODE window's height over its width, which an imported layout is shaped to.
+  def self.saga_shape
+    w = window_now || settings['window']
+    w.is_a?(Hash) && w['width'].to_i.positive? && w['height'].to_i.positive? ? w['height'].to_f / w['width'] : nil
+  end
+
+  # Saga's layouts as new ones of your own, the one Saga had open in use.
+  # One brought in before under the same name is replaced.
+  def self.saga_layouts_add(data)
+    list = layout_list.map { |k, n| { 'key' => k, 'name' => n } }
+    n = layout_top
+    into = data['layouts'].to_h do |r|
+      have = list.find { |x| x['name'] == r['name'] }
+      list << (have = { 'key' => "custom#{n += 1}", 'name' => r['name'] }) unless have
+      # What Saga's layout does not have (your own modules, other streams) starts hidden in it.
+      rest = (l6_ids - data[r['key']].keys).to_h { |id| [id, [0, 0, 300, 150, false]] }
+      settings[have['key']] = rest.merge(data[r['key']].slice(*l6_ids))
+      [r['key'], have['key']]
+    end
+    settings['layouts'] = list
+    settings['design'] = into[data['design']]
+    into.size
+  end
+
   # One key from a file: nil puts it back as it comes.
   def self.transfer_put(key, value)
     return saga_set(key[5..], value) if key.start_with?('saga.')
@@ -187,11 +226,13 @@ module Lode
   end
 
   # The file's categories picked over these. merge: the lists merge (Keep
-  # and merge); else each is the file's (Clear and overwrite). Layout, text
-  # presets, fonts and preferences are the file's either way.
+  # and merge); else each is the file's (Clear and overwrite). Window, layout,
+  # text presets, fonts and preferences are the file's either way, but for the
+  # hotbar buttons and quick links of your own, which merge.
   # @return [Array<String>] the categories brought in
   def self.transfer_apply(file, picks, merge:)
     done = []
+    had = hot_keys
     TRANSFER_ORDER.each do |cat|
       data = file[:cats][cat]
       next unless data && picks.include?(cat)
@@ -218,20 +259,41 @@ module Lode
         if data.key?('macros')
           settings['macros'] = list ? transfer_macros(settings['macros'], data['macros']) : data['macros']
         end
-        (list ? [] : %w[macro-set macros-on macros-numlock]).each { |k| transfer_put(k, data[k]) if data.key?(k) }
+        # Saga's set in use comes with it, or its keys would wait for a set to be picked.
+        (list ? (file[:kind] == 'saga' ? %w[macro-set] : []) : %w[macro-set macros-on macros-numlock]).each { |k| transfer_put(k, data[k]) if data.key?(k) }
+      when 'scripts'
+        by = ->(s) { s['alias'].downcase }
+        if data.key?('scripts')
+          all = scripts_clean(list ? transfer_merge(saga_scripts, data['scripts'], &by) : data['scripts'])
+          if JSON.generate(all).bytesize > SCRIPT_STORE_MAX
+            raise "The scripts#{' here and the file\'s together' if list} are too big (over #{SCRIPT_STORE_MAX / 1_048_576} MB): " \
+                  'a backup of them could not be read back. Untick Scripts to bring in the rest.'
+          end
+          scripts_save(all)
+        end
+        settings['variables'] = list ? script_vars.merge(data['variables'].to_h) : data['variables'] if data.key?('variables')
+        settings['script-sign'] = data['script-sign'] if data.key?('script-sign')
       when 'layout'
-        if merge
+        if file[:kind] == 'saga' then @layouts_added = saga_layouts_add(data)
+        elsif merge
           @layouts_added = transfer_layouts_add(data, file)
         else
           settings.keys.select { |k| transfer_slot?(k) && !data.key?(k) }.each { |k| settings.delete(k) }
           data.each { |k, v| transfer_put(k, v) }
           settings['layouts'] = nil unless data.key?('layouts')
           settings['design'] = 'l6' unless l6_slot == settings['design'] || settings['design'] == 'l6' || BOARD_KEYS.include?(settings['design'].to_s)
+        end
+        if !merge || file[:kind] == 'saga'
           @l6_arrange = @l6_menu = @l6_options = false
           @l6_drag = @l6_size = @l6_frozen = nil
         end
       else
-        data.each { |k, v| transfer_put(k, v) }
+        buttons = cat == 'prefs' ? data.slice(*transfer_button_keys) : {}
+        data.except(*buttons.keys).each { |k, v| transfer_put(k, v) }
+        if !merge then buttons.each { |k, v| transfer_put(k, v) }
+        elsif buttons.any? then transfer_buttons_add(buttons)
+        end
+        @hot_moving = nil
       end
       done << cat
     end
@@ -243,6 +305,12 @@ module Lode
     @story_rules = @saga_slow = @trigger_rules = @macro_sets = @macro_bindings = @l6_bonus_spot = nil
     save_settings
     story_repaint rescue nil
+    waits = macros_on? ? (hot_keys.keys - had.keys).select { |k| macro_bindings[k] }.map { |code, state| macro_key_name(code, state) } : []
+    if waits.any?
+      keys = waits.first(5).join(', ') + (waits.size > 5 ? ' and more' : '')
+      msg(waits.one? ? "The macro on #{keys} waits while a hotbar shows: a hotbar button from the file is on that key." :
+                       "The macros on #{waits.size} keys (#{keys}) wait while a hotbar shows: hotbar buttons from the file are on those keys.")
+    end
     done
   end
 
@@ -283,7 +351,7 @@ module Lode
     row = lambda do |(cat, name, about), counts, on|
       n, more = counts && counts[cat]
       says = if n.nil? then name
-             elsif cat == 'layout' then "#{name} (#{more})"
+             elsif %w[layout window].include?(cat) then "#{name} (#{more})"
              elsif n.zero? then "#{name} (none)"
              else "#{name} (#{n}#{more ? "; #{more}" : ''})"
              end
@@ -292,6 +360,7 @@ module Lode
     { files: dr['files'].each_with_index.map { |(_, _, label), i| [i.to_s, label] }, file: dr['files'].index { |f, _, _| f == dr['file'] },
       path: dr['file'], error: dr['error'], kind: file && file[:kind], character: file && file[:character], made: file && file[:made],
       notes: file ? file[:notes] : [], note: file && file[:note], merge: dr['merge'], k: dr['k'],
+      buttons: file && file[:cats]['prefs'].to_h.keys.intersect?(transfer_button_keys), # an older file has none and leaves yours
       cats: TRANSFER_CATS.map { |c| row.(c, file && file[:counts], dr['picks']) },
       out: TRANSFER_CATS.map { |c| row.(c, dr['here'], dr['out']).merge(can: true) }, name: dr['name'], who: (Char.name.to_s rescue '') }
   end
@@ -337,20 +406,28 @@ module Lode
 
       backup = transfer_backup
       before = Marshal.load(Marshal.dump(settings))
+      scripts = saga_scripts.map(&:dup) # in a file of their own
       begin
         done = transfer_apply(file, picks, merge: dr['merge'])
       rescue StandardError
         settings.replace(before) # nothing half done
         @story_rules = @saga_slow = @trigger_rules = @macro_sets = @macro_bindings = nil
+        scripts_save(scripts) unless saga_scripts == scripts
         save_settings
         raise
       end
+      moved = window_go(settings['window']) if done.include?('window')
       dialog_close
       text = "Imported from #{File.basename(file[:path])}: #{names.(done)}#{dr['merge'] ? ' (lists merged)' : ''}. " \
              "What was here before is in lode-backups\\#{File.basename(backup)}: IMPORT/EXPORT brings it back."
-      text += ' The window size and on-top take effect when the suite restarts.' if done.include?('prefs')
+      text += ' The window goes to the file\'s size and place.' if moved == :now
+      text += ' The window takes the file\'s size and place when LODE starts again.' if moved == :later
+      text += ' On-top takes effect when LODE starts again.' if done.include?('prefs')
       text += ' Placed in CUSTOMIZE LAYOUT.' if (done & %w[streams modules]).any? && !done.include?('layout')
-      if done.include?('layout') && dr['merge']
+      if done.include?('layout') && file[:kind] == 'saga'
+        text += " The layout now open is #{layout_name(settings['design'])}; the button beside BG has the others."
+        text += ' Maximize the window, or size it as Saga\'s was: the layout fits whatever size it is.'
+      elsif done.include?('layout') && dr['merge']
         got = @layouts_added.to_i
         text += got.zero? ? ' The file\'s layouts are here already.' : " #{got} new #{got == 1 ? 'layout' : 'layouts'} of your own: the button beside BG."
       end

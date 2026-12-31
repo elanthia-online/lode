@@ -49,10 +49,26 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   so it can be the only window. Closing it then logs the character out.
 - `*lode help` lists the commands typed in the game window: timers, story
   filters, the screen reader, inventory search and more.
-- The line art, race dolls, hair and feed pictures are drawn on first run.
-  `;lode art install`, or the box in SETTINGS, downloads the optional art
-  (the icon art, full color line art and two plain dolls, about 20 MB) from this
-  repository's releases; `;lode art remove` takes it away.
+- The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
+  GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
+  all the grayscale pictures are made from LODE's own files on first run.
+
+## Disclaimer
+
+LODE is a free, independently developed fan project for GemStone IV. It is not
+affiliated with, endorsed by, sponsored by, or officially supported by
+Simutronics Corporation.
+
+GemStone® is a registered trademark of Simutronics Corporation. GemStone IV is
+© 1987–2026 Simutronics Corporation. All rights reserved.
+
+All artwork created for LODE is AI-generated under human creative direction and
+inspired by the world, creatures, races, professions, spells, and combat
+mechanics of GemStone IV. These illustrations are unofficial artistic
+interpretations and do not represent official game artwork.
+
+All trademarks, copyrighted materials, and intellectual property remain the
+property of their respective owners.
 
 ## Working on it
 

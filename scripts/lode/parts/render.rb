@@ -15,7 +15,7 @@ module Lode
         heading.(col, title)
         list.each { |key, text, tip| rows << [col, :switch, key, text, tip] }
         if title == 'PARTS'
-          rows << [col, :action, 'style', 'Text style of a part...', "A part's font, size and colors (or right-click the part)"]
+          rows << [col, :action, 'style', 'Text style of a part...', "A part's font, size, colors and background (or right-click the part)"]
           rows << [col, :action, 'panels', 'Custom modules...', 'Parts you pick, together in one module']
         end
         rows << [col, :action, 'windows', 'Custom streams...', 'Story windows of your own: the lines with words you pick, or a game stream'] if title == 'STORY WINDOWS'
@@ -140,7 +140,7 @@ module Lode
       end
     else
       tool.('CUSTOMIZE LAYOUT', false, 'l6_arrange', 'Move, size and hide the parts and the toolbar')
-      map_on = (v[:rects] || {}).key?('map')
+      map_on = (v[:rects] || {}).key?('map') || v[:map_out] == true
       tool.('MAP', map_on, 'map_toggle', map_on ? 'Hide the map' : 'Show the map (as ;map does)')
     end
     # Too wide for one row: the filters go under MENUS. Too wide without them
@@ -318,13 +318,17 @@ module Lode
     styles = m[:styles] || {}
     menus = arrange ? [] : order.select { |id| style_part?(id) }
     chips_was = Thread.current[:lode_chips]
+    track_was = Thread.current[:lode_track]
     chips = Thread.current[:lode_chips] = {}.compare_by_identity
     panel_slots = {}
+    tabs = v[:tabs] || []
+    tabbed = arrange ? [] : tabs.flat_map { |g| g[:ids] }
     parts = order.map do |id|
       x, y, w, h = rects[id]
       zoom = L6_NATURAL[id]
       z = zoom ? l6_zoom(id, w) : 1.0
       pw, ph = zoom || [w, h]
+      ph = [(h / z).floor, 1].max if zoom && h < (ph * z).floor # a tab in a place too low for it
       st = styles[id]
       # Its size: drawn smaller and zoomed to fill the part (a story window's text grows instead).
       if !zoom && style_sizable?(id) && !window.(id) && (f = style_factor(st))
@@ -338,14 +342,19 @@ module Lode
         pw = (w / z).floor
         ph = (h / z).floor
       end
-      # Each its own background, so a part laid over another hides it.
-      layers = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: pw, h: ph, color: bg }]
+      # Each its own background, so a part laid over another hides it. What is
+      # drawn on it goes by it too: the empty tracks, the hotbars' ink.
+      behind = part_back(st, bg)
+      Thread.current[:lode_back] = behind
+      Thread.current[:lode_track] = track_for(behind)
+      Thread.current[:lode_face] = st.is_a?(Hash) ? face_caps(st['font']) : nil
+      layers = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: pw, h: ph, color: behind }]
       layers << { kind: :rectangle, mode: :stroke, x: 0.5, y: 0.5, w: pw - 1, h: ph - 1, color: edge, line_width: 1 } if outline
       if window.(id) || id == 'map'
         back << { kind: :rectangle, mode: :stroke, x: x + 0.5, y: top + y + 0.5, w: w - 1, h: h - 1, color: edge, line_width: 1 } if outline
       end
       if window.(id)
-        section(layers, 0, l6_name(v, id).upcase, w: pw) unless id == 'story'
+        section(layers, 0, l6_name(v, id).upcase, w: pw) unless id == 'story' || tabbed.include?(id) # its tab names it
       else
         part = if id.start_with?('cp_')
                  panel_slots[id] = l6_panel_slots(id, m, pw, ph)
@@ -367,13 +376,16 @@ module Lode
         layers = layers.reject { |ly| ly[:kind] == :region }
         note = if live && L6_CORNERS.key?(drag[:kind]) then zoom ? "#{(z * 100).round}%" : "#{w}x#{h}"
                end
-        l6_frame(layers, l6_name(v, id), pw, ph, live, note, left: (15 / z).ceil, right: (30 / z).ceil)
+        l6_frame(layers, (tab_group_of(v, id) || { ids: [id] })[:ids].map { |t| l6_name(v, t) }.join(' + '), pw, ph, live, note, left: (15 / z).ceil, right: (30 / z).ceil)
       end
       [id, x, y, w, h, z, pw, ph, trim(layers)]
     end
     Thread.current[:lode_bare] = bare_was
     Thread.current[:lode_nolines] = lines_was
     Thread.current[:lode_chips] = chips_was
+    Thread.current[:lode_back] = nil
+    Thread.current[:lode_track] = track_was
+    Thread.current[:lode_face] = nil
     # Each corner's grip: an L in gold along its two edges, its tooltip naming the part.
     corner = lambda do |id, cx, cy|
       vx = cx == 1 ? 8 : 2
@@ -435,13 +447,13 @@ module Lode
             end
             composite(key: "l6x_#{id}", placement: at.(x + w - 26, y), width: 12, height: 12, scale: scale, layers: shut.(id), on: handler)
           elsif window.(id)
-            composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y))) unless id == 'story' || bare
-            Lode.story_window(self, events, id, views[id], *inset.(x, y, w, h), scale, bg, top: bare ? 0 : nil,
+            composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y))) unless id == 'story' || bare || tabbed.include?(id)
+            Lode.story_window(self, events, id, views[id], *inset.(x, y, w, h), scale, Lode.part_back(styles[id], bg), top: bare || tabbed.include?(id) ? 0 : nil,
                                         style: styles[id], menu: menus.include?(id) ? "l6cm_#{id}" : nil)
           elsif id == 'map'
             Lode.with_font(Lode.l6_part_font(id, w, h)) do
               composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y)))
-              map_focus = Lode.map_window(self, events, m[:map], *inset.(x, y, w, h), scale, bg, pointer.(id, :size))
+              map_focus = Lode.map_window(self, events, m[:map], *inset.(x, y, w, h), scale, bg, tabbed.include?(id) ? nil : pointer.(id, :size))
               map_at = [((x + w - 180) * scale).round.clamp(0, 65_536), ((top + y + Lode.title_px) * scale).round]
             end
           elsif id == 'inventory'
@@ -453,7 +465,7 @@ module Lode
           elsif Lode.l6_wheel?(id) && (m[:wheel] != false || Lode.l6_story_id?(id))
             overlay(key: "l6w_#{id}", placement: at.(x, y), on: { scroll: wheel.(id, ph * scale * z) }) { composite(**canvas) }
             if id == 'story' || id.start_with?('cs_')
-              cid = Lode.story_live_button(self, events, id, views[id], x, y, w, scale, page_w, page_h, id != 'story')
+              cid = Lode.story_live_button(self, events, id, views[id], x, y, w, scale, page_w, page_h, id != 'story' && !tabbed.include?(id))
               live = cid if id == 'story'
             end
           elsif id == 'prompt'
@@ -463,6 +475,7 @@ module Lode
             composite(**canvas, placement: at.(x, y))
           end
         end
+        tabs.each { |g| Lode.tab_strip(self, events, g, v[:names] || {}, scale, Lode.part_back(styles[g[:on]], bg), at) } unless arrange
         # A part's size, typed (a corner double-clicked).
         if sizing
           sid = sizing[:id]
@@ -495,9 +508,14 @@ module Lode
         dialog_focus = Lode.dialog_box(self, events, m[:dialog], scale, cw, ch, page_w) if m[:dialog]
       end
       # The map's menu sits outside the board: a menu places itself.
-      Lode.map_menu(self, events, m[:map], map_at) if map_at && !arrange && m[:map]
+      Lode.map_menu(self, events, m[:map], map_at, tabbed: tabbed.include?('map')) if map_at && !arrange && m[:map]
+      Lode.tab_menus(self, events, tabs) unless arrange
+      if (mn = v[:attach]) && !arrange
+        spot = (tabs.find { |g| g[:ids].include?(mn[:id]) } || {})[:rect] || rects[mn[:id]] || [0, 0]
+        Lode.tab_attach_menu(self, events, mn, at.(spot[0] + 12, spot[1] + 18).values.map { |n| n.clamp(0, 65_536) })
+      end
       # Each part's right-click menu (Text style...).
-      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers]) unless menus.empty?
+      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers], hp_show: ((m[:suite] || {})[:creatures] || {})[:hp_show], tabbed: tabbed) unless menus.empty?
       Lode.prompt_menu(self, events) if !arrange && order.include?('prompt')
       Lode.hot_button_menu(self, events, m[:hot_menu]) if m[:hot_menu] && m[:hot_menu][:region] && !arrange
       Lode.hot_button_menu(self, events, m[:hot_menu][:from]) if m[:hot_menu] && m[:hot_menu][:from] && !arrange
@@ -554,6 +572,7 @@ module Lode
     keys << { keys: 'ctrl+end', target: live, event: 'activate' } if live
     ui.facility(:accelerators, keys)
   ensure
+    Thread.current[:lode_back] = Thread.current[:lode_face] = nil
     Thread.current[:lode_top] = top_was
     Thread.current[:lode_bare] = bare_was # as they were, should the parts raise
     Thread.current[:lode_nolines] = lines_was

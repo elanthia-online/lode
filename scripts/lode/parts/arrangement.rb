@@ -47,7 +47,7 @@ module Lode
   # for none): the click-off layers under an open menu or dialog.
   QUIET_TIP = ' '.freeze
   # A part's own text style (Text style... in its right-click menu, or in
-  # OPTIONS): settings['styles'][id] = { 'font', 'fixed', 'size', 'color', 'link' }.
+  # OPTIONS): settings['styles'][id] = { 'font', 'fixed', 'size', 'color', 'link', 'bg' }.
   # The fonts offered are the ones the system ships (any other can be typed).
   STYLE_FONTS = case OS_KIND
                 when :mac
@@ -62,6 +62,17 @@ module Lode
                 end.freeze
   STYLE_FONT_RX = /\A[A-Za-z0-9][A-Za-z0-9 .\-]{0,59}\z/
   STYLE_SIZES = [50, 250].freeze # the size, in percent
+
+  # A number as its box can show it: the nearest step from min. The WebUI refuses
+  # the whole page for one between two steps, and a file or a command may have set any.
+  def self.on_step(value, min, max, step = 1)
+    value = value.to_f
+    value = min unless value.finite?
+    low, by = [min, step].map { |n| Rational(n.to_s) }
+    n = ((Rational(value.clamp(min, max).to_s) - low) / by).round.clamp(0, ((Rational(max.to_s) - low) / by).floor)
+    at = low + (n * by)
+    at.denominator == 1 && [min, step].all?(Integer) ? at.to_i : at.to_f
+  end
   STYLE_LINK = rgb(127, 170, 255) # a story window's links, with no Saga colour for them
   # A font's name as a font list, the usual font behind it (one the system
   # lacks falls back to it), else nil. At most 128 characters, the page's
@@ -77,6 +88,8 @@ module Lode
 
   # Every part has a text style but the map (it has a menu of its own) and the command line.
   def self.style_part?(id) = !%w[map prompt].include?(id.to_s)
+  # What is behind a part: its own background, else the window's.
+  def self.part_back(st, usual) = (st.is_a?(Hash) && hex_rgb(st['bg'])) || usual
   # Size zooms a drawn part; the compass and doll have zoom of their own, the bars fit theirs.
   def self.style_sizable?(id) = style_part?(id) && !L6_NATURAL.key?(id.to_s) && id.to_s != 'bars'
 
@@ -119,19 +132,20 @@ module Lode
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, tabbed: [])
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
     ids.each do |id|
       open = (@style_procs[[id, :open]] ||= proc { @style_queue << [:dialog, :style_open, id] })
+      behind = (@style_procs[[id, :behind]] ||= proc { @style_queue << [:dialog, :bg_open, id] })
       clear = (@style_procs[[id, :clear]] ||= proc { @style_queue << [:dialog, :style_clear, id] })
       styled = styles[id].is_a?(Hash) && !styles[id].except(*STATUS_STYLE_KEYS).empty?
       panel = id.start_with?('cp_')
       edit = if own.include?(id)
                @style_procs[[id, :edit]] ||= proc { @style_queue << [:dialog, panel ? :panel_edit : :window_edit, id] }
              end
-      # A status window: its statuses as text, line art or icon art, its ink, its icons larger or smaller.
+      # A status window: its statuses as text or art, its ink, its icons larger or smaller.
       status = if STATUS_WINDOWS.include?(id)
                  px = window_px(id)
                  { mode: window_mode(id), px: px,
@@ -152,12 +166,18 @@ module Lode
                  looks: if (src || {})[:looks]
                           on = settings['doll-looks'] != false
                           { on: on, flip: @style_procs[[id, :looks, on]] ||= proc { @style_queue << [:dialog, :doll_looks, !on] },
-                            again: @style_procs[[id, :looks_again]] ||= proc { @style_queue << [:dialog, :doll_looks_again] } }
+                            again: @style_procs[[id, :looks_again]] ||= proc { @style_queue << [:dialog, :doll_looks_again] },
+                            clothes: @style_procs[[id, :clothes]] ||= proc { @style_queue << [:dialog, :clothes_open, id] } }
                         end }
              end
       # CREATURES: the target on a row of its own, or listed with the rest.
       hero = if id == 'creatures'
-               { on: target_row != false,
+               shows = Array(hp_show)
+               { hp: CREATURE_HP_SHOWS.map do |k; on|
+                       on = shows.include?(k)
+                       [k, on, @style_procs[[id, :hp, k, on]] ||= proc { @style_queue << [:dialog, :creature_hp, k, !on] }]
+                     end,
+                 on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
@@ -194,7 +214,7 @@ module Lode
                end
       # TIMERS: each kind shown or hidden. [name, shown, its flip]
       kinds = if id == 'timers'
-                TIMER_KIND_NAMES.map do |k, text|
+                TIMER_KIND_NAMES.map do |k, text; on|
                   on = !Array((timers || {})[:hide]).include?(k)
                   [k, text, on, @style_procs[[id, :kind, k, on]] ||= proc { @style_queue << [:dialog, :timers_show, k, !on] }]
                 end
@@ -224,12 +244,13 @@ module Lode
         # A key of its own each time: the page remembers an opened menu by its key, so the same one opens once.
         group(key: "l6cm_#{id}#{"_#{opened[:rev]}" if here}", menu: :context, **shown) do
           button(key: 'style', label: 'Text style...', on: { activate: open })
+          button(key: 'back', label: 'Background color...', on: { activate: behind })
           button(key: 'plain', label: 'Usual text style', disabled: !styled, on: { activate: clear })
           button(key: 'settings', label: settings_label, on: { activate: to_settings })
           if status
             divider(key: 'd_status')
             what = HOT_PARTS.include?(id) ? 'Buttons' : 'Status'
-            { 'text' => "#{what} as text only", 'line' => "#{what} as line art", 'icons' => "#{what} as icon art" }.each do |mo, text|
+            { 'text' => "#{what} as text only", 'icons' => "#{what} as art" }.each do |mo, text|
               button(key: "st_#{mo}", label: text, indicator: :radio, checked: status[:mode] == mo, on: { activate: status[:picks][mo] })
             end
             if status[:ink]
@@ -247,6 +268,8 @@ module Lode
             divider(key: 'd_hero')
             button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
                    on: { activate: hero[:flip] })
+            divider(key: 'd_hp')
+            hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
           end
           if rtm
             divider(key: 'd_rt')
@@ -304,6 +327,7 @@ module Lode
               button(key: 'doll_looks', label: 'My hair and skin (from PROFILE)', indicator: :check, checked: doll[:looks][:on],
                      on: { activate: doll[:looks][:flip] })
               button(key: 'doll_looks_again', label: 'Read my PROFILE again', disabled: !doll[:looks][:on], on: { activate: doll[:looks][:again] })
+              button(key: 'doll_clothes', label: 'Clothes color...', on: { activate: doll[:looks][:clothes] })
             end
           end
           if HOT_PARTS.include?(id)
@@ -324,6 +348,8 @@ module Lode
             divider(key: 'd_win')
             button(key: 'win', label: panel ? 'Edit this module...' : 'Edit this stream...', on: { activate: edit })
           end
+          divider(key: 'd_tab')
+          Lode.tab_menu_entries(self, events, id, tabbed.include?(id))
           divider(key: 'd_reset')
           button(key: 'reset', label: 'Reset to default settings', disabled: !can_reset, confirm: ask, on: { activate: reset })
           button(key: 'hide', label: HIDE_PART, on: { activate: hide })
@@ -413,7 +439,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

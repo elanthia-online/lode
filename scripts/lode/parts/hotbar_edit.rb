@@ -10,8 +10,7 @@ module Lode
   HOT_EMPTY = 'Every button is removed. Right-click here to bring them back'.freeze
   HOT_MOVE_WAIT = 20 # seconds "click the place" waits
 
-  def self.hot_list(bar, what)
-    list = settings[HOT_LISTS.dig(bar, what)]
+  def self.hot_list(bar, what, list = settings[HOT_LISTS.dig(bar, what)])
     list.is_a?(Array) ? list.map(&:to_s).grep(HOT_OWN_RX[bar]).uniq : []
   end
 
@@ -229,11 +228,10 @@ module Lode
     h = hot_tile(bar)[1]
     show = b[:look] || { captions: true }
     faded = b[:dim] || b[:cooling]
-    line = window_mode(bar) == 'line'
-    # On the window's own background, or the color you picked for the bar's buttons. At most six
+    # On its part's own background, or the color you picked for the bar's buttons. At most six
     # layers a button: a full magic bar has to fit one canvas.
     look = icon_sizes.fetch(bar)
-    back = look[:back] || BG
+    back = (!look[:tile] && Thread.current[:lode_back]) || look[:back] || BG
     light = back.values_at(:r, :g, :b).zip([0.299, 0.587, 0.114]).sum { |c, k| c * k } > 140
     l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: back } if look[:tile]
     lit = b[:lit] && !b[:cooling] # running, if too costly to cast again just now
@@ -245,13 +243,12 @@ module Lode
       ink = HOT_USE_LINES[b[:use]] unless window_mono?(bar)
       ink = ink ? rgb(*(light ? ink.map { |c| (c * 0.55).round } : ink)) : (light ? rgb(18, 20, 26) : MONO_INK)
       if slug && !b[:drawn]
-        in_window(bar) { icon(l, src, spec, ax, ay, at, lich: slug, ink: full? ? nil : ink) }
+        in_window(bar) { icon(l, src, spec, ax, ay, at, lich: slug, ink: ink) }
       else
         drawn = (b[:drawn] || spec).split('.').first
-        full = HotArt.full(src, drawn, line) if window_full?(bar)
-        file = full || (!line && src[:hot]&.key?(HotArt.name_of(drawn)) ? HotArt.file(drawn) : Line.file_name(drawn))
-        l << { kind: :image, src: src[:prefix] + file, x: ax, y: ay, w: at, h: at }
-        l.last[:tint] = ink unless full
+        pic = HotArt.url(src, drawn, gray: window_mono?(bar))
+        l << { kind: :image, src: pic || src[:prefix] + Line.file_name(drawn), x: ax, y: ay, w: at, h: at }
+        l.last[:tint] = ink unless pic
       end
       l.last[:opacity] = 0.38 if faded
     end
@@ -356,8 +353,8 @@ module Lode
   # FAVORITES: { buttons: [...], own:, keys:, moving:, look: }, or { none: why }.
   HOT_FAV_EMPTY = 'No favorites yet. Right-click a button on the Hotbar or Magic hotbar: Add to favorites'.freeze
   def self.hotfav_state(l6)
-    @hot_fav_on = part_shown?(l6, 'hotfav')
-    return nil unless @hot_fav_on
+    @hot_fav_on = part_on_board?(l6, 'hotfav')
+    return nil unless part_shown?(l6, 'hotfav')
 
     hot_moves_known unless hot_list('hotbar', :favorites).empty?
     circles = HOT_CIRCLES[Stats.prof.to_s]

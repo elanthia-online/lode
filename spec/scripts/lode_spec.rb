@@ -47,7 +47,7 @@ module LodeSpec
 
   # The art the script draws for itself on first run (no optional packs).
   def self.art
-    @art ||= suite::Art.ensure(ART_DIR, doll: nil).transform_values { |n| "/files/t/#{n}" }.merge(prefix: '/files/t/')
+    @art ||= suite::Art.ensure(ART_DIR, doll: nil).transform_values { |n| "/files/t/#{n}" }.merge(prefix: '/files/t/', pics: '/files/p/')
   end
 
   # A character who just logged in: nothing known yet.
@@ -101,6 +101,42 @@ module LodeSpec
   # Every layer of every composite on the validated page.
   def self.layers(model, window: [1500, 900])
     build(model, window: window).each.select { |c| c.type.to_s == 'composite' }.flat_map { |c| Array(c.props[:layers]) }
+  end
+end
+
+# Invented settings, shaped as Saga writes them.
+module LodeSpec
+  def self.saga_export(**over)
+    panel = ->(*tabs) { { 'tabIds' => tabs, 'activeTabId' => tabs[0] } }
+    cell = ->(i, x, y, w, h) { { 'i' => i, 'x' => x, 'y' => y, 'w' => w, 'h' => h } }
+    {
+      'character'         => 'tester|GSIV',
+      'globals'           => { 'display' => { 'reconnectAutomatically' => false } },
+      'characterSettings' => {
+        'layout' => {
+          'gridCols' => 200, 'hiddenTabs' => %w[death room], 'mapDetached' => false,
+          'panels' => { 'a' => panel.('story'), 'b' => panel.('command'), 'c' => panel.('thoughts', 'speech', 'death', 'room'), 'd' => panel.('canvas:1'),
+                        'e' => panel.('popup:x'), 'f' => panel.('almanac'), 'g' => panel.('popup:odd'), 'h' => panel.('combotimers') },
+          'gridLayout' => [cell.('a', 50, 0, 100, 90), cell.('b', 50, 90, 100, 10), cell.('c', 150, 0, 50, 80), cell.('d', 0, 50, 50, 50),
+                           cell.('e', 0, 0, 50, 25), cell.('h', 0, 25, 50, 25), cell.('g', 150, 80, 50, 20)],
+          'rightPullGridLayout' => [cell.('f', 0, 0, 200, 40)], 'rightPullWidthFrac' => 0.4,
+          'panelBgOverrides' => { 'c' => '#102030ff' }
+        },
+        'customPanels' => { 'canvas:1' => { 'canvasWidth' => 400, 'widgets' => [
+          { 'widgetId' => 'doll', 'x' => 0, 'y' => 0, 'w' => 10, 'h' => 11 }, { 'widgetId' => 'compass', 'x' => 0, 'y' => 10, 'w' => 10, 'h' => 10 },
+          { 'widgetId' => 'vital:health', 'x' => 10, 'y' => 0, 'w' => 10, 'h' => 2 }, { 'widgetId' => 'vital:mana', 'x' => 10, 'y' => 2, 'w' => 10, 'h' => 2 },
+            { 'widgetId' => 'loadout:right', 'x' => 10, 'y' => 3, 'w' => 10, 'h' => 5 }
+        ] } },
+        'permanentPopups' => { 'popup:x' => { 'title' => 'Creatures here' }, 'popup:odd' => { 'title' => 'Moon phases' } },
+        'fontPrefs' => { 'propFamily' => "Lora, 'Georgia', serif", 'propSize' => 18, 'propColor' => '#ffeedd', 'infoFamily' => 'Verdana', 'infoSize' => 12,
+                         'infoColor' => '#aabbcc', 'monoFamily' => 'Consolas, monospace', 'panelBg' => '#0a0b0c80', 'linksEnabled' => false },
+        'streamFontOverrides' => { 'speech' => { 'standard' => { 'color' => '#00ff00', 'size' => 24 } } },
+        'displayPrefs' => { 'combineTimers' => true, 'timersShowBuffs' => false, 'hideStatusPrompt' => true, 'ignoresEnabled' => false },
+        'macros' => {}, 'aliases' => [{}, {}],
+        'scripts' => [{ 'name' => 'Greet someone', 'alias' => 'greet', 'body' => "put bow %1\nput smile" }],
+        'scriptVariables' => { 'sack' => 'green sack', 'bad name' => 'x' }, 'scriptSignifier' => '.'
+      }.merge(over)
+    }
   end
 end
 
@@ -312,6 +348,99 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the bars drawn as art' do
+    let(:suite) { LodeSpec.suite }
+    let(:src) { { pics: '/pics/', prefix: '/art/' } }
+    let(:model) do
+      { health: [214, 315], mana: [0, 264], stamina: [228, 228], spirit: [1, 12], stance_value: 20, stance_text: 'advance', enc_value: 0, enc_text: 'None',
+        fxp: [1412, 1471], resources: [41_500, 138_400], resource_type: "Nature's Grace", profession: 'Ranger' }
+    end
+
+    after { %i[lode_status lode_mono].each { |k| Thread.current[k] = nil } }
+
+    def drawn(mod = {}) = suite.l6_part_layers('bars', model.merge(mod), src, 306, 66, bar_rows: [4, false])
+    def pictures(layers) = layers.select { |l| l[:kind] == :image }.map { |l| l[:src] }
+
+    it 'has every picture a bar can ask for' do
+      frames = %w[health mana stamina spirit stance stance_mid stance_open burden mind weekly total paladin].concat(suite::BAR_RESOURCES.values).uniq.map { |k| "frame_#{k}" }
+      fills = suite::BAR_LIGHT.keys.map { |k| "fill_#{k}" }
+      expect(suite::Pictures.names('bars').keys).to include(*frames, *fills, 'tail', 'edge', 'rim', 'chip_on', 'chip_off')
+      suite::BAR_RESOURCES.each_key do |type|
+        frame, fill = suite.bar_look(:resource, type.upcase, { resource_type: type })
+        expect(frames).to include("frame_#{frame}"), type
+        expect(suite::BAR_LIGHT[fill]).to be_truthy, type
+      end
+    end
+
+    it 'draws a frame and a fill for each bar, no fill on an empty one' do
+      pics = pictures(drawn)
+      expect(pics.grep(/frame_/).size).to eq(9)
+      expect(pics).to include('/pics/bars/frame_stance_open.png', '/pics/bars/fill_ranger.png', '/pics/bars/fill_spirit.png')
+      expect(pics).not_to include('/pics/bars/fill_mana.png')
+    end
+
+    it "gives Devotion the paladin's bar for a paladin, and an unknown resource a plain one" do
+      look = ->(type, prof) { suite.bar_look(:resource, type.upcase, { resource_type: type, profession: prof }).first }
+      expect([look.('Devotion', 'Cleric'), look.('Devotion', 'Paladin'), look.('Something new', 'Bard')]).to eq(%w[cleric paladin total])
+    end
+
+    it 'shows the values alone, inside their bars, and says in the tip which bar it is' do
+      [*suite::BAR_RESOURCES.keys, 'Something quite new', ''].each do |type|
+        layers = drawn(resource_type: type, stance_text: 'defensive', fxp: [1471, 1471])
+        labels = layers.select { |l| l[:kind] == :label }
+        expect(labels.map { |l| l[:text] }.uniq).to match_array(%w[214/315 0/264 228/228 1/12 defensive None 1,471/1,471 41.5k 138k])
+        bars = layers.select { |l| l[:src].to_s.include?('/frame_') }
+        values = labels.select { |l| l[:foreground] == suite::VALUE }
+        bars.zip(values).each do |bar, value|
+          expect(value[:x]).to be >= bar[:x] + suite::BAR_FILL_X[0] + 2, "#{type} #{value[:text]}"
+          expect(value[:x] + value[:w]).to be <= bar[:x] + suite::BAR_FILL_X[1]
+        end
+        tips = layers.select { |l| l[:kind] == :region }.map { |l| l[:label] }
+        expect(tips).to include('Health: 214/315', 'Mana: 0/264', 'Stamina: 228/228', 'Spirit: 1/12', 'Stance: defensive', 'Encumbrance: None')
+        expect(tips.size).to eq(9)
+      end
+    end
+
+    it 'edges the values as thickly above as below, over a dimmed fill' do
+      layers = drawn(fxp: [1471, 1471])
+      shades = [suite::BAR_SHADE, suite::BAR_SHADE_PALE]
+      fills = layers.each_index.select { |i| layers[i][:src].to_s.include?('/fill_') }
+      expect(fills).not_to be_empty
+      expect(fills.map { |i| layers[i + 1][:color] }).to all(satisfy { |c| shades.include?(c) })
+      layers.each_index.select { |i| layers[i][:foreground] == suite::VALUE }.each do |i|
+        middle = ->(l) { l[:y] + (l[:h] / 2.0) }
+        off = layers[i - 4, 4].map { |l| middle.(l) - middle.(layers[i]) }
+        expect(off.min).to eq(-off.max)
+        expect(off.max).to be >= 1
+      end
+    end
+
+    it 'keeps one text size through every stance, and as the pools empty and the mind fills' do
+      base = { health: [315, 315], mana: [264, 264], stamina: [228, 228], spirit: [12, 12], stance_value: 100, stance_text: 'defensive', enc_value: 0,
+               enc_text: 'None', fxp: [0, 1471], mind_text: 'clear', resources: [50_000, 138_400], resource_type: 'Vitality' }
+      size = ->(m) { suite.vital_bar_rows(base.merge(m), spec.art.merge(pics: '/pics/')).last }
+      states = %w[offensive advance forward neutral guarded defensive].map { |t| { stance_text: t, stance_value: 40 } } +
+               [{ stamina: [9, 228], mana: [0, 264] }, { fxp: [1471, 1471] }]
+      expect(states.map(&size).uniq).to eq([size.({})])
+    end
+
+    it 'uses the gray pictures in grayscale, and the plain bars in text mode' do
+      Thread.current[:lode_mono] = true
+      expect(pictures(drawn)).to all(start_with('/art/gray_bars1/'))
+      Thread.current[:lode_mono] = nil
+      Thread.current[:lode_status] = 'text'
+      expect(pictures(drawn).grep(/bars/)).to be_empty
+      expect(drawn.map { |l| l[:text] }.compact.join(' ')).to include('HEALTH')
+    end
+
+    it 'is a page the WebUI takes' do
+      layers = drawn
+      expect { Lich::WebUI::Contract::COMPOSITE_LAYER }.not_to raise_error
+      expect(layers.select { |l| l[:kind] == :image }.flat_map { |l| l.values_at(:x, :y, :w, :h) }).to all(be_an(Integer))
+      expect(layers.size).to be < 256
+    end
+  end
+
   describe 'the ROUNDTIME part' do
     let(:end_ms) { 1_900_000_000_000 }
 
@@ -356,6 +485,20 @@ RSpec.describe 'lode.lic' do
       expect(ring.map { |l| l[:sweep] }).to eq([{ start: end_ms - 5000, end: end_ms }, { start: end_ms - 7000, end: end_ms + 3000 }])
     end
 
+    it 'centers each hourglass in its ring' do
+      # where the hourglass's own middle is in its 96-pixel picture
+      middles = { hard: 48.0, cast: 47.5 }
+      idle = { secs: 0, step: 0, total: 0 }
+      middles.each do |kind, middle|
+        layers = []
+        suite.rt_ring(layers, spec.art, kind, 'RT', idle, 0, 0, 170, 170)
+        ring, glass = layers.select { |l| l[:kind] == :image }
+        center = glass[:x] + (glass[:w] * middle / 96)
+        expect(center).to be_within(1).of(ring[:x] + (ring[:w] / 2.0)), kind.to_s
+        expect(glass[:x] + glass[:w]).to be <= ring[:x] + ring[:w]
+      end
+    end
+
     it 'holds the gauge still for the whole roundtime, so the page is not redrawn as it counts' do
       allow(suite).to receive(:rt_clock?).and_return(true)
       offset = 0.0
@@ -378,6 +521,15 @@ RSpec.describe 'lode.lic' do
       suite::RT_STYLES.each do |style|
         expect { validate(rt_layers(rt.merge(style: style))) }.not_to raise_error, style
       end
+    end
+
+    it 'never draws text larger than the WebUI takes, however large a part is' do
+      model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
+      layers = suite.l6_part_layers('rt', model, spec.art, 1600, 1000)
+      expect(layers.select { |x| x[:kind] == :label }.map { |x| x[:font_size] }.max).to be <= suite::LABEL_PX[1]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1700, 1100] })
+      tb.instance_exec { composite(key: 'rt', width: 1600, height: 1000, scale: 1.0, clip_layers: true, layers: layers) }
+      expect { tb.build }.not_to raise_error # a page with larger text is refused, and the window freezes
     end
   end
 
@@ -450,7 +602,6 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite).to receive(:msg)
       allow(suite).to receive(:voice_names).and_return([])
-      allow(suite).to receive(:full_art_installed?).and_return(false)
     end
 
     after do
@@ -558,6 +709,89 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'the Training list' do
+      let(:abilities) do
+        suite.training_rows(["  Agility                   agility         0/40  Passive        Common          Stat",
+                             "  Arcane Symbols            arcanesymbols   0/50  Passive        Common          Skill",
+                             "  Arcane Scribe             arcanescribe    0/50  Passive        Elite           Artificer",
+                             "  Arcane Archer             arcanearcher    0/3   Passive        Elite           Arcane Archer",
+                             "  Transcend Destiny         trandest        4/10  Passive        Elite           Other",
+                             "  Something New             somethingnew    0/5   Passive        Elite           Other"])
+      end
+
+      before do
+        suite.training_data['ascension'] = { 'state' => :ready, 'rows' => abilities, 'points' => 60, 'at' => suite.l6_now }
+        suite.dialog_open('training')
+        suite.dialog_handle([:dialog, :tab, suite::TRAINING_SYSTEMS.index { |v, _| v == 'ascension' }])
+        suite.dialog_handle([:dialog, :tr, :clear])
+      end
+
+      after { suite.training_data.delete('ascension') }
+
+      def row(name) = suite.dialog_view[:tr][:rows].find { |r| r[:name] == name }
+
+      def click(region)
+        q = Queue.new
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+        tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+        drawn = tb.build.each.find { |c| c.props[:layers].to_a.any? { |l| l[:key].to_s == region } } or raise "no #{region}"
+        tb.bindings.find { |(cid, event), _| cid == drawn.cid && event.to_s == 'region_activate' }.last
+          .call(Struct.new(:payload).new({ region: region }))
+        suite.dialog_handle(q.pop) until q.empty?
+      end
+
+      it 'prices Elite abilities, Transcend Destiny among them' do
+        costs = (1..10).map { |k| suite.training_cost('ascension', abilities[4], k) }
+        expect(costs).to eq([10, 20, 30, 40, 50, 50, 50, 50, 50, 50])
+        expect([5, 6, 50].map { |k| suite.training_cost('ascension', abilities[2], k) }).to eq([1, 2, 10])
+        expect(suite.training_cost('ascension', abilities[3], 3)).to eq(15)
+        expect(suite.training_cost('ascension', abilities[0], 11)).to eq(3)
+        expect(suite.training_cost('ascension', abilities[5], 1)).to be_nil # not listed: the game says
+        expect(row('Transcend Destiny')).to include(cost: '50', total: '100')
+        expect(row('Agility')).to include(cost: '1', total: '0')
+      end
+
+      it 'adds 1 and 10 ranks from the row, never past the most, and picks the row' do
+        3.times { click('add1_0') }
+        click('add10_0')
+        expect(row('Agility')).to include(goal: '13', cost: '3', total: '24', sel: true)
+        click('add10_3')
+        expect(row('Arcane Archer')).to include(goal: '3', cost: '', total: '30', full: true, warn: false)
+        expect { click('add1_3') }.to raise_error(/no add1_3/)
+      end
+
+      it 'takes 1 and 10 ranks off from the row, never below none, and totals what is left' do
+        click('add10_0')
+        click('sub1_0')
+        expect(row('Agility')).to include(goal: '9', cost: '2', total: '13')
+        click('sub10_0')
+        expect(row('Agility')).to include(goal: '0', cost: '1', total: '0')
+        expect { click('sub1_0') }.to raise_error(/no sub1_0/)
+        click('sub1_4')
+        expect(row('Transcend Destiny')).to include(goal: '3', dir: :down, cost: '40', total: '60')
+        click('add1_5')
+        expect(row('Something New')).to include(goal: '1', total: '0+?')
+      end
+
+      it 'warns of what an Elite ability needs' do
+        click('add1_2')
+        expect(row('Arcane Scribe')[:warn]).to be(true)
+        2.times { click('add10_1') }
+        expect(row('Arcane Scribe')[:warn]).to be(false)
+      end
+
+      it 'sorts by a column, and a goal then changed leaves the rows where they are' do
+        names = -> { suite.dialog_view[:tr][:rows].map { |r| r[:name] } }
+        click('sort_ranks')
+        click('sort_ranks')
+        expect(names.call.first).to eq('Transcend Destiny')
+        click('sort_goal')
+        order = names.call
+        click('add10_0')
+        expect(names.call).to eq(order)
+      end
+    end
+
     it 'takes a colour pasted into the colour box without Enter' do
       suite.dialog_open('highlights')
       suite.dialog_handle([:dialog, :select, suite::STORY_PRESET_TABLE.keys.index('exits')])
@@ -580,6 +814,59 @@ RSpec.describe 'lode.lic' do
     ensure
       settings.delete('presets')
     end
+
+    it 'shows a see-through background\'s whole code, not the text color\'s look-alike' do
+      saved = settings['saga']
+      settings['saga'] = { 'highlights' => [{ 'src' => 'Alarm', 'pattern' => 'Alarm', 'scope' => 'line', 'color' => '#ff8040', 'background' => '#ff804040' }] }
+      suite.dialog_open('highlights')
+      suite.dialog_handle([:dialog, :tab, 1])
+      suite.dialog_handle([:dialog, :select, 0])
+      q = Queue.new
+      field = lambda do
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+        tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+        doc = tb.build
+        found = nil
+        walk = lambda do |c|
+          found = c if c.cid.to_s.include?('text_input:dlg_hex_')
+          c.children.each(&walk)
+        end
+        walk.call(doc.respond_to?(:root) ? doc.root : doc)
+        [found.props[:value], tb.bindings.find { |(cid, event), _| cid.include?('text_input:dlg_hex_') && event.to_s == 'change' }.last]
+      end
+      type = lambda do |text|
+        field.call.last.call(Struct.new(:payload).new({ value: text }))
+        suite.dialog_handle(q.pop) until q.empty?
+      end
+      expect(field.call.first).to eq('#ff8040')
+      suite.dialog_handle([:dialog, :region, 'tgt_background'])
+      expect(field.call.first).to eq('#ff804040')
+      type.call('#ff8040') # the last two taken off, to type others
+      expect(field.call.first).to eq('#ff804040')
+      type.call('#ff804080')
+      expect(field.call.first).to eq('#ff804080')
+      type.call('#112233')
+      expect(field.call.first).to eq('#112233')
+    ensure
+      suite.dialog_handle([:dialog, :cancel])
+      settings['saga'] = saved
+      suite.instance_variable_set(:@story_rules, nil)
+    end
+
+    it 'opens the window at a new SETTINGS size, keeping where it was' do
+      was = suite.settings.slice('scale', 'window')
+      allow(suite).to receive(:save_settings)
+      suite.settings['window'] = { 'width' => 800, 'height' => 600, 'position' => [10, 20] }
+      field = suite.settings_catalog.fetch('scale')
+      suite.settings_save({ 'scale' => suite.settings['scale'].to_f + 0.5 }, [field])
+      expect(suite.settings['window']).to eq('position' => [10, 20])
+      # Moved or resized before closing: still only its place is kept.
+      suite.remember_window(width: 800, height: 600, position: [30, 40])
+      expect(suite.settings['window']).to eq('position' => [30, 40])
+    ensure
+      suite.instance_variable_set(:@scale_changed, nil)
+      was.each { |k, v| suite.settings[k] = v }
+    end
   end
 
   describe 'SETTINGS: the order of its tabs, and the Timers and Calendar tabs' do
@@ -596,7 +883,6 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite).to receive(:msg)
       allow(suite).to receive(:voice_names).and_return([])
-      allow(suite).to receive(:full_art_installed?).and_return(false)
       @was = attrs.to_h { |a| [a, t.public_send(a)] }
       allow(t).to receive(:window_settings_path).and_return(File.join(dir, 'lichwindows.yaml'))
       allow(t).to receive(:spell_lookup) { |w| (s = spells[w.to_s.strip.downcase]) && Struct.new(:num, :name).new(*s) }
@@ -782,6 +1068,416 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the Gem Onslaught in the calendar' do
+    let(:cw) { LodeCreatures }
+    let(:t0) { Time.utc(2026, 12, 23, 18, 11, 41) }
+    let(:ivars) { %i[@cw_onslaught_active @cw_onslaught_location @cw_onslaught_remaining @cw_onslaught_next_at @cw_onslaught_end_at @cw_onslaught_started_at @cw_onslaught_town @cw_onslaught_ask_at] }
+
+    def at(time) = allow(Time).to receive(:now).and_return(time)
+
+    around do |example|
+      saved = ivars.to_h { |v| [v, cw.instance_variable_get(v)] }
+      ivars.each { |v| cw.instance_variable_set(v, nil) }
+      shown = suite.settings['cal-show-onslaught']
+      example.run
+    ensure
+      saved.each { |v, x| cw.instance_variable_set(v, x) }
+      suite.settings['cal-show-onslaught'] = shown
+    end
+
+    before { allow(cw).to receive(:reset_empyrean_counts!) }
+
+    it 'turns the next start into one event, the same one whenever the game is asked again' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      ev = suite.cal_onslaught_events.first
+      expect(ev.summary).to eq('Next Empyrean Attack')
+      expect(LodeCalendarEngine.to_time(ev.start)).to eq(Time.utc(2026, 12, 23, 18, 22))
+      expect(ev.finish).to eq(4 * 3600)
+      at(t0 + 61)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (9 minutes, 19 seconds from now).')
+      expect(suite.cal_onslaught_events.first.uid).to eq(ev.uid)
+    end
+
+    it 'keeps the start once it begins, and ends it when the game says' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      at(Time.utc(2026, 12, 23, 18, 23, 8))
+      cw.onslaught_heard("Far above Kharag 'doth Dzulthu, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.")
+      at(Time.utc(2026, 12, 23, 18, 23, 24))
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      ev = suite.cal_onslaught_events.first
+      expect(LodeCalendarEngine.to_time(ev.start)).to eq(Time.utc(2026, 12, 23, 18, 22))
+      expect(LodeCalendarEngine.to_time(ev.start) + ev.finish).to eq(Time.utc(2026, 12, 23, 22, 23))
+      expect(ev.location).to eq("The Hive, over Kharag 'doth Dzulthu")
+    end
+
+    it 'takes an early start as now, in either order, and drops its alarm' do
+      sched = 'There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (30 minutes, 19 seconds from now).'
+      ships = 'Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.'
+      on = 'There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.'
+      [[ships, on], [on, ships]].each do |first, second|
+        ivars.each { |v| cw.instance_variable_set(v, nil) }
+        at(t0)
+        cw.parse_onslaught_text(sched)
+        [[first, t0 + 10], [second, t0 + 26]].each do |line, time|
+          at(time)
+          line == ships ? cw.onslaught_heard(line) : cw.parse_onslaught_text(line)
+          expect(cw.onslaught_event.first).to be <= time
+        end
+      end
+    end
+
+    it 'drops the alarm on a start still ahead once the skyships come early and the game says it is on' do
+      at(t0)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      was = suite.settings['cal-alarms']
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (30 minutes, 19 seconds from now).')
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ)]
+      suite.onslaught_seen
+      cw.onslaught_heard('Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.')
+      at(t0 + 16)
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      suite.onslaught_seen
+      expect(suite.cal_alarms).to be_empty
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'takes the same start worked out a minute apart for the same one, its alarm still rung' do
+      said = []
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+      was = suite.settings['cal-alarms']
+      start = Time.utc(2026, 12, 23, 18, 42, 29.76r)
+      ask = lambda do |time, delay| # the game counts whole seconds; its answer takes a moment to get here
+        at(time + delay)
+        left = (start - time).floor
+        cw.parse_onslaught_text("There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:42 (#{left / 60} minutes, #{left % 60} seconds from now).")
+        suite.onslaught_seen
+      end
+      ask.(t0, 0.05)
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ, [30])]
+      starts = [[0, 0.05], [0.7, 0.9], [0, 0.1], [0.7, 0.8], [0, 0.05]].each_with_index.map do |(part, delay), i|
+        ask.(t0 + (60 * i) + part, delay)
+        suite.cal_alarms.map { |a| a['start'] }.first
+      end
+      expect(starts.uniq.size).to eq(2) # it did come out both ways
+      expect(suite.cal_alarms.map { |a| a['fired'] }).to eq([[30]])
+      expect(said).to be_empty
+      start += 300 # and one that did move
+      ask.(t0 + 360, 0.05)
+      expect(suite.cal_alarms.map { |a| a['fired'] }).to eq([[]])
+      expect(said.last).to include('the Onslaught moved to')
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'asks the game after every wording of the skyships coming and going' do
+      hooks = {}
+      stub_const('DownstreamHook', Class.new do
+        define_singleton_method(:add) { |name, action, **_| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end)
+      stub_const('Room', Module.new.tap { |m| m.define_singleton_method(:current) { nil } })
+      allow(cw).to receive_messages(load_settings!: nil, ensure_runtime_state!: nil, reset_bounty_origin_context!: nil, capture_bounty_origin_context: nil,
+                                    parse_bounty_from_checkbounty: nil, bounty_state_signature: nil, push_recent_line: nil, track_panic_line: nil)
+      ran = suite.instance_variable_get(:@own_creatures)
+      suite.start_creatures
+      at(t0)
+      steam = 'their jagged silhouettes trailing steam as they soar.'
+      { "Far above Icemule Trace, three immense blue-grey skyships cut across the sky, #{steam}"        => [true, 'Icemule Trace'],
+        "Far overhead, three immense blue-grey skyships cut across the sky, #{steam}"                    => [true, nil],
+        'Far above Icemule Trace, three immense blue-grey Empyrean skyships depart, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
+        'Far overhead, three immense blue-grey Empyrean skyships pass by, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
+        'A deep, uneasy thrum rolls through the space around you, punctuated by weary metallic groans.'  => [nil, nil],
+        'Faint vibrations roll through the space around you, punctuated by weary metallic groans.'       => [nil, nil] }.each do |line, (on, town)|
+        ivars.each { |v| cw.instance_variable_set(v, nil) }
+        hooks.fetch(suite::CREATURE_HOOK).call("<pushBold/>#{line}\r\n")
+        expect(cw.instance_variable_get(:@cw_onslaught_ask_at)).to eq(t0 + 20), line
+        expect([cw.instance_variable_get(:@cw_onslaught_active), cw.instance_variable_get(:@cw_onslaught_town)]).to eq([on, town]), line
+      end
+      ivars.each { |v| cw.instance_variable_set(v, nil) }
+      hooks.fetch(suite::CREATURE_HOOK).call(%(<a exist="-1" noun="Pel">Pel</a> says, "Far overhead, three immense blue-grey skyships depart."\r\n))
+      expect(cw.instance_variable_get(:@cw_onslaught_ask_at)).to be_nil
+    ensure
+      suite.instance_variable_set(:@own_creatures, ran)
+    end
+
+    it 'waits out a retry after a missed answer even when the start or end has gone by' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      start = Time.utc(2026, 12, 23, 18, 22)
+      cw.instance_variable_set(:@cw_onslaught_ask_at, start + 220) # missed at start + 100
+      expect(cw.onslaught_ask_due?(start + 160, start + 100)).to be(false)
+      expect(cw.onslaught_ask_due?(start + 221, start + 100)).to be(true)
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 1 minute, 0 seconds.')
+      finish = cw.onslaught_event[1]
+      cw.instance_variable_set(:@cw_onslaught_ask_at, finish + 300)
+      expect(cw.onslaught_ask_due?(finish + 200, finish + 100)).to be(false)
+      expect(cw.onslaught_ask_due?(finish + 301, finish + 100)).to be(true)
+    end
+
+    it 'asks the game only when something is due' do
+      at(t0)
+      expect(cw.onslaught_ask_due?(t0, Time.at(0))).to be(true) # LODE just started
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      expect(cw.onslaught_ask_due?(t0 + 300, t0)).to be(false) # the time is known
+      expect(cw.onslaught_ask_due?(t0 + 30, t0)).to be(false)
+      start = Time.utc(2026, 12, 23, 18, 22)
+      expect(cw.onslaught_ask_due?(start + 30, t0)).to be(false)
+      expect(cw.onslaught_ask_due?(start + 61, t0)).to be(true) # a minute after it should have begun
+      # The skyships: ask soon, but never twice within a minute.
+      at(t0 + 400)
+      cw.onslaught_heard('Far above Icemule Trace, three immense blue-grey skyships cut across the sky, their jagged silhouettes trailing steam as they soar.')
+      expect(cw.onslaught_ask_due?(t0 + 425, t0 + 380)).to be(false)
+      expect(cw.onslaught_ask_due?(t0 + 445, t0 + 380)).to be(true)
+      # Nothing due at all: the safety check after three hours.
+      cw.instance_variable_set(:@cw_onslaught_ask_at, nil)
+      cw.instance_variable_set(:@cw_onslaught_next_at, t0 + 86_400)
+      expect(cw.onslaught_ask_due?(t0 + 3 * 3600 - 1, t0)).to be(false)
+      expect(cw.onslaught_ask_due?(t0 + 3 * 3600, t0)).to be(true)
+    end
+
+    it 'reads its answer with a held story line glued in front, and asks again soon when none came' do
+      hooks = {}
+      stub_const('DownstreamHook', Class.new do
+        define_singleton_method(:add) { |name, action| hooks[name] = action }
+        define_singleton_method(:remove) { |name| hooks.delete(name) }
+      end)
+      seen = []
+      cw.define_singleton_method(:silence_me) { nil }
+      cw.define_singleton_method(:echo) { |*| nil }
+      cw.define_singleton_method(:sleep) { |*| nil }
+      cw.define_singleton_method(:put) do |_|
+        hook = hooks['lode_onslaught_capture']
+        seen << hook.call("<a exist=\"-1\" noun=\"Pel\">Pel</a> nods.\r\nThere is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).\r\n")
+        seen << hook.call("Codices found this week: 3/10\r\n")
+      end
+      Thread.current[:t72] = t0
+      allow(Time).to receive(:now) { Thread.current[:t72] += 0.01 }
+      cw.refresh_onslaught!
+      expect(seen).to eq(["<a exist=\"-1\" noun=\"Pel\">Pel</a> nods.\r\n", nil])
+      expect(cw.onslaught_event.first).to eq(Time.utc(2026, 12, 23, 18, 22))
+      # No answer: asked again in two minutes, not three hours.
+      cw.define_singleton_method(:put) { |_| nil }
+      allow(Time).to receive(:now) { Thread.current[:t72] += 1 }
+      cw.refresh_onslaught!
+      expect(cw.onslaught_ask_due?(t0 + 200, t0 + 10)).to be(true)
+    ensure
+      %i[silence_me echo sleep put].each { |m| cw.singleton_class.send(:remove_method, m) if cw.singleton_methods(false).include?(m) }
+      cw.instance_variable_set(:@cw_onslaught_misses, nil)
+    end
+
+    it 'moves an alarm with the start when the game gives another, and drops it when it began' do
+      at(t0)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      was = suite.settings['cal-alarms']
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      occ = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      suite.settings['cal-alarms'] = [suite.cal_alarm_record(occ), { 'key' => 'a|2000000000', 'calendar' => 'mine', 'title' => 'Moot', 'start' => 2_000_000_000, 'fired' => [] }]
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 15:22 (1 hour, 10 minutes, 19 seconds from now).')
+      suite.onslaught_seen
+      moved = suite.cal_alarms.find { |a| a['calendar'] == 'onslaught' }
+      expect(moved['start']).to eq(Time.utc(2026, 12, 23, 19, 22).to_i)
+      now = LodeCalendarEngine.occurrences(suite.cal_onslaught_events, t0, t0 + 86_400).first
+      expect(suite.cal_alarm?(now)).to be(true)
+      expect(suite.cal_alarms.map { |a| a['title'] }).to include('Moot')
+      # It began early: the alarm is done.
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      suite.onslaught_seen
+      expect(suite.cal_alarms.map { |a| a['title'] }).to eq(['Moot'])
+    ensure
+      suite.settings['cal-alarms'] = was
+    end
+
+    it 'still follows one that is on to its end with its calendar hidden' do
+      cw.parse_onslaught_text('There is currently an Onslaught active somewhere around The Hive.  It will be active for 3 hours, 59 minutes, 10 seconds.')
+      expect(cw.onslaught_active?).to be(true)
+      suite.settings['cal-show-onslaught'] = false
+      kept = %i[@own_creatures @creature_clock].to_h { |k| [k, suite.instance_variable_get(k)] }
+      suite.instance_variable_set(:@own_creatures, true)
+      suite.instance_variable_set(:@creature_clock, { bounty: Time.now, onslaught: Time.at(0) })
+      allow(cw).to receive_messages(dead_creatures_now: [], onslaught_timer_enabled: true)
+      %i[assign_sequence_numbers! update_target_kills reset_kill_metrics_if_inactive track_owned_room_kills track_empyrean_kills].each { |m| allow(cw).to receive(m) }
+      allow(suite).to receive(:onslaught_seen)
+      allow(suite).to receive(:quiet_job) { |&b| b.call }
+      allow(cw).to receive(:refresh_onslaught!).and_return(true)
+      allow(suite).to receive(:debug) { |m| raise m }
+      stub_const('GameObj', Module.new.tap { |m| m.define_singleton_method(:targets) { [] } })
+      stub_const('Script', Module.new.tap { |m| m.define_singleton_method(:running?) { |_| false } })
+      suite.creatures_tick
+      expect(cw).to have_received(:refresh_onslaught!)
+      kept.each { |k, v| suite.instance_variable_set(k, v) }
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      expect(cw).to have_received(:reset_empyrean_counts!)
+      expect(cw.onslaught_active?).to be(false)
+    end
+
+    it 'shows on the calendar, and no longer above the creatures' do
+      at(t0)
+      cw.parse_onslaught_text('There is no Onslaught currently active.  The next one is scheduled to occur on Leyan, Eorgaen 23rd at 14:22 (10 minutes, 19 seconds from now).')
+      suite.settings['cal-show-onslaught'] = true
+      expect(suite.cal_events.map(&:cal)).to include('onslaught')
+      suite.settings['cal-show-onslaught'] = false
+      expect(suite.cal_events.map(&:cal)).not_to include('onslaught')
+      allow(cw).to receive_messages(bounty_task_line: 'Hunt wargs', bounty_status_line: '', bounty_complete?: false, bounty_action_line: nil, bounty_action_cmd: nil)
+      lines, = suite.bounty_lines(cw)
+      expect(lines.map(&:first).join).not_to match(/onslaught/i)
+    end
+
+    it 'puts an event title on a line of its own when CALENDAR is too narrow, never a backward region' do
+      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[General] Moot', alarm: false }
+      (60..400).step(5).each do |w|
+        l = []
+        suite.cal_lines_layers(l, [ln], 0, w)
+        l.select { |x| x[:kind] == :region }.each { |r| expect(r[:x2]).to be > r[:x1], "#{w} #{r[:key]}" }
+        l.select { |x| x[:kind].to_s == 'label' }.each { |x| expect(x[:w]).to be_positive, "#{w} #{x[:text]}" }
+        title = l.find { |x| x[:kind] == :region && x[:key].start_with?('cal_e_') }
+        expect(title[:x2] - title[:x1]).to be >= 40, w.to_s
+        expect(title[:y1]).to eq(suite.row_px), w.to_s if w == 60
+        expect(title[:y1]).to eq(0), w.to_s if w == 400
+      end
+    end
+
+    it 'folds its buttons behind MENU when narrow, beside BACK, so the event shows' do
+      d = { ref: 'aaaaaaaaaaaa', title: '[Prime] Crimson Legion - Drill', when: 'Thu Dec 24, 2026, 8:00 PM - 9:00 PM CST', where: 'Town square',
+            calendar: 'Prime', alarm: false, mine: nil, rooms: [], description: [] }
+      m = { view: 'event', back: true, nav: false, group_chip: false, heading: 'Event', status: '8:21 PM CST, updated 3 min ago', detail: d }
+      draw = lambda do |w, model|
+        l = []
+        suite.calendar_layers(l, spec.art, model, w, 300)
+        l.select { |x| x[:kind] == :region }.to_h { |x| [x[:key], x] }
+      end
+      [false, true].each do |big|
+        Thread.current[:lode_chip] = big
+        wide = draw.(600, m)
+        expect(wide.keys).to include('cal_v_upcoming', 'cal_refresh', 'cal_options', 'cal_back'), big.to_s
+        expect(wide.keys).not_to include('cal_tools', 'cal_status')
+        narrow = draw.(120, m)
+        expect(narrow.keys).to include('cal_tools', 'cal_back', 'cal_status', 'cal_h_aaaaaaaaaaaa')
+        expect(narrow.keys).not_to include('cal_v_upcoming', 'cal_options')
+        expect(narrow['cal_back'][:y1]).to eq(narrow['cal_tools'][:y1])
+        expect(narrow['cal_status'][:label]).to eq(m[:status])
+        opened = draw.(120, m.merge(tools_open: true))
+        expect(opened.keys).to include('cal_tools', 'cal_v_upcoming', 'cal_refresh', 'cal_options', 'cal_back')
+        expect(opened['cal_tools'][:activates]).to be(true)
+      end
+      allow(suite).to receive(:cal_changed)
+      allow(suite).to receive(:cal_back!)
+      suite.instance_variable_set(:@cal_tools_open, nil)
+      suite.cal_click('cal_tools')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(true)
+      suite.cal_click('cal_back')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(false)
+      expect(suite).to have_received(:cal_back!)
+      suite.cal_click('cal_tools')
+      suite.cal_click('cal_tools')
+      expect(suite.instance_variable_get(:@cal_tools_open)).to be(false)
+    ensure
+      Thread.current[:lode_chip] = nil
+      suite.instance_variable_set(:@cal_tools_open, nil)
+    end
+
+    it 'keeps or folds its buttons the same whether or not the calendars are downloading' do
+      tools = ->(word) { suite::CAL_VIEWS.map { |v| [v.upcase] } + [['+ ADD'], [word], ['OPTIONS']] }
+      w = (60..400).find { |x| suite.cal_chip_rows(tools.('REFRESH'), x) <= 2 && suite.cal_chip_rows(tools.('UPDATING'), x) > 2 }
+      expect(w).not_to be_nil
+      m = { view: 'upcoming', back: false, nav: false, group_chip: false, heading: 'Upcoming', status: 'now', lines: [] }
+      [false, true].each do |downloading|
+        l = []
+        suite.calendar_layers(l, spec.art, m.merge(downloading: downloading), w, 300)
+        expect(l.map { |x| x[:key] }).to include('cal_tools'), downloading.to_s
+      end
+    end
+
+    it 'says in its help what --onslaught does now' do
+      said = []
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:respond) { |t = ''| said << t.to_s }
+      suite.help
+      line = said.find { |t| t.include?('--onslaught') }
+      expect(line).to include('calendar')
+      expect(line).not_to include('every minute')
+    end
+
+    describe 'text highlights' do
+      let(:title) { '[Onslaught] Next Empyrean Attack (in 10m)' }
+      let(:red) { suite.rgb(255, 0, 0) }
+
+      around do |example|
+        saved = suite.settings['saga']
+        example.run
+      ensure
+        suite.settings['saga'] = saved
+        suite.instance_variable_set(:@story_rules, nil)
+      end
+
+      def drawn_with(rule, width: 600, **line)
+        suite.settings['saga'] = { 'highlights' => [rule] }
+        suite.instance_variable_set(:@story_rules, nil)
+        ln = { k: :event, ref: 'r1', time: '2:22 PM', title: title, note: ' (in 10m)', art: 'portal.onslaught', alarm: nil }
+        l = []
+        suite.cal_lines_layers(l, [ln.merge(line, suite.cal_highlight(title))], 0, width, spec.art)
+        l
+      end
+
+      def lit(layers) = layers.select { |x| x[:kind] == :label && x[:foreground] == red }.map { |x| x[:text] }
+
+      it 'colours only the words matched, beside the pictures and without them' do
+        expect(lit(drawn_with({ 'src' => '\[Onslaught\]', 'flags' => 'i', 'color' => '#ff0000', 'scope' => 'match' }))).to eq(['[Onslaught]'])
+        rule = { 'src' => 'Empyrean', 'color' => '#ff0000', 'scope' => 'match' }
+        expect(lit(drawn_with(rule))).to eq(['Empyrean'])
+        expect(lit(drawn_with(rule, art: nil))).to eq(['Empyrean'])
+        expect(lit(drawn_with({ 'src' => 'in 10m', 'color' => '#ff0000', 'scope' => 'match' }))).to eq(['in 10m'])
+      end
+
+      it 'colours the whole event for a whole-line highlight, its background under the row the title is on' do
+        rule = { 'src' => 'Onslaught', 'color' => '#ff0000', 'background' => '#0000ff', 'scope' => 'line' }
+        blue = suite.rgb(0, 0, 255)
+        [[600, 0], [120, suite.row_px]].each do |width, y|
+          l = drawn_with(rule, width: width)
+          back = l.select { |x| x[:kind] == :rectangle && x[:color] == blue }
+          expect(back.map { |x| [x[:x], x[:y], x[:w]] }).to eq([[0, y, width]])
+          expect(lit(l)).to include('[Onslaught]')
+          expect(l.find { |x| x[:text] == '2:22 PM' }[:foreground]).to eq(suite::CAPTION)
+        end
+      end
+
+      it 'leaves an event no highlight matches as it was' do
+        expect(lit(drawn_with({ 'src' => 'Kamphorena', 'color' => '#ff0000', 'scope' => 'match' }))).to eq([])
+        expect(suite.cal_highlight(title)).to eq({})
+      end
+    end
+
+    it 'draws the onslaught picture either side of its name, and none in a text window' do
+      ln = { k: :event, ref: 'r1', time: '2:22 PM', title: '[Onslaught] Next Empyrean Attack (in 10m)', note: ' (in 10m)',
+             art: 'portal.onslaught', alarm: nil }
+      l = []
+      suite.cal_lines_layers(l, [ln], 0, 600, spec.art)
+      pics = l.select { |x| x[:kind].to_s == 'image' }
+      texts = l.select { |x| x[:kind].to_s == 'label' }
+      expect(texts.map { |x| x[:text] }).to include('[Onslaught]', 'Next Empyrean Attack', '(in 10m)')
+      name = texts.find { |x| x[:text] == 'Next Empyrean Attack' }
+      expect(pics.map { |x| x[:x] <=> name[:x] }).to eq([-1, 1])
+      expect(pics.map { |x| x[:src] }.uniq.size).to eq(1)
+      l = []
+      suite.cal_lines_layers(l, [ln.merge(art: nil)], 0, 600, spec.art)
+      expect(l.count { |x| x[:kind].to_s == 'image' }).to eq(0)
+      expect(l.map { |x| x[:text] }).to include('[Onslaught] Next Empyrean Attack (in 10m)')
+      l = []
+      Thread.current[:lode_status] = 'text'
+      suite.cal_lines_layers(l, [ln], 0, 600, spec.art)
+      expect(l.count { |x| x[:kind].to_s == 'image' }).to eq(0)
+    ensure
+      Thread.current[:lode_status] = nil
+    end
+  end
+
   describe 'bounty button navigation' do
     let(:creatures) { LodeCreatures }
     let(:commands) { [] }
@@ -903,6 +1599,18 @@ RSpec.describe 'lode.lic' do
 
     def keys(layers) = layers.select { |l| l[:kind] == :region }.map { |l| l[:key] }
 
+    it 'shows a highlight added while the calendar is open' do
+      saved = suite.settings['saga']
+      line = suite.calendar_state(shown)[:lines].find { |x| x[:k] == :event }
+      expect(line).not_to have_key(:styles)
+      suite.settings['saga'] = { 'highlights' => [{ 'src' => Regexp.escape(line[:title]), 'color' => '#ff0000', 'scope' => 'match' }] }
+      again = suite.calendar_state(shown)[:lines].find { |x| x[:k] == :event }
+      expect(again[:styles].map(&:first).uniq).to eq(['#ff0000'])
+    ensure
+      suite.settings['saga'] = saved
+      suite.instance_variable_set(:@story_rules, nil)
+    end
+
     it 'starts hidden and costs nothing while hidden' do
       expect(suite.l6_default_on?('calendar')).to be(false)
       expect(suite.calendar_state({ rects: {} })).to be_nil
@@ -986,6 +1694,7 @@ RSpec.describe 'lode.lic' do
         layers
       end
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       week = unique.('week')
       expect(keys(week).count { |k| k.start_with?("cal_e_#{suite.cal_ref(suite.cal_visible(soon - 1, soon + 1).first)}") }).to be >= 1
       suite.cal_group(true)
@@ -995,6 +1704,7 @@ RSpec.describe 'lode.lic' do
       unique.('upcoming')
       # A click on any copy still finds the event.
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       suite.instance_variable_set(:@cal_model, nil)
       copies = keys(drawn).grep(/\Acal_e_/)
       suite.handle_region(copies.last)
@@ -1004,6 +1714,7 @@ RSpec.describe 'lode.lic' do
       slot = suite.l6_slot
       saved = suite.settings[slot]
       suite.cal_show_view('week')
+      suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
       suite.l6_save('calendar', [400, 100, 300, 320], on: true)
       l6 = suite.l6_view
       expect do
@@ -1181,6 +1892,7 @@ RSpec.describe 'lode.lic' do
       suite.instance_variable_set(:@cal_events, { 'general' => LodeCalendarEngine.parse_ics(ics.sub('Rogue Guild Night', long), 'general') })
       %w[upcoming week].each do |view|
         suite.cal_show_view(view)
+        suite.instance_variable_set(:@cal_anchor, soon.getlocal.to_date) # tomorrow may be next week
         suite.instance_variable_set(:@cal_model, nil)
         layers = drawn
         labels = layers.select { |l| l[:kind] == :region }.map { |l| l[:label].to_s }
@@ -1529,15 +2241,216 @@ RSpec.describe 'lode.lic' do
 
   describe 'paper dolls' do
     it 'centres each figure in its part' do
-      %w[male female outline robed custom].each do |kind|
-        d = suite::DOLLS.fetch(kind)
+      %w[outline robed custom human_m elf_f].each do |kind|
+        d = suite.doll_def(kind)
         width = (d[:box][2] - d[:box][0]) * suite.doll_scale(kind)
         left = suite.doll_left(kind)
         expect((suite::DOLL_AREA_W - width - (2 * left)).abs).to be <= 1.0, kind
       end
     end
 
-    it 'picks the silhouette that matches the character, and a drawn doll without the pack' do
+    it 'has a painted body for every race, the size its points were measured on' do
+      art = suite::LOOKS_ART
+      expect(suite.race_dolls?).to be(true)
+      expect(Dir.children(File.join(art, 'bodies')).sort).to eq(suite::RACE_BOXES.keys.map { |k| "#{k}.png" }.sort)
+      suite::RACE_DOLLS.each do |key, d|
+        w, h, dots, colors = LodeLookDoll.read_png(File.join(art, 'bodies', "#{key}.png"))
+        expect([w, h]).to eq(d[:size]), key
+        d[:points].each { |part, (x, y)| expect(colors[dots.getbyte((y * w) + x)].last).to be > 200, "#{key} #{part}" }
+      end
+    end
+
+    it 'has a picture for every hair and beard PROFILE can name, and a use for every picture' do
+      hair = LodeLookDoll::Hair
+      art = JSON.parse(File.read(File.join(suite::LOOKS_ART, 'looks.json')))
+      pictures = ->(folder) { Dir.children(File.join(suite::LOOKS_ART, folder)).map { |n| n.delete_suffix('.png') } }
+      parts = hair::COLORED.map { |_, k, *| k }.uniq
+      named = [hair::CUTS, hair::OWN_CUTS].flat_map { |t| t.map { |_, (k, _)| k } } + [hair::TEXTURES, hair::OWN_TEXTURES, hair::QUIRKS, hair::OWN_QUIRKS].flat_map { |t| t.map(&:last) }
+      expect((named + parts + hair::ON_SHORT.values.flatten + hair::ON_LONG.values.compact).uniq).to match_array(art['hair'].keys)
+      expect(pictures.('hair')).to match_array(art['hair'].keys + art['pieces'].keys)
+      expect(pictures.('accents')).to match_array(parts + ['q_long_ear_tufts'])
+      expect(LodeLookDoll::Looks::BEARDS.map { |_, k| "b_#{k}" }).to match_array(art['pieces'].keys)
+      expect([hair::CUTS, hair::OWN_CUTS].flat_map { |t| t.map { |_, (_, length)| length } } - hair::LENGTHS.keys).to be_empty
+      art['hair'].each { |k, m| expect(LodeLookDoll.read_png(File.join(suite::LOOKS_ART, 'hair', "#{k}.png")).first(2)).to eq(m['size']), k }
+    end
+
+    describe 'the hair PROFILE tells of' do
+      def hair_of(text) = LodeLookDoll::Looks.read([text])
+
+      it 'knows each quirk by the words of the shops, for him and for her' do
+        LodeLookDoll::Hair::QUIRKS.each do |words, key|
+          %w[his her].each do |whose|
+            look = hair_of("She has black hair #{words.gsub('their', whose)}.")
+            expect(key == 'q_long_ear_tufts' ? look[:tufts] : look[:hair]).to eq(key == 'q_long_ear_tufts' || key), words
+          end
+        end
+      end
+
+      it 'knows each cut and texture' do
+        LodeLookDoll::Hair::CUTS.each { |words, (key, length)| expect(hair_of("He has #{words}, black hair.")).to eq(color: [34, 30, 30], hair: key, length: length), words }
+        plain = LodeLookDoll::Hair::TEXTURES.reject { |_, key| LodeLookDoll::Hair::COLOR_TEXTURES.include?(key) }
+        plain.each { |words, key| expect(hair_of("He has #{words} black hair.")[:hair]).to eq(key), words }
+        expect(hair_of('He has a shaven head of black hair.')).to include(hair: 'c_shaven_head', color: [34, 30, 30])
+        expect(hair_of('He has a bald head.')).to eq(hair: nil)
+      end
+
+      it 'puts the cut, the texture and the quirk together' do
+        expect(hair_of('She has waist length, straight black hair.')).to include(hair: 't_straight', length: 'waist')
+        expect(hair_of('She has short, curly black hair.')).to include(hair: 'c_curly_short')
+        expect(hair_of('He has tonsured, wavy grey hair.')).to include(hair: 'c_tonsured')
+        expect(hair_of('She has very long, silky black hair worn in a single braid.')).to include(hair: 'q_single_braid', length: 'verylong')
+        expect(hair_of('She has long, silky black hair with thick side-swept bangs.')).to include(hair: 'q_thick_side_bangs', under: 't_silky')
+      end
+
+      it 'reads the colored parts, each in its own color' do
+        look = hair_of('He has short, crimson-tipped ocean blue hair with a stripe of longer spiky hair down the center of his head.')
+        expect(look).to include(hair: 'q_central_spiked_ridge', color: [40, 96, 150], parts: [['t_crimson_tipped', [176, 24, 36]]])
+        expect(hair_of('He has cropped, peppered brown hair with grey at the temples.')[:parts].map(&:first)).to eq(%w[t_peppered q_grey_temples])
+        expect(hair_of('She has long, black hair with purple tips.')[:parts]).to eq([['q_white_blonde_tips', [110, 60, 150]]])
+      end
+
+      it 'makes something of words of one\'s own, and is not taken in by hats, hairpins and ears' do
+        expect(hair_of('She has ankle-length, warm chestnut hair swept up into a spiralling bun secured with hairsticks.')).to include(hair: 'q_bun', length: 'ankle')
+        expect(hair_of('She has long, silky black hair smoothed back beneath a braided circlet.')).to include(hair: 'q_swept_back_temples')
+        expect(hair_of('He has a flat nose and a tuft of hair escaping each of his ears. He has long, black hair.')).to include(hair: 'c_long')
+        expect(hair_of('He has a bloodstone hair pin.')).to eq({})
+      end
+    end
+
+    it 'draws hair as long as PROFILE says, on every race, with the eyes free' do
+      ends = ->(doll, length) { LodeLookDoll::Hair::CUTS.values.find { |_, l| l == length }.then { |key, _| LodeLookDoll.hair_stretch(key, LodeLookDoll.meta(suite::LOOKS_ART)['hair'][key], doll, 480, length, 1.0) } }
+      LodeLookDoll.meta(suite::LOOKS_ART)['dolls'].each_value { |doll| expect(%w[chin shoulder waist ankle].map { |l| ends.(doll, l) }).to all(be_between(0.5, 2.7)) }
+      pic = LodeLookDoll::Pic.new(1, 4, 'abcd', 'efgh')
+      expect(LodeLookDoll.longer(pic, 2, 2).to_a).to eq([1, 6, 'abccdd', 'efgghh'])
+      expect(LodeLookDoll.longer(pic, 2, 0.5).to_a).to eq([1, 3, 'abd', 'efh'])
+    end
+
+    it 'colors a streak in its own color, and leaves the rest of the hair' do
+      look = { hair: 'q_white_streak', color: [200, 30, 30], length: 'long' }
+      shot = lambda do |extra|
+        doll = LodeLookDoll.draw(suite::LOOKS_ART, 'human_f', look.merge(extra))
+        Zlib::Inflate.inflate(suite::Pictures.chunks(doll[:png]).assoc('IDAT').last).bytes.each_slice((doll[:size][0] * 4) + 1).flat_map { |row| row[1..].each_slice(4).to_a }
+      end
+      plain = shot.({})
+      streak = shot.({ parts: [['q_white_streak', [40, 60, 240]]] })
+      changed = plain.zip(streak).reject { |a, b| a == b }
+      expect(changed.size).to be_between(100, plain.count { |p| p.last.positive? } / 5)
+      expect(changed.count { |_, (r, _, b, _)| b > r }).to be > changed.size / 2
+    end
+
+    it 'colors the skin and the clothes, and leaves the face, the ink and the wings alone' do
+      skin = [150, 96, 62]
+      blue = [40, 80, 160]
+      color = ->(rgb, face: false, clothes: blue) { LodeLookDoll.body_color(rgb, skin, clothes, face) }
+      expect(color.([244, 170, 112])).to eq(LodeLookDoll.tint(skin, LodeLookDoll.light([244, 170, 112]) / 190.0))
+      expect(color.([248, 230, 222])).to eq(LodeLookDoll.tint(blue, LodeLookDoll.light([248, 230, 222]) / 236.0)) # a cream white is cloth
+      expect(color.([240, 240, 240], face: true)).to eq([240, 240, 240])
+      expect(color.([240, 240, 240], clothes: nil)).to eq([240, 240, 240])
+      expect(color.([9, 9, 9])).to eq([9, 9, 9])
+      expect(color.([80, 130, 128])).to eq([80, 130, 128])
+    end
+
+    it 'draws a doll in color and in grays' do
+      look = { hair: 't_curly', length: 'long', color: [176, 50, 34], beard: 'bushy' }
+      color, gray = [false, true].map { |bw| LodeLookDoll.draw(suite::LOOKS_ART, 'dwarf_m', look, bw: bw, clothes: [40, 80, 160]) }
+      expect(color[:size]).to eq(gray[:size])
+      pixels = ->(doll) { suite::Pictures.chunks(doll[:png]).assoc('IDAT').last.then { |z| Zlib::Inflate.inflate(z) } }
+      row = (gray[:size][0] * 4) + 1
+      grays = pixels.(gray).byteslice(row * 200, row)[1..].bytes.each_slice(4)
+      expect(grays.all? { |r, g, b, _| r == g && g == b }).to be(true)
+      expect(pixels.(color)).not_to eq(pixels.(gray))
+    end
+
+    it 'makes both dolls of your race, yours with your hair, and again in clothes of another color' do
+      Dir.mktmpdir('lode-looks') do |dir|
+        allow(suite).to receive_messages(character_race: 'Elf', character_gender: 'female', settings: { 'styles' => nil })
+        allow(Lich::Util).to receive(:quiet_command_xml).and_return(['She has long, straight black hair.'])
+        suite.instance_variable_set(:@looks_dir, dir)
+        suite.load_looks
+        first = suite.instance_variable_get(:@look)
+        expect(first.keys).to contain_exactly('elf_m', 'elf_f')
+        expect(suite.looks_due?).to be_falsey
+        src = { race_dolls: true, prefix: '/data/', pics: '/pics/' }
+        kind = suite.doll_kind({ doll: 'auto', gender: 'female', race: 'Elf', look: first, icon_color: 'bw' }, src)
+        expect(kind).to eq(first['elf_f'][:bw])
+        expect(File.file?(File.join(dir, suite.doll_src(kind, src).delete_prefix('/data/')))).to be(true)
+        expect(suite.doll_src(suite.doll_kind({ doll: 'auto', gender: 'male', race: 'Elf' }, src), src)).to eq('/pics/looks/bodies/elf_m.png')
+        suite.settings['styles'] = { 'doll' => { 'clothes' => '#2850a0' } }
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        expect(suite.instance_variable_get(:@look)['elf_f']).not_to eq(first['elf_f'])
+        expect(Lich::Util).to have_received(:quiet_command_xml).once
+      end
+    ensure
+      %i[@looks_dir @look @looks_read @looks_clothes].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    it 'waits for your race, and draws again once your gender is known' do
+      Dir.mktmpdir('lode-looks') do |dir|
+        known = { race: nil, gender: 'male' }
+        allow(suite).to receive(:character_race) { known[:race] }
+        allow(suite).to receive(:character_gender) { known[:gender] }
+        allow(suite).to receive(:settings).and_return({ 'styles' => nil })
+        allow(Lich::Util).to receive(:quiet_command_xml).and_return(['She has long, straight black hair.'])
+        suite.instance_variable_set(:@looks_dir, dir)
+        suite.instance_variable_set(:@looks_wanted, true)
+        expect(suite.looks_due?).to be(false) # and still wanted
+        known[:race] = 'Elf'
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        suite.instance_variable_set(:@looks_wanted, false)
+        expect(suite.looks_due?).to be(false)
+        plain = suite.instance_variable_get(:@look)['elf_f']
+        known[:gender] = 'female'
+        expect(suite.looks_due?).to be(true)
+        suite.load_looks
+        expect(suite.looks_due?).to be(false)
+        expect(suite.instance_variable_get(:@look)['elf_f']).not_to eq(plain)
+      end
+    ensure
+      %i[@looks_dir @look @looks_read @looks_clothes @looks_gender @looks_wanted].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    it 'gives a mustache and beard both' do
+      read = ->(words) { LodeLookDoll::Looks.read(["He has a shaven head and #{words}."]).values_at(:beard, :beard_color) }
+      expect(read.('a thick mustache and beard')[0]).to eq('bushy')
+      expect(read.('a thin black mustache and beard')).to eq(['bushy', LodeLookDoll::Looks::HAIR['black']])
+      expect(read.('a mustache and a long, braided beard')[0]).to eq('braided')
+      expect(read.('a neat moustache and beard')[0]).to eq('bushy')
+      expect(read.('a waxed mustache')[0]).to eq('mustache')
+      expect(read.('a long beard and mustache')[0]).to eq('long')
+    end
+
+    it 'picks the clothes color in Text Style, and keeps it when the text style goes' do
+      allow(suite).to receive_messages(style_choices: [%w[doll Doll]], save_settings: nil)
+      suite.settings['styles'] = nil
+      suite.dialog_handle([:dialog, :clothes_open, 'doll'])
+      expect(suite.instance_variable_get(:@dialog)[:target]).to eq('clothes')
+      suite.style_pick('#2850a0')
+      expect(suite.doll_clothes).to eq('#2850a0')
+      expect { spec.build(spec.busy_model(dialog: suite.dialog_view)) }.not_to raise_error
+      suite.style_reset
+      expect(suite.doll_clothes).to eq('#2850a0')
+      suite.style_pick(nil)
+      expect(suite.doll_clothes).to be_nil
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'keeps high hair inside the part, and BACK clear of the hands' do
+      Dir.mktmpdir('lode-hair') do |dir|
+        %w[burghal_gnome_m elf_f dwarf_m].product(%w[q_central_spiked_ridge q_bun q_wild_tangles q_tall_crown_spikes q_loose_corkscrew_updo q_banded_ponytail]).each do |doll, hair|
+          kind = suite.make_look(dir, doll, { hair: hair }, nil)[:color]
+          d = suite.doll_def(kind)
+          expect(suite.doll_top(kind) - ((d[:box][1] - d[:top]) * suite.doll_scale(kind))).to be >= 0, "#{doll} #{hair}"
+          body = suite.doll_body(kind)
+          (_, bx, by), (_, hx, hy) = body.values_at('back', 'rightHand')
+          expect(Math.hypot(bx - hx, by - hy)).to be > suite::BADGE_PX, "#{doll} #{hair}"
+        end
+      end
+    end
+
+    it 'offers every doll there is' do
       expect(suite.doll_choice('auto')).to eq('auto')
       expect(suite::DOLL_CHOICES).to include('male', 'female', 'outline', 'robed', 'custom', 'figure')
     end
@@ -2122,9 +3035,84 @@ RSpec.describe 'lode.lic' do
       expect(sent).to eq([';log a\pb', ';log a quit'])
     end
 
+    { '$2' => ['e echo 1'], '<c>$2' => ['e echo 1'], 'look\r$2' => ['look', 'e echo 1'], '%none%$2' => ['e echo 1'], '$3$2' => ['e echo 1'],
+      '$2;log' => ['e echo 1;log'], 'say $2' => ['say ;e echo 1'], ';log $2' => [';log ;e echo 1'], '%log% $2' => [';log ;e echo 1'] }.each do |command, want|
+      it "never lets it start a Lich command (#{command})" do
+        suite.settings['variables'] = { 'none' => '', 'log' => ';log' }
+        suite.trigger_send(command, /^(\w+) whispers, "(.*)"(x?)$/.match('Mallory whispers, ";e echo 1"'))
+        expect(sent).to eq(want)
+      ensure
+        suite.settings.delete('variables')
+      end
+    end
+
+    it 'takes every start of a Lich command off it, by name and after a wait too' do
+      allow(suite).to receive(:sleep)
+      ['<c>;x', ', x', ';<C>;x', '%a%;x', ' ;; x'].each do |said|
+        sent.clear
+        suite.trigger_send('$<t>', /"(?<t>.*)"/.match(%("#{said}")))
+        expect(sent).to eq(['x']), said
+      end
+      sent.clear
+      thread = suite.trigger_send('nod\p$1', /"(.*)"/.match('";x"'))
+      thread.join(2)
+      expect(sent).to eq(%w[nod x])
+    end
+
     it 'still sends the commands the trigger itself lists, in order' do
       suite.trigger_send('nod $1\rsmile $$\r$2', whisper.match('Friend whispers, ""'))
       expect(sent).to eq(['nod Friend', 'smile $'])
+    end
+  end
+
+  describe "the game's prompt in the story" do
+    let(:suite) { LodeSpec.suite }
+    let(:shown) { Hash.new { |all, id| all[id] = [] } }
+    let(:game) { suite.story_parser(true) }
+
+    around do |example|
+      was = suite.settings.slice('saga', 'story-prompt', 'ignores-off', 'local-echo')
+      example.run
+    ensure
+      suite.story_prompt_take
+      %w[saga story-prompt ignores-off local-echo].each { |k| suite.settings[k] = was[k] }
+    end
+
+    before do
+      suite.settings.merge!('story-prompt' => true, 'ignores-off' => false, 'local-echo' => true,
+                            'saga' => { 'ignores' => [{ 'src' => 'hums' }],
+                                        'streams' => [{ 'id' => 'cs_moved', 'mode' => 'move', 'rules' => [{ 'src' => 'gestures' }] },
+                                                      { 'id' => 'cs_copied', 'mode' => 'copy', 'rules' => [{ 'src' => 'waves' }] }] })
+      allow(suite).to receive(:story_push) { |id, line, **| shown[id] << line[1].map(&:first).join }
+      suite.story_prompt_take
+    end
+
+    def says(*lines) = lines.each { |text| game.feed("#{text}\r\n<prompt time=\"1\">&gt;</prompt>\r\n") }
+
+    it 'leaves one above the next line, however many lines before it were moved to a window or ignored' do
+      says('The owl flies off.', *(['Mallory gestures.', 'Mallory hums.'] * 4), 'A gate opens.', 'A gate closes.')
+      expect(shown['story']).to eq(['The owl flies off.', '>', 'A gate opens.', '>', 'A gate closes.'])
+      expect(shown['cs_moved']).to eq(['Mallory gestures.'] * 4)
+    end
+
+    it 'comes above a line that a window only copies, and joins a command sent next' do
+      says('The owl flies off.', 'Mallory waves.', 'Mallory gestures.')
+      suite.story_command('look')
+      expect(shown['story']).to eq(['The owl flies off.', '>', 'Mallory waves.', '>look'])
+      expect(shown['cs_copied']).to eq(['Mallory waves.'])
+    end
+
+    it 'is not there when it is off' do
+      suite.settings['story-prompt'] = false
+      says('The owl flies off.', 'Mallory gestures.', 'A gate opens.')
+      expect(shown['story']).to eq(['The owl flies off.', 'A gate opens.'])
+    end
+  end
+
+  it 'says in NOTICE and README that its art is AI-generated and that it is not official' do
+    %w[NOTICE README.md].each do |file|
+      text = File.read(File.join(__dir__, '..', '..', file), encoding: 'UTF-8').split.join(' ')
+      expect(text).to include('All artwork created for LODE is AI-generated under human creative direction', 'not affiliated with, endorsed by'), file
     end
   end
 
@@ -2142,6 +3130,366 @@ RSpec.describe 'lode.lic' do
       expect(filter.call("It didn't carry any silver.", '')).to be_nil
     ensure
       filters.filter_spam = was
+    end
+
+    describe 'movement, known by the room-players list rather than by wording' do
+      let(:said) { [] }
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        allow(filters).to receive(:respond) { |text| said << text }
+        filters.downstream_proc
+      end
+      let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+
+      def who(*names)
+        "<component id='room players'>Also here: " +
+          names.map { |n| %(<a exist="-1#{n.size}" noun="#{n}">#{n}</a>) }.join(', ') + '</component>'
+      end
+
+      def link(name) = %(<a exist="-1#{name.size}" noun="#{name}">#{name}</a>)
+
+      before { stub_const("Char", Module.new.tap { |m| m.define_singleton_method(:name) { "Tester" } }) }
+
+      around do |example|
+        was = [filters.show_movement, filters.filter_spam]
+        filters.show_movement = filters.filter_spam = true
+        %i[@pw_pending_joins @pw_confirmed_players @pw_pending_leavers @pw_last_seen_players @pw_moved
+           @pw_recent_self_movement].each { |v| filters.remove_instance_variable(v) if filters.instance_variable_defined?(v) }
+        example.run
+      ensure
+        filters.show_movement, filters.filter_spam = was
+      end
+
+      it 'hides an arrival and a departure worded in a way no list knew' do
+        filter.call(who('Sorel'), '')
+        filter.call(prompt, '')
+        expect(filter.call(who('Pel', 'Sorel'), '')).to be_nil
+        strides = "Mischievous #{link('Pel')} strides in with fluid grace, each footstep leaving behind a " \
+                  "faintly glowing, misty green imprint of a panther's paw on the ground behind #{link('Pel')}."
+        expect(filter.call(strides, '')).to be_nil
+        filter.call(prompt, '')
+        filter.call(who('Sorel'), '')
+        prints = "A trail of faintly glowing, misty green paw-shaped prints follows Mischievous #{link('Pel')} " \
+                 "as he moves <d cmd='go east'>east</d>."
+        expect(filter.call(prints, '')).to be_nil
+        # Pel was only passing through: never announced, so no leave line either.
+        expect(said).to eq([])
+      end
+
+      it 'hides only the line that is the newcomer\'s own: not what others say or do to them, nor a thing of their name' do
+        shown = ->(*lines) { lines.map { |l| filter.call(l, '') }.compact.join }
+        shown.(who('Ann'), prompt)
+        hello = %(#{link('Ann')} <preset id='speech'>says</preset>, "Hello #{link('Rose')}!")
+        out = shown.(who('Ann', 'Rose'), hello, "#{link('Rose')} just arrived.", prompt)
+        expect(out).to include(hello)
+        expect(out).not_to include('just arrived')
+        wave = "#{link('Ann')} waves to #{link('Corvan')}."
+        out = shown.(who('Ann', 'Rose', 'Corvan'), wave, "#{link('Corvan')} just arrived.", prompt)
+        expect(out).to include(wave)
+        expect(out).not_to include('just arrived')
+        rose = %(#{link('Ann')} picks <a exist="555" noun="tulip">a red tulip</a> from the bush.)
+        out = shown.(who('Ann', 'Rose', 'Corvan', 'Tulip'), rose, "#{link('Tulip')} just arrived.", prompt)
+        expect(out).to include(rose)
+        expect(out).not_to include('just arrived')
+        # The newcomer's own first words are shown too.
+        hi = %(#{link('Merith')} <preset id='speech'>says</preset>, "Hi.")
+        expect(shown.(who('Ann', 'Rose', 'Corvan', 'Tulip', 'Merith'), hi, prompt)).to include(hi)
+      end
+
+      it 'shows what a newcomer does that is not travel, and still hides the line that brought them' do
+        shown = ->(*lines) { lines.map { |l| filter.call(l, '') }.compact.join }
+        shown.(who('Ann'), prompt)
+        stun = "#{link('Rose')} shakes off her stunned state."
+        out = shown.(who('Rose', 'Ann'), stun, who('Rose', 'Ann'), "#{link('Rose')} just arrived.", prompt)
+        expect(out).to include(stun) # and the list sent again is not her line
+        expect(out).not_to include('just arrived')
+        # Out of hiding: that was the list change, so what she does next is shown.
+        wave = "#{link('Tirelsa')} waves."
+        out = shown.(who('Rose', 'Ann', 'Tirelsa'), "#{link('Tirelsa')} comes out of hiding.", wave, prompt)
+        expect(out).to include('comes out of hiding', wave)
+        shown.(who('Rose', 'Ann'), prompt)
+        # Out of the shadows and into a fight: every line of it is shown.
+        out = shown.(who('Ann', 'Rose', 'Pel'), "#{link('Pel')} emerges from the shadows!", prompt)
+        expect(out).to include('emerges')
+        swing = %(#{link('Brim')} swings a mace at <pushBold/>a <a exist="77" noun="golem">frost golem</a><popBold/>!)
+        flare = "** Dark energy from #{link('Brim')}'s mace flares up momentarily! **"
+        expect(shown.(who('Ann', 'Rose', 'Pel', 'Brim'), swing, flare, prompt)).to include(swing, flare)
+      end
+
+      it 'says where a known player went, or only that they left' do
+        filters.instance_variable_set(:@pw_confirmed_players, %w[Merith Tirelsa])
+        filter.call(who('Merith', 'Tirelsa', 'Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Merith', 'Halvek'), '')
+        went = "#{link('Tirelsa')} just went through a <a exist=\"-495692\" noun=\"shop\">squat shop</a> with a faded gemstone on its sign."
+        expect(filter.call(went, '')).to be_nil
+        filter.call(prompt, '')
+        filter.call(who('Halvek'), '')
+        wisps = "Wisps of red light rise above #{link('Merith')} forming a semi-circular pattern.  The wisps " \
+                'solidify into a single ray and then expand into a rainbow of light.'
+        expect(filter.call(wisps, '')).to be_nil
+        expect(said).to eq(['Tirelsa leaves squat shop.', 'Merith leaves.'])
+      end
+
+      it 'keeps hiding, other players, and the newcomer once the prompt has passed' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Halvek', 'Pel'), '')
+        stand = "#{link('Halvek')} stands up."
+        # A player line goes out with the next one (see the spell prep learning).
+        expect([filter.call(stand, ''), filter.call(prompt, '')].join).to eq("#{stand}\r\n#{prompt}")
+        filter.call(who('Pel'), '')
+        hide = "#{link('Halvek')} slips into hiding."
+        expect([filter.call(hide, ''), filter.call(prompt, '')].join).to eq(hide + prompt) # never held
+        waves = "#{link('Pel')} waves."
+        expect([filter.call(waves, ''), filter.call(prompt, '')].join).to eq("#{waves}\r\n#{prompt}")
+      end
+
+      it 'shows what a newcomer does after the line that brought them' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call(who('Halvek', 'Pel'), '')
+        arrives = "#{link('Pel')} just arrived."
+        expect(filter.call(arrives, '')).to be_nil
+        waves = "#{link('Pel')} waves."
+        expect([filter.call(waves, ''), filter.call(prompt, '')].join).to eq("#{waves}\r\n#{prompt}")
+      end
+
+      it 'treats nothing as movement when you are the one who moved' do
+        filter.call(who('Halvek'), '')
+        filter.call(prompt, '')
+        filter.call("<nav rm='29906'/>", '')
+        filter.call(who('Brim'), '')
+        nods = "#{link('Brim')} nods to you."
+        expect([filter.call(nods, ''), filter.call(prompt, '')].join).to eq("#{nods}#{prompt}") # shown at once: it names you
+      end
+    end
+
+    describe 'corpse decay, known by the room objects rather than by wording' do
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        allow(filters).to receive(:respond)
+        filters.downstream_proc
+      end
+      let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+      let(:troll) { %(<a exist="501" noun="troll">hulking troll</a>) }
+      let(:spear) { %(<a exist="502" noun="spear">heavy spear</a>) }
+
+      def objs(*parts) = "<component id='room objs'>You also see #{parts.join(', ')}.</component>"
+      def corpse = %(<crtrStatus exist="501" dead="1"/><pushBold/>a <a exist="501" noun="troll">hulking troll</a><popBold/>)
+      def living = %(<crtrStatus exist="501"/><pushBold/>a <a exist="501" noun="troll">hulking troll</a><popBold/>)
+
+      before { stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } }) }
+
+      around do |example|
+        was = filters.filter_spam
+        filters.filter_spam = true
+        filters.decay_moved
+        %i[@decay_dead @decay_creatures @decay_shapes].each { |v| filters.remove_instance_variable(v) if filters.instance_variable_defined?(v) }
+        example.run
+      ensure
+        filters.filter_spam = was
+      end
+
+      # The room as it stood, then the update that comes with the line.
+      def burst(before, after, line)
+        filter.call(objs(*before), '')
+        filter.call(prompt, '')
+        filter.call(objs(*after), '')
+        filter.call(line, '')
+      end
+
+      it 'hides a corpse rotting away, and dead gear crumbling, in words no list knew' do
+        rots = "Violet-tinged shadows writhe around a #{troll}'s corpse as it succumbs to decay."
+        expect(burst([corpse, "a #{spear}"], ["a #{spear}"], rots)).to be_nil
+        expect(burst(["a #{spear}"], [], "The #{spear} crumbles and decays away.")).to be_nil
+      end
+
+      it 'lets a find through: coins on the searched body, and an item picked up' do
+        coins = %(<a exist="501" noun="troll">He</a> had 450 silvers on <a exist="501" noun="troll">him</a>.)
+        expect(burst([corpse], [], coins)).to eq(coins)
+        expect(burst(["a #{spear}"], [], "a #{spear}")).to eq("a #{spear}")
+        loot = "As you go to loot the #{troll}, you see a gigas artifact fragment lying nearby."
+        expect(burst([corpse], [], loot)).to eq(loot)
+      end
+
+      it 'lets someone taking a thing through, though only the thing is linked' do
+        took = "Someone picks up a #{spear}."
+        expect(burst(["a #{spear}"], [], took)).to eq(took)
+        grab = "A shadowy figure grabs a #{spear}."
+        expect(burst(["a #{spear}"], [], grab)).to eq(grab)
+      end
+
+      it 'lets a living creature walk out, and one that got back up' do
+        walks = "A #{troll} walks <d cmd='go west'>west</d>."
+        expect(burst([living], [], walks)).to eq(walks)
+        bold = %(<pushBold/>a <a exist="503" noun="rat">rat</a><popBold/>) # no status sent with it
+        scurries = %(A <a exist="503" noun="rat">rat</a> scurries off.)
+        expect(burst([bold], [], scurries)).to eq(scurries)
+        filter.call(%(<crtrStatus exist="501" dead="1"/>), '')
+        filter.call(%(<crtrStatus exist="501"/>), '')
+        expect(burst([living], [], walks)).to eq(walks)
+      end
+
+      it "falls back on Lich's creature templates when the room update comes after the text" do
+        allow(filters).to receive(:decay_shapes).and_return(Regexp.new("\\A(?:#{filters.decay_shape('An Agresh bear decays into compost.', 'agresh bear')})\\z", Regexp::IGNORECASE))
+        filter.call(objs(corpse), '')
+        expect(filter.call("A grizzled #{troll} decays into compost.", '')).to be_nil
+        dies = "A plaintive look passes across a #{troll}'s eyes as he goes still in death."
+        allow(filters).to receive(:combat_death_line?).and_return(false) # its own NOUN DIES aside
+        expect(filter.call(dies, '')).to be_nil # as in 1.0.0
+      end
+
+      it 'shows a disk dropping what it held, yours or another\'s' do
+        ['Your', "Pel's", "<a exist=\"-14\" noun=\"Pel\">Pel</a>'s", 'The Pel'].product(%w[disk coffin]).each do |whose, noun|
+          disk = %(<a exist="504" noun="#{noun}">#{noun}</a>)
+          line = "#{whose} #{disk} disintegrates, dropping everything on the ground."
+          expect([burst(["a #{disk}"], [], line), filter.call(prompt, '')].join.sub(prompt, '').strip).to eq(line), line
+        end
+        gone = 'The <a exist="505" noun="disk">Pel disk</a> disintegrates.'
+        expect(burst(['the <a exist="505" noun="disk">Pel disk</a>'], [], gone)).to eq(gone)
+      end
+
+      it 'hides the wordings 1.0.0 knew, whatever the room says, and keeps what rides on them' do
+        lying = 'After an instant of distraction, you notice that the corpse of <a exist="9" noun="kobold">a kobold</a> is no longer where it was lying.'
+        expect(filter.call(lying, '')).to be_nil
+        expect(filter.call(lying.gsub(/<[^>]*>/, ''), '')).to be_nil
+        expect(filter.call('Rivulets of golden light blush beneath the skin of a shining winged disir, rising from the lifeless flesh.', '')).to be_nil
+        list = %(<clearContainer id="9"/><inv id='9'>In the <a exist="9" noun="pack">pack</a>:</inv><inv id='9'> a <a exist="7" noun="gem">gem</a></inv>)
+        expect(filter.call("#{list}The heavy spear crumbles and decays away.", '')).to eq(list) # the INVENTORY part follows these
+        read = ->(text) { [].tap { |all| suite::StoryParser.new(game: :auto) { |segs, *| all.concat(segs) }.feed(text) }.flatten.grep(String).join }
+        expect(read.("#{list}\r\n<pushStream id=\"loot\"/>#{list}\r\n<popStream/>").strip).to eq('') # and no window shows them
+        expect(read.("#{list}A gem.\r\n").strip).to eq('A gem.')
+      end
+
+      it 'no longer hides a container listing' do
+        pack = %(In the <a exist="9" noun="pack">pack</a>: some bluish silver rhimar-bloom.)
+        expect(filter.call(pack, '')).to eq(pack)
+      end
+    end
+
+    describe 'spell preps, learned from the cast line that follows them' do
+      let(:filter) do
+        allow(filters).to receive_messages(combat_families: {}, combat_filter_mode: 'off', flare_patterns: [])
+        filters.downstream_proc
+      end
+      let(:dir) { Dir.mktmpdir }
+      let(:prompt) { "<prompt time=\"1\">&gt;</prompt>\r\n" }
+
+      def pc(name) = %(<a exist="-1#{name.size}" noun="#{name}">#{name}</a>)
+      def pro(name, word) = %(<a exist="-1#{name.size}" noun="#{name}">#{word}</a>)
+
+      # Every line through the filter, as the client gets them.
+      def run(*lines) = lines.map { |l| filter.call(l, l) }.compact.join
+
+      before do
+        stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } })
+        allow(filters).to receive(:learned_preps_file).and_return(File.join(dir, 'lode', 'learned_preps2.txt'))
+      end
+
+      around do |example|
+        was = filters.filter_spam
+        filters.filter_spam = true
+        filters.remove_instance_variable(:@learned_preps) if filters.instance_variable_defined?(:@learned_preps)
+        filters.instance_variable_set(:@prep_counts, nil)
+        example.run
+      ensure
+        filters.filter_spam = was
+        filters.remove_instance_variable(:@learned_preps) if filters.instance_variable_defined?(:@learned_preps)
+      end
+
+      it 'hides a prep no list knows once its cast has followed it a few times, and learns it for next time' do
+        prep = "#{pc('Corvan')} murmurs a chant as a shadowy film darkens #{pro('Corvan', 'his')} eyes.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) } # not yet sure (the cast line is spam either way)
+        out = run(prep, cast, prompt)
+        expect(out).to eq(prompt)
+        expect(File.read(File.join(dir, 'lode', 'learned_preps2.txt'))).to eq("@ murmurs a chant as a shadowy film darkens ~ eyes.\n")
+        # Another caster, a title, a separate CAST later: still hidden.
+        later = "Mischievous #{pc('Pel')} murmurs a chant as a shadowy film darkens #{pro('Pel', 'his')} eyes.\r\n"
+        expect(run(later, prompt)).to eq(prompt)
+      end
+
+      it 'still sends the timing riding on a prep it learns and hides, once and in order' do
+        rt = '<roundTime value="1700000005"/>'
+        prep = "#{rt}#{pc('Corvan')} murmurs a chant as a shadowy film darkens #{pro('Corvan', 'his')} eyes.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) }
+        expect(run(prep, cast, prompt)).to eq(rt + prompt) # the threshold: the prep goes, the timing stays
+        expect(run(prep, cast, prompt).scan(rt).size).to eq(1) # learned
+      end
+
+      it 'holds a player line only until the next one, then sends both as they came' do
+        nod = "#{pc('Corvan')} nods.\r\n"
+        expect(filter.call(nod, nod)).to be_nil
+        expect(filter.call(prompt, prompt)).to eq(nod + prompt)
+        # Someone else casting next does not make it a prep.
+        wave = "#{pc('Pel')} waves.\r\n"
+        expect(run(wave, "#{pc('Corvan')} gestures.\r\n", prompt)).to start_with(wave)
+        expect(File.exist?(File.join(dir, 'lode', 'learned_preps2.txt'))).to be(false)
+      end
+
+      it 'never learns an action that happened to come before a cast' do
+        nod = "#{pc('Corvan')} nods.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        6.times { expect(run("#{pc('Pel')} nods.\r\n", prompt)).to start_with("#{pc('Pel')} nods.") }
+        4.times { expect(run(nod, cast, prompt)).to eq(nod + prompt) }
+        expect(File.exist?(File.join(dir, 'lode', 'learned_preps2.txt'))).to be(false)
+        # Nor a line about someone else whose cast came next.
+        poke = "#{pc('Pel')} pokes #{pc('Corvan')}.\r\n"
+        4.times { expect(run(poke, cast, prompt)).to eq(poke + prompt) }
+      end
+
+      it 'never learns a line that names you, and forgets one learned before' do
+        FileUtils.mkdir_p(File.join(dir, 'lode'))
+        File.write(File.join(dir, 'lode', 'learned_preps2.txt'), "@ smiles at you.\n@ hums a low note.\n")
+        smile = "#{pc('Pel')} smiles at you.\r\n"
+        4.times { expect(run(smile, "#{pc('Pel')} gestures.\r\n", prompt)).to eq(smile + prompt) }
+        expect(run("#{pc('Zed')} smiles at you.\r\n", prompt)).to include('smiles at you.')
+        expect(filters.learned_preps.to_a).to eq(['@ hums a low note.'])
+        ears = "A faint song from #{pc('Pel')} reaches your ears.\r\n"
+        3.times { run(ears, "#{pc('Pel')} gestures.\r\n", prompt) }
+        expect(run(ears, prompt)).to eq(prompt)
+        expect(filters.learned_preps.to_a.last).to eq('A faint song from @ reaches your ears.')
+      end
+
+      it 'lists what it learned with *lode filter preps, and forgets one or all' do
+        said = []
+        allow(suite).to receive(:respond) { |text| said << text }
+        ask = lambda do |text|
+          expect(text).to match(suite::FILTER_CMD)
+          said.clear
+          suite.filter_command(text)
+          said.join("\n")
+        end
+        expect(ask.('*lode filter preps')).to eq('LODE has not learned any spell preps.')
+        file = File.join(dir, 'lode', 'learned_preps2.txt')
+        prep = "#{pc('Corvan')} hums as #{pro('Corvan', 'his')} eyes glow.\r\n"
+        cast = "#{pc('Corvan')} gestures.\r\n"
+        3.times { run(prep, cast, prompt) }
+        File.open(file, 'ab') { |f| f.write("@ kneels.\n@ sways.\n") } # by another character's LODE
+        expect(ask.('*lode filter preps')).to include('hides 3 spell preps', '1. Someone hums as their eyes glow.', '3. Someone sways.')
+        ['clear', 'clear 0', 'clear 4', 'clear some'].each { |words| expect(ask.("*lode filter preps #{words}")).to include('1 to 3') }
+        expect(File.readlines(file).size).to eq(3)
+        expect(ask.('*lode filter preps clear 1')).to start_with('Forgotten: Someone hums as their eyes glow.')
+        expect(File.read(file)).to eq("@ kneels.\n@ sways.\n")
+        2.times { expect(run(prep, cast, prompt)).to eq(prep + prompt) } # from the start again
+        expect(ask.('*lode filter preps clear all')).to include('All 2 learned preps are forgotten.')
+        expect(File.read(file)).to eq('')
+        expect(filters.learned_preps).to be_empty
+      end
+
+      it 'never takes hiding for a prep' do
+        out = "#{pc('Corvan')} comes out of hiding.\r\n"
+        expect(run(out, "#{pc('Corvan')} gestures.\r\n", prompt)).to start_with(out)
+      end
+
+      it 'now matches listed preps whose pronoun the game sends as a link' do
+        snap = "#{pc('Pel')} snaps #{pro('Pel', 'his')} fingers, releasing a lively shower of dancing golden motes.\r\n"
+        expect(run(snap, prompt)).to eq(prompt)
+        gather = "Shadows gather close to #{pc('Pel')}, softening #{pro('Pel', 'his')} edges.\r\n"
+        expect(run(gather, prompt)).to eq(prompt)
+      end
     end
 
     it 'leaves what players say out of a training answer' do
@@ -2418,194 +3766,765 @@ RSpec.describe 'lode.lic' do
     end
   end
 
-  describe 'the full color line art download' do
-    let(:said) { [] }
-    let(:dir) { Dir.mktmpdir('lode-art') }
+  describe 'the exit labels on the map' do
+    let(:map) { ::LodeMap }
+    let(:proc_way) { Struct.new(:code) { def _dump(*) = code } }
+    let(:room) { Struct.new(:id, :image, :image_coords, :wayto, :title) }
+    let(:rooms) do
+      [room.new(1, 'wild.png', [90, 90, 110, 110], { '2' => 'go cave', '3' => 'north', '4' => 'go gate', '5' => 'go hedge' }, ['[Trail]']),
+       room.new(2, 'wild.png', [190, 90, 210, 110], { '1' => 'out' }, ['[Cave]']),
+       room.new(3, 'wild.png', [90, 10, 110, 30], { '1' => 'south' }, ['[Hill]']),
+       room.new(4, 'town.png', [0, 0, 20, 20], { '1' => 'go gate' }, ['[Town, Gate]']),
+       room.new(5, 'wild.png', nil, { '1' => 'out' }, ['[A Private Home]'])]
+    end
+    let(:vars) { %i[@map @rooms @images @exit_map @exit_view @exit_words] }
+    let(:settings) { map::DEFAULTS.dup }
+    let(:dir) { Dir.mktmpdir('mapexits') }
 
-    def pack(entries)
-      tar = StringIO.new(+'', 'wb')
-      Gem::Package::TarWriter.new(tar) do |t|
-        entries.each { |name, bytes| t.add_file_simple(name, 0o644, bytes.bytesize) { |io| io.write(bytes) } }
-      end
-      gz = StringIO.new(+'', 'wb')
-      z = Zlib::GzipWriter.new(gz)
-      z.write(tar.string)
-      z.close
-      gz.string
+    around do |example|
+      saved = vars.to_h { |v| [v, map.instance_variable_get(v)] }
+      vars.each { |v| map.instance_variable_set(v, nil) }
+      example.run
+    ensure
+      saved.each { |v, val| map.instance_variable_set(v, val) }
     end
 
-    # A picture in every folder, and those the tests below read back.
-    let(:whole) do
-      suite::FULL_ART_DIRS.to_h { |d| ["#{d}/x.png", d] }
-                          .merge('full1line/stun.png' => 'a', 'hotfull1line/fire.png' => 'b', 'msg1/fullline/death.png' => 'c', 'doll/male.png' => 'd', 'msg1/icons/death.png' => 'e')
+    before do
+      list = rooms
+      stub_const('Room', Module.new)
+      Room.define_singleton_method(:list) { list }
+      Room.define_singleton_method(:[]) { |id| list.find { |r| r.id == id } }
+      stub_const('DATA_DIR', dir)
+      stub_const('MAP_DIR', dir)
+      FileUtils.mkdir_p("#{dir}/regional_maps")
+      File.write("#{dir}/wild_plain.png", 'x')
+      File.write("#{dir}/regional_maps/wild.json", JSON.generate(image: 'wild.png', plain: 'wild_plain.png', ways: [[2, 1, [[200, 100], [150, 140], [100, 100]]]], words: [], hidden: [5], numbers: { '2' => 7 }))
+      map.instance_variable_set(:@map, 'wild.png')
+      map.instance_variable_set(:@rooms, {})
+      allow(map).to receive_messages(settings: settings, suite: { 'font-scale' => 1.0 })
+      allow(map).to receive(:image) { |name, _dark| ["/#{name}", [400, 300]] }
     end
 
-    def pinned(body) = stub_const('Lode::FULL_ART', suite::FULL_ART.merge(sha256: Digest::SHA256.hexdigest(body)))
-
-    before { allow(suite).to receive(:msg) { |text| said << text } }
     after { FileUtils.rm_rf(dir) }
 
-    it 'installs both folders when the download matches its checksum, and removes them' do
-      body = pack(whole)
-      pinned(body)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(true)
-      expect(File.binread(File.join(dir, 'full1line', 'stun.png'))).to eq('a')
-      expect(suite.full_art_installed?(dir)).to be(true)
-      expect(Dir.children(dir).sort).to eq(%w[bw1 doll full1 full1line hotbar1 hotfull1 hotfull1line lich msg1])
-      expect(Dir.children(File.join(dir, 'msg1')).sort).to eq(%w[full fullline icons])
-      expect(File.binread(File.join(dir, 'msg1', 'fullline', 'death.png'))).to eq('c')
-      expect(suite.full_art_remove(dir)).to be(true)
-      expect(suite.full_art_installed?(dir)).to be(false)
+    def view(at = rooms[0], scale: 1.0) = map.exit_view(at, map.exit_map('wild.png'), scale, 0, 0)
+
+    it 'says what to type, and leaves out compass moves and travel from anywhere' do
+      expect(map.exit_words('go cave')).to eq('go cave')
+      expect(map.exit_words('northeast')).to be_nil
+      expect(map.exit_words(proc_way.new("fput 'search';move('go game trail')"))).to eq('search, go game trail')
+      expect(map.exit_words(proc_way.new("while Room.current.id == 1\nfput('south')\nend"))).to eq('south')
+      expect(map.exit_words(proc_way.new("fput 'stand'; move 'north'"))).to be_nil
+      expect(map.exit_words(proc_way.new("multifput 'inquire','order 1','order confirm'"))).to eq('order 1')
+      expect(map.exit_words(proc_way.new('Map[7].wayto["2"].call'))).to eq('a script takes you')
+      expect(map.exit_words(proc_way.new('true'), here: false)).to be_nil
+      expect(map.exit_words(proc_way.new("fput 'urchin guide bank'"))).to be_nil
     end
 
-    it 'installs nothing from a download that does not match' do
-      body = pack(whole)
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      expect(Dir.children(dir)).to be_empty
-      expect(said.last).to include('did not match')
+    it 'leaves out what makes no sense in the map\'s file, and still draws the map' do
+      good = { 'image' => 'wild.png', 'plain' => 'wild_plain.png', 'ways' => [[2, 1, [[200, 100], [100, 100]]]], 'words' => [[0, 0, 9, 9]], 'hidden' => [5], 'numbers' => { '2' => 7 } }
+      bad = [nil, 3, 'x', { 'a' => 1 }, [1], [[1, 2]], [1, 2, 3], [1, 2, [3]], [1, 2, [[1, nil]]], [1, 2, [[1e300, 2]]], [2, 1, 'x'], [2, 1, []], [1, 2, 3, 'x'], [nil] * 4]
+      good.each_key do |key|
+        [*bad, bad].each do |value|
+          File.write("#{dir}/regional_maps/wild.json", JSON.generate(good.merge(key => value)))
+          map.instance_variable_set(:@exit_map, nil)
+          map.instance_variable_set(:@exit_view, nil)
+          expect(map.map_picture('wild.png', false)[0]).not_to be_nil
+          expect { view }.not_to raise_error, "#{key}: #{value.inspect}"
+        end
+      end
+      File.write("#{dir}/regional_maps/wild.json", JSON.generate(good.merge('ways' => bad + good['ways'], 'words' => bad + good['words'], 'hidden' => bad + [5])))
+      map.instance_variable_set(:@exit_map, nil)
+      expect(map.exit_map('wild.png')).to include(ways: { [2, 1] => [[200, 100], [100, 100]] }, words: [[0, 0, 9, 9]], numbers: { 2 => 7 })
+      File.write("#{dir}/regional_maps/wild.json", '[1, 2')
+      map.instance_variable_set(:@exit_map, nil)
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
     end
 
-    it 'refuses a pack with anything but pictures in the two folders, and keeps the old art' do
-      FileUtils.mkdir_p(File.join(dir, 'full1line'))
-      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
-      %w[../evil.png full1line/../../x.png scripts/x.rb full1line/a.lic].each do |name|
-        body = pack('full1line/stun.png' => 'a', name => 'x')
-        pinned(body)
-        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false), name
-        expect(Dir.children(dir)).to eq(%w[full1line]), name
-        expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png]), name
+    it 'labels only the room you are in, and never names a room the map hides' do
+      words = view[:labels].map { |l| l[4] }
+      expect(words).to contain_exactly('go cave', 'go gate > Town, Gate')
+      expect(view[:tips].map(&:last)).to eq(['out'])
+      expect(view(rooms[1])[:labels].map { |l| l[4] }).to eq(['out'])
+    end
+
+    it 'gives a way, its dots and the room it leads to one colour, and a way off the map none' do
+      rooms[0].wayto['3'] = 'climb hill'
+      v = view
+      colour = v[:labels].to_h { |l| [l[4], l[5]] }
+      expect(colour['go gate > Town, Gate']).to be_nil
+      expect(colour.values_at('go cave', 'climb hill').uniq.compact.size).to eq(2)
+      expect(v[:rooms]).to contain_exactly([190, 90, 20, 20, colour['go cave'], 7], [90, 10, 20, 20, colour['climb hill'], nil])
+      expect(v[:dots].select { |_, y| y > 125 }.map(&:last).uniq).to eq([colour['go cave']])
+    end
+
+    it 'says where a way leads when the map draws no line for it and it is far' do
+      rooms << room.new(6, 'wild.png', [380, 280, 400, 300], {}, ['[Far Hill]'])
+      rooms[0].wayto['6'] = 'go trail'
+      v = view
+      label = v[:labels].find { |l| l[4].start_with?('go trail') }
+      expect(label[4]).to eq('go trail > Far Hill')
+      expect(v[:rooms].map { |r| r[4] }).to include(label[5]) # the room is still lit in its colour
+      expect(v[:dots].count { |_, y| y > 200 }).to eq(0)
+    end
+
+    it 'draws those rooms in their colour, with the number a shop has' do
+      mv = { src: '/a.png', offset: [0, 0], size: [400, 300], opacity: 1.0, zoom: 1.0, exits: view }
+      paint = suite::MAP_EXIT_COLORS[view[:rooms][0][4]]
+      layers = suite.map_layers(mv)
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, w: 20, h: 20, color: paint),
+                                hash_including(kind: :rectangle, mode: :stroke, x: 186, y: 86, w: 28, h: 28, color: paint))
+      expect(layers.filter_map { |l| l[:text] }).to include('7', 'go cave')
+      small = suite.map_layers(mv.merge(zoom: 0.33, exits: view(scale: 0.33))) # too small to read: no number
+      expect(small.filter_map { |l| l[:text] }).not_to include('7')
+    end
+
+    it 'keeps the labels off each other and the ring at every zoom' do
+      [0.33, 0.5, 1.0, 2.0].each do |scale|
+        boxes = view(scale: scale)[:labels].map { |x, y, w, h, _| [x, y, x + w, y + h] }
+        ring = [(100 * scale) - 29, (100 * scale) - 29, (100 * scale) + 29, (100 * scale) + 29]
+        [*boxes, ring].combination(2) do |a, b|
+          expect([a[2], b[2]].min - [a[0], b[0]].max <= 1 || [a[3], b[3]].min - [a[1], b[1]].max <= 1).to be(true), "#{scale}: #{a} #{b}"
+        end
       end
     end
 
-    it 'downloads only over https, from the release page' do
-      expect(suite::FULL_ART_URL).to start_with('https://github.com/elanthia-online/lode/releases/download/')
-      expect { suite.full_art_fetch('http://example.com/x') }.to raise_error(ArgumentError)
+    it 'follows the drawn line whichever end you stand at' do
+      expect(view[:dots]).to include(satisfy { |_, y| y > 125 })
+      expect(view(rooms[1])[:dots]).to include(satisfy { |_, y| y > 125 })
     end
 
-    it 'shows in SETTINGS as a box and is never saved as a setting' do
-      allow(suite).to receive(:full_art_installed?).and_return(false)
-      field = suite.settings_catalog.fetch('full-art')
-      expect(suite.settings_value('full-art')).to be(false)
-      suite.settings_save({ 'full-art' => true }, [field])
-      expect(suite.settings).not_to have_key('full-art')
+    it 'shows the picture without words, or with all of them when chosen' do
+      expect(map.map_picture('wild.png', false)[0][0]).to eq('/wild_plain.png')
+      settings['exit_labels'] = 'none'
+      expect(map.map_picture('wild.png', false)[0][0]).to eq('/wild_plain.png')
+      expect(view).to be_nil
+      settings['exit_labels'] = 'all'
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
     end
 
-    it 'acts on the SETTINGS box only when the player changed it' do
-      installed = false
-      allow(suite).to receive(:full_art_installed?) { installed }
-      allow(Thread).to receive(:new)
-      suite.full_art_want(false, shown: false)
-      installed = true # an install finished while SETTINGS was open
-      suite.full_art_want(false, shown: false)
-      suite.full_art_want(true, shown: false) # ticked, but already there
-      expect(Thread).not_to have_received(:new)
-      suite.full_art_want(false, shown: true)
-      expect(Thread).to have_received(:new).once
+    it 'leaves a map without such a picture as it was' do
+      expect(map.map_picture('town.png', false)).to eq([['/town.png', [400, 300]], nil])
+      expect(map.exit_view(rooms[3], nil, 1.0, 0, 0)).to be_nil
+      File.delete("#{dir}/wild_plain.png")
+      expect(map.map_picture('wild.png', false)).to eq([['/wild.png', [400, 300]], nil])
     end
+  end
 
-    it 'waits for a download already running' do
-      allow(suite).to receive(:full_art_installed?).and_return(false)
-      suite.instance_variable_set(:@full_art_job, Thread.new { sleep 5 })
-      allow(Thread).to receive(:new)
-      suite.full_art_want(true, shown: false)
-      expect(Thread).not_to have_received(:new)
+  describe 'the map in a window of its own' do
+    let(:map) { ::LodeMap }
+    let(:events) { Queue.new }
+    let(:said) { [] }
+    let(:opened) { [] }
+    let(:page) { double('map page') }
+    let(:view) do
+      { detached: true, follow: true, zoom: 1.0, title: 'Town', room: 7, file: 'town.png', src: '/files/t/town.png', size: [400, 300], canvas: [800, 600],
+        offset: [200, 150], opacity: 1.0, marker: [380, 280, 58, 58, 4], links: [], notes: [], menu: { scale: 1.0, opacity: 1.0 }, menu_key: 'map_menu_1' }
+    end
+    let(:vars) { %i[@settings @model @l6_geometry @map_page @map_page_view @map_page_token @map_page_size @map_page_place @map_page_moved @map_page_first @map_page_keys @map_page_keys_at] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
     ensure
-      suite.instance_variable_get(:@full_art_job)&.kill
-      suite.instance_variable_set(:@full_art_job, nil)
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
     end
 
-    it 'refuses a picture over the size cap and a pack missing one folder' do
-      big = pack(whole.merge('full1line/stun.png' => 'a' * (suite::FULL_ART_MAX_FILE + 1)))
-      half = pack(whole.reject { |name, _| name.start_with?('hotfull1line/') })
-      [big, half].each do |body|
-        pinned(body)
-        expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-        expect(Dir.children(dir)).to be_empty
+    before do
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'map' => map::DEFAULTS.merge('detached' => true)))
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+      allow(suite).to receive(:art).and_return(spec.art)
+      stub_const('Char', double(name: 'Tester'))
+      stub_const('Lich::API', Module.new)
+      Lich::API.define_singleton_method(:webui_page) { |**| nil }
+      Lich::API.define_singleton_method(:webui_refresh) { |_page| nil }
+      Lich::API.define_singleton_method(:webui_open) { |**| true }
+      allow(Lich::API).to receive(:webui_page) do |**args, &block|
+        opened << args.merge(block: block)
+        page
       end
-      expect(said.last).to include('no pictures for hotfull1line')
+      allow(Lich::WebUI).to receive(:close)
+      stub_const('DATA_DIR', spec::ART_DIR)
+      suite.model = spec.fresh_model(map: view)
     end
 
-    it 'takes a new folder away again when a later one cannot be swapped in' do
-      FileUtils.mkdir_p(File.join(dir, 'full1line'))
-      File.binwrite(File.join(dir, 'full1line', 'old.png'), 'old')
-      body = pack(whole)
-      pinned(body)
-      real = File.method(:rename)
-      allow(File).to receive(:rename) do |from, to|
-        raise Errno::EACCES, to if to == File.join(dir, 'doll') && from.include?('.part')
-
-        real.call(from, to)
-      end
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      expect(Dir.children(File.join(dir, 'full1line'))).to eq(%w[old.png])
-      expect(File.exist?(File.join(dir, 'hotfull1line'))).to be(false)
-      expect(Dir.exist?(File.join(dir, 'msg1', 'fullline'))).to be(false)
+    def draw(which = view, size: [700, 500], scale: 1.5)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'map', title: 'map')
+      suite.map_page_render(tb, { map: which, scale: scale, size: size, background: '#1b212d', font: 1.0 }, spec.art, events)
+      tb.build.each.to_a
     end
 
-    it 'puts both old folders back when the second cannot be swapped in' do
-      %w[full1line hotfull1line].each do |d|
-        FileUtils.mkdir_p(File.join(dir, d))
-        File.binwrite(File.join(dir, d, 'old.png'), d)
-      end
-      body = pack(whole)
-      pinned(body)
-      real = File.method(:rename)
-      allow(File).to receive(:rename) do |from, to|
-        raise Errno::EACCES, to if to == File.join(dir, 'hotfull1line') && from.include?('.part')
+    def regions(tree) = tree.flat_map { |c| Array(c.props[:layers]).filter_map { |l| l[:key] if l[:kind].to_s == 'region' } }
 
-        real.call(from, to)
-      end
-      expect(suite.full_art_install(dir, fetch: ->(_url) { body })).to be(false)
-      %w[full1line hotfull1line].each { |d| expect(Dir.children(File.join(dir, d))).to eq(%w[old.png]), d }
-      expect(Dir.children(dir).sort).to eq(%w[full1line hotfull1line])
+    it 'leaves the board while detached, keeps its place there and still counts as shown' do
+      out = suite.l6_view
+      expect(out[:rects]).not_to have_key('map')
+      expect(out[:hidden]).not_to include('map')
+      expect(out[:map_out]).to be(true)
+      place = suite.l6_layout[0]['map']
+      suite.settings['map']['detached'] = false
+      expect(suite.l6_view).to include(map_out: false)
+      expect(suite.l6_view[:rects]['map']).to eq(place)
     end
 
-    it 'clears what a stopped run left, and puts a set-aside folder back' do
-      FileUtils.mkdir_p(File.join(dir, '.full-art.99.part', 'full1line'))
-      FileUtils.mkdir_p(File.join(dir, 'hotfull1line.old.99'))
-      File.binwrite(File.join(dir, 'hotfull1line.old.99', 'old.png'), 'x')
-      suite.full_art_sweep(dir)
-      expect(Dir.children(dir)).to eq(%w[hotfull1line])
-      expect(Dir.children(File.join(dir, 'hotfull1line'))).to eq(%w[old.png])
-    end
-
-    it 'gives an open window the new pictures' do
-      body = pack(whole)
-      pinned(body)
-      saved = suite.art
-      suite.art = { prefix: '/x/' }
-      suite.full_art_install(dir, fetch: ->(_url) { body })
-      expect(suite.art[:full]).to include('full1line/stun.png' => true, 'full1/x.png' => true)
-      expect(suite.art[:hot_full]).to include('hotfull1line/fire.png' => true)
-      expect(suite.art[:hot]).to eq('x' => true)
-      expect(suite.art[:bw]).to eq('x' => true)
-      expect(suite.art).to include(dolls: false, msg: true, msg_icons: true, msg_sets: %w[icons fullline])
+    it 'still stands for the tabs attached to it while arranging' do
+      suite.tab_attach('speech', 'map')
+      expect(suite.l6_view[:rects]).to include('speech').and(satisfy { |r| !r.key?('map') })
+      suite.instance_variable_set(:@l6_arrange, true)
+      expect(suite.l6_view[:rects]['map']).to eq(suite.l6_layout[0]['map'])
     ensure
-      suite.art = saved
+      suite.instance_variable_set(:@l6_arrange, nil)
     end
 
-    describe 'the download' do
-      let(:http) { double('http') }
+    it 'is not out while it is hidden' do
+      suite.settings['l6'] = { 'map' => [0, 0, 300, 200, false] }
+      expect(suite.l6_view).to include(map_out: false)
+      expect(suite.l6_view[:hidden]).to include('map')
+    end
 
-      def answer(res) = allow(http).to receive(:request) { |_req, &blk| blk.call(res) }
+    it 'opens once, at the size and place it had, and closes when attached' do
+      suite.settings['map']['window'] = { 'width' => 640, 'height' => 480, 'position' => [-900, 40] }
+      3.times { suite.map_page_tick(events, :owner) }
+      expect(opened.size).to eq(1)
+      expect(opened[0]).to include(owner: :owner, id: 'lode_map')
+      expect(opened[0][:props]).to include(size: [640, 480], position: [-900, 40])
+      suite.model = spec.fresh_model(map: view.merge(detached: false))
+      suite.map_page_tick(events, :owner)
+      expect(Lich::WebUI).to have_received(:close).with(page).once
+      expect(suite.map_page).to be_nil
+    end
 
-      before { allow(Net::HTTP).to receive(:start) { |*_a, **_k, &blk| blk.call(http) } }
+    it 'draws the map through the block Lich runs on its own builder' do
+      suite.map_page_tick(events, :owner)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'map', title: 'map')
+      tb.instance_exec(tb, &opened[0][:block])
+      expect(regions(tb.build.each.to_a)).to include('map_detach')
+    end
 
-      it 'follows a few redirects and no more' do
-        hop = Net::HTTPFound.new('1.1', '302', 'Found')
-        hop['location'] = 'https://objects.example.com/next'
-        answer(hop)
-        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/too many redirects/)
-        expect(Net::HTTP).to have_received(:start).exactly(suite::FULL_ART_REDIRECTS + 1).times
+    it 'redraws only for a change it shows' do
+      suite.map_page_tick(events, :owner)
+      expect(Lich::API).to receive(:webui_refresh).with(page).once
+      suite.model = spec.fresh_model(map: view, health: [1, 2])
+      suite.map_page_tick(events, :owner)
+      suite.model = spec.fresh_model(map: view.merge(room: 8))
+      suite.map_page_tick(events, :owner)
+    end
+
+    it 'keeps its size and place, and a move alone does not redraw the suite' do
+      suite.map_page_tick(events, :owner)
+      token = suite.instance_variable_get(:@map_page_token)
+      moved = ->(w, h, at) { suite.map_page_event([:map_win, :configure, token, { width: w, height: h, position: at }]) }
+      expect(moved.(760, 560, [5, 6])).to be(true)
+      expect(moved.(760, 560, [50, 60])).to be(false)
+      expect(moved.(800, 560, [50, 60])).to be(true)
+      expect(moved.(0, 0, [-32_000, -32_000])).to be(false)
+      suite.map_page_close
+      expect(suite.settings['map']['window']).to eq('width' => 800, 'height' => 560, 'position' => [50, 60])
+    end
+
+    it 'hides the map when its window is closed, but not for a window closed before' do
+      suite.map_page_tick(events, :owner)
+      expect(suite.map_page_event([:map_win, :closed, Object.new])).to be(false)
+      expect(map.shown?).to be(true)
+      expect(suite.map_page_event([:map_win, :closed, suite.instance_variable_get(:@map_page_token)])).to be(true)
+      expect(map.shown?).to be(false)
+      expect(suite.settings['map']['detached']).to be(true)
+    end
+
+    it 'goes back in the suite when no window opens' do
+      allow(Lich::API).to receive(:webui_open).and_return(false)
+      suite.map_page_tick(events, :owner)
+      expect(suite.settings['map']['detached']).to be(false)
+      expect(said.join).to include('back in this one')
+      expect(suite.map_page).to be_nil
+    end
+
+    it 'draws the strip and the map, with ATTACH and no size grip, at any size' do
+      [[700, 500], [2400, 1300], [200, 120], [60, 60]].each { |size| expect { draw(size: size, scale: 3.0) }.not_to raise_error }
+      tree = draw
+      expect(regions(tree)).to include('map_detach', 'map_follow', 'map_menu', 'map_close')
+      expect(regions(tree)).not_to include('map_grip')
+      box = tree.find { |c| c.type.to_s == 'scroll' }
+      expect(box.props[:width]).to be_between(690, 700)
+      expect(box.props[:height]).to be_between(460, 485)
+      expect { draw(view.merge(src: nil, note: 'No map for this room')) }.not_to raise_error
+      expect { draw(view.merge(dialog: { kind: :find, rev: 3 })) }.not_to raise_error
+    end
+
+    it 'switches by its button and its menu, and has an on-top choice of its own' do
+      map.click('map_detach')
+      expect(map.detached?).to be(false)
+      map.menu_action(:on_top)
+      expect(suite.settings['on-top']).to be(true)
+      map.menu_action(:detached)
+      expect(map.detached?).to be(true)
+      map.menu_action(:on_top)
+      expect(suite.settings['map']['window_on_top']).to be(true)
+      expect(suite.settings['on-top']).to be(true)
+    end
+  end
+
+  describe 'a hotbar with more buttons than its place shows' do
+    let(:vars) { %i[@settings @l6_arrange @l6_drag @l6_motion @l6_geometry @style_procs] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+      suite::HOT_PARTS.each { |id| [suite.list_tops, suite.list_max].each { |h| h.delete(id) } }
+    end
+
+    def page(id, events = Queue.new)
+      buttons = Array.new(30) { |i| { key: "hot_s_#{i}", top: i.to_s, under: 'Name', tip: "Button #{i}", kind: 'attack' } }
+      spells = Array.new(30) { |i| { num: i, name: 'Name', kind: 'attack', type: 'attack', cost: 1 } }
+      state = { 'hotfav' => { buttons: buttons }, 'hotbar' => { moves: [{ id: 'g', title: 'G', buttons: buttons }] },
+                'hotmagic' => { groups: [{ id: 'g', title: 'G', spells: spells }] } }[id]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, lists: suite.list_tops.dup, id.to_sym => state)), spec.art, events)
+      part = tb.build.each.find { |c| c.cid.to_s.end_with?("l6p_#{id}") }
+      [part.props[:layers].select { |y| y[:kind].to_s == 'region' }.map { |r| r[:key].to_s }, tb.bindings]
+    end
+
+    %w[hotbar hotmagic hotfav].each do |id|
+      it "scrolls to the last one with the wheel: #{id}" do
+        vars.each { |v| suite.instance_variable_set(v, nil) }
+        hidden = suite::L6_IDS.to_h { |p| [p, [0, 0, 200, 150, false]] }
+        suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => hidden.merge(id => [0, 0, 200, 100, true])))
+        events = Queue.new
+        shown, bindings = page(id, events)
+        expect(shown).not_to include('hot_s_29')
+        _, turn = bindings.find { |(cid, event), _| cid.end_with?("l6w_#{id}") && event.to_s == 'scroll' }
+        40.times { turn.call(double(payload: { delta_y: 100, x: 5, y: 5 })) }
+        suite.list_scroll(*events.pop.drop(1)) until events.empty?
+        shown, = page(id)
+        expect(shown).to include('hot_s_29')
+      end
+    end
+  end
+
+  describe 'modules attached as tabs' do
+    let(:said) { [] }
+    let(:places) { { 'story' => [0, 100, 600, 400, true], 'cs_u0000a' => [700, 0, 200, 150, true], 'cs_u0000b' => [700, 200, 200, 150, true], 'doll' => [950, 0, 94, 182, true], 'prompt' => [0, 520, 600, 24, true] } }
+    let(:vars) { %i[@settings @tab_drag @tab_menu @tab_seen @l6_arrange @l6_drag @l6_motion @story_serial @l6_geometry @style_procs] }
+
+    around do |example|
+      saved = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      example.run
+    ensure
+      saved.each { |v, val| suite.instance_variable_set(v, val) }
+    end
+
+    before do
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      hidden = suite::L6_IDS.to_h { |id| [id, [0, 0, 200, 150, false]] }
+      suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => hidden.merge(places),
+                                                                            'windows' => [{ 'id' => 'cs_u0000a', 'name' => 'Alpha', 'rules' => [] }, { 'id' => 'cs_u0000b', 'name' => 'Beta', 'rules' => [] }]))
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << text }
+    end
+
+    def view = suite.l6_view
+    def ids = suite.tab_groups.map { |g| g[:ids] }
+
+    def page(events = Queue.new, **more)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: view, styles: suite.style_view, story_native: true, story: {}, **more)), spec.art, events)
+      tb.build.each.to_a
+    end
+
+    def keys(tree) = tree.map { |c| c.cid.to_s[%r{[^:/]+\z}] }
+
+    it 'puts one part behind the other in its place, the open one staying open' do
+      suite.tab_attach('cs_u0000a', 'story')
+      expect(view[:rects].keys).to match_array(%w[story cs_u0000b doll prompt])
+      expect(view[:rects]['story']).to eq([0, 116, 600, 384])
+      expect(view[:tabs]).to match([include(ids: %w[story cs_u0000a], on: 'story', host: 'story', rect: [0, 100, 600, 400], h: 16)])
+      suite.tab_select('cs_u0000a')
+      expect(view[:rects]['cs_u0000a']).to eq([0, 116, 600, 384])
+      expect(view[:rects]).not_to have_key('story')
+      expect(said.last).to include('Alpha is a tab on Story')
+    end
+
+    it 'stays inside a place of the smallest size, whatever is open in it' do
+      least = suite::L6_MIN[1]
+      suite.settings['l6']['cs_u0000b'] = [700, 200, 200, least, true]
+      suite.tab_attach('doll', 'cs_u0000b')
+      suite.tab_attach('cs_u0000a', 'cs_u0000b')
+      %w[cs_u0000b cs_u0000a doll].each do |id|
+        suite.tab_select(id)
+        _, y, _, h = view[:rects][id]
+        expect([y, h]).to eq([200 + suite::TAB_H, least - suite::TAB_H]), id
+        expect { page }.not_to raise_error
+      end
+      drawn = page.find { |c| c.cid.to_s.end_with?('l6p_doll') }
+      expect(drawn.props[:height] * drawn.props[:scale]).to be <= least
+    end
+
+    it 'keeps the group\'s place when its first module goes to another' do
+      %w[doll cs_u0000b].each { |id| suite.tab_attach(id, 'story') }
+      suite.tab_attach('story', 'cs_u0000a')
+      left = view[:tabs].find { |g| g[:ids].include?('cs_u0000b') }
+      expect(left).to include(ids: %w[doll cs_u0000b], host: 'cs_u0000b', rect: [0, 100, 600, 400])
+    end
+
+    it 'draws a stream of your own in the lowest tab, with the painted story' do
+      (28..34).each do |h|
+        suite.settings['l6']['cs_u0000b'] = [700, 200, 200, h, true]
+        suite.settings['l6'].delete('tabs')
+        suite.tab_attach('cs_u0000a', 'cs_u0000b')
+        suite.tab_select('cs_u0000a')
+        expect { page(story_native: false) }.not_to raise_error, "#{h} pixels"
+      end
+    end
+
+    it 'separates each again: the attached one back where it was, the host where the group is' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.l6_save('story', [40, 100, 500, 300])
+      suite.tab_out('cs_u0000a')
+      expect(view).to include(tabs: [])
+      expect(view[:rects]).to include('cs_u0000a' => [700, 0, 200, 150], 'story' => [40, 100, 500, 300])
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'cs_u0000a')
+      expect(ids).to eq([%w[story cs_u0000a cs_u0000b]])
+      suite.tab_out('story')
+      expect(ids).to eq([%w[cs_u0000a cs_u0000b]])
+      expect(view[:rects]).to include('story' => [40, 100, 500, 300], 'cs_u0000a' => [700, 16, 200, 134])
+    end
+
+    it 'moves a part from one group to another, the rest staying where they are' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'story')
+      suite.tab_attach('story', 'doll')
+      expect(ids).to contain_exactly(%w[cs_u0000a cs_u0000b], %w[doll story])
+      expect(view[:tabs].find { |g| g[:ids].include?('cs_u0000a') }[:rect]).to eq([0, 100, 600, 400])
+    end
+
+    it 'takes only parts that are shown, never the command line, and nothing to itself' do
+      [%w[cs_u0000a prompt], %w[prompt story], %w[cs_u0000a cs_u0000a], %w[cs_u0000a map], %w[map story], %w[cs_u0000a nope]].each { |a, b| suite.tab_attach(a, b) }
+      expect(ids).to eq([])
+      suite.tab_menu_open('cs_u0000a')
+      expect(view[:attach]).to include(name: 'Alpha', list: [%w[story Story], %w[cs_u0000b Beta], %w[doll Doll]])
+    end
+
+    it 'is no tab once hidden, and comes back separate' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.part_hide('cs_u0000a')
+      expect(ids).to eq([])
+      suite.l6_save('cs_u0000a', on: true)
+      expect(ids).to eq([])
+      expect(view[:rects]['cs_u0000a']).to eq([700, 0, 200, 150])
+    end
+
+    it 'opens the part the others are attached to when the open one leaves' do
+      %w[cs_u0000a cs_u0000b].each { |id| suite.tab_attach(id, 'story') }
+      suite.tabs_save([suite.tab_groups[0].merge(ids: %w[cs_u0000b story cs_u0000a], on: 'cs_u0000a')])
+      suite.tab_out('cs_u0000a')
+      expect(suite.tab_groups).to eq([{ ids: %w[cs_u0000b story], host: 'story', on: 'story' }])
+    end
+
+    it 'marks a tab with lines that came while it was behind, until it is opened' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.story_serial['cs_u0000a'] = 5
+      expect(view[:tabs][0][:news]).to eq([])
+      suite.story_serial['cs_u0000a'] = 6
+      suite.story_serial['story'] = 9
+      expect(view[:tabs][0][:news]).to eq(%w[cs_u0000a])
+      suite.tab_select('cs_u0000a')
+      expect(view[:tabs][0][:news]).to eq([])
+    end
+
+    it 'opens a tab with a click and moves it with a drag' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_attach('cs_u0000b', 'story')
+      press = ->(id, x, button = 1) { suite.l6_handle([:l6, :press, id, :tab, x, 5, 1.0, button]) }
+      press.('cs_u0000b', 100)
+      expect(suite.l6_handle([:l6, :release, 102, 5])).to eq(:saved)
+      expect(view[:tabs][0]).to include(on: 'cs_u0000b', ids: %w[story cs_u0000a cs_u0000b])
+      press.('cs_u0000b', 100)
+      suite.l6_motion(Queue.new, -200, 5)
+      expect(suite.l6_handle(%i[l6 motion])).to eq(:view)
+      expect(view[:tabs][0]).to include(ids: %w[cs_u0000b story cs_u0000a], drag: { id: 'cs_u0000b', x: -300 })
+      expect(ids).to eq([%w[story cs_u0000a cs_u0000b]])
+      expect { page }.not_to raise_error
+      expect(suite.l6_handle([:l6, :release, -200, 5])).to eq(:saved)
+      expect(ids).to eq([%w[cs_u0000b story cs_u0000a]])
+      expect(press.('story', 100, 3)).to be_nil
+      expect(suite.instance_variable_get(:@tab_drag)).to be_nil
+    end
+
+    it 'draws the strip, the open part under it without a title, and the menus' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_select('cs_u0000a')
+      suite.tab_menu_open('cs_u0000a')
+      seen = keys(page)
+      expect(seen).to include('l6t_story', 'l6t_cs_u0000a', 'l6tm_story', 'l6n_cs_u0000a', 'to_cs_u0000b')
+      expect(seen).not_to include('l6n_story', 'l6p_cs_u0000a', 'to_story')
+      suite.tab_out('cs_u0000a')
+      expect(keys(page)).not_to include('l6t_story')
+    end
+
+    it 'draws any part as a tab, at every text size and in a small place' do
+      suite.settings['l6'].transform_values! { |x, y, w, h, _| [x, y, w, h, true] }
+      suite.settings['l6']['story'] = [0, 0, 60, 30, true]
+      all = suite.l6_ids - %w[prompt story]
+      all.each { |id| suite.tab_attach(id, 'story') }
+      expect(ids[0].size).to eq(all.size + 1)
+      [1.0, 3.0].each do |font|
+        suite.settings['font-scale'] = font
+        (all + ['story']).each do |id|
+          suite.tab_select(id)
+          expect { page(font: font) }.not_to raise_error
+        end
+      end
+    end
+
+    it 'is one frame for the group while arranging, named for all of it' do
+      suite.tab_attach('cs_u0000a', 'story')
+      suite.tab_select('cs_u0000a')
+      suite.instance_variable_set(:@l6_arrange, true)
+      expect(view[:rects]).to include('story' => [0, 100, 600, 400])
+      expect(view[:rects]).not_to have_key('cs_u0000a')
+      words = page.flat_map { |c| Array(c.props[:layers]).filter_map { |l| l[:text] } }
+      expect(words).to include('STORY + ALPHA')
+    end
+
+    it 'keeps the groups in a copy of the layout and through a file, and leaves out what is not one' do
+      suite.tab_attach('cs_u0000a', 'story')
+      group = { 'ids' => %w[story cs_u0000a], 'host' => 'story', 'on' => 'story' }
+      expect(suite.layout_copy('l6')['tabs']).to eq([group])
+      expect(suite.transfer_value('l6', suite.settings['l6'])['tabs']).to eq([group])
+      odd = [group, group, 3, { 'ids' => 'x' }, { 'ids' => ['doll'] }, { 'ids' => ['doll', 7, 'map'], 'host' => 'zz' }]
+      expect(suite.transfer_value('l6', { 'tabs' => odd })).to eq('tabs' => [group, { 'ids' => %w[doll map], 'host' => 'doll', 'on' => 'doll' }])
+      expect(suite.transfer_value('l6', { 'tabs' => 'x' })).to eq({})
+    end
+  end
+
+  describe 'the pictures LODE comes with' do
+    let(:dir) { Dir.mktmpdir('lode-gray') }
+    let(:pictures) { Lode::Pictures }
+    let(:src) { { prefix: '/data/', pics: '/pics/' } }
+
+    after do
+      FileUtils.rm_rf(dir)
+      suite.apply_icon_sizes(spec.busy_model)
+    end
+
+    def picture(ink, drawn: '901.magic', dim: false)
+      suite.apply_icon_sizes(icons: 'icons', icon_color: ink)
+      layers = []
+      suite.hot_draw(layers, src, 'hotmagic', { key: 'k', top: '901', kind: :attack, drawn: drawn, dim: dim }, 0, 0, 60)
+      layers.find { |l| l[:kind] == :image }
+    end
+
+    it 'has one for every spell, move, status and feed, all as palette PNGs' do
+      expect(suite::Line::USES.keys.reject { |id| suite::HotArt.have?(suite::Line.name_of(id)) }).to be_empty
+      expect((suite::HOT_SPELL_DRAWN.values + suite::HOT_STANCE_DRAWN.values).reject { |d| suite::HotArt.have?(d.split('.').first) }).to be_empty
+      expect(pictures.names('status').keys).to include('other_buff', 'other_debuff', *suite::RT_ART.values)
+      expect(pictures.names('feed').keys).to match_array(Lode::Traced::MSG.keys)
+      suite::DOLLS.each_value { |d| expect(File.file?(File.join(pictures::DIR, d[:file]))).to be(true) if d[:pics] }
+      Dir.glob(File.join(pictures::DIR, 'hotbar', '*.png')).each do |path|
+        expect(pictures.chunks(File.binread(path)).map(&:first)).to eq(%w[IHDR PLTE tRNS IDAT IEND]), path
+      end
+    end
+
+    it 'gives each armor skill a picture of its own' do
+      art = suite::LichArt
+      names = art::ARMOR.map do |num, (name, pic)|
+        expect([art.effect(name), art::SPELLS[num]]).to eq([pic, pic])
+        expect(suite::StatusArt.pick('shield.armor', slug: art.effect(name), name: name)).to eq(pic)
+        pic
+      end
+      expect(names.uniq.size).to eq(7)
+    end
+
+    it 'makes the grayscale ones by changing only the palette, dark to light' do
+      png = File.binread(File.join(pictures::DIR, 'hotbar', '901.png'))
+      was = pictures.chunks(png).to_h
+      now = pictures.chunks(pictures.gray_png(png)).to_h
+      grays = now['PLTE'].bytes.each_slice(3).to_a
+      expect(grays.all? { |rgb| rgb.uniq.size == 1 }).to be(true)
+      expect(grays.map(&:first).minmax).to eq([0, 255])
+      expect(now.except('PLTE')).to eq(was.except('PLTE'))
+      light = was['PLTE'].bytes.each_slice(3).map { |r, g, b| (r * 0.35) + (g * 0.5) + (b * 0.15) }
+      order = light.each_index.sort_by { |i| light[i] }.map { |i| grays[i].first }
+      expect(order).to eq(order.sort)
+    end
+
+    it 'makes the statuses white, as solid as they are light, and the bars as light as they were' do
+      read = ->(png) { pictures.chunks(png).to_h.then { |c| [c['PLTE'].bytes.each_slice(3).to_a, c['tRNS'].to_s.bytes, c['IDAT']] } }
+      dot = lambda do |rgbs| # a picture of one row, a pixel of each color
+        head = [rgbs.size, 1, 8, 3, 0, 0, 0].pack('NNC5')
+        "\x89PNG\r\n\x1A\n".b + [['IHDR', head], ['PLTE', rgbs.flatten.pack('C*')], ['IDAT', Zlib::Deflate.deflate([0, *rgbs.each_index].pack('C*'))], ['IEND', '']]
+          .map { |type, data| pictures.chunk(type, data) }.join
+      end
+      colors, clear, = read.(pictures.white_png(dot.([[0, 0, 0], [90, 90, 90], [250, 250, 250], [220, 20, 20]])))
+      expect(colors.uniq).to eq([[255, 255, 255]])
+      expect(clear.values_at(0, 2)).to eq([0, 255])
+      expect(clear[1]).to be_between(158, 200)
+      expect(clear[3]).to be > 180 # a strong red is not a dark
+      colors, clear, = read.(pictures.plain_gray_png(dot.([[0, 0, 0], [100, 100, 100], [255, 255, 255]])))
+      expect(colors).to eq([[0] * 3, [107] * 3, [255] * 3])
+      expect(clear).to be_empty
+      stun = File.binread(File.join(pictures::DIR, 'status', 'stun.png'))
+      expect(read.(pictures.white_png(stun)).last).to eq(read.(stun).last) # the same drawing
+    end
+
+    it 'can make every one: 8 bits, a palette, no interlace, no row filters' do
+      expect(Dir.children(pictures::DIR)).to match_array(%w[bars dolls feed hotbar looks status]) # no grayscale copies
+      Dir.glob(File.join(pictures::DIR, "{#{pictures::GRAYS.keys.join(',')}}", '*.png')).each do |path|
+        parts = pictures.chunks(File.binread(path)).to_h
+        width, height, depth, type, _, _, lace = parts['IHDR'].unpack('NNC5')
+        expect([depth, type, lace]).to eq([8, 3, 0]), path
+        rows = Zlib::Inflate.inflate(parts['IDAT'])
+        expect(rows.bytesize).to eq(height * (width + 1)), path
+        expect((0...height).map { |y| rows.getbyte(y * (width + 1)) }.uniq).to eq([0]), path
+      end
+    end
+
+    it 'makes none, rather than a wrong one, of a picture saved another way' do
+      png = File.binread(File.join(pictures::DIR, 'hotbar', '901.png'))
+      parts = pictures.chunks(png)
+      again = ->(**new) { png.byteslice(0, 8) + parts.map { |type, data| pictures.chunk(type, new[type.to_sym] || data) }.join }
+      head = parts.assoc('IHDR').last
+      width, height = head.unpack('NN')
+      rows = Zlib::Inflate.inflate(parts.assoc('IDAT').last)
+      filtered = (0...height).map do |y|
+        row = rows.byteslice(y * (width + 1) + 1, width).bytes
+        [1, *row.each_with_index.map { |b, x| (b - (x.zero? ? 0 : row[x - 1])) & 255 }].pack('C*')
+      end.join
+      expect(pictures.gray_png(again.call)).not_to be_nil
+      expect(pictures.gray_png(again.call(IDAT: Zlib::Deflate.deflate(filtered)))).to be_nil
+      [[8, 4], [9, 2], [12, 1]].each do |at, value| # depth, colour type, interlace
+        bad = head.dup
+        bad.setbyte(at, value)
+        expect(pictures.gray_png(again.call(IHDR: bad))).to be_nil
+      end
+    end
+
+    it 'makes them once, and again only the ones that changed or are gone' do
+      allow(pictures).to receive(:names).and_call_original
+      allow(pictures).to receive(:names).with('hotbar').and_return({ '901' => true, '902' => true, '903' => true })
+      %w[status bars].each { |kind| allow(pictures).to receive(:names).with(kind).and_return({}) }
+      gray = File.join(dir, pictures::GRAY)
+      expect(pictures.ensure_gray(dir)).to eq(3)
+      expect(pictures.ensure_gray(dir)).to eq(0)
+      File.delete(File.join(gray, '902.png'))
+      list = File.join(gray, pictures::GRAY_LIST)
+      File.write(list, File.read(list).sub(/^903 \h+/, '903 0'))
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      File.write(list, "901\n\n") # cut short
+      expect(pictures.ensure_gray(dir)).to eq(3)
+      expect(Dir.children(gray)).to contain_exactly('901.png', '902.png', '903.png', 'made.txt')
+      allow(pictures).to receive(:names).with('status').and_return({ 'stun' => true })
+      allow(pictures).to receive(:names).with('bars').and_return({ 'rim' => true })
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      expect(%w[gray_status1/stun.png gray_bars1/rim.png].map { |f| File.file?(File.join(dir, f)) }).to all(be(true))
+      white, gray = %w[gray_status1/stun.png gray_bars1/rim.png].map { |f| pictures.chunks(File.binread(File.join(dir, f))).to_h['PLTE'].bytes.uniq }
+      expect([white == [255], gray.size > 10]).to eq([true, true]) # each in its own way
+    end
+
+    it 'shows one in color when its grayscale could not be made, and still makes the others' do
+      allow(pictures).to receive(:names).and_call_original
+      { 'hotbar' => %w[gone 901], 'status' => %w[stun sleep], 'bars' => [] }.each do |kind, list|
+        allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] })
+      end
+      allow(suite::Art).to receive(:place).and_wrap_original { |real, path, data| path.end_with?('stun.png') ? raise(Errno::EACCES) : real.call(path, data) }
+      expect(pictures.ensure_gray(dir)).to eq(2)
+      expect(pictures.url(src, 'hotbar', 'gone', gray: true)).to eq('/pics/hotbar/gone.png')
+      expect(pictures.url(src, 'hotbar', '901', gray: true)).to eq('/data/gray1/901.png')
+      allow(suite).to receive(:mono?).and_return(true)
+      expect(suite::StatusArt.image(src, 'stun')).to eq(src: '/pics/status/stun.png')
+      expect(suite::StatusArt.image(src, 'sleep')).to include(src: '/data/gray_status1/sleep.png', tint: suite::MONO_INK)
+      allow(suite::Art).to receive(:place).and_call_original
+      expect(pictures.ensure_gray(dir)).to eq(1) # the next start
+      expect(pictures.url(src, 'status', 'stun', gray: true)).to eq('/data/gray_status1/stun.png')
+    ensure
+      pictures.instance_variable_get(:@unmade).clear
+    end
+
+    describe 'a damaged file' do
+      let(:few) { { 'hotbar' => %w[901 902 903], 'status' => %w[stun sleep], 'bars' => %w[rim] } }
+
+      before do
+        allow(pictures).to receive(:names).and_call_original
+        few.each { |kind, list| allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] }) }
+        pictures.instance_variable_get(:@unmade).clear
       end
 
-      it 'stops a download larger than the pack can be' do
-        ok = Net::HTTPOK.new('1.1', '200', 'OK')
-        chunk = 'x' * (1024 * 1024)
-        allow(ok).to receive(:read_body) { |&blk| ((suite::FULL_ART[:bytes] * 2 / chunk.bytesize) + 2).times { blk.call(chunk) } }
-        answer(ok)
-        expect { suite.full_art_fetch(suite::FULL_ART_URL) }.to raise_error(/larger than the art can be/)
+      after { pictures.instance_variable_get(:@unmade).clear }
+
+      # Those a page shows in color; each of the others has its grayscale file.
+      def colored
+        few.flat_map { |kind, list| list.map { |name| [kind, name, pictures.url(src, kind, name, gray: true)] } }.filter_map do |kind, name, url|
+          next name if url == "/pics/#{kind}/#{name}.png"
+
+          expect(File.file?(url.sub('/data', dir))).to be(true), "#{url} is named on the page and is not there"
+        end.grep(String)
       end
+
+      it 'stops at its own picture when that is cut off, at every start' do
+        cut = File.join(pictures::DIR, 'hotbar', '901.png')
+        whole = File.binread(cut)
+        allow(File).to receive(:binread).and_call_original
+        allow(File).to receive(:binread).with(cut).and_return(whole.byteslice(0, 9)) # inside a length: a TypeError, in Lich too
+        expect { pictures.chunks(File.binread(cut)) }.to raise_error(TypeError)
+        2.times do
+          safe = suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }
+          expect([safe.nil?, colored]).to eq([false, %w[901]])
+        end
+        allow(File).to receive(:binread).with(cut).and_return(whole)
+        expect([pictures.ensure_gray(dir), colored]).to eq([1, []]) # once it is whole again
+      end
+
+      it 'stops at one a converter fails on, whatever the error' do
+        allow(pictures).to receive(:white_png).and_wrap_original { |real, png| png == File.binread(File.join(pictures::DIR, 'status', 'stun.png')) ? raise(NoMethodError, 'odd') : real.call(png) }
+        expect([pictures.ensure_gray(dir), colored]).to eq([5, %w[stun]])
+      end
+
+      it 'makes them all again when their list is not text, or cannot be read' do
+        pictures.ensure_gray(dir)
+        list = File.join(dir, pictures::GRAY, pictures::GRAY_LIST)
+        File.binwrite(list, "\xFF\xFE\x00 \xC3\n")
+        expect([suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }, colored]).to eq([3, []])
+        %i[read binread].each { |how| allow(File).to receive(how).and_wrap_original { |real, path, *more| path == list ? raise(Errno::EACCES) : real.call(path, *more) } }
+        expect([suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }, colored]).to eq([3, []])
+      end
+
+      it 'leaves every folder in color when the work ends early' do
+        allow(pictures).to receive(:make_grays).and_raise(IOError)
+        suite.safely('grayscale pictures', nil) { pictures.ensure_gray(dir) }
+        expect(colored).to match_array(few.values.flatten)
+      end
+    end
+
+    it 'draws a hotbar button in full color or grayscale, never tinted, and dims it when not ready' do
+      expect(picture('full')).to include(src: '/pics/hotbar/901.png')
+      expect(picture('bw')).to include(src: '/data/gray1/901.png')
+      expect([picture('full'), picture('bw')].any? { |l| l.key?(:tint) }).to be(false)
+      expect(picture('bw', dim: true)).to include(src: '/data/gray1/901.png', opacity: 0.38)
+      expect(picture('bw', drawn: 'keys.stun')).to include(src: "/data/#{suite::Line.file_name('keys')}", tint: anything)
+    end
+
+    it 'draws a status in full color, or white in grayscale' do
+      { false => { src: '/pics/status/stun.png' }, true => { src: '/data/gray_status1/stun.png', tint: suite::MONO_INK } }.each do |mono, want|
+        layers = []
+        suite.in_window('buffs', mono: mono) { suite.icon(layers, src, 'bolt.stun', 0, 0, 24) }
+        expect(layers.first).to include(want)
+        expect(layers.first.key?(:tint)).to be(mono)
+      end
+    end
+
+    it 'takes the looks saved before for the nearest one now' do
+      expect(%w[line icons art lich emoji text].map { |v| suite.status_mode(v) }).to eq(%w[icons icons icons icons icons text])
+      expect(%w[color full bw grayscale gray].map { |v| suite.status_ink(v) }).to eq(%w[full full bw bw bw])
+      expect(suite.status_ink('pink')).to be_nil
+      sizes = suite.status_windows(icons: 'line', icon_color: 'color', styles: { 'buffs' => { 'status' => 'line', 'ink' => 'color' }, 'hotbar' => { 'ink' => 'bw' } })
+      expect(sizes['buffs']).to include(mode: 'icons', mono: false)
+      expect(sizes['hotbar']).to include(mode: 'icons', mono: true)
+      expect([suite.next_status_mode('text'), suite.next_status_mode('icons'), suite.next_status_ink('full'), suite.next_status_ink('bw')]).to eq(%w[icons text bw full])
     end
   end
 
@@ -2617,38 +4536,6 @@ RSpec.describe 'lode.lic' do
 
     def png_size(path) = File.binread(path)[16, 8].unpack('NN')
 
-    it 'has a traced doll for every race, the size the doll part expects' do
-      expect(traced::DOLLS.keys.sort).to eq(suite::RACE_BOXES.keys.sort)
-      suite::RACE_BOXES.each { |key, (w, h)| expect(traced::DOLLS.fetch(key).first(2)).to eq([w, h]), key }
-    end
-
-    it 'draws a race doll once, white where it is drawn and clear around it' do
-      expect(traced.ensure_doll(dir, 'elf_f')).to be(true)
-      path = File.join(dir, 'dolls1', 'elf_f.png')
-      expect(png_size(path)).to eq([180, 462])
-      ink = traced.bytes(traced::DOLLS['elf_f'][2], 180, 462)
-      expect(ink.count(255)).to be > 10_000
-      expect(ink.first).to eq(0)
-      before = File.mtime(path)
-      traced.ensure_doll(dir, 'elf_f')
-      expect(File.mtime(path)).to eq(before)
-      expect(traced.ensure_doll(dir, 'no_such_race')).to be(false)
-    end
-
-    it 'makes the hair and body pieces your own doll is drawn from, when it wants them' do
-      traced.ensure_looks(dir)
-      looks = File.join(dir, 'looks1')
-      expect(JSON.parse(File.read(File.join(looks, 'looks.json')))['dolls']).to have_key('human_m')
-      piece = LodeLookDoll.load(File.join(looks, 'hair_long.bin'))
-      w, h, = traced::LOOKS['hair_long:a']
-      expect([piece.w, piece.h]).to eq([w, h])
-      expect(piece.a.bytesize).to eq(w * h)
-      expect(piece.b.bytes.max).to eq(255)
-      expect(File.file?(File.join(looks, 'hair_long.bin'))).to be(true)
-      pic = LodeLookDoll.draw(looks, 'human_m', { hair: 'long' })
-      expect(pic[:png]).to start_with("\x89PNG".b)
-    end
-
     it 'draws every feed picture at the width the feeds show it' do
       traced.ensure_msg(dir)
       traced::MSG.each_key do |name|
@@ -2658,11 +4545,61 @@ RSpec.describe 'lode.lic' do
       end
     end
 
-    it 'shows the line feed pictures when the icon art is not installed' do
-      src = { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }
-      allow(suite).to receive_messages(full?: false, line_mode?: false, mono?: false)
-      expect(suite.msg_image(src, 'death', 0, 0, 16)[:src]).to eq('/p/msg1/line/death.png')
-      expect(suite.msg_image(src.merge(msg_icons: true, msg_sets: %w[icons line]), 'death', 0, 0, 16)[:src]).to eq('/p/msg1/icons/death.png')
+    it 'draws the Help picture again over an older one, and only it, once' do
+      traced.ensure_msg(dir)
+      line = File.join(dir, 'msg1', 'line')
+      expect(png_size(File.join(line, 'help.png'))).to eq([104, 96])
+      # As an install from before drawn.txt: the lantern still there.
+      File.delete(File.join(line, 'drawn.txt'))
+      File.binwrite(File.join(line, 'help.png'), File.binread(File.join(line, 'general.png')))
+      before = File.mtime(File.join(line, 'general.png'))
+      sleep 0.05
+      traced.ensure_msg(dir)
+      expect(png_size(File.join(line, 'help.png'))).to eq([104, 96])
+      expect(File.mtime(File.join(line, 'general.png'))).to eq(before)
+      again = File.mtime(File.join(line, 'help.png'))
+      traced.ensure_msg(dir)
+      expect(File.mtime(File.join(line, 'help.png'))).to eq(again)
+      # A drawn.txt cut short: missing pictures are drawn again, and it is whole after.
+      File.write(File.join(line, 'drawn.txt'), "general\nhel")
+      File.delete(File.join(line, 'help.png'))
+      expect { traced.ensure_msg(dir) }.not_to raise_error
+      expect(File.file?(File.join(line, 'help.png'))).to be(true)
+      expect(File.read(File.join(line, 'drawn.txt')).lines.size).to eq(traced::MSG.size)
+      expect(Dir.children(line).grep(/\.tmp\z/)).to be_empty
+      # With nothing to draw, the next start leaves it as it is.
+      allow(File).to receive(:write).and_call_original
+      traced.ensure_msg(dir)
+      expect(File).not_to have_received(:write)
+    end
+
+    it 'says what each chat picture means when the mouse is over it' do
+      allow(suite).to receive_messages(text_mode?: false, mono?: false)
+      src = { prefix: '/p/', pics: '/pics/', msg: true }
+      feed = { lines: ['[Help] Quinn thinks, "How do I skin?"', '[Guild] Mara thinks, "Hello."', 'Arlen [RIP] Landing'], back: 0, total: 3 }
+      l = []
+      suite.feed_layers(l, src, 0, 600, 200, 'THOUGHTS', feed, 'none', :thoughts)
+      tips = l.select { |x| x[:kind] == :region && x[:key].start_with?('feed_pic_') }
+      expect(tips.map { |x| x[:label] }).to eq([suite::MSG_TIPS['help'], 'Guild: an ESP channel (ESP TUNE Guild to follow it)', suite::MSG_TIPS['death']])
+      expect(tips.map { |x| x[:key] }.uniq.size).to eq(3)
+      expect(tips.none? { |x| x[:activates] }).to be(true)
+      # Narrow, the message wraps before its ] : the tip still names the channel.
+      [60, 160].each do |w|
+        l = []
+        suite.feed_layers(l, src, 0, w, 400, 'THOUGHTS', { lines: ['[Guild] Mara thinks, "Hello."'], back: 0, total: 1 }, 'none', :thoughts)
+        tip = l.find { |x| x[:kind] == :region && x[:key].start_with?('feed_pic_') }
+        expect(tip[:label]).to eq('Guild: an ESP channel (ESP TUNE Guild to follow it)'), w.to_s
+      end
+      expect(suite::MSG_TIPS.keys.sort).to eq((suite::MSG_CHANNELS.values + %w[announcement death thoughts]).uniq.sort)
+    end
+
+    it 'shows the feed pictures in full color, or the white ones in grayscale' do
+      src = { prefix: '/p/', pics: '/pics/', msg: true }
+      allow(suite).to receive(:mono?).and_return(false)
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).to include(src: '/pics/feed/help.png')
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).not_to have_key(:tint)
+      allow(suite).to receive(:mono?).and_return(true)
+      expect(suite.msg_image(src, 'help', 0, 0, 16)).to include(src: '/p/msg1/line/help.png', tint: suite::MONO_INK)
     end
   end
 
@@ -2673,10 +4610,10 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive(:settings).and_return(store)
       allow(suite).to receive(:alert_feed)
       allow(suite).to receive(:story_push)
-      %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
+      %i[@feed @feed_src @feed_at @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) }
     end
 
-    after { %i[@feed @feed_src @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
+    after { %i[@feed @feed_src @feed_at @feed_back @story_rules @hl_preview @dialog @feed_paint].each { |v| suite.instance_variable_set(v, nil) } }
 
     def feed_texts(kind)
       l = []
@@ -2701,7 +4638,9 @@ RSpec.describe 'lode.lic' do
       suite.feed_add(:announcements, 'An Onslaught begins in Icemule.')
       green = suite.rgb(0, 255, 0)
       expect(feed_texts(:thoughts).map { |x| x[:foreground] }.uniq).to eq([green])
-      expect(feed_texts(:announcements).map { |x| x[:foreground] }.uniq).to eq([green])
+      time, *said = feed_texts(:announcements)
+      expect(said.map { |x| x[:foreground] }.uniq).to eq([green])
+      expect(time[:foreground]).to eq(suite::CAPTION)
     end
 
     it 'colours a whole name that starts as its channel\'s tag does, the picture in the tag\'s place' do
@@ -2709,11 +4648,78 @@ RSpec.describe 'lode.lic' do
       suite.feed_add(:thoughts, '[Merchant] Mara thinks, "Selling."')
       allow(suite).to receive(:text_mode?).and_return(false)
       l = []
-      suite.feed_layers(l, { prefix: '/p/', msg: true, msg_icons: false, msg_sets: %w[line] }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
+      suite.feed_layers(l, { prefix: '/p/', pics: '/pics/', msg: true }, 0, 600, 200, 'FEED', suite.feed_state[:thoughts], 'none', :thoughts)
       red = l.select { |x| x[:kind] == :label && x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }
       expect(red).to eq(['Mara'])
       # With the tag left in (no pictures), as before.
       expect(feed_texts(:thoughts).select { |x| x[:foreground] == suite.rgb(255, 0, 0) }.map { |x| x[:text] }).to eq(['Mara'])
+    end
+
+    describe 'the time in ANNOUNCEMENTS' do
+      before { suite.instance_variable_set(:@feed_at, nil) }
+      after { suite.instance_variable_set(:@feed_at, nil) }
+
+      def draw(w, src = {})
+        l = []
+        suite.feed_layers(l, src, 0, w, 200, 'FEED', suite.feed_state[:announcements], 'none', :announcements)
+        l
+      end
+
+      def say(at, text)
+        allow(Time).to receive(:now).and_return(at)
+        suite.feed_add(:announcements, text)
+        allow(Time).to receive(:now).and_call_original
+      end
+
+      it 'stays with its line when the oldest are dropped' do
+        stub_const("#{suite}::FEED_KEEP", 3)
+        5.times { |i| say(Time.at(1000 + i), "Notice #{i}") }
+        expect(suite.feed_lines[:announcements]).to eq(['Notice 2', 'Notice 3', 'Notice 4'])
+        expect(suite.feed_state[:announcements][:times]).to eq([1002, 1003, 1004])
+      end
+
+      it 'stays with its line when the lines kept from before have none' do
+        suite.feed_lines[:announcements].push('old 1', 'old 2', 'old 3')
+        suite.feed_sources[:announcements].push([['old 1', nil]], [['old 2', nil]], [['old 3', nil]])
+        say(Time.at(1000), 'new')
+        expect(suite.feed_state[:announcements][:times]).to eq([nil, nil, nil, 1000])
+        expect(feed_texts(:announcements).last(2).map { |x| x[:text] }).to eq([Time.at(1000).strftime('%-I:%M %p'), 'new'])
+      end
+
+      it 'is before each one, its wrapped text beside it' do
+        say(Time.local(2026, 12, 26, 19, 40, 5), "The portal opens at the top of the hour. #{'More words here. ' * 8}")
+        say(Time.local(2026, 12, 27, 0, 5), 'Closing soon.')
+        got = feed_texts(:announcements)
+        expect(got.first[:text]).to eq('7:40 PM')
+        expect(got[-2, 2].map { |x| x[:text] }).to eq(['12:05 AM', 'Closing soon.'])
+        words = got.reject { |x| x[:text].match?(/\A\d+:\d\d [AP]M\z/) }
+        expect(words.size).to be > 2
+        expect(words.map { |x| x[:x] }.uniq.size).to eq(1)
+        expect(words.first[:x]).to be > got.first[:x] + suite.text_w('12:05 AM', suite::BODY_SIZE)
+      end
+
+      it 'has a row of its own where the part is narrow, after the picture' do
+        allow(suite).to receive(:text_mode?).and_return(false)
+        say(Time.local(2026, 12, 26, 19, 40), '[Announcement] The portal opens soon.')
+        l = draw(150, { prefix: '/p/', pics: '/pics/', msg: true })
+        time = l.find { |x| x[:text] == '7:40 PM' }
+        pics = l.select { |x| x[:kind] == :image }
+        words = l.select { |x| x[:kind] == :label && x[:y] > time[:y] }
+        expect(pics.map { |x| x[:y] }).to eq([time[:y]])
+        expect(time[:x]).to be > pics[0][:x] + pics[0][:w]
+        expect(words.map { |x| x[:text] }.join(' ')).to eq('The portal opens soon.')
+      end
+
+      it 'stays with its line scrolled back, and no other feed has one' do
+        60.times { |i| say(Time.local(2026, 12, 26, 1, i), "Notice #{i}") }
+        suite.feed_scroll(:announcements, -4)
+        state = suite.feed_state[:announcements]
+        expect(state[:lines].last).to eq('Notice 47')
+        expect(Time.at(state[:times].last).min).to eq(47)
+        expect(state[:times].size).to eq(state[:lines].size)
+        suite.feed_add(:thoughts, 'Hm.')
+        expect(suite.feed_state[:thoughts]).not_to have_key(:times)
+      end
     end
 
     it 'keeps a plain line plain: one label in the feed colour' do
@@ -2739,6 +4745,125 @@ RSpec.describe 'lode.lic' do
       suite.dialog_close
       expect(feed_texts(:speech).map { |x| x[:foreground] }.uniq).to eq([suite::VALUE])
       expect(suite).to have_received(:story_repaint).twice
+    end
+  end
+
+  describe 'creature health as numbers' do
+    it 'writes any mix of current, maximum and percent' do
+      hp = [150, 300]
+      expect(suite.hp_text(hp, [])).to be_nil
+      expect(suite.hp_text(hp, %w[current])).to eq('150')
+      expect(suite.hp_text(hp, %w[max])).to eq('max 300')
+      expect(suite.hp_text(hp, %w[percent])).to eq('50%')
+      expect(suite.hp_text(hp, %w[current max])).to eq('150/300')
+      expect(suite.hp_text(hp, %w[current max percent])).to eq('150/300 50%')
+      expect(suite.hp_text(nil, %w[current])).to be_nil
+    end
+
+    it 'draws all three beside the bar on the page, in rows and on the target card, and fits narrow parts' do
+      all = %w[current max percent]
+      model = spec.busy_model
+      model[:suite][:creatures] = model[:suite][:creatures].merge(hp_show: all)
+      texts = spec.layers(model).select { |x| x[:kind].to_s == 'label' }.map { |x| x[:text] }
+      expect(texts).to include('40/100 40%')
+      l = []
+      cr = model[:suite][:creatures][:list].first.merge(hp_show: all)
+      [400, 160, 90].each do |w|
+        l = []
+        suite.target_row(l, spec.art, cr, 0, w)
+        suite.creature_row(l, spec.art, cr, 60, 20, { col_w: w, hp: true, hp_show: all })
+        expect(l.select { |x| x[:w] }.map { |x| x[:w] }.min).to be >= 0, w.to_s
+      end
+      wide = []
+      suite.creature_row(wide, spec.art, cr, 0, 20, { col_w: 400, hp: true, hp_show: all })
+      num = wide.find { |x| x[:text] == '40/100 40%' }
+      name = wide.find { |x| x[:kind] == :label && x[:text].to_s.include?('troll') }
+      expect(num[:x]).to be >= name[:x] + name[:w] # beside the name, not over it
+      expect(num[:foreground]).to eq(suite.hp_color(0.4))
+    end
+
+    it 'has a switch for each in the CREATURES menu that turns it on and off again' do
+      allow(suite).to receive(:save_settings)
+      all = suite::CREATURE_HP_SHOWS
+      events = Queue.new
+      # Click a menu switch through its real callback; returns whether it showed checked.
+      click = lambda do |key|
+        model = spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view)
+        model[:suite][:creatures] = model[:suite][:creatures].merge(hp_show: all.select { |k| suite.settings["creature-hp-#{k}"] == true })
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                          root_props: { bare: true, theme: :dark, size: [1500, 900] })
+        suite.render(tb, { window: [1500, 900] }.merge(model), spec.art, events)
+        btn = tb.build.each.find { |c| c.props[:key] == key }
+        tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+        suite.dialog_handle(events.pop(true))
+        btn.props[:checked]
+      end
+      all.each { |k| suite.settings["creature-hp-#{k}"] = false }
+      all.each do |k|
+        expect(click.call("hp_#{k}")).to be(false)
+        expect(suite.settings["creature-hp-#{k}"]).to be(true), k
+      end
+      all.each do |k| # each one off again, with the others still on
+        expect(click.call("hp_#{k}")).to be(true)
+        expect(suite.settings["creature-hp-#{k}"]).to be(false), k
+      end
+    ensure
+      all.each { |k| suite.settings.delete("creature-hp-#{k}") }
+    end
+
+    it 'gives each TIMERS kind a switch that flips that kind, not the last one listed' do
+      kinds = suite::TIMER_KIND_NAMES.map(&:first)
+      events = Queue.new
+      hidden = [kinds.first]
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.style_menus(tb, events, ['timers'], {}, timers: { hide: hidden })
+      tree = tb.build
+      binds = tb.instance_variable_get(:@bindings)
+      kinds.each do |k|
+        btn = tree.each.find { |c| c.props[:key] == "tk_#{k}" }
+        expect(btn.props[:checked]).to be(!hidden.include?(k)), k.to_s
+        binds.find { |(cid, _), _| cid == btn.cid }.last.call
+        expect(events.pop(true)).to eq([:dialog, :timers_show, k, hidden.include?(k)]), k.to_s
+      end
+    end
+
+    it 'puts the health numbers, the target row and the doll back with Reset to default settings' do
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      keys = %w[creature-names target-row creature-hp-current creature-hp-max creature-hp-percent doll doll-looks]
+      was = keys.to_h { |k| [k, suite.settings[k]] }
+      suite.settings.merge!('creature-names' => 'full', 'target-row' => true, 'creature-hp-current' => false,
+                            'creature-hp-max' => false, 'creature-hp-percent' => false, 'doll' => 'auto', 'doll-looks' => true)
+      expect(suite.part_resets & %w[creatures doll]).to eq([])
+      suite.settings.merge!('creature-hp-max' => true, 'target-row' => false)
+      expect(suite.part_resets).to include('creatures') # offered, with only these changed
+      suite.part_reset('creatures')
+      expect(suite.settings.values_at('creature-hp-max', 'target-row')).to eq([false, true])
+      suite.settings.merge!('doll' => 'male', 'doll-looks' => false)
+      expect(suite.part_resets).to include('doll')
+      suite.instance_variable_set(:@looks_wanted, nil)
+      suite.part_reset('doll')
+      expect(suite.settings.values_at('doll', 'doll-looks')).to eq(['auto', true])
+      expect(suite.instance_variable_get(:@looks_wanted)).to be(true) # your looks drawn again
+    ensure
+      was&.each { |k, v| v.nil? ? suite.settings.delete(k) : suite.settings[k] = v }
+    end
+
+    it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do
+      kind = Struct.new(:max_hp).new(120)
+      rec = Struct.new(:template, :max_hp, :current_hp, :health, :max_health).new(kind, 120, -4, nil, nil)
+      allow(suite).to receive(:creature_record).and_return(rec)
+      expect(suite.creature_hp('1')).to eq([0, 120])
+      rec.health = 30
+      rec.max_health = 60
+      expect(suite.creature_hp('1')).to eq([30, 60]) # the game's own numbers first
+      # Neither: Lich's max_hp guesses 400, which is no health to show.
+      rec.template = nil
+      rec.max_hp = 400
+      rec.current_hp = 400
+      rec.health = rec.max_health = nil
+      expect(suite.creature_hp('1')).to be_nil
     end
   end
 
@@ -2851,6 +4976,67 @@ RSpec.describe 'lode.lic' do
     end
 
     def rows = suite.timers_state[:rows].select { |r| r[:kind] == :row }
+
+    it 'gives two rows with the same command keys of their own, so the page is never refused' do
+      spell = Struct.new(:num).new(140)
+      fake.define_singleton_method(:category_entries) { |_c| [['Wall of Force', '4:55', 295.3], ['Wall of Force (140)', '4:50', 290.0]] }
+      fake.define_singleton_method(:spell_lookup) { |_n| spell }
+      fake.define_singleton_method(:macros) { { 140 => 'incant 140' } }
+      tm = suite.timers_state
+      ids = tm[:rows].filter_map { |r| r[:cmd] }
+      expect(ids.size).to eq(2)
+      expect(ids.uniq.size).to eq(2)
+      l = []
+      suite.timers_layers(l, spec.art, tm, 0, 260, 200)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't', root_props: { bare: true })
+      tb.composite(key: 'timers', width: 260, height: 200, layers: l)
+      expect { tb.build }.not_to raise_error
+      expect(suite.instance_variable_get(:@timer_cmds).values_at(*ids)).to eq(['*lode run 140'] * 2) # either one recasts it
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      own = suite.instance_variable_get(:@own_timers)
+      suite.instance_variable_set(:@own_timers, nil)
+      suite.handle_region("tmc_#{ids.last}") # the _2 one
+      expect(sent).to eq(['*lode run 140'])
+    ensure
+      suite.instance_variable_set(:@own_timers, own)
+    end
+
+    it 'runs nothing for a click on a row whose kind was hidden meanwhile' do
+      fake.define_singleton_method(:missing_entries) { [[101, 'Spirit Defense']] }
+      fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      was = suite.settings['timers-hide']
+      suite.settings['timers-hide'] = ''
+      row = suite.timers_state[:rows].find { |r| r[:missing] }
+      suite.settings['timers-hide'] = 'missing'
+      suite.timers_state
+      suite.handle_region("tmc_#{row[:cmd]}")
+      expect(sent).to be_empty
+      suite.settings['timers-hide'] = ''
+      suite.timers_state
+      suite.handle_region("tmc_#{row[:cmd]}")
+      expect(sent).to eq(['incant 101'])
+    ensure
+      suite.settings['timers-hide'] = was
+    end
+
+    it 'runs nothing for a click on a row that went as the page was drawn again, never the row now there' do
+      missing = [[401, 'Elemental Defense I'], [402, 'Presence']]
+      fake.define_singleton_method(:missing_entries) { missing }
+      fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      first = suite.timers_state[:rows].find { |r| r[:missing] }
+      missing = [[402, 'Presence']] # 401 came up before the click was handled
+      suite.timers_state
+      suite.handle_region("tmc_#{first[:cmd]}")
+      expect(sent).to be_empty
+      now = suite.timers_state[:rows].find { |r| r[:missing] }
+      suite.handle_region("tmc_#{now[:cmd]}")
+      expect(sent).to eq(['incant 402'])
+    end
 
     it 'scrolls the one-column list to its very end in a short part, headers and all' do
       suite.instance_variable_set(:@countdown_formats, %w[seconds compact clock])
@@ -3014,7 +5200,6 @@ RSpec.describe 'lode.lic' do
       stub_const('Spell', double(list: spells))
       infomon = Module.new { def self.sync = :synced }
       stub_const('Lich::Gemstone::Infomon', infomon)
-      allow(suite).to receive(:hot_ready)
       suite.instance_variable_set(:@hot_known, nil)
       first = suite.hot_known([[1, 'Minor Spiritual']])
       expect(first.first.last.first[:num]).to eq(101)
@@ -3374,6 +5559,1696 @@ RSpec.describe 'lode.lic' do
       expect(suite::AppIcon.page_icon?).to be(false)
       stub_const('Lich::WebUI::Contract', double(schema: { properties: { title: {}, icon: {} } }))
       expect(suite::AppIcon.page_icon?).to be(true)
+    end
+  end
+
+  describe 'whose room it is, in a room that never finishes arriving (the character manager)' do
+    let(:creatures) { Object.const_get(:LodeCreatures) }
+    let(:claim) do
+      Module.new do
+        const_set(:Lock, Mutex.new)
+        @mine = true
+        def self.mine? = self::Lock.synchronize { @mine }
+      end
+    end
+
+    before { stub_const('Lich::Claim', claim) }
+
+    it 'answers at once while Lich holds the claim, and rightly once it lets go' do
+      expect(creatures.claim_owned_room?).to be(true)
+      release = Queue.new
+      held = Queue.new
+      holder = Thread.new { claim::Lock.synchronize { held << 1; release.pop } }
+      held.pop
+      asked = Thread.new { creatures.claim_owned_room? }
+      done = asked.join(2)
+      asked.kill
+      release << 1
+      holder.join
+      expect(done).not_to be_nil
+      expect(asked.value).to be(false)
+      expect(creatures.claim_owned_room?).to be(true)
+      expect(claim::Lock.locked?).to be(false)
+    end
+
+    it 'asks Lich for it nowhere else, where it would wait' do
+      files = Dir[File.expand_path('../../scripts/lode/**/*.rb', __dir__)]
+      waits = files.select { |f| File.readlines(f).any? { |l| l !~ /^\s*#/ && l.match?(/Claim\.(?:mine|current|checked)\?/) } }
+      expect(files.size).to be > 50
+      expect(waits).to be_empty
+    end
+  end
+
+  describe 'a background of its own for a part' do
+    let(:navy) { '#102040' }
+    let(:rgb) { { r: 16, g: 32, b: 64, a: 1.0 } }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    before { allow(suite).to receive(:save_settings) }
+
+    def board(**more)
+      spec.build(spec.busy_model(l6: suite.l6_view, styles: suite.style_view, dialog: suite.dialog_view, **more))
+    end
+
+    def canvases(tree)
+      tree.each.select { |c| c.props[:key].to_s.start_with?('l6p_') }.to_h { |c| [c.props[:key].delete_prefix('l6p_'), c.props[:layers]] }
+    end
+
+    it 'is behind every part that has a text style, and the others keep the window\'s' do
+      suite.style_choices.each { |id, _| (suite.settings['styles'] ||= {})[id] = { 'bg' => navy } }
+      drawn = canvases(board)
+      styled = suite.style_choices.map(&:first) & drawn.keys
+      expect(styled.size).to be > 10
+      styled.each { |id| expect(drawn[id].first[:color]).to include(rgb.slice(:r, :g, :b)), id }
+      (drawn.keys - styled).each { |id| expect(drawn[id].first[:color]).to eq(suite::BG), id }
+    end
+
+    it 'is behind Lich\'s own story window too' do
+      suite.settings['styles'] = { 'story' => { 'bg' => navy } }
+      stories = board(story_native: true).each.select { |c| c.type.to_s == 'story' }.to_h { |c| [c.props[:key], c.props[:background]] }
+      expect(stories['l6n_story']).to include(rgb.slice(:r, :g, :b))
+      expect(stories.except('l6n_story').values).to all(eq(suite::BG))
+    end
+
+    it 'keeps its color in black and white, and leaves the next part\'s tracks alone' do
+      suite.settings['styles'] = { 'creatures' => { 'bg' => '#602010' } }
+      drawn = canvases(board(icon_color: 'bw'))
+      expect(drawn['creatures'].first[:color]).to include(r: 96, g: 32, b: 16)
+      drawn = canvases(board)
+      expect(drawn['creatures'].map { |l| l[:color] }).to include(suite.track_for({ r: 96, g: 32, b: 16 }))
+      others = drawn.except('creatures').values.flatten.map { |l| l[:color] }
+      expect(others).not_to include(suite.track_for({ r: 96, g: 32, b: 16 }))
+      expect(Thread.current[:lode_back]).to be_nil
+    end
+
+    it 'is picked from the right-click menu, shown at once, and taken back by Cancel or Usual text style' do
+      events = Queue.new
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, styles: {}, dialog: nil)), spec.art, events)
+      menu = tb.build.each.find { |c| c.props[:key] == 'l6cm_room' }
+      item = menu.children.find { |c| c.props[:key] == 'back' }
+      tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == item.cid }.last.call
+      suite.dialog_handle(events.pop(true))
+      expect(suite.dialog_view.values_at(:part, :target)).to eq(%w[room bg])
+      suite.dialog_handle([:dialog, :pick, navy])
+      expect(suite.style_view['room']).to eq('bg' => navy)
+      expect { board }.not_to raise_error
+      suite.dialog_handle([:dialog, :cancel])
+      expect(suite.style_view['room'].to_h).to be_empty
+
+      suite.settings['styles'] = { 'room' => { 'bg' => navy } }
+      expect(suite.part_resets).to include('room')
+      allow(suite).to receive(:msg)
+      suite.style_clear('room')
+      expect(suite.settings['styles']).to be_nil
+    end
+  end
+
+  describe 'a font of its own for a part' do
+    after { Thread.current[:lode_face] = nil }
+
+    it 'leaves room for its wider capitals, and measures ours as always' do
+      usual = suite.text_w('CREATURES', 10, strong: true)
+      Thread.current[:lode_face] = suite.face_caps('Georgia')
+      expect(suite.text_w('CREATURES', 10, strong: true)).to be > usual * 1.2
+      expect(suite.text_w('troll 12', 10)).to eq(48.0)
+      expect(suite.face_caps('Some Font')).to eq(suite::FACE_CAPS_OTHER)
+      ['', nil, 'Fira Code', 'Consolas', 'DejaVu Sans Mono'].each { |f| expect(suite.face_caps(f)).to be_nil, f.inspect }
+    end
+
+    it 'moves what is beside a title, in that part alone' do
+      # The caption and what follows it, by part, with and without the font.
+      at = lambda do |styles|
+        v = suite.l6_view
+        tree = LodeSpec.build(LodeSpec.busy_model(l6: v, styles: styles))
+        Thread.current[:lode_face].nil? or raise 'left set'
+        %w[creatures hands].to_h do |id|
+          part = tree.each.find { |c| c.type.to_s == 'composite' && c.props[:layers].to_s.include?(id == 'hands' ? 'steel broadsword' : 'CREATURES') }
+          words = part.props[:layers].select { |l| l[:kind].to_s == 'label' }
+          [id, words.find { |l| l[:text].to_s.match?(id == 'hands' ? /steel broadsword/ : /\ANAME|\ANOUN/) }[:x]]
+        end
+      end
+      plain = at.({})
+      wide = at.({ 'creatures' => { 'font' => 'Georgia' } })
+      at.(suite::L6_IDS.to_h { |id| [id, { 'font' => 'Georgia' }] }) # nothing left over from the last part
+      expect(wide['creatures']).to be > plain['creatures']
+      expect(wide['hands']).to eq(plain['hands'])
+    end
+  end
+
+  describe 'a Saga file in IMPORT/EXPORT' do
+    let(:raw) { LodeSpec.saga_export }
+    let(:dir) { Dir.mktmpdir('lode_saga') }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@saga_scripts, nil)
+      %i[@macro_sets @macro_bindings @story_rules @saga_slow @trigger_rules].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    before do
+      allow(suite).to receive_messages(save_settings: nil, story_repaint: nil, scripts_path: File.join(dir, 'scripts.json'),
+                                       window_now: { 'width' => 2000, 'height' => 1000, 'position' => [0, 0] })
+      stub_const('Lode::Char', double(name: 'Tester'))
+    end
+
+    after { FileUtils.remove_entry(dir) }
+
+    def read(data)
+      File.write(File.join(dir, 'saga-settings.json'), JSON.generate(data))
+      suite.transfer_read(File.join(dir, 'saga-settings.json'))
+    end
+
+    def bring(data, merge: true)
+      file = read(data)
+      suite.transfer_apply(file, file[:counts].select { |_, (n, _)| n.positive? }.keys, merge: merge)
+      file
+    end
+
+    def shown(key = suite.settings['design']) = suite.settings[key].select { |_, r| r[4] }
+
+    def style_page
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+      tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+    end
+
+    it 'opens Text style, and SETTINGS, whatever size Saga\'s text was' do
+      allow(suite).to receive(:msg)
+      (11..24).each do |px|
+        bring(LodeSpec.saga_export('streamFontOverrides' => { 'speech' => { 'standard' => { 'size' => px } } }))
+        saved = suite.settings['styles'].dig('speech', 'size') || 100
+        expect(saved).to eq((px * 100.0 / 12).round)
+        suite.dialog_open('style')
+        suite.instance_variable_get(:@dialog)[:draft]['part'] = 'speech'
+        size = style_page.find { |k, _| k.start_with?('dlg_sty_z_') }.last
+        expect(size.props[:value]).to eq((saved / 5.0).round * 5), "#{px} px"
+        suite.dialog_close
+        expect(suite.settings['styles'].dig('speech', 'size') || 100).to eq(saved) # looked at, not changed
+      end
+    end
+
+    it 'opens every other box on a number between two of its steps, and Okay changes none of them' do
+      allow(suite).to receive_messages(msg: nil, voice_names: [])
+      odd = { 'font-scale' => 1.03, 'scale' => 1.02, 'effect-icons' => 20.4, 'story-buffer' => 1234.5, 'reader-volume' => 53, 'silent-check-interval' => 61.5 }
+      suite.settings.merge!(odd)
+      suite.dialog_open('settings')
+      fields = suite.settings_section_fields(suite.dialog_view[:sections]).to_h { |f| [f[:key], f] }
+      names = suite.dialog_view[:sections].map { |s| s[:name] }
+      names.each do |name|
+        suite.instance_variable_get(:@dialog)[:draft]['tab'] = name
+        expect { style_page }.not_to raise_error, name
+      end
+      boxes = odd.keys & fields.keys
+      expect(boxes.size).to be >= 4
+      shown = boxes.to_h { |k| [k, suite.on_step(odd[k], *fields[k].values_at(:min, :max), fields[k][:step] || 1)] }
+      expect(suite.settings_save(shown, fields.values, odd)).to be_empty
+      expect(suite.settings).to include(odd)
+      suite.dialog_close
+      suite.dialog_open('advanced')
+      expect { style_page }.not_to raise_error
+      suite.dialog_close
+    end
+
+    it 'rounds to the steps a number box counts from its least' do
+      expect([117, 118, 49, 251, 250].map { |n| suite.on_step(n, 50, 250, 5) }).to eq([115, 120, 50, 250, 250])
+      expect(suite.on_step(1.03, 0.75, 3.0, 0.05)).to eq(1.05)
+      expect(suite.on_step(1.25, 0, 3600, 0.5)).to eq(1.5)
+      expect(suite.on_step(9, 0, 10, 4)).to eq(8)
+      expect([Float::NAN, Float::INFINITY].map { |n| suite.on_step(n, 2, 72) }).to eq([2, 2])
+    end
+
+    it 'keeps a trigger\'s time between sends that its box can only show rounded' do
+      allow(suite).to receive_messages(msg: nil, voice_names: [])
+      suite.settings['triggers'] = '/it is time/ => stand => 1.25'
+      suite.dialog_open('triggers')
+      row = suite.trigger_rows(suite.settings['triggers'].lines).first[1]
+      events = Queue.new
+      view = suite.dialog_view
+      expect(row[:cooldown]).to eq(1.25)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+      view = view.merge(prompt: { kind: 'trigger', item: row, title: 'Edit' })
+      tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, events, view, 1.0, 1400, 900, 1400) }
+      tree = tb.build.each.to_h { |c| [c.props[:key].to_s, c] }
+      box = tree.find { |k, _| k.start_with?('dlg_p_te_') }
+      expect(box.last.props[:value]).to eq(1.5)
+    ensure
+      suite.dialog_close
+    end
+
+    it 'brings in every saved layout whose names start the same, and the same ones again' do
+      grid = ->(w) { raw['characterSettings']['layout'].merge('gridLayout' => [{ 'i' => 'a', 'x' => 0, 'y' => 0, 'w' => w, 'h' => 90 }, { 'i' => 'b', 'x' => 0, 'y' => 90, 'w' => 200, 'h' => 10 }, { 'i' => 'h', 'x' => w, 'y' => 0, 'w' => 200 - w, 'h' => 90 }]) }
+      saved = { 'Hunting two monitors' => grid.(100), 'Hunting two monitor setup' => grid.(120), 'Hunting two monitor other' => grid.(140), 'Town' => grid.(160) }
+      file = raw.merge('globals' => raw['globals'].merge('savedLayouts' => saved))
+      2.times do
+        bring(file)
+        names = suite.layout_list.map(&:last).grep(/\ASaga: /).reject { |n| n.include?('drawer') }
+        expect(names).to eq(['Saga: Hunting two monito', 'Saga: Hunting two moni 2', 'Saga: Hunting two moni 3', 'Saga: Town'])
+        widths = names.map { |n| suite.settings[suite.layout_list.find { |_, x| x == n }.first]['story'][2] }
+        expect(widths).to eq(widths.uniq.sort)
+      end
+    end
+
+    it 'puts back the scripts too when the import fails at the end' do
+      suite.scripts_save([{ 'name' => 'mine', 'alias' => 'mine', 'body' => 'put bow' }])
+      mine = suite.saga_scripts
+      variables = suite.settings['variables']
+      cats = { 'scripts' => { 'scripts' => [{ 'name' => 'theirs', 'alias' => 'theirs', 'body' => 'put axe' }], 'variables' => { 'v' => 'x' } } }
+      file = { path: 'x.json', kind: 'lode', cats: cats, counts: { 'scripts' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['scripts'], 'merge' => false } })
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil)
+      allow(suite).to receive(:save_settings).and_raise(Errno::ENOSPC)
+      suite.transfer_ok({})
+      expect(suite.instance_variable_get(:@dialog)).to include(error: true, note: a_string_starting_with('Import failed'))
+      expect(suite.saga_scripts).to eq(mine)
+      expect(JSON.parse(File.read(File.join(dir, 'scripts.json')))).to eq(mine)
+      expect(suite.settings['variables']).to eq(variables)
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'still has the scripts after a restart when the disk fills while the imported ones are written' do
+      suite.scripts_save([{ 'name' => 'mine', 'alias' => 'mine', 'body' => 'put bow' }])
+      mine = suite.saga_scripts
+      cats = { 'scripts' => { 'scripts' => [{ 'name' => 'theirs', 'alias' => 'theirs', 'body' => 'put axe' }] } }
+      file = { path: 'x.json', kind: 'lode', cats: cats, counts: { 'scripts' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['scripts'], 'merge' => false } })
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil)
+      # The disk fills half way through the text, whichever way it is written.
+      full = 0
+      allow(File).to receive(:binwrite).and_wrap_original do |write, to, text, *rest|
+        next write.call(to, text, *rest) unless text.include?('theirs')
+
+        write.call(to, text[0, text.size / 2])
+        full += 1
+        raise Errno::ENOSPC
+      end
+      allow(Tempfile).to receive(:create).and_wrap_original do |create, *args, &block|
+        create.call(*args) do |f|
+          allow(f).to receive(:write).and_wrap_original do |write, text|
+            write.call(text[0, text.size / 2])
+            full += 1
+            raise Errno::ENOSPC
+          end
+          block.call(f)
+        end
+      end
+      suite.transfer_ok({})
+      expect(full).to eq(1)
+      expect(suite.instance_variable_get(:@dialog)).to include(error: true, note: a_string_starting_with('Import failed'))
+      suite.instance_variable_set(:@saga_scripts, nil) # as after a restart: read from disk
+      expect(suite.saga_scripts).to eq(mine)
+      expect(Dir.children(dir).grep(/scripts/)).to eq(['scripts.json'])
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'names two saved layouts apart when the names are cut right after a 2' do
+      names = ['Hunting monitors 2 wide', 'Hunting monitors 2 tall', 'Hunting monitors 2 old'].each_with_object([]) { |n, had| had << suite.saga_layout_name(n, had) }
+      expect(names).to eq(['Hunting monitors 2', 'Hunting monitors 3', 'Hunting monitors 4'])
+    end
+
+    it 'takes no number that is not one, from any part of a LODE or a Saga file' do
+      write = lambda do |data|
+        path = File.join(dir, 'x.json')
+        File.write(path, JSON.generate(data).gsub('"BIG"', '1e999').gsub('"HUGE"', '9' * 400))
+        suite.transfer_read(path)[:cats]
+      end
+      numbers = ->(v) { v.is_a?(Hash) ? v.values.flat_map(&numbers) : (v.is_a?(Array) ? v.flat_map(&numbers) : [v].grep(Numeric)) }
+      %w[BIG HUGE].each do |n|
+        cats = write.({ 'format' => 'lode-settings', 'categories' => {
+                        'styles' => { 'font-scale' => n, 'styles' => { 'story' => { 'size' => n, 'color' => '#102030' } } },
+                        'prefs' => { 'scale' => n, 'silent-check-interval' => n, 'my-number' => n, 'map' => { 'zoom' => n, 'dark' => true }, 'links' => true },
+                        'layout' => { 'l6' => { 'story' => [0, 0, n, 100, true], 'doll' => [0, 0, 94, 182, true] } },
+                        'streams' => { 'windows' => [{ 'id' => 'cs_u0000a', 'name' => 'A', 'rules' => [{ 'src' => 'a', 'n' => n }] }] },
+                        'window' => { 'window' => { 'width' => n, 'height' => 900 } }, 'scripts' => { 'variables' => { 'v' => n, 'w' => 'x' } }
+                      } })
+        expect(numbers.(cats).map(&:to_f)).to all(be_finite), n
+        expect(cats['styles']).to eq('styles' => { 'story' => { 'color' => '#102030' } })
+        expect(cats['prefs']).to eq('map' => { 'dark' => true }, 'links' => true)
+        expect(cats['layout']['l6'].keys).to eq(['doll'])
+        expect(cats['scripts']['variables']).to eq('w' => 'x')
+        saga = LodeSpec.saga_export('triggers' => [{ 'pattern' => 'a', 'command' => 'b', 'cooldownMs' => n }],
+                                    'fontPrefs' => { 'propSize' => n, 'infoSize' => 12, 'propColor' => '#ffeedd' })
+        saga['characterSettings']['layout'] = saga['characterSettings']['layout'].merge('gridCols' => n, 'rightPullWidthFrac' => n)
+        cats = write.(saga)
+        expect(numbers.(cats).map(&:to_f)).to all(be_finite), n
+        expect(cats).to include('styles', 'layout', 'triggers')
+      end
+    end
+
+    it 'opens Saga\'s layout: every panel where it was, in a layout of its own' do
+      mine = Marshal.load(Marshal.dump(suite.settings['l6']))
+      bring(raw)
+      expect(suite.layout_name(suite.settings['design'])).to eq('Saga Tester')
+      expect(suite.settings['l6']).to eq(mine)
+      at = shown
+      expect(at.keys).to contain_exactly('story', 'prompt', 'thoughts', 'speech', 'doll', 'compass', 'bars', 'hands', 'creatures', 'timers')
+      wide = at.values.map { |x, _, w, _| x + w }.max
+      expect(wide).to eq(1600) # 400 pixels were a quarter of it
+      expect(at['story'][0, 3]).to eq([400, 0, 800])
+      expect(at['prompt'][0]).to eq(400)
+      expect(at['prompt'][1]).to be >= at['story'][1] + at['story'][3]
+      # Two tabs of one panel, one above the other, the open one first; a hidden tab stays out.
+      expect(at['thoughts'][0]).to eq(1200)
+      expect(at['speech'][1]).to eq(at['thoughts'][1] + at['thoughts'][3])
+      # Down over the panel LODE has nothing for.
+      expect(at['speech'][1] + at['speech'][3]).to eq(at['prompt'][1] + at['prompt'][3])
+    end
+
+    it 'lays no part over another, though the pieces of a Saga panel may' do
+      bring(raw)
+      at = shown.to_a
+      at.combination(2) do |(a, (ax, ay, aw, ah)), (b, (bx, by, bw, bh))|
+        clear = ax + aw <= bx + 1 || bx + bw <= ax + 1 || ay + ah <= by + 1 || by + bh <= ay + 1
+        expect(clear).to be(true), "#{a} and #{b}"
+      end
+    end
+
+    it 'cuts a part that laps a little over the next, and only then' do
+      expect(suite.saga_apart({ 'a' => [0, 0, 100, 110], 'b' => [0, 100, 100, 100], 'c' => [95, 0, 50, 90] }))
+        .to eq('a' => [0, 0, 95, 100], 'b' => [0, 100, 100, 100], 'c' => [95, 0, 50, 90])
+      over = { 'a' => [0, 0, 100, 100], 'b' => [20, 20, 20, 20] }
+      expect(suite.saga_apart(over.dup)).to eq(over)
+    end
+
+    it 'builds as a page, both layouts' do
+      bring(raw)
+      suite.layout_list.each do |key, _|
+        suite.settings['design'] = key
+        expect { LodeSpec.build(LodeSpec.busy_model(l6: suite.l6_view, design: key, styles: suite.settings['styles'])) }.not_to raise_error
+      end
+    end
+
+    it 'makes a side drawer a layout its key opens and closes' do
+      bring(raw)
+      main = suite.settings['design']
+      suite.drawer_toggle('right')
+      open = shown
+      expect(suite.settings['design']).not_to eq(main)
+      expect(open).to include('calendar', 'story')
+      expect(open['calendar'][0]).to eq(960) # the right 0.4 of it
+      expect(open['calendar'][3]).to eq(open['prompt'][1] + open['prompt'][3]) # all of its height
+      expect(open['story'][0] + open['story'][2]).to be <= 960
+      expect(open).not_to include('thoughts')
+      suite.drawer_toggle('right')
+      expect(suite.settings['design']).to eq(main)
+      suite.drawer_toggle('left')
+      expect(suite.settings['design']).to eq(main)
+      expect(suite.take_macro_note).to eq('This layout has no left drawer')
+    end
+
+    it 'brings fonts, sizes and colors, each part\'s own over the usual' do
+      bring(raw)
+      st = suite.settings['styles']
+      expect(st['story']).to eq('font' => 'Georgia', 'fixed' => 'Consolas', 'size' => 150)
+      expect(suite.saga['text']).to eq('#ffeedd')
+      expect(st['speech']).to include('font' => 'Georgia', 'size' => 200, 'color' => '#00ff00')
+      expect(st['creatures']).to eq('font' => 'Verdana', 'color' => '#aabbcc')
+      expect(st['bars']).to eq('color' => '#aabbcc') # its words need letters of one width
+      expect(st['thoughts']['bg']).to eq('#102030')
+      expect(suite.settings['background']).to eq('#0a0b0c')
+    end
+
+    it 'sets the switches both have' do
+      bring(raw)
+      expect(suite.settings.slice('links', 'story-prompt', 'reconnect', 'timers-hide'))
+        .to eq('links' => false, 'story-prompt' => false, 'reconnect' => false, 'timers-hide' => 'buffs')
+    end
+
+    it 'says what has no place here' do
+      file = read(raw)
+      expect(file[:notes].join("\n")).to include('Not shown in LODE: Moon phases.', '2 aliases stay in Saga', 'does not save its window')
+    end
+
+    it 'replaces its own layout when brought in again, not yours' do
+      suite.settings['layouts'] = [{ 'key' => 'custom5', 'name' => 'Mine' }]
+      suite.settings['custom5'] = { 'story' => [1, 2, 300, 400, true] }
+      allow(suite).to receive(:l6_ids).and_return(suite.l6_ids + ['cs_mine'])
+      2.times { bring(raw) }
+      expect(suite.settings[suite.settings['design']]['cs_mine'][4]).to be(false) # a stream of yours starts hidden there
+      expect(suite.layout_list.map(&:last)).to eq(['Mine', 'Saga Tester', 'Saga Tester, right drawer'])
+      expect(suite.settings['custom5']).to eq('story' => [1, 2, 300, 400, true])
+      bring(raw, merge: false)
+      expect(suite.layout_list.map(&:last)).to include('Mine')
+    end
+
+    it 'leaves alone what the file was saved without' do
+      suite.settings['saga'] = { 'highlights' => [{ 'src' => 'x', 'flags' => '', 'scope' => 'match' }] }
+      bring(raw, merge: false)
+      expect(suite.saga['highlights'].size).to eq(1)
+    end
+
+    it 'brings scripts and variables, and an export takes them along' do
+      bring(raw)
+      expect(suite.saga_scripts.map { |s| s['alias'] }).to eq(['greet'])
+      expect(suite.script_vars).to eq('sack' => 'green sack')
+      out = File.join(dir, 'out.json')
+      suite.transfer_export(out, ['scripts'])
+      expect(suite.transfer_read(out)[:counts]['scripts']).to eq([2, '1 script, 1 variable'])
+    end
+
+    it 'takes no more scripts than a backup or an export can bring back' do
+      stub_const("#{suite}::TRANSFER_MAX_BYTES", 60_000)
+      stub_const("#{suite}::SCRIPT_STORE_MAX", 36_000)
+      lot = ->(who) { { kind: 'lode', path: 'x.json', cats: { 'scripts' => { 'scripts' => Array.new(5) { |i| { 'name' => "#{who}#{i}", 'alias' => "#{who}#{i}", 'body' => "x#{"\n" * 2500}" } } } } } }
+      suite.transfer_apply(lot.call('a'), ['scripts'], merge: true)
+      expect(suite.saga_scripts.size).to eq(5)
+      expect { suite.transfer_apply(lot.call('b'), ['scripts'], merge: true) }.to raise_error(/scripts.*too big/)
+      expect(suite.saga_scripts.map { |x| x['name'] }).to eq(%w[a0 a1 a2 a3 a4])
+      out = File.join(dir, 'all.json')
+      suite.transfer_export(out, suite::TRANSFER_CATS.map(&:first))
+      expect(suite.transfer_read(out)[:cats]['scripts']['scripts'].size).to eq(5)
+      expect(suite::SCRIPT_STORE_MAX).to be < suite::TRANSFER_MAX_BYTES
+    end
+
+    it 'takes the rest of a file whose layout makes no sense' do
+      l = raw['characterSettings']['layout']
+      [[], { 'gridLayout' => 7 }, { 'gridLayout' => [nil, 3, { 'i' => 'a', 'x' => 'q' }] }, l.merge('panels' => []),
+       l.merge('gridCols' => 'x', 'gridLayout' => l['gridLayout'].map { |g| g.merge('w' => 0) }),
+       l.merge('gridLayout' => [{ 'i' => 'a', 'x' => 1e300, 'y' => 0, 'w' => 1, 'h' => 1 }])].each do |bad|
+        file = read(LodeSpec.saga_export('layout' => bad))
+        expect(file[:cats]).to include('scripts'), bad.inspect
+        expect(file[:cats]).not_to include('layout'), bad.inspect
+      end
+      bad = { 'customPanels' => { 'canvas:1' => { 'widgets' => [1, { 'widgetId' => nil }] } }, 'permanentPopups' => [], 'displayPrefs' => 3,
+              'fontPrefs' => { 'propSize' => 'big', 'propColor' => 4 }, 'streamFontOverrides' => [], 'scripts' => [3, { 'body' => 4 }], 'scriptVariables' => [] }
+      expect(read(LodeSpec.saga_export(**bad).merge('globals' => { 'display' => 3, 'savedLayouts' => { 'x' => 3 } }))[:cats]).to include('layout')
+      expect(read(raw.merge('globals' => 3))[:cats]).to include('layout')
+    end
+
+    it 'warns of every key and trigger that sends Lich a command' do
+      sends = [',e exit', ';lich5-update --add-gem=someone/pkg', 'look\r;repository download thing', '%go now']
+      safe = ['say hi; then bow', 'look']
+      file = read(LodeSpec.saga_export('triggers' => (sends + safe).map { |c| { 'pattern' => 'a', 'command' => c } }, 'scriptVariables' => { 'go' => ';thing' }))
+      expect(file[:notes].join).to include('4 triggers in it can send commands to Lich')
+      expect(read(raw)[:notes].join).not_to include('commands to Lich')
+      macros = "F1 => ;go2 bank\nF2 => \\x;e exit\nF3 ~> ;e @\nF4 => look\n# F5 => ;e exit"
+      expect(suite.transfer_warnings('macros' => { 'macros' => macros }).join).to include('3 macros in it can send')
+      # A script in the file could empty the variable.
+      hidden = "F1 => %a%;e exit\nF2 => look\\r%a%%b;go2 bank\nF3 => say %a, hello"
+      expect(suite.transfer_warnings('macros' => { 'macros' => hidden }, 'scripts' => { 'variables' => { 'a' => 'hi', 'b' => 'yo' } }).join).to include('2 macros in it can send')
+    end
+
+    describe 'whatever a script does to the file\'s variables' do
+      let(:out) { [] }
+      let(:ruby) { ';e echo 1' }
+
+      before do
+        log = out
+        suite.define_singleton_method(:do_client) { |command| log << command }
+        suite.settings['variables'] = {}
+        allow(suite).to receive(:sleep)
+      end
+
+      after { suite.singleton_class.send(:remove_method, :do_client) }
+
+      def cats(kind, command, vars = {})
+        { 'trigger' => { 'triggers' => { 'triggers' => "/^zz$/ => #{command}" } }, 'macro' => { 'macros' => { 'macros' => "F9 => #{command}" } },
+          'hotbar button' => { 'prefs' => { 'hot-own' => { 'hot_n1' => { 'command' => command } } } } }[kind].merge('scripts' => { 'variables' => vars })
+      end
+
+      def sends(kind, command, vars)
+        out.clear
+        suite.settings['variables'] = vars
+        suite.instance_variable_set(:@trigger_budget, 9)
+        ran = kind == 'trigger' ? suite.trigger_send(command, /zz/.match('zz')) : suite.macro_run(command, true)
+        ran.join(3) if ran.is_a?(Thread)
+        suite.settings['variables'] = {}
+        out.any? { |line| line.match?(/\A(?:<c>)?[;,]./) }
+      end
+
+      # The command, the file's variables, and what a script made of them by then.
+      [['say 100%\r%b%', { 'b' => ';e echo 1' }, {}], ['%x\r%b%', { 'b' => ';e echo 1' }, {}],
+       ['%a%%b%', { 'a' => 'say ', 'b' => ';e echo 1' }, { 'a' => '' }], ['%a%%b%', { 'b' => ';e echo 1' }, { 'a' => '' }],
+       ['%a%%b%', { 'a' => 'say ', 'b' => ';e echo 1' }, { 'a' => '<c>' }], ['%a.b%', { 'a.b' => 'say hi', 'a' => ';e echo 1' }, { 'a.b' => nil }],
+       ['<%c%;look', {}, { 'c' => 'c>' }], ['%a%c%b%;look', {}, { 'a' => '<', 'b' => '>' }], ['%;b%;look', {}, { ';b' => '' }]].each do |command, vars, change|
+        it "counts #{command} with #{vars} (#{change})" do
+          ['trigger', 'macro', 'hotbar button'].each do |kind|
+            expect(sends(kind, command, vars.merge(change).compact)).to be(true), kind
+            expect(suite.transfer_warnings(cats(kind, command, vars)).join("\n")).to include("1 #{kind} in it can send commands to Lich"), kind
+          end
+        end
+      end
+
+      it 'counts what is cleared, left in the command line, or waits for a target or an answer' do
+        count = ->(line) { suite.transfer_warnings('macros' => { 'macros' => line }).size }
+        ['F9 => say \x;go2 bank', 'F9 ~> ;go2 @', 'F9 => \a;go2 bank', 'F9 => say \\\\ar;go2 bank', 'F9 => %\a%;go2 bank', 'F9 => \?;go2 bank',
+         'F9 ~> %a% bank', 'F9 ~> set%a% go ;go2 bank', 'F9 ~> setvariable go ;go2 bank'].each { |line| expect(count.call(line)).to eq(1), line }
+        ['F9 => ;go2 bank\xlook', 'F9 => say hi\p;)', 'F9 ~> put @ in my %sack%', 'F9 => put \a in %sack%'].each { |line| expect(count.call(line)).to eq(0), line }
+      end
+
+      it 'counts a command that reads a variable of yours which starts one' do
+        suite.settings['variables'] = { 'log' => ';log' }
+        ['say 100%\r%log%', '%log.x% on', '<c>%log'].each { |c| expect(suite.transfer_warnings(cats('trigger', c))).to match([/\A1 trigger in it can send/]), c }
+        expect(suite.transfer_warnings(cats('macro', '%\?% on'))).to match([/\A1 macro in it can send/]) # any of yours could be the answer
+        expect(suite.transfer_warnings(cats('trigger', 'say %log%'))).to be_empty
+      end
+
+      it 'warns of a variable that starts one by itself: a command of yours may read it' do
+        [';e echo 1', ' ,x', '<c>;x', 'c>;x', '%a%;x'].each do |value|
+          notes = suite.transfer_warnings('scripts' => { 'variables' => { 'go' => value, 'sack' => 'green sack, or so' } })
+          expect(notes).to match([/\A1 variable in it can start a Lich command .* yours too/]), value
+        end
+        expect(suite.transfer_warnings('scripts' => { 'variables' => { 'go' => 'north; then' } })).to be_empty
+      end
+
+      it 'warns of scripts, and of what they are started with, when SETTINGS lets scripts send Lich commands' do
+        file = { 'scripts' => { 'scripts' => [{ 'name' => 'x', 'alias' => 'x', 'body' => 'put ;go2 bank' }] } }
+        expect(suite.transfer_warnings(file)).to be_empty
+        expect(suite.transfer_warnings(cats('trigger', '.go ;go2 bank'))).to be_empty
+        suite.settings['script-lich'] = true
+        expect(suite.transfer_warnings(file)).to match([/\ASaga scripts may send Lich commands here .* it has 1 script:/])
+        ['.go ;go2 bank', '%a%.go x,y', '%a%x ;go2 bank'].each { |c| expect(suite.transfer_warnings(cats('trigger', c)).size).to eq(1), c }
+        expect(suite.transfer_warnings(cats('trigger', '.go bank'))).to be_empty
+      end
+
+      it 'says when a variable hands a trigger the line\'s own words' do
+        notes = suite.transfer_warnings(cats('trigger', '%cap%', 'cap' => '$2'))
+        expect(notes).to match([/\A1 trigger in it lets the line .* pick the command/, /\A1 variable in it stands for what a trigger caught/])
+        script = { 'scripts' => { 'scripts' => [{ 'name' => 'x', 'alias' => 'x', 'body' => 'setvariable cap $2' }] } }
+        expect(suite.transfer_warnings(cats('trigger', '%cap%').merge(script))).to match([/\A1 trigger in it lets/])
+        expect(suite.transfer_warnings(cats('trigger', 'say %cap%').merge(script))).to be_empty
+        expect(suite.transfer_warnings(cats('trigger', '%a$1'))).to match([/\A1 trigger in it lets/])
+      end
+    end
+
+    it 'says which triggers let the game\'s line pick the command' do
+      note = ->(list) { suite.transfer_warnings('triggers' => { 'triggers' => list.map { |c| "/(\\w+) (?<t>x)/ => #{c}" }.join("\n") }).join }
+      expect(note.call(['$1', 'look\r$<t>', '%a% $1', 'nod\p<c>$1'])).to include('4 triggers in it').and include('pick the command')
+      expect(note.call(['say $1', '$$1', '$$$1', 'look', 'nod\rwhisper $1 hi'])).to eq('')
+    end
+
+    describe 'with hotbar buttons and quick links of your own' do
+      let(:mine) do
+        { 'hot-own'             => { 'hot_n1' => { 'text' => 'Bow', 'command' => 'bow\rsmile' }, 'hot_kill' => { 'command' => 'attack' } },
+          'hot-magic-own'       => { 'hot_m1' => { 'command' => 'incant 101' } },
+          'quick-own'           => [{ 'text' => 'Bank', 'command' => 'look bank' }],
+          'hot-keys'            => { 'Alt+Q' => 'hot_n1' },
+          'hot-order'           => %w[hot_n1 hot_kill], 'hot-hidden' => %w[hot_skin], 'hot-favorites' => %w[hot_n1],
+          'hot-favorites-order' => %w[hot_m1 hot_n1] }
+      end
+      let(:all) { suite.transfer_button_keys }
+
+      def file_of(settings)
+        all.each { |k| suite.settings.delete(k) }
+        suite.settings.merge!(settings)
+        suite.transfer_export(File.join(dir, 'b.json'), ['prefs'], replace: true)
+        all.each { |k| suite.settings.delete(k) }
+        suite.transfer_read(File.join(dir, 'b.json'))
+      end
+
+      def now = suite.settings.slice(*all).compact
+
+      it 'brings them back from a file and from a backup' do
+        [false, true].each do |merge|
+          file = file_of(mine)
+          expect(file[:counts]['prefs'][1]).to eq('3 buttons, 1 quick link')
+          suite.transfer_apply(file, ['prefs'], merge: merge)
+          expect(now).to eq(merge ? mine.except('hot-hidden') : mine)
+        end
+        allow(suite).to receive(:transfer_dir).and_return(File.join(dir, 'backups'))
+        suite.settings.merge!(mine)
+        backup = suite.transfer_backup
+        suite.settings['hot-own'] = { 'hot_n1' => { 'command' => 'other' } }
+        suite.settings['hot-magic-hidden'] = %w[hot_m1]
+        suite.transfer_apply(suite.transfer_read(backup), ['prefs'], merge: false)
+        expect(now).to eq(mine) # what came later is gone
+      end
+
+      it 'keeps yours with Keep and merge, the file\'s beside them, its key and place following' do
+        file = file_of(mine)
+        suite.settings.merge!('hot-own' => { 'hot_n1' => { 'command' => 'wave' }, 'hot_kill' => { 'command' => 'ambush' } },
+                              'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_kill' },
+                              'quick-own' => [{ 'text' => 'Home', 'command' => 'go home' }, { 'text' => 'bank', 'command' => 'old' }])
+        2.times do # the same file again adds nothing
+          suite.transfer_apply(file, ['prefs'], merge: true)
+          expect(suite.settings['hot-own']).to eq('hot_n1' => { 'command' => 'wave' }, 'hot_kill' => { 'command' => 'attack' },
+                                                  'hot_n2' => { 'text' => 'Bow', 'command' => 'bow\rsmile' })
+          expect(suite.settings['hot-keys']).to eq('Alt+W' => 'hot_kill', 'Alt+Q' => 'hot_n2')
+          expect(suite.settings['hot-favorites']).to eq(%w[hot_n2])
+          expect(suite.settings['quick-own']).to eq([{ 'text' => 'Home', 'command' => 'go home' }, { 'text' => 'Bank', 'command' => 'look bank' }])
+          expect(suite.settings['hot-hidden']).to be_nil
+        end
+        # A file from before this has none, and changes none.
+        expect(suite).not_to receive(:transfer_buttons_add)
+        [true, false].each { |merge| suite.transfer_apply({ kind: 'lode', cats: { 'prefs' => { 'links' => true } } }, ['prefs'], merge: merge) }
+        expect(suite.settings['hot-own'].size).to eq(3)
+      end
+
+      it 'takes no more buttons than a bar holds, and says so' do
+        lots = (1..39).to_h { |i| ["hot_n#{i}", { 'command' => "say #{i}" }] }
+        file = file_of(mine.merge('hot-own' => { 'hot_n1' => { 'command' => 'bow' }, 'hot_n2' => { 'command' => 'nod' } }, 'hot-keys' => { 'Alt+Q' => 'hot_n2' }))
+        suite.settings['hot-own'] = lots
+        expect(suite).to receive(:msg).with(/1 .*did not fit/)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-own']).to eq(lots.merge('hot_n40' => { 'command' => 'bow' }))
+        expect(suite.settings['hot-keys']).to be_nil
+      end
+
+      it 'gives a key or a place only to a button the file holds, or a usual one' do
+        suite.settings.merge!('hot-own' => { 'hot_n1' => { 'command' => 'smile' } }, 'hot-keys' => { 'Alt+W' => 'hot_n1' })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+E' => 'hot_kill' }, 'hot-favorites' => %w[hot_n1 hot_loot] } } }
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-keys']).to eq('Alt+W' => 'hot_n1', 'Alt+E' => 'hot_kill')
+        expect(suite.settings['hot-favorites']).to eq(%w[hot_loot])
+      end
+
+      it 'says when a key it brings is one your macros use' do
+        suite.settings.merge!('macros' => "F9 => wave\nF8 => bow", 'macros-on' => true, 'hot-keys' => { 'F8' => 'hot_loot' })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'F9' => 'hot_kill', 'F8' => 'hot_loot', 'Alt+E' => 'hot_room' } } } }
+        [true, false].each do |merge|
+          suite.settings['hot-keys'] = { 'F8' => 'hot_loot' }
+          expect(suite).to receive(:msg).once.with(/\AThe macro on F9 waits while a hotbar shows/)
+          suite.transfer_apply(file, ['prefs'], merge: merge)
+        end
+        expect(suite).not_to receive(:msg)
+        suite.transfer_apply(file, ['prefs'], merge: true) # nothing new
+        suite.settings.merge!('macros-on' => false, 'hot-keys' => nil)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+      end
+
+      it 'moves your button to the file\'s key for it, and leaves out a link that does not fit' do
+        suite.settings.merge!('hot-keys' => { 'Alt+W' => 'hot_kill' },
+                              'quick-own' => (1..suite::QUICK_OWN_MAX).map { |i| { 'text' => "l#{i}", 'command' => 'look' } })
+        file = { kind: 'lode', cats: { 'prefs' => { 'hot-keys' => { 'Alt+E' => 'hot_kill' }, 'quick-own' => [{ 'text' => 'new', 'command' => 'bow' }] } } }
+        suite.instance_variable_set(:@hot_moving, { region: 'hot_kill' })
+        expect(suite).to receive(:msg).once.with(/\A1 .*did not fit/)
+        suite.transfer_apply(file, ['prefs'], merge: true)
+        expect(suite.settings['hot-keys']).to eq('Alt+E' => 'hot_kill')
+        expect(suite.settings['quick-own'].size).to eq(suite::QUICK_OWN_MAX)
+        expect(suite.instance_variable_get(:@hot_moving)).to be_nil
+      end
+
+      it 'says that Clear and overwrite takes yours away, when the file would' do
+        page = Class.new(BasicObject) do
+          def initialize(seen) = @seen = seen
+          def proc(&block) = block
+          def method_missing(_name, *_args, content: nil, **_opts, &block)
+            @seen << content if content
+            block && instance_exec(&block)
+          end
+          def respond_to_missing?(*) = true
+        end
+        said = lambda do |file, merge|
+          seen = []
+          dr = { 'files' => [], 'file' => file[:path], 'loaded' => file, 'picks' => ['prefs'], 'merge' => merge, 'k' => 0, 'out' => [], 'here' => {} }
+          suite.dialog_import(page.new(seen), [], { tx: suite.transfer_view(dr), rev: 1 }, {})
+          seen.grep(/^Each list|^Lists merge/).join
+        end
+        file = file_of('toasts' => false)
+        expect(said.call(file, false)).to include('your own hotbar buttons, their keys and your quick links go too')
+        expect(said.call(file, true)).not_to include('go too')
+        old = file.merge(cats: { 'prefs' => { 'toasts' => false } })
+        expect(said.call(old, false)).to include('yours go').and(satisfy { |s| !s.include?('hotbar') })
+      end
+
+      it 'counts no preference the file says it has none of' do
+        expect(suite.transfer_count('prefs', 'links' => true, 'hot-own' => nil, 'hot-keys' => nil)).to eq([1, nil])
+      end
+
+      it 'keeps two buttons alike apart, however often they come in, and no list past its limit' do
+        twins = { 'hot-own' => { 'hot_n1' => { 'command' => 'bow' }, 'hot_n2' => { 'command' => 'bow' } }, 'hot-keys' => { 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_n2' } }
+        file = file_of(twins)
+        2.times do
+          suite.transfer_apply(file, ['prefs'], merge: true)
+          expect(suite.settings.slice('hot-own', 'hot-keys')).to eq(twins)
+        end
+        stub_const("#{suite}::TRANSFER_REGIONS", 2)
+        suite.settings.merge!('hot-order' => %w[hot_kill hot_loot], 'hot-favorites-order' => %w[hot_kill hot_loot])
+        suite.transfer_buttons_add('hot-order' => %w[hot_skin], 'hot-favorites-order' => %w[hot_skin])
+        expect(suite.settings.values_at('hot-order', 'hot-favorites-order')).to eq([%w[hot_kill hot_loot]] * 2)
+      end
+
+      it 'leaves out what is no button, link or key' do
+        clean = ->(key, v) { suite.transfer_clean('prefs', key => v)[key] }
+        all.each { |k| ['x', 3, true].each { |v| expect(suite.transfer_clean('prefs', k => v)).to be_empty, "#{k} #{v}" } }
+        expect(clean.call('hot-own', 'hot_n1' => { 'text' => 'x' * 99, 'command' => "a\n;b#{'c' * 900}", 'icon' => '../../x', 'more' => 1 },
+                                     'hot_x' => { 'command' => 'a' }, 'hot_n2' => 'a', 'hot_n3' => { 'command' => ['a'] }, 'hot_m1' => { 'command' => 'a' }))
+          .to eq('hot_n1' => { 'text' => 'x' * suite::HOT_OWN_TEXT, 'command' => "a ;b#{'c' * 900}"[0, suite::HOT_OWN_COMMAND] })
+        expect(clean.call('hot-own', (1..99).to_h { |i| ["hot_n#{i}", { 'command' => 'a' }] }).size).to eq(suite::HOT_NEW_MAX['hotbar'])
+        expect(clean.call('hot-own', (1..9999).to_h { |i| ["hot_pc_x#{i}", { 'command' => 'a' }] }).size).to be <= 500
+        expect(clean.call('quick-own', [3, { 'text' => 'a' }, { 'text' => { 'a' => 1 }, 'command' => 'b' }] + [{ 'text' => 'a', 'command' => 'b' }] * 50).size).to be <= suite::QUICK_OWN_MAX
+        expect(clean.call('hot-keys', 'Alt+Q' => 'hot_n1', 'Alt+W' => 'hot_n1', 'Enter' => 'hot_kill', 'Alt+E' => 'rm', 'Alt+R' => ['hot_kill'])).to eq('Alt+Q' => 'hot_n1')
+        expect(clean.call('hot-order', ['hot_n1', 'hot_n1', 3, 'x', 'hot_m1'])).to eq(%w[hot_n1])
+      end
+
+      it 'warns of each that can send Lich a command' do
+        file = file_of(mine)
+        expect(file[:notes]).to be_empty
+        file = file_of('hot-own' => { 'hot_n1' => { 'command' => ';go2 bank' }, 'hot_n2' => { 'command' => 'look\r;go2 bank' }, 'hot_n3' => { 'command' => '%a%;go2 bank' },
+                                      'hot_n4' => { 'command' => 'say hi; you' } },
+                       'hot-magic-own' => { 'hot_m1' => { 'command' => '\x,go2 bank' } }, 'quick-own' => [{ 'text' => 'a', 'command' => ';go2 bank' }])
+        expect(file[:notes].join("\n")).to include('4 hotbar buttons in it can send').and include('1 quick link in it can send')
+      end
+    end
+
+    it 'warns of a Wrayth file\'s keys too, beside its other notes' do
+      notes = lambda do |action|
+        f = File.join(dir, 'w.xml')
+        File.binwrite(f, %(<settings client="Wrayth"><macros><keys id="0"><k key="F1" action="#{action}\\r"/><k key="F2" action="{ScrollPage}"/></keys></macros></settings>))
+        file = suite.transfer_read(f)
+        expect(file[:cats]['macros']['macros']).to include(action)
+        file[:notes]
+      end
+      plain = notes.call('look')
+      expect(plain.grep(/commands to Lich/)).to be_empty
+      got = notes.call(';go2 bank')
+      expect(got.grep(/\A1 macro in it can send commands to Lich/).size).to eq(1)
+      expect(plain).not_to be_empty
+      expect(plain - got).to be_empty
+    end
+
+    it 'never lets a file allow its scripts to send Lich commands' do
+      expect(suite.transfer_keys('prefs', 'script-lich' => true)).to be_empty
+      expect(suite.transfer_clean('prefs', 'script-lich' => true)).to be_empty
+      expect(suite.transfer_clean('scripts', 'script-lich' => true)).to be_empty
+    end
+  end
+
+  describe 'scripts and variables from Saga' do
+    let(:sent) { Queue.new }
+    let(:told) { Queue.new }
+    let(:hooks) { {} }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.script_stop(quiet: true)
+      suite.settings.replace(was)
+      suite.instance_variable_set(:@saga_scripts, nil)
+    end
+
+    before do
+      log = sent
+      list = hooks
+      suite::ScriptRun.define_method(:do_client) { |command| log << command }
+      suite.define_singleton_method(:do_client) { |command| log << command }
+      stub_const('DownstreamHook', Module.new do
+        define_singleton_method(:add) { |name, action| list[name] = action }
+        define_singleton_method(:remove) { |name| list.delete(name) }
+      end)
+      allow(suite).to receive_messages(save_settings: nil, script_roundtime: 0.0)
+      allow(suite).to receive(:msg) { |t| log && told << t }
+      suite.settings['variables'] = { 'sack' => 'green sack', 'a' => 'apple' }
+    end
+
+    after do
+      suite::ScriptRun.send(:remove_method, :do_client)
+      suite.singleton_class.send(:remove_method, :do_client)
+    end
+
+    def game(text) = hooks.values.each { |h| h.call(text) }
+
+    def scripts(**bodies) = suite.instance_variable_set(:@saga_scripts, bodies.map { |n, b| { 'name' => n.to_s, 'alias' => n.to_s, 'body' => b } })
+
+    def start(line, **bodies)
+      scripts(**bodies)
+      suite.script_command(line)
+    end
+
+    # The next command sent, or nil.
+    def out = sent.pop(timeout: 3)
+
+    def ended
+      sleep 0.01 until (@tries = @tries.to_i + 1) > 300 || !suite.script_running?
+      !suite.script_running?
+    end
+
+    it 'fills in %variables% and leaves other percent signs' do
+      expect(suite.vars_expand('look in my %sack')).to eq('look in my green sack')
+      expect(suite.vars_expand('put %a% in %sack%.')).to eq('put apple in green sack.')
+      expect(suite.vars_expand('say 100% sure, %nothing%')).to eq('say 100% sure, %nothing%')
+    end
+
+    it 'keeps setvariable and deletevariable typed here' do
+      expect(suite.script_command('setvariable foe big troll')).to be_nil
+      expect(suite.script_vars['foe']).to eq('big troll')
+      suite.script_command('deletevariable foe')
+      expect(suite.script_vars).not_to have_key('foe')
+      expect(suite.script_command('look %a')).to eq('look apple')
+    end
+
+    it 'sends a line that names no script to the game' do
+      scripts(greet: 'put bow')
+      expect(suite.script_command('.other')).to eq('.other')
+      expect(suite.script_command('greet')).to eq('greet')
+      expect(suite.script_running?).to be(false)
+    end
+
+    it 'runs a script with what was typed after its name' do
+      start('.greet troll "old man"', greet: "# a note\nput bow %1\nput wave %2\nif_3 put never\nshift\nput nod %1 %%\nhighlight\nput late")
+      expect([out, out, out]).to eq(['bow troll', 'wave old man', 'nod old man %'])
+      expect(told.pop(timeout: 3)).to include('started')
+      expect(told.pop(timeout: 3)).to include('line 7', 'highlight is not a script command')
+      expect(ended).to be(true)
+      expect(hooks).to be_empty
+    end
+
+    it 'waits for the game, and goes where a match says' do
+      body = "again:\nmatch again roundtime\nmatchre done /You (\\w+) it/i got\nput get gem\nmatchwait\nput never\ndone:\nput ok %got\nwaitfor All done\nput bye\nexit\nput never"
+      start('.loot', loot: body)
+      expect(out).to eq('get gem')
+      game("...wait 1 second roundtime\n")
+      expect(out).to eq('get gem')
+      game("<b>You grab it</b>\n")
+      expect(out).to eq('ok grab')
+      game("all done here\n")
+      expect(sent.pop(timeout: 0.2)).to be_nil
+      game("<prompt time='1'>&gt;</prompt>\n")
+      expect(out).to eq('bye')
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+    end
+
+    it 'moves room by room, and counts' do
+      start('.go', go: "counter set 5\ncounter add\ncounter multiply 2\nmove north\nput at %c")
+      expect(out).to eq('north')
+      game("a line\n<prompt time='1'>&gt;</prompt>\n")
+      expect(sent.pop(timeout: 0.2)).to be_nil
+      game("<nav rm='12'/>\n")
+      expect(out).to eq('at 12')
+      start('.next', next: "put west\nnextroom\nput there")
+      expect(out).to eq('west')
+      sleep 0.1
+      game("<nav rm='13'/>\n")
+      expect(out).to eq('there')
+    end
+
+    it 'never sends Ruby to Lich, however it is written' do
+      [';e exit', ',e exit', '; exec exit', '<c>;eq exit', ';execname x exit', ';alias add q=;e exit', ';alias add q = , e exit',
+       ';alias add zz=;\?', ',ali add zz=look', ';force alias add zz=;\?', ';alias.lic add zz=;\?'].each do |bad|
+        start('.bad', bad: "put #{bad}\nput after")
+        expect(ended).to be(true), bad
+        expect(sent).to be_empty, bad
+      end
+      suite.settings['variables'] = { 'x' => "look\n;e exit" }
+      start('.bad', bad: 'put %x')
+      expect(out).to eq('look ;e exit') # one line of the game's, no command of Lich's
+      expect(suite.vars_clean('x' => "look\n;e exit")).to eq('x' => 'look ;e exit')
+    end
+
+    it 'sends no Lich command at all until SETTINGS allows them' do
+      lines = [';go2 bank', ',go2 bank', '<c>;go2 bank', ';lich5-update --add-gem=someone/pkg', ';l5u --update-gem=someone/pkg', ';repository download thing', ';thing']
+      lines.each do |line|
+        start('.no', no: "put #{line}\nput after")
+        expect(ended).to be(true), line
+        expect(sent).to be_empty, line
+      end
+      start('.no', no: 'move ;go2 bank')
+      expect(ended).to be(true)
+      start('.no', no: "setvariable x ;go2 bank\nput after")
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+      expect(suite.script_vars).not_to have_key('x') # else the next key with %x in it would send it
+      expect(Array.new(told.size) { told.pop }.join).to include('SETTINGS, Command line')
+      suite.settings['script-lich'] = true
+      start('.fine', fine: "put ;go2 bank\nput ;e exit")
+      expect(out).to eq(';go2 bank')
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+    end
+
+    it 'says the same of a Lich command kept in a variable, whatever SETTINGS allows' do
+      [false, true].each do |on|
+        suite.settings['script-lich'] = on
+        told.clear
+        start('.no', no: 'setvariable x ;go2 bank')
+        expect(ended).to be(true)
+        said = Array.new(told.size) { told.pop }.join
+        expect(said).to include('may not keep the start of a Lich command in a variable')
+        expect(said).not_to include('SETTINGS')
+      end
+    end
+
+    describe 'started by a trigger with text it caught, Lich commands allowed' do
+      before { suite.settings['script-lich'] = true }
+
+      # What the script sends first, given what someone whispered.
+      def heard(said, body, trigger: '.run $1')
+        @tries = 0
+        scripts(run: body, other: 'put other ran', next: 'put %1')
+        suite.instance_variable_set(:@trigger_budget, 9)
+        suite.trigger_send(trigger, /"(.*)"\z/.match(%(whispers, "#{said}")))
+        out
+      end
+
+      [['put %0', ';x y'], ['put %1 %2', ';x y'], ['put %2 %3', 'hello ;x y'], ['put %1', '_;x_y'], ['put %1', '";x y"'], ['put %1%2', '<c> ;x y'],
+       ["save %0\nput %s", '";x y"'], ["setvariable v %1\nput %v", '";x y"'], ['put .next %0', '_;x_y'], ['%0', 'put ;x y'], ['if_1 move %0', ';x y']].each do |body, said|
+        it "starts none (#{body.inspect}, #{said})" do
+          expect(heard(said, body)).to match(/\A(?:x|<c>2|x y)/)
+          expect(sent.size.zero? || sent.pop !~ /\A(?:<c>)?[;,]/).to be(true)
+        end
+      end
+
+      it 'takes it off after the trigger\'s own words too, and starts no other script' do
+        expect(heard(';x', 'put %2', trigger: '.run a $1')).to eq('x')
+        expect(heard('.other', 'put %0')).to eq('.other')
+        expect(heard('.other', "setvariable v %0\nput %v")).to eq('other')
+        expect(heard('other', 'put .%1')).to eq('.other')
+        expect(heard('other', "save %0\nput .%s")).to eq('.other')
+        expect(heard('";x y"', "save %0\nput say %s")).to eq('say x y') # so a later script does not start one either
+        expect(heard('";x y"', "setvariable v %0\nput say %v")).to eq('say x y"')
+      end
+
+      it 'leaves the script its own words, scripts and Lich commands' do
+        expect(heard(';x y', 'put say %0')).to eq('say ;x y')
+        expect(heard('bank', 'put ;go2 %1')).to eq(';go2 bank')
+        expect(heard('bank', 'put .next %1')).to eq('bank')
+        expect(heard('a_b, c', "setvariable v x %0\nput %v")).to eq('x a_b, c')
+        expect(heard('x', 'put %0', trigger: '.run ;go2 bank')).to eq(';go2 bank') # nothing caught in it
+      end
+    end
+
+    it 'leaves no part of a Lich command in a variable, even when it may send them' do
+      suite.settings['script-lich'] = true
+      [';', ', ', '%%b%% ;', '<c>;', ';go2 bank'].each do |value|
+        start('.no', no: "setvariable x #{value}\nput after")
+        expect(ended).to be(true), value
+        expect(suite.script_vars).not_to have_key('x'), value
+        expect(sent).to be_empty, value
+      end
+    end
+
+    it 'stops one that keeps sending, or pauses for no time, without ever waiting' do
+      { flood: "top:\nput look\ngoto top", spin: "top:\npause 0\ngoto top" }.each do |name, body|
+        start(".#{name}", name => body)
+        expect(ended).to be(true), name.to_s
+        expect(sent.size).to be <= suite::SCRIPT_PUTS
+        expect(Array.new(told.size) { told.pop }.join).to include('without ever waiting')
+      end
+      sent.clear
+      # Real waits start the count again: sleeps here, and roundtime.
+      stub_const("#{suite}::SCRIPT_PUTS", 2)
+      start('.ok', ok: "put a\nput b\npause 0.01\nput c\nput d")
+      expect([out, out, out, out]).to eq(%w[a b c d])
+      left = [0.01, 0].cycle
+      allow(suite).to receive(:script_roundtime) { left.next }
+      start('.rt', rt: (1..6).map { |i| "put #{i}" }.join("\n"))
+      expect(Array.new(6) { out }).to eq(%w[1 2 3 4 5 6])
+    end
+
+    it 'never lets what the game said start a command' do
+      start('.hear', hear: "waitforre /says, \"(.*)\"/ said\nput %said")
+      game("Mallory says, \"; .;killall\"\n<prompt time='1'>&gt;</prompt>\n")
+      expect(out).to eq('killall')
+      scripts(greet: 'put bow')
+      suite.instance_variable_set(:@trigger_budget, 9)
+      suite.trigger_send('$1', /says, "(.*)"/.match('Mallory says, ".greet"'))
+      expect(out).to eq('.greet')
+      suite.trigger_send('.greet', nil)
+      expect(out).to eq('bow')
+    end
+
+    it 'stops one that goes round without waiting, on Esc, and when another starts' do
+      start('.round', round: "a:\ngoto a")
+      expect(ended).to be(true)
+      told.pop
+      expect(told.pop(timeout: 3)).to include('goes round without ever waiting')
+
+      start('.long', long: "put one\npause 60\nput two", other: "put three\npause 60")
+      expect(out).to eq('one')
+      suite.script_command('.other')
+      expect(out).to eq('three')
+      expect(hooks.size).to eq(1)
+      suite.macro_func('clear')
+      expect(ended).to be(true)
+      sleep 0.05
+      expect(hooks).to be_empty
+    end
+
+    it 'stops on Esc with macros off too, and hands the page that key only while one runs' do
+      suite.settings['macros-on'] = false
+      esc = -> { suite.macro_keymap(recall: true).count { |k| k[:code] == 'Escape' && k[:state].zero? } }
+      expect(esc.call).to eq(0)
+      idle = suite.prompt_state
+      start('.long', long: "put one\npause 60")
+      expect(out).to eq('one')
+      expect(esc.call).to eq(1)
+      expect(suite.prompt_state).not_to eq(idle) # so the page is drawn again, with the key
+      suite.macro_pressed('Escape', 0)
+      expect(ended).to be(true)
+      expect(esc.call).to eq(0)
+      suite.settings['macros-on'] = true
+      start('.long', long: "put one\npause 60")
+      expect(esc.call).to eq(1)
+    end
+
+    it 'stops on an Esc that has a macro of its own, and does not run that' do
+      suite.settings['macros'] = 'Esc => north'
+      start('.long', long: "put one\npause 60")
+      expect(out).to eq('one')
+      suite.macro_pressed('Escape', 0)
+      expect(ended).to be(true)
+      expect(sent).to be_empty
+      suite.macro_pressed('Escape', 0)
+      expect(out).to eq('north')
+    end
+
+    it 'only gives up a macro\'s question on Esc, whatever macro Esc has, with a script or without' do
+      suite.settings['macros'] = "F3! => ask \\?\nEsc => north"
+      [true, false].each do |script|
+        start('.long', long: "put one\npause 60") if script
+        expect(out).to eq('one') if script
+        suite.macro_pressed('F3', 0)
+        expect(suite.macro_ask_hint).not_to be_nil
+        key = suite.macro_keymap(recall: true).select { |k| k[:code] == 'Escape' && k[:state].zero? }
+        expect(key).to eq([{ code: 'Escape', state: 0, in_text: true, pass: true }]) # while you type the answer too
+        suite.macro_pressed('Escape', 0)
+        expect(ended).to be(true)
+        expect(suite.macro_ask_hint).to be_nil
+        expect(sent).to be_empty
+      end
+      suite.macro_pressed('Escape', 0)
+      expect(out).to eq('north')
+    ensure
+      suite.instance_variable_set(:@macro_ask, nil)
+    end
+
+    it 'counts on through scripts that start each other' do
+      { 'itself' => { a: "put look\nput .a" },
+        'each other' => { a: "put look\nput .b", b: "put look\nput .a" },
+        'nothing but starts' => { a: 'put .b', b: 'put .a' } }.each do |name, bodies|
+        sent.clear
+        start('.a', **bodies)
+        said = +''
+        said << told.pop(timeout: 3).to_s until said.include?('without ever waiting') || said.size > 20_000
+        expect(said).to include('without ever waiting'), name
+        expect(ended).to be(true), name
+        expect(sent.size).to be <= suite::SCRIPT_PUTS, name
+      end
+      # Steps alone, a few starts between them.
+      stub_const("#{suite}::SCRIPT_STEPS", 50)
+      steps = "counter add 1\n" * 20
+      told.clear
+      start('.a', a: "#{steps}put .b", b: "#{steps}put .a")
+      expect(Array.new(4) { told.pop(timeout: 3).to_s }.last).to include('goes round without ever waiting')
+    end
+
+    it 'sends no more than the limit after one roundtime' do
+      left = [0.01]
+      allow(suite).to receive(:script_roundtime) { left.shift || 0 }
+      start('.rt', rt: "put look\n" * 101)
+      expect(ended).to be(true)
+      expect(sent.size).to eq(suite::SCRIPT_PUTS)
+    end
+
+    it 'starts afresh from the player, and after a wait in the script before' do
+      stub_const("#{suite}::SCRIPT_PUTS", 3)
+      2.times do
+        start('.a', a: "put 1\nput 2\nput 3")
+        expect([out, out, out]).to eq(%w[1 2 3])
+        expect(ended).to be(true)
+      end
+      start('.a', a: "put 1\nput 2\npause 0.01\nput .b", b: "put 3\nput 4")
+      expect([out, out, out, out]).to eq(%w[1 2 3 4])
+    end
+
+    it 'starts no other script once Esc has stopped the one that asked for it' do
+      scripts(a: 'pause 60', b: 'put never')
+      suite.script_command('.a')
+      asked = suite.instance_variable_get(:@script_run)
+      suite.macro_pressed('Escape', 0)
+      suite.script_start('.b', from: asked)
+      expect(suite.script_running?).to be(false)
+      expect(sent).to be_empty
+    end
+
+    # Holds the change from .a to .b where at says, until let go.
+    def hold_switch(at)
+      reached = Queue.new
+      go = Queue.new
+      hold = -> { (reached << true) && go.pop(timeout: 3) }
+      if at == :before
+        allow(suite::ScriptRun).to receive(:new).and_wrap_original do |make, *args|
+          hold.call if args[0] == 'b'
+          make.call(*args)
+        end
+      else
+        log = told
+        allow(suite).to receive(:msg) do |text|
+          log << text
+          hold.call if text.include?('b started')
+        end
+      end
+      scripts(a: 'put .b', b: "put never\npause 60", c: "put fresh\npause 60")
+      suite.script_command('.a')
+      expect(reached.pop(timeout: 3)).to be(true)
+      go
+    end
+
+    it 'starts the next script when nothing stops it' do
+      hold_switch(:before) << true
+      expect(out).to eq('never')
+      expect(hooks.size).to eq(1)
+    end
+
+    it 'starts nothing when Esc comes while the next script is made ready' do
+      go = hold_switch(:before)
+      suite.macro_pressed('Escape', 0)
+      go << true
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.script_running?).to be(false)
+      expect(hooks).to be_empty
+    end
+
+    it 'stops the next script when Esc comes as it takes over' do
+      go = hold_switch(:during)
+      esc = Thread.new { suite.macro_pressed('Escape', 0) }
+      sleep 0.05
+      go << true
+      expect(esc.join(3)).not_to be_nil
+      sent.clear
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.script_running?).to be(false)
+      expect(hooks).to be_empty
+      expect(Array.new(told.size) { told.pop }.last).to include('b stopped')
+    end
+
+    it 'never puts a stopped script\'s next one in place of one the player started since' do
+      go = hold_switch(:before)
+      suite.macro_pressed('Escape', 0)
+      suite.script_command('.c')
+      expect(out).to eq('fresh')
+      go << true
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      expect(suite.instance_variable_get(:@script_run).name).to eq('c')
+      expect(suite.script_running?).to be(true)
+      expect(hooks.size).to eq(1)
+    end
+
+    it 'leaves no hook behind when stopped before it has begun' do
+      allow(Thread).to receive(:new).and_wrap_original { |new, *_, &_| new.call { sleep } } # its own block never gets to run
+      start('.long', long: 'pause 60')
+      expect(hooks.size).to eq(1)
+      suite.script_stop
+      expect(hooks).to be_empty
+    end
+
+    it 'keeps only the newest of the game\'s lines for a step that comes later' do
+      events = Queue.new
+      1005.times { |i| suite::ScriptRun.watch(events, "<nav rm='12'/>Room #{i}\n") }
+      expect(events.size).to be <= suite::SCRIPT_MAX_LINES
+      last = nil
+      last = events.pop until events.empty?
+      expect(last).to eq([:line, 'Room 1004'])
+    end
+
+    it 'pauses and goes on' do
+      start('.wait', wait: "put one\nwaitfor go\nput two")
+      expect(out).to eq('one')
+      suite.script_pause
+      game("go\n<prompt time='1'>&gt;</prompt>\n")
+      expect(sent.pop(timeout: 0.3)).to be_nil
+      suite.script_pause
+      expect(out).to eq('two')
+    end
+
+    it 'starts from a macro too, its variables filled in' do
+      scripts(greet: 'put bow %1')
+      suite.macro_run('look in my %sack', true)
+      expect(out).to eq('look in my green sack')
+      suite.macro_run('.greet %a', true)
+      expect(out).to eq('bow apple')
+      got = suite.macro_parse('F5 => {right drawer}')
+      expect(got[:func]).to eq('right drawer')
+      expect(suite).to receive(:drawer_toggle).with('right')
+      suite.macro_func(got[:func])
+    end
+
+    ['\r', '\n', '\x', '\p', '\r\p'].each do |mark|
+      it "adds no command to a macro through a variable with #{mark} in it" do
+        start('.set', set: "setvariable a wave#{mark};e echo 1\nput done")
+        expect(out).to eq('done')
+        suite.macro_run('%a', true)
+        expect(out).to eq("wave#{mark};e echo 1")
+        suite.macro_run('look\r%a\rbow', true)
+        expect(Array.new(3) { out }).to eq(['look', "wave#{mark};e echo 1", 'bow'])
+        expect(sent).to be_empty
+      end
+    end
+
+    it 'cuts a macro before its variables go in, and still knows \p, \x, \a, \? and @' do
+      suite.settings['variables'] = { 'a' => 'red\rapple\?', 'b' => 'bow' }
+      allow(suite).to receive_messages(sleep: nil, macro_target: 'troll')
+      suite.macro_run('get %a%\p now\r%b% \a\rlost\x%b', true)
+      expect(Array.new(3) { out }).to eq(['get red\rapple\? now', 'bow troll', 'bow'])
+      suite.macro_run('%b% \?', true)
+      expect(sent).to be_empty
+      suite.macro_answer('low')
+      expect(out).to eq('bow low')
+      suite.macro_run('say @ to %b', false)
+      expect(suite.prompt_text).to eq('say  to bow')
+      expect(suite.instance_variable_get(:@prompt_caret)).to eq(4)
+      expect(sent).to be_empty
+    end
+
+    it 'keeps no value that is part of a Lich command once another is put before it' do
+      ['>;e echo 1', 'c>;e echo 1', '<c>;e echo 1', '%%b;e echo 1', '%%b%%%%d%%, thing', ' @;go2 bank'].each do |value|
+        start('.no', no: "setvariable x #{value}\nput after")
+        expect(sent.pop(timeout: 0.2)).to be_nil, value
+        expect(suite.script_vars).not_to have_key('x'), value
+      end
+      ['c, then d', 'hello, you', '%%b is here; bow', '<clasp>'].each do |value|
+        start('.yes', yes: "setvariable x #{value}\nput after")
+        expect(out).to eq('after'), value
+      end
+    end
+
+    it 'takes the start of a Lich command off what a pattern catches' do
+      ['<c>;e echo 1', ';<c>;e echo 1', '%b;e echo 1'].each do |said|
+        start('.hear', hear: "put one\nwaitforre /says (.*)/ x\nput two")
+        expect(out).to eq('one')
+        game("Foo says #{said}\n<prompt time='1'>&gt;</prompt>\n")
+        expect(out).to eq('two')
+        expect(suite.script_vars['x']).to eq('e echo 1'), said
+      end
+    end
+
+    it 'passes the game\'s text on untouched, whatever a script does with it' do
+      start('.wait', wait: "put one\nwaitfor never")
+      out
+      text = "<b>x</b>\n" * 1500
+      expect(hooks.values.first.call(text)).to equal(text)
+      expect(hooks.values.first.call(nil)).to be_nil
+    end
+  end
+
+  describe 'the window in IMPORT/EXPORT' do
+    let(:mover) { suite::WindowMover }
+    let(:page) { Struct.new(:window_geometry).new({ width: 1200, height: 800, position: [10, 20] }) }
+    let(:saved) { { 'width' => 1900, 'height' => 1000, 'position' => [-1920, 5] } }
+    let(:told) { [] }
+
+    around do |example|
+      was = Marshal.load(Marshal.dump(suite.settings))
+      example.run
+    ensure
+      suite.settings.replace(was)
+      %i[@suite_page @window_goal @window_kept @scale_changed].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    before do
+      suite.instance_variable_set(:@suite_page, page)
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |t| told << t }
+      allow(mover).to receive(:ready?).and_return(true)
+      stub_const('Lode::Char', double(name: 'Tester'))
+    end
+
+    def tick(times) = (1..times).each { |i| suite.window_goal_tick(Time.now + i * 10) }
+
+    it 'writes the size and place the window has now, and reads them back' do
+      Dir.mktmpdir do |dir|
+        suite.settings['window'] = { 'position' => [1, 1] } # as after a new Size
+        file = File.join(dir, 'x.json')
+        suite.transfer_export(file, ['window'])
+        got = suite.transfer_read(file)
+        expect(got[:cats]).to eq('window' => { 'window' => { 'width' => 1200, 'height' => 800, 'position' => [10, 20] } })
+        expect(got[:counts]['window']).to eq([1, '1200 x 800 at 10, 20'])
+      end
+    end
+
+    it 'is a choice of its own, never part of the preferences' do
+      expect(suite.transfer_keys('prefs')).not_to include('window')
+      expect(suite.transfer_clean('prefs', { 'window' => saved })).to be_empty
+      expect(suite.transfer_count('window', nil)).to eq([0, 'none'])
+    end
+
+    it 'takes only a window that could be one' do
+      expect(suite.window_clean(saved)).to eq(saved)
+      expect(suite.window_clean(saved.merge('position' => [1, 'x'], 'more' => 1))).to eq('width' => 1900, 'height' => 1000)
+      [nil, [], {}, saved.merge('width' => 5), saved.merge('height' => 1e9), { 'position' => [1, 2] }].each do |bad|
+        expect(suite.window_clean(bad)).to eq(:bad), bad.inspect
+      end
+    end
+
+    it 'goes there from OK in the dialog, and stops once the page says it is there' do
+      moves = []
+      allow(mover).to receive(:nudge) do |_title, x, y, w, h|
+        moves << [x, y, w, h]
+        g = page.window_geometry
+        # The first move lands short, as between screens of different scales.
+        k = moves.size == 1 ? 0.5 : 1
+        page.window_geometry = { width: g[:width] + (w * k).to_i, height: g[:height] + (h * k).to_i,
+                                 position: [g[:position][0] + (x * k).to_i, g[:position][1] + (y * k).to_i] }
+        :moved
+      end
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil, story_repaint: nil)
+      file = { path: 'x.json', kind: 'lode', cats: { 'window' => { 'window' => saved } }, counts: { 'window' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['window'], 'merge' => true } })
+      suite.transfer_ok({})
+      expect(told.last).to include('goes to the file\'s size and place')
+      tick(5)
+      expect(moves.size).to eq(2)
+      expect(suite.window_now).to eq(saved)
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'gives up on a window that will not go' do
+      calls = 0
+      allow(mover).to receive(:nudge) { calls += 1; :moved }
+      suite.window_go(saved)
+      tick(20)
+      expect(calls).to eq(suite::WINDOW_TRIES)
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+    end
+
+    it 'uses only the size where no screen shows that place' do
+      seen = []
+      allow(mover).to receive(:nudge) { |_t, *m| seen << m; seen.size == 1 ? :away : :moved }
+      suite.window_go(saved)
+      tick(2)
+      expect(seen).to eq([[-1930, -15, 700, 200], [0, 0, 700, 200]])
+      expect(told.last).to include('a screen this computer does not have')
+    end
+
+    it 'keeps it for the next start where the window cannot be moved' do
+      allow(mover).to receive(:ready?).and_return(false)
+      expect(suite.window_go(saved)).to eq(:later)
+      suite.remember_window(width: 700, height: 700, position: [0, 0])
+      expect(suite.settings['window']).to eq(saved)
+
+      suite.instance_variable_set(:@window_kept, nil)
+      allow(mover).to receive_messages(ready?: true, nudge: nil)
+      expect(suite.window_go(saved)).to eq(:now)
+      tick(1)
+      suite.remember_window(width: 700, height: 700, position: [0, 0])
+      expect(suite.settings['window']).to eq(saved)
+      expect(told.last).to include('when LODE starts again')
+    end
+
+    it 'keeps the imported size over a new Size not used yet' do
+      suite.instance_variable_set(:@scale_changed, true)
+      suite.window_go(saved)
+      suite.remember_window(width: 1900, height: 1000, position: [-1920, 5])
+      expect(suite.settings['window']).to eq(saved)
+    end
+  end
+  describe 'what you carry, followed from the game' do
+    item = Struct.new(:id, :relation, :parent_item, :name, :contents, :shut) do
+      def noun = name.split.last
+      def long = nil
+      def container? = %w[sack harness box].include?(noun)
+      def closed? = shut == :closed
+      def locked? = shut == :locked
+      def total_weight = 1
+    end
+    snapshot = Struct.new(:all, :room_id, :at_feet) { def [](id) = all.find { |it| it.id == id } }
+
+    let(:live) { suite::InvLive.new }
+    let(:snap) do
+      sack = item.new('1', 'worn', nil, 'a leather sack', [])
+      harness = item.new('2', 'worn', nil, 'a plain harness', [])
+      sword = item.new('3', 'righthand', nil, 'a steel sword', [])
+      gem = item.new('4', 'in', sack, 'a blue gem', [])
+      sack.contents << gem
+      rock = item.new('9', 'room', nil, 'a grey rock', [])
+      snapshot.new([sack, harness, sword, gem, rock], '100', [])
+    end
+    def where = live.view.all.to_h { |it| [it.name, it.parent_id || it.relation] }
+
+    link = ->(id, name) { "<a exist=\"#{id}\" noun=\"#{name.split.last}\">#{name}</a>" }
+    box = lambda do |key, id, name, *things|
+      "<clearContainer id=\"#{key}\"/><inv id='#{key}'>In the #{link.(id, name)}:</inv>" + things.map { |i, n| "<inv id='#{key}'> a #{link.(i, n)}</inv>" }.join
+    end
+
+    it 'starts from a snapshot, without what is on the ground' do
+      expect(live.view).to be_nil
+      live.start(snap)
+      expect(where).to eq('a leather sack' => 'worn', 'a plain harness' => 'worn', 'a steel sword' => 'righthand', 'a blue gem' => '1')
+      expect(live.view).to equal(live.view)
+    end
+
+    it 'follows a container the game lists again, by its id or as the stow container' do
+      live.start(snap)
+      live.feed(box.('1', '1', 'sack', ['5', 'red gem']))
+      expect(live.view['1'].contents.map(&:name)).to eq(['a red gem'])
+      live.feed(box.('stow', '1', 'sack', ['5', 'red gem'], ['6', 'coin']))
+      expect(live.view['1'].contents.map(&:id)).to eq(%w[5 6])
+      live.feed(box.('1', '1', 'sack'))
+      expect(live.view['1'].contents).to be_empty
+    end
+
+    it 'follows the hands and the worn list' do
+      live.start(snap)
+      live.feed('<right>Empty</right><left exist="4" noun="gem">blue gem</left>')
+      expect(where).to include('a blue gem' => 'lefthand')
+      expect(where).not_to have_key('a steel sword')
+      live.feed("<pushStream id='inv'/>Your worn items are:\n")
+      live.feed("  a #{link.('1', 'leather sack')}\n")
+      live.feed("  a #{link.('3', 'steel sword')} with a red hilt\n")
+      live.feed('<popStream/>')
+      expect(where).to eq('a leather sack' => 'worn', 'a steel sword' => 'worn', 'a blue gem' => 'lefthand')
+    end
+
+    it 'reads where a thing went from the line when the game does not list the container' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("You hang the #{link.('3', 'steel sword')} from one of the straps on your #{link.('2', 'plain harness')}.")
+      expect(where['a steel sword']).to eq('2')
+      live.feed('<right exist="3" noun="sword">steel sword</right>')
+      live.feed("You draw the #{link.('3', 'steel sword')} from your #{link.('2', 'plain harness')}.")
+      expect(where['a steel sword']).to eq('righthand')
+    end
+
+    it 'keeps no item that was sold, or made part of a bundle' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("You add your #{link.('3', 'steel sword')} to your bundle of #{link.('8', 'swords')} inside your #{link.('1', 'leather sack')}.")
+      expect(where).not_to have_key('a steel sword')
+    end
+
+    it 'lists a new bundle in place of what it was made of' do
+      live.start(snap)
+      live.feed('<right>Empty</right>')
+      live.feed("As you place your #{link.('3', 'steel sword')} inside your #{link.('1', 'leather sack')}, you notice another #{link.('4', 'blue gem')} " \
+                "inside the #{link.('1', 'sack')} and carefully arrange the two #{link.('8', 'steel swords')} into a neat bundle.")
+      expect(live.view['1'].contents.map(&:name)).to eq(['a blue gem', 'steel swords'])
+    end
+
+    # What *lode gone would add between two looks at what you carry.
+    def lost(before) = suite.gone_entries(before, now = suite.gone_mine(live.view), {}, before.keys - now.keys).map { |g| g['item'] }
+
+    before do
+      stub_const('XMLData', double(room_id: 1, room_title: '[Here]'))
+      allow(suite).to receive(:disarm_room).and_return(1)
+    end
+
+    it 'keeps what is in the stow container when it is closed' do
+      live.start(snap)
+      live.feed(box.('stow', '1', 'sack', ['4', 'blue gem'], ['5', 'red gem']))
+      had = suite.gone_mine(live.view)
+      live.feed("<clearContainer id=\"stow\"/>\r\n")
+      live.feed("The #{link.('1', 'leather sack')} is closed.\r\n")
+      expect(live.view['1'].contents.map(&:id)).to eq(%w[4 5])
+      live.feed('<clearContainer id="1"/>')
+      expect(lost(had)).to be_empty
+      live.feed("<clearContainer id=\"stow\"/><inv id='stow'>In the #{link.('1', 'sack')}:</inv><inv id='stow'> nothing</inv>")
+      expect(live.view['1'].contents).to be_empty # open, and nothing in it
+    end
+
+    it 'follows LOOT into each container it names' do
+      snap.all << item.new('10', 'worn', nil, 'a gem sack', [])
+      live.start(snap)
+      had = suite.gone_mine(live.view)
+      ["<pushStream id='loot'/>", 'You search the area and find:', "  (stowed in a #{link.('10', 'gem sack')})", "   a #{link.('21', 'red gem')}", "   some #{link.('22', 'gold dust')}",
+       "  (stowed in a #{link.('1', 'leather sack')})", "   a #{link.('23', 'steel wand')}", "  (stowed in a #{link.('99', 'strange sack')})", "   a #{link.('24', 'lost wand')}",
+       'Looted 4 items.', "<popStream id='loot'/>", "   a #{link.('25', 'grey rock')} is here."].each { |line| live.feed("#{line}\r\n") }
+      expect(where).to include('a red gem' => '10', 'some gold dust' => '10', 'a steel wand' => '1', 'a blue gem' => '1')
+      expect(where.keys).not_to include('a lost wand', 'a grey rock')
+      expect(lost(had)).to be_empty
+      # From a hand too, as when the last thing looted went to one first.
+      live.feed("<left exist=\"26\" noun=\"box\">iron box</left>\r\n")
+      held = suite.gone_mine(live.view)
+      live.feed("<left>Empty</left>\r\n")
+      live.feed("  (stowed in a #{link.('1', 'leather sack')})\r\n")
+      live.feed("   an #{link.('26', 'iron box')}\r\n")
+      expect(where['iron box']).to eq('1')
+      expect(lost(held)).to be_empty
+    end
+
+    it 'has the game asked once more after a shop buys out of a container of yours' do
+      live.start(snap)
+      had = suite.gone_mine(live.view)
+      jeweler = "The <pushBold/>#{link.('-28', 'jeweler Zed')}<popBold/> takes the %s, inspects the contents carefully, and removes the gems she is interested in.  She hands it back to %s.\r\n"
+      live.feed(format(jeweler, link.('88', 'black longcoat'), link.('-31', 'Pel')))
+      expect(live.unsure).to be_nil
+      live.feed(format(jeweler, link.('1', 'leather sack'), 'you'))
+      expect(live.unsure).not_to be_nil
+      expect(live.still).to be < 5
+      expect(lost(had)).to be_empty
+    end
+
+    it 'goes by the lines sent while a snapshot was read, not the older snapshot' do
+      live.asking
+      live.feed(box.('1', '1', 'sack'))
+      live.start(snap)
+      expect(live.view['1'].contents).to be_empty
+    end
+
+    it 'says so when something it knows nothing about is put on' do
+      live.start(snap)
+      worn = ->(*ids) { "<pushStream id='inv'/>#{ids.map { |i| "a #{link.(i, 'thing')}\n" }.join}<popStream/>" }
+      live.feed(worn.('1', '2'))
+      expect(live.unsure).to be_nil
+      live.feed(worn.('1', '2', '7'))
+      expect(live.unsure).not_to be_nil
+    end
+
+    describe 'asking the game' do
+      let(:feed) do
+        Class.new do
+          attr_reader :asked, :current
+
+          def initialize(snap) = (@snap = snap) && (@asked = 0)
+          def feed_available? = true
+
+          def refresh
+            @asked += 1
+            @current = @snap.dup
+          end
+        end.new(snap)
+      end
+
+      before do
+        %i[@inv_live @inv_thread @inv_next @inv_probe @inv_ask @inv_told].each { |v| suite.instance_variable_set(v, nil) }
+        @now = 1000.0
+        allow(suite).to receive(:l6_now) { @now }
+        allow(suite).to receive(:inv_feed).and_return(feed)
+      end
+
+      after { %i[@inv_live @inv_thread @inv_next @inv_probe @inv_ask @inv_told].each { |v| suite.instance_variable_set(v, nil) } }
+
+      def tick(still: 60, force: false)
+        @now += 60
+        allow(suite.inv_live).to receive(:still).and_return(still)
+        suite.inv_refresh(suite.inv_feed, force: force)
+        suite.instance_variable_get(:@inv_thread)&.join
+      end
+
+      it 'asks once, and not again while boxes are opened and hands change' do
+        tick
+        expect(feed.asked).to eq(1)
+        5.times do |i|
+          suite.inv_line(box.('1', '1', 'sack', [(20 + i).to_s, 'red gem']))
+          suite.inv_line("<left exist=\"#{40 + i}\" noun=\"box\">iron box</left>")
+          tick
+        end
+        expect(feed.asked).to eq(1)
+        expect(suite.inv_view(feed)['1'].contents.map(&:id)).to eq(['24'])
+      end
+
+      it 'asks for REFRESH, and after INVENTORY QUANTITY once nothing is moving' do
+        tick
+        tick(force: true)
+        expect(feed.asked).to eq(2)
+        suite.inv_line("You are carrying 12 items.\n")
+        tick(still: 0)
+        expect(feed.asked).to eq(2)
+        2.times { tick }
+        expect(feed.asked).to eq(3)
+      end
+
+      it 'never has two requests out at once: a look is dropped, a move waits its turn' do
+        out = 0
+        most = 0
+        gate = Queue.new
+        allow(feed).to receive(:refresh) do
+          most = [most, out += 1].max
+          gate.pop(timeout: 3)
+          out -= 1
+          snap.dup
+        end
+        reads = [Thread.new { suite.inv_read(feed) }]
+        sleep 0.01 until out == 1
+        suite.instance_variable_set(:@inv_thread, nil)
+        suite.inv_refresh(feed, force: true)
+        expect(suite.instance_variable_get(:@inv_thread)).to be_nil
+        allow(suite).to receive(:checkrt).and_return(0)
+        allow(suite.inv_live).to receive(:still).and_return(60)
+        %i[@feet_thread @feet_next].each { |v| suite.instance_variable_set(v, nil) }
+        suite.instance_variable_set(:@feet_dirty, true)
+        suite.refresh_feet(feed)
+        expect(suite.instance_variable_get(:@feet_thread)).to be_nil
+        expect(suite.instance_variable_get(:@feet_dirty)).to be(true) # asked for once this one is in
+        reads << Thread.new { suite.inv_read(feed) }
+        sleep 0.05
+        expect(out).to eq(1)
+        2.times { gate << 1 }
+        expect(reads.map { |t| t.join(5)&.value }).to all(be_truthy)
+        expect(most).to eq(1)
+      ensure
+        2.times { gate << 1 }
+        reads.each { |t| t.join(4) }
+        %i[@feet_thread @feet_next @feet_dirty].each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      it 'asks once after a sale, and again for what was put on while it was read' do
+        tick
+        suite.inv_line("Zed takes the #{link.('1', 'leather sack')}, inspects the contents carefully and removes the items he is interested in.  Zed hands it back to you, along with 5 silver.\r\n")
+        3.times { tick }
+        expect(feed.asked).to eq(2)
+        worn = "<pushStream id='inv'/>a #{link.('1', 'leather sack')}\na #{link.('2', 'plain harness')}\na #{link.('7', 'new cloak')}\n<popStream/>"
+        allow(feed).to receive(:refresh).and_wrap_original do |ask|
+          suite.inv_line(worn) if feed.asked == 2
+          ask.call
+        end
+        tick(force: true)
+        expect(suite.inv_live.unsure).not_to be_nil # the look was older than the cloak
+        2.times { tick }
+        expect(feed.asked).to be >= 4
+      end
+
+      it 'takes the last one Lich had for no answer' do
+        tick
+        same = feed.current
+        allow(feed).to receive(:refresh).and_return(same)
+        expect(suite.inv_read(feed)).to be_nil
+      end
+    end
+  end
+
+  describe "every container opened or shut at once" do
+    box = Struct.new(:id, :contents, :lock) do
+      def container? = true
+      def locked? = lock == true
+    end
+    thing = Struct.new(:id) { def container? = false }
+    snap_of = Struct.new(:worn) { def [](_id) = nil }
+
+    before { suite.inv_open.clear }
+    after { suite.inv_open.clear }
+
+    it "opens the ones inside others too, leaves locked ones, and shuts them all again" do
+      inner = box.new("3", [thing.new("4")])
+      chest = box.new("5", [], true)
+      sack = box.new("1", [thing.new("2"), inner, chest])
+      allow(suite).to receive_messages(inv_feed: :feed, inv_view: snap_of.new([sack, box.new("6", [])]), inv_hands: {})
+      expect(suite.inv_click({ kind: :open_all })).not_to be(false)
+      expect(suite.inv_open).to eq("1" => true, "3" => true, "6" => true)
+      suite.inv_click({ kind: :shut_all })
+      expect(suite.inv_open).to be_empty
+    end
+
+    it "does nothing before the inventory is read" do
+      allow(suite).to receive_messages(inv_feed: nil, inv_view: nil)
+      suite.inv_click({ kind: :open_all })
+      expect(suite.inv_open).to be_empty
     end
   end
 end

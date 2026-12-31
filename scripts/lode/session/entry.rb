@@ -50,7 +50,7 @@ module Lode
     'auto-resize'            => true,
     'design'                 => 'l6',
     'icons'                  => 'icons',
-    'icon-color'             => 'color',
+    'icon-color'             => 'full',
     'effect-icons'           => 36,
     'creature-icons'         => 24,
     'player-icons'           => 24,
@@ -60,6 +60,9 @@ module Lode
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,
+    'creature-hp-current'    => false,
+    'creature-hp-max'        => false,
+    'creature-hp-percent'    => false,
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,
@@ -160,6 +163,7 @@ module Lode
     'macros-on'              => true,
     'macros-numlock'         => false,
     'tab-target'             => true,
+    'script-lich'            => false,
     'macro-set'              => 'Default',
     'macros'                 => nil,
     'background'             => '#1b212d',
@@ -228,20 +232,12 @@ module Lode
     'leftFoot'  => [596, 1415]
   }.freeze
 
-  # The lich dolls (data/lode/lich/) share the custom doll's canvas
+  # The lich dolls (pictures/dolls) share the custom doll's canvas
   # and box, and one frame between them, so robed and outline put every
   # badge in the same place.
   LICH_DOLL_POINTS = {
     'head' => [521, 204], 'neck' => [521, 337], 'chest' => [521, 470], 'abdomen' => [521, 659],
     'rightArm' => [375, 516], 'leftArm' => [667, 516], 'rightHand' => [333, 782], 'leftHand' => [719, 782],
     'rightLeg' => [427, 951], 'leftLeg' => [615, 951], 'rightFoot' => [424, 1406], 'leftFoot' => [619, 1406]
-  }.freeze
-  # The two base silhouettes (data/lode/doll/), cut from the
-  # doll art sheet: where each body part sits,
-  # as a fraction of the box the figure fills, measured off the art.
-  SILHOUETTE_POINTS = {
-    'head' => [0.50, 0.07], 'neck' => [0.50, 0.135], 'chest' => [0.50, 0.25], 'abdomen' => [0.50, 0.37],
-    'rightArm' => [0.18, 0.32], 'leftArm' => [0.82, 0.32], 'rightHand' => [0.07, 0.50], 'leftHand' => [0.93, 0.50],
-    'rightLeg' => [0.32, 0.70], 'leftLeg' => [0.68, 0.70], 'rightFoot' => [0.21, 0.97], 'leftFoot' => [0.79, 0.97]
   }.freeze
 end

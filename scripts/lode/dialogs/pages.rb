@@ -324,8 +324,8 @@ module Lode
                       %w[ascension Ascension]].freeze
   TRAINING_FILTERS = [%w[all All], %w[trained Trained], ['plan', 'In the plan']].freeze
 
-  # Training: one system's abilities with your ranks, a goal for each (click
-  # the Goal cell, or pick a row and use - and +), what the plan costs
+  # Training: one system's abilities with your ranks, a goal for each (each
+  # row's -10, -1, +1 and +10, or pick it and type the goal), what the plan costs
   # against the points you have, saved plans, and Train (the footer's
   # button) to have the game learn and unlearn it rank by rank.
   def self.dialog_training(b, events, d, out)
@@ -366,7 +366,6 @@ module Lode
     end
     return if t[:rows].nil?
 
-    b.text(key: "dlg_tr_plan_#{t[:plan_tone]}", content: t[:plan_text].to_s, tone: t[:plan_tone] || :neutral) if t[:plan_text]
     b.columns(key: 'dlg_tr_bar', count: 2, weights: [1, 0], row_align: :center) do
       stack(slot: '0', key: 'dlg_tr_show', orientation: :horizontal, gap: 8) do
         text(key: 'dlg_tr_show_l', content: 'Show', tone: :neutral)
@@ -378,51 +377,24 @@ module Lode
              confirm: 'Set every goal on this tab back to the ranks you have?', on: { activate: fire.(:clear) })
     end
     fixed = t[:fixed_system]
-    # The names as wide as the longest needs, so the numbers sit beside them; the spare width goes to Group.
-    name_w = ((t[:rows].map { |r| r[:name].to_s.size }.max.to_i * 8.6) + 24).round.clamp(140, 360)
-    columns = [{ key: 'name', label: 'Ability', min_width: name_w }, { key: 'ranks', label: 'Ranks', align: :end },
-               { key: 'goal', label: 'Goal', align: :end, tooltip: 'Click to type the ranks you want',
-                 **(fixed ? {} : { editor: { type: :number, min: 0, max: 50, step: 1 } }) },
-               { key: 'cost', label: 'Cost', align: :end,
-                 tooltip: 'Points the plan spends on it (grey: the next rank, not in the plan)' },
-               { key: 'type', label: 'Type', min_width: 112 }, { key: 'group', label: 'Group', expand: true, min_width: 104 }]
-    grey = Lode.rgb(150, 158, 172, 0.75)
-    up = Lode.rgb(120, 214, 140)
-    down = Lode.rgb(236, 186, 92)
-    warn = Lode.rgb(240, 120, 110)
-    rows = t[:rows].map do |r|
-      fg = []
-      fg << { column: 'goal', color: r[:dir] == :up ? up : down } if r[:dir]
-      fg << { column: 'cost', color: grey } if r[:next]
-      fg << { column: 'name', color: warn } if r[:warn]
-      fg.concat(%w[name ranks goal].map { |c| { column: c, color: grey } }) if r[:fixed] && !r[:warn]
-      { key: "r#{r[:i]}", cells: { 'name' => r[:name], 'ranks' => r[:ranks], 'goal' => r[:goal], 'cost' => r[:cost], 'type' => r[:type],
-                                   'group' => r[:group] },
-        **(r[:fixed] || fixed ? { cell_disabled: ['goal'] } : {}), **(fg.empty? ? {} : { cell_foregrounds: fg }) }
-    end
-    if rows.empty?
+    if t[:rows].empty?
       b.text(key: 'dlg_tr_none', content: t[:filter] == 'all' ? 'The game listed nothing here.' : 'None to show: Show All lists them all.',
              tone: :neutral)
     else
-      sel = d[:sel].is_a?(Integer) ? ["r#{d[:sel]}"] : []
-      pick = proc do |ev|
-        row = Array(ev.payload[:rows]).first.to_s
-        events << [:dialog, :select, row.delete_prefix('r').to_i] if row.start_with?('r')
-      end
-      edit = proc { |ev| events << [:dialog, :tr, :goal, ev.payload[:row].to_s.delete_prefix('r').to_i, ev.payload[:value]] }
-      b.scroll(key: "dlg_tr_ts_#{d[:tab]}_#{k}", height: dialog_area(DIALOG_LIST_H + 60)) do
-        table(key: "dlg_tr_t_#{d[:tab]}_#{k}", headers: true, selection: :single, scrollable: false, grid_lines: :horizontal,
-              sortable: true, columns: columns, rows: rows, selected: sel, on: { selection_change: pick, cell_edit: edit })
-      end
+      dialog_training_list(b, events, d, t, k)
     end
+    # Under the list: as it grows or shrinks by a line, the rows' buttons stay under the mouse.
+    b.text(key: "dlg_tr_plan_#{t[:plan_tone]}", content: t[:plan_text].to_s, tone: t[:plan_tone] || :neutral) if t[:plan_text]
     s = t[:sel]
     if s
       b.columns(key: 'dlg_tr_selbar', count: 2, weights: [1, 0], row_align: :center) do
         text(slot: '0', key: 'dlg_tr_sel_t', content: s[:text])
         stack(slot: '1', key: 'dlg_tr_steps', orientation: :horizontal, gap: 6) do
           can = !s[:fixed] && !fixed
-          button(key: 'dlg_tr_minus', label: '-', disabled: !can || s[:goal] <= 0, tooltip: 'One rank less', on: { activate: fire.(:step, -1) })
-          button(key: 'dlg_tr_plus', label: '+', disabled: !can || s[:goal] >= s[:max], tooltip: 'One rank more', on: { activate: fire.(:step, 1) })
+          goal = proc { |ev| events << [:dialog, :tr, :goal, d[:sel], ev.payload[:value]] unless ev.payload[:value].to_s.strip.empty? }
+          text(key: 'dlg_tr_goal_l', content: 'Goal', tone: :neutral)
+          text_input(key: "dlg_tr_goal_#{d[:sel]}_#{d[:ed]}_#{k}", value: s[:goal].to_s, max_length: 2, width: 56, disabled: !can,
+                     tooltip: 'Type the ranks you want', on: { change: goal })
           button(key: 'dlg_tr_max', label: 'Max', disabled: !can || s[:goal] >= s[:max], tooltip: 'All its ranks', on: { activate: fire.(:max) })
           button(key: 'dlg_tr_asnow', label: 'As now', disabled: !can || s[:goal] == s[:ranks], tooltip: 'Leave it as it is',
                  on: { activate: fire.(:as_now) })
@@ -451,6 +423,108 @@ module Lode
                on: { activate: fire.(:name_plan) })
       end
     end
+  end
+
+  TRAINING_ROW_H = 30
+  TRAINING_LIST_TRIM = 44 # what the tab's edges and the scroll bar take
+  TRAINING_CHUNK = 20 # rows to a drawing (WebUI takes 512 layers in one)
+  TRAINING_STEPS = { 'sub10' => -10, 'sub1' => -1, 'add1' => 1, 'add10' => 10 }.freeze
+  TRAINING_HEADS = { 'name' => 'Ability', 'ranks' => 'Ranks', 'goal' => 'Goal', 'cost' => 'Cost', 'total' => 'Total', 'type' => 'Type',
+                     'group' => 'Group' }.freeze
+  TRAINING_TIPS = { 'cost' => 'What the next rank after the goal costs. ', 'total' => 'What every rank up to the goal costs, the ones you have too. ' }.freeze
+
+  # Where each column of the Training list starts and how wide it is. In a
+  # narrow window Group and Type go, then part of the name, the tens and Total.
+  def self.training_columns(rows, room, fixed)
+    wide = { 'name' => ((rows.map { |r| r[:name].to_s.size }.max.to_i * 8.5) + 16).round.clamp(120, 330), 'ranks' => 60, 'sub10' => 50, 'sub1' => 46,
+             'goal' => 42, 'add1' => 46, 'add10' => 50, 'cost' => 56, 'total' => 66, 'type' => 118, 'group' => 170 }
+    TRAINING_STEPS.each_key { |c| wide.delete(c) } if fixed
+    %w[group type].each { |c| wide.delete(c) if wide.values.sum > room }
+    %w[sub10 add10 total].each { |c| wide.delete(c) if wide.values.sum - wide['name'] + 100 > room }
+    wide['name'] = [wide['name'] - [wide.values.sum - room, 0].max, 80].max
+    wide['group'] = room - wide.except('group').values.sum if wide['group']
+    x = 0
+    wide.to_h { |c, w| [c, [(x += w) - w, w]] }
+  end
+
+  # The list: the column names (click one to sort) over the rows, which
+  # scroll. Drawn here and not as a table, whose cells hold no buttons.
+  def self.dialog_training_list(b, events, d, t, key)
+    fixed = t[:fixed_system]
+    room = [@dialog_at[2] - 18 - TRAINING_LIST_TRIM, 240].max
+    cols = training_columns(t[:rows], room, fixed)
+    head = proc { |ev| events << [:dialog, :tr, :sort, ev.payload[:region].to_s.delete_prefix('sort_')] }
+    act = proc do |ev|
+      what, row = ev.payload[:region].to_s.split('_', 2)
+      n = TRAINING_STEPS[what]
+      events << (n ? [:dialog, :tr, :add, row.to_i, n] : [:dialog, :select, row.to_i])
+    end
+    b.stack(key: 'dlg_tr_list', gap: 0) do
+      composite(key: "dlg_tr_heads_#{d[:tab]}", width: room, height: TRAINING_ROW_H, scale: 1,
+                layers: Lode.training_head_layers(cols, room, t[:sort]), on: { region_activate: head })
+      scroll(key: "dlg_tr_ts_#{d[:tab]}_#{key}", height: Lode.dialog_area(DIALOG_LIST_H + 60)) do
+        stack(key: 'dlg_tr_rows', gap: 0) do
+          t[:rows].each_slice(TRAINING_CHUNK).with_index do |rows, i|
+            composite(key: "dlg_tr_rows_#{i}", width: room, height: rows.size * TRAINING_ROW_H, scale: 1,
+                      layers: rows.each_with_index.flat_map { |r, n| Lode.training_row_layers(r, n * TRAINING_ROW_H, cols, room, fixed) },
+                      on: { region_activate: act })
+          end
+        end
+      end
+    end
+  end
+
+  def self.training_label(text, at, y, color, align: :start, strong: false)
+    { kind: :label, x: at[0] + 6, y: y, w: [at[1] - 12, 1].max, h: TRAINING_ROW_H, text: text.to_s, align: align, font_unit: :px,
+      font_size: 14, font_family: FONT, foreground: color, **(strong ? { emphasis: :strong } : {}) }
+  end
+
+  def self.training_align(col)
+    return :center if TRAINING_STEPS.key?(col)
+
+    return :center if col == 'goal'
+
+    %w[ranks cost total].include?(col) ? :end : :start
+  end
+
+  def self.training_head_layers(cols, room, sort)
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: room, h: TRAINING_ROW_H, color: rgb(45, 45, 45) }]
+    cols.each do |c, at|
+      step = TRAINING_STEPS.key?(c)
+      mark = sort && sort[0] == c ? " #{[sort[1] == :desc ? 0x25be : 0x25b4].pack('U')}" : ''
+      l << training_label(step ? '' : "#{TRAINING_HEADS[c]}#{mark}", at, 0, rgb(238, 238, 236), align: training_align(c), strong: true)
+      next if step
+
+      l << { kind: :region, key: "sort_#{c}", x1: at[0], y1: 0, x2: at[0] + at[1], y2: TRAINING_ROW_H, activates: true,
+             label: "#{TRAINING_TIPS[c]}Sort by #{TRAINING_HEADS[c]} (again: the other way round)" }
+    end
+    l
+  end
+
+  def self.training_row_layers(row, y, cols, room, fixed)
+    h = TRAINING_ROW_H
+    grey = rgb(150, 158, 172, 0.75)
+    plain = rgb(238, 238, 236)
+    off = row[:fixed] || fixed
+    color = { 'cost' => grey, 'type' => plain, 'group' => plain, 'name' => off ? grey : plain, 'ranks' => off ? grey : plain,
+              'goal' => { up: rgb(120, 214, 140), down: rgb(236, 186, 92) }[row[:dir]] || (off ? grey : plain) }
+    color['total'] = color['goal']
+    color['name'] = rgb(240, 120, 110) if row[:warn]
+    l = []
+    l << { kind: :rectangle, mode: :fill, x: 0, y: y, w: room, h: h, color: rgb(53, 132, 228, 0.28) } if row[:sel]
+    l << { kind: :rectangle, mode: :fill, x: 0, y: y + h - 1, w: room, h: 1, color: rgb(255, 255, 255, 0.09) }
+    l << { kind: :region, key: "pick_#{row[:i]}", x1: 0, y1: y, x2: room, y2: y + h, activates: true, label: "#{row[:name]}: click to pick it" }
+    cols.each do |c, at|
+      n = TRAINING_STEPS[c]
+      next l << training_label(row[c.to_sym], at, y, color[c], align: training_align(c)) unless n
+      next if off || row[n.positive? ? :full : :none]
+
+      l << { kind: :rectangle, mode: :fill, x: at[0] + 4, y: y + 4, w: at[1] - 8, h: h - 9, color: rgb(74, 78, 86) }
+      l << training_label(format('%+d', n), at, y - 1, plain, align: :center)
+      l << { kind: :region, key: "#{c}_#{row[:i]}", x1: at[0] + 4, y1: y + 4, x2: at[0] + at[1] - 4, y2: y + h - 5, activates: true,
+             label: "#{row[:name]}: #{n.abs} #{n.abs == 1 ? 'rank' : 'ranks'} #{n.positive? ? 'more' : 'fewer'}" }
+    end
+    l
   end
 
   # IMPORT/EXPORT: Saga's Import Settings and Export Settings as tabs. A
@@ -545,18 +619,19 @@ module Lode
       text(key: 'dlg_im_rules', tone: :neutral,
            content: (if t[:merge]
                        'Lists merge: yours stay and the file\'s come in (where both have the same one, the file\'s wins). ' \
-                       'The file\'s layouts come in as new layouts of your own. '
+                       'The file\'s layouts come in as new layouts of your own. Your hotbar buttons and quick links merge too. '
                      else
-                       'Each list ticked is the file\'s, and yours go; so do your layouts, Custom 1 included. '
+                       "Each list ticked is the file's, and yours go#{t[:kind] == 'saga' ? '; your layouts stay. ' : '; so do your layouts, Custom 1 included. '}" +
+                         (t[:buttons] ? 'With Preferences, your own hotbar buttons, their keys and your quick links go too. ' : '')
                      end) +
-                    'Text presets, fonts and preferences are the file\'s. Before anything changes, what is here is saved ' \
+                    'The window, text presets, fonts and preferences are the file\'s. Before anything changes, what is here is saved ' \
                     'in lode-backups, listed above to bring back.')
     end
     picked = rows.select { |r| r[:can] && r[:on] }
     layout = picked.any? { |r| r[:key] == 'layout' }
     out[:ok] = { label: 'Import', disabled: picked.empty?,
                  tooltip: picked.empty? ? 'Pick a file and tick what to bring in' : "Bring in #{picked.map { |r| r[:name].downcase }.join(', ')}",
-                 confirm: layout && !t[:merge] ? 'Clear and overwrite puts the file\'s layouts in place of yours, Custom 1 included ' \
+                 confirm: layout && !t[:merge] && t[:kind] != 'saga' ? 'Clear and overwrite puts the file\'s layouts in place of yours, Custom 1 included ' \
                                                  '(a backup is made first). Import?' : nil }
     out[:cancel] = 'Close'
   end
@@ -692,7 +767,8 @@ module Lode
                              on: { submit: proc { |ev| go.call(ev) } })
               e = rx = ic = on = nil
               stack(key: 'dlg_p_tf', orientation: :horizontal, gap: 12) do
-                e = number_input(key: "dlg_p_te_#{k}", label: 'At most every (s)', value: (item[:cooldown] || 1.0).to_f,
+                every = Lode.on_step(item[:cooldown] || 1.0, 0, 3600, 0.5)
+                e = number_input(key: "dlg_p_te_#{k}", label: 'At most every (s)', value: every,
                                  min: 0, max: 3600, step: 0.5, digits: 1, width: 130)
                 rx = checkbox(key: "dlg_p_trx_#{k}", label: 'Regular expression', checked: item[:regex] ? true : false, align: :end)
                 ic = checkbox(key: "dlg_p_tic_#{k}", label: 'Ignore case', checked: item.key?(:icase) ? item[:icase] : true, align: :end)
@@ -701,7 +777,7 @@ module Lode
               inputs.concat([p, c, e, rx, ic, on])
               go = proc do |ev|
                 s = ev.submission
-                events << [:dialog, :apply, { 'pattern' => s[p.cid].to_s, 'command' => s[c.cid].to_s, 'cooldown' => s[e.cid],
+                events << [:dialog, :apply, { 'pattern' => s[p.cid].to_s, 'command' => s[c.cid].to_s, 'cooldown' => (s[e.cid].to_f - every).abs < 0.001 ? item[:cooldown] || every : s[e.cid],
                                               'regex' => s[rx.cid], 'icase' => s[ic.cid], 'on' => s[on.cid] }]
               end
               text(key: 'dlg_p_th', tone: :neutral,
@@ -825,7 +901,7 @@ module Lode
               columns(key: "dlg_ar_#{f[:key]}", count: 2, weights: [1, 0], row_align: :center) do
                 text(slot: '0', key: "#{key}_t", content: f[:label])
                 refs[f[:key]] = if f[:type] == :number_input
-                                  number_input(slot: '1', key: key, label: '', value: v.to_i.clamp(f[:min], f[:max]), min: f[:min],
+                                  number_input(slot: '1', key: key, label: '', value: Lode.on_step(v, f[:min], f[:max], f[:step] || 1), min: f[:min],
                                                max: f[:max], step: f[:step], width: 96, tooltip: f[:tooltip])
                                 else
                                   checkbox(slot: '1', key: key, label: '', checked: v ? true : false, tooltip: f[:tooltip])
@@ -850,7 +926,7 @@ module Lode
     set = ->(key) { proc { |ev| events << [:dialog, :style_set, key, ev.payload[:value]] } }
     fire = ->(*a) { proc { events << [:dialog, *a] } }
     bar = HOT_PARTS.include?(d[:part])
-    target = d[:target] == 'link' || (d[:target] == 'tile' && bar) ? d[:target] : 'color'
+    target = d[:target] == 'bg' || d[:target] == 'link' || (d[:target] == 'tile' && bar) || (d[:target] == 'clothes' && d[:part] == 'doll') ? d[:target] : 'color'
     current = st[target].to_s.downcase
     region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
@@ -867,24 +943,24 @@ module Lode
         component(:select, key: "dlg_sty_p_#{k}", label: 'Panel', options: parts, value: d[:part].to_s,
                   tooltip: 'The panel to style (a right-click on a panel opens this for it)',
                   on: { change: proc { |ev| events << [:dialog, :style_part, ev.payload[:value].to_s] } })
-        number_input(key: "dlg_sty_z_#{k}", label: 'Size %', value: size.clamp(*STYLE_SIZES), min: STYLE_SIZES[0], max: STYLE_SIZES[1],
+        number_input(key: "dlg_sty_z_#{k}", label: 'Size %', value: Lode.on_step(size, *STYLE_SIZES, 5), min: STYLE_SIZES[0], max: STYLE_SIZES[1],
                      step: 5, width: 90, disabled: !d[:sizable],
                      tooltip: d[:sizable] ? (d[:window] ? 'Its text larger or smaller' : 'The panel drawn larger or smaller: its text and icons') : 'The compass, doll and bars have their own size (CUSTOMIZE LAYOUT)',
                      on: { change: set.('size') })
       end
       if (sv = d[:status])
-        # A status window: its statuses as text, line art or icon art, its ink, and its icon size.
+        # A status window: its statuses as text or art, its ink, and its icon size.
         modes = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_MODE_NAMES[sv[:global]]})" }] +
                 Lode::STATUS_MODES.map { |mo| { value: mo, label: Lode::STATUS_MODE_NAMES[mo].capitalize } }
         stack(key: 'dlg_sty_status', orientation: :horizontal, gap: 12) do
           component(:select, key: "dlg_sty_s_#{k}", label: 'Status as', options: modes, value: Lode.status_mode(st['status']).to_s,
-                    tooltip: 'Its statuses as words, line art or icon art (the toolbar button sets every window)',
+                    tooltip: 'Its statuses as words or art (the toolbar button sets every window)',
                     on: { change: set.('status') })
           inks = [{ value: '', label: "Same as the toolbar (#{Lode::STATUS_INK_NAMES[sv[:ink]]})" }] +
                  Lode::STATUS_INKS.map { |i| { value: i, label: Lode::STATUS_INK_NAMES[i].capitalize } }
           component(:select, key: "dlg_sty_k_#{k}", label: 'In', options: inks, value: Lode.status_ink(st['ink']).to_s,
-                    tooltip: 'Its icons in one color by use, colored in, or in black and white (the toolbar button sets every window)', on: { change: set.('ink') })
-          number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: sv[:px], min: Lode::ICON_PX_RANGE[0],
+                    tooltip: 'Its icons in full color or grayscale (the toolbar button sets every window)', on: { change: set.('ink') })
+          number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: Lode.on_step(sv[:px], *Lode::ICON_PX_RANGE), min: Lode::ICON_PX_RANGE[0],
                        max: Lode::ICON_PX_RANGE[1], step: 1, width: 90,
                        tooltip: 'Its icons, 2 to 72 pixels (rows grow to fit)', on: { change: set.('icons') })
         end
@@ -904,9 +980,15 @@ module Lode
                tooltip: 'Pick the color of its plain text (titles a little dimmer)', on: { activate: fire.(:target, 'color') })
         button(key: 'dlg_sty_tl', label: 'Links', variant: target == 'link' ? :primary : :default,
                tooltip: 'Pick the color of the words you can click', on: { activate: fire.(:target, 'link') })
+        button(key: 'dlg_sty_tb', label: 'Background', variant: target == 'bg' ? :primary : :default,
+               tooltip: 'What is behind the whole panel (usual: the window\'s background)', on: { activate: fire.(:target, 'bg') })
         if bar
           button(key: 'dlg_sty_tt', label: 'Buttons', variant: target == 'tile' ? :primary : :default,
-                 tooltip: 'What is behind its icons (usual: the window\'s background)', on: { activate: fire.(:target, 'tile') })
+                 tooltip: 'What is behind its icons (usual: the panel\'s background)', on: { activate: fire.(:target, 'tile') })
+        end
+        if d[:part] == 'doll'
+          button(key: 'dlg_sty_tw', label: 'Clothes', variant: target == 'clothes' ? :primary : :default,
+                 tooltip: 'The clothes of the race dolls (usual: white)', on: { activate: fire.(:target, 'clothes') })
         end
       end
       stack(key: 'dlg_sty_colors', orientation: :horizontal, gap: 8) do
@@ -944,7 +1026,7 @@ module Lode
     lines.select! { |_, c, _| c }
     row = (size * 1.5).ceil
     h = 8 + row * lines.size
-    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: hex_rgb(d[:bg]) || BG },
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: h, color: part_back(st, hex_rgb(d[:bg]) || BG) },
          { kind: :rectangle, mode: :stroke, x: 0.5, y: 0.5, w: w - 1, h: h - 1, color: DLG_FRAME, line_width: 1 }]
     lines.each_with_index do |(text, color, family), i|
       l << { kind: :label, x: 8, y: 4 + row * i, w: w - 16, h: row, text: text, align: :start, font_unit: :px, font_size: size,
@@ -986,7 +1068,7 @@ module Lode
                                    **(f[:options].any? { |o| o[:value] == v.to_s } ? { value: v.to_s } : {}) }
                         f[:play] ? dialog_sound_choice(ui, events, f[:play], choice) : ui.component(:select, **choice)
                       when :number_input
-                        ui.number_input(key: key, label: f[:label], value: v.to_f.clamp(f[:min], f[:max]), min: f[:min], max: f[:max],
+                        ui.number_input(key: key, label: f[:label], value: Lode.on_step(v, f[:min], f[:max], f[:step] || 1), min: f[:min], max: f[:max],
                                         step: f[:step] || 1, **tip)
                       when :textarea
                         ui.component(:textarea, key: key, label: f[:label], value: v.to_s, rows: f[:rows] || 4, max_length: 8000, **tip)

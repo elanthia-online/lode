@@ -38,7 +38,8 @@ module Lode
       end
       # 1.45.0: the old designs L1 to L5 are gone; Custom 1 takes their place.
       s['design'] = 'l6' if %w[l1 l2 l3 l4 l5].include?(s['design'].to_s)
-      s['icons'] = 'icons' if s['icons'] == 'emoji' # emoji are gone
+      s['icons'] = status_mode(s['icons']) || 'icons' # emoji and line art are gone
+      s['icon-color'] = status_ink(s['icon-color']) || 'full' # and one color by use
       %w[icon-art hot-tint hot-magic-tint].each { |k| s.delete(k) } # one set of pictures, one color switch
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
@@ -77,7 +78,9 @@ module Lode
 
         msg "scale changing from #{settings['scale']} to #{v} (the window opens at that size again)"
         settings['scale'] = v
-        settings['window'] = nil
+        @scale_changed = true
+        at = settings['window'].is_a?(Hash) ? settings['window']['position'] : nil
+        settings['window'] = at ? { 'position' => at } : nil
       when 'background'
         color = value.to_s.start_with?('#') ? value.to_s : "##{value}"
         raise '--background takes a color like #1b212d' unless hex_rgb(color)
@@ -97,7 +100,7 @@ module Lode
         msg "text size is now #{(settings['font-scale'] * 100).round}%"
       when 'onslaught'
         settings['onslaught'] = BOOLEAN.fetch(value.to_s.downcase, true)
-        msg "the onslaught timer is now #{settings['onslaught'] ? 'on' : 'off'} (restart the suite to apply)"
+        msg "asking the game about the Gem Onslaught is now #{settings['onslaught'] ? 'on' : 'off'} (restart the suite to apply)"
       when 'messaging'
         settings['messaging'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "the death, arrival and channel markers are now #{settings['messaging'] ? 'on' : 'off'} (restart the suite to apply)"
@@ -160,13 +163,13 @@ module Lode
       when 'icons'
         want = value.to_s.downcase
         mode = status_mode(want)
-        raise '--icons takes text, line or icons' unless mode
+        raise '--icons takes text or art' unless mode
 
         status_mode_all(mode)
-        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}#{ART_MISSING if mode == 'icons' && !art_on_disk[:bw]}"
+        msg "every window now shows its statuses as #{STATUS_MODE_NAMES[mode]}"
       when 'icon-color'
         ink = status_ink(value.to_s.downcase)
-        raise '--icon-color takes color, full or bw' unless ink
+        raise '--icon-color takes full or grayscale' unless ink
 
         status_ink_all(ink)
         msg "every window now shows its statuses in #{STATUS_INK_NAMES[ink]}"
@@ -263,7 +266,6 @@ module Lode
     respond '  ;lode help                   this list'
     respond '  ;lode list                   show the saved settings'
     respond '  ;lode frontend install|remove add LODE to the launcher\'s Frontends tab, or take it off'
-    respond '  ;lode art install|remove       download the icon art, full color line art and plain dolls (about 20 MB) from LODE\'s GitHub release, or take it away'
     respond '  ;lode setup                  change the settings in a window (setup macros, story or text: at that tab)'
     respond ''
     DISPLAY_HELP.each { |k, v| respond format('  --%-24s on|off  %s', k, v) }
@@ -277,8 +279,8 @@ module Lode
     respond '  --design=custom1|<name>|<board>      the layout (or the button by BG): custom1 is your own, a name one'
     respond '                                       of yours (Layouts... in that list saves more),'
     respond "                                       a board fills a screen: #{BOARD_KEYS.join(', ')}"
-    respond '  --icons=text|line|icons              statuses in every window as text only, line art or icon art'
-    respond '  --icon-color=color|full|bw           statuses in one color by use, full color, or black and white'
+    respond '  --icons=text|art                     statuses in every window as text only or art'
+    respond '  --icon-color=full|grayscale          pictures in full color or grayscale'
     respond '  --effect-icons=<2-72>                buff and debuff icon size in pixels (a window can have its own)'
     respond '  --combat-show=both|average|current   AS/CS/DS/TD: averages from combat rolls, COMBAT\'s current, or both (both)'
     respond '  --combat-order=together|grouped      AS/CS/DS/TD with both: each stat\'s two together, or all averages then all current'
@@ -299,7 +301,7 @@ module Lode
     respond '  --part-titles=on|off                 each part\'s title (CREATURES, TREASURE...)'
     respond '  --part-dividers=on|off               the parts\' thin grey divider lines'
     respond '  --part-outlines=on|off               an outline around each part'
-    respond '  --onslaught=on|off                   ask the game for the next onslaught every minute'
+    respond '  --onslaught=on|off                   ask the game about the Gem Onslaught, for the calendar'
     respond '  --messaging=on|off                   death, arrival and channel markers in the story, familiar speech in Speech'
     respond '  --story-split=on|off                 scrolling the story back splits it, the live lines below'
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
@@ -344,8 +346,8 @@ module Lode
     fields << { key: 'saga-import-now', type: :checkbox, group: 'Window',
                 label: 'On save, import Saga highlights, sounds, triggers, text presets and custom streams (saga-settings.json in the Lich folder)' }
     fields << { key: 'icons', type: :select, label: 'Statuses in every window (a right-click on a window sets its own)', group: 'Window',
-                options: [{ value: 'text', label: 'Text only' }, { value: 'line', label: 'Line art (drawn by LODE)' }, { value: 'icons', label: 'Icon art' }] }
-    fields << { key: 'icon-color', type: :select, label: 'Color, full color or black and white, every window (a right-click on a window sets its own)', group: 'Window',
+                options: [{ value: 'text', label: 'Text only' }, { value: 'icons', label: 'Art' }] }
+    fields << { key: 'icon-color', type: :select, label: 'Full color or grayscale, every window (a right-click on a window sets its own)', group: 'Window',
                 options: STATUS_INKS.map { |k| { value: k, label: STATUS_INK_NAMES[k].capitalize } } }
     have = art_on_disk
     missing = ->(ok, label) { ok ? label : "#{label} (not installed)" }
@@ -428,6 +430,7 @@ module Lode
       { key: 'macros-on', type: :checkbox, label: 'Macros on (the command line\'s keyboard button switches them too)', group: g },
       { key: 'macros-numlock', type: :checkbox, label: 'Numpad macros work with NumLock on (else NumLock on types the digits, as in Saga)', group: g },
       { key: 'tab-target', type: :checkbox, label: 'Tab in the command line targets the next creature (TARGET NEXT, as in Wrayth and Saga)', group: g },
+      { key: 'script-lich', type: :checkbox, label: 'Saga scripts may send Lich commands (;go2 bank): those can run anything on this computer', group: g },
       { key: 'macro-set', type: :select, label: 'Set in use (Alt+0 to Alt+9 while it runs)', group: g,
         options: names.first(40).map { |n| { value: n, label: n } } }
     ]
@@ -440,7 +443,7 @@ module Lode
                 content: '[Name] starts a set. Key => command sends it; Key ~> text puts it in the command line (@ marks the caret). ' \
                          'Keys: F1, Ctrl+F2, Shift+Alt+A, Num8, Num., Num+, NumEnter, Esc, Enter, Up, Home... In the command: \r ' \
                          'between commands, \p waits a second, \x clears, \a is your target, \? asks you first. {clear}, ' \
-                         '{repeat last}, {repeat second}, {return or repeat}, {links}, {toasts}, {next set}, {previous set} and ' \
+                         '{repeat last}, {repeat second}, {return or repeat}, {links}, {toasts}, {map}, {left drawer}, {right drawer}, {top drawer}, {pause script}, {next set}, {previous set} and ' \
                          '{set 0} to {set 9} do what they say. A plain letter key works while you type only with ! after it ' \
                          '(A! => ...). # at the start turns a line off. Empty the box for Saga\'s default set.' }
     fields << { key: 'macros', type: :textarea, label: 'Macros', group: g }

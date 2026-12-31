@@ -200,6 +200,7 @@ module Lode
     v = m[:l6] || {}
     rects = l6_live_rects(v).values
     bar = l6_bar_live(v)
+    rects += (v[:tabs] || []).map { |g| g[:rect] } unless v[:arrange]
     w = [(rects + [bar].compact).map { |x, _, rw, _| x + rw }.max.to_i, L6_MIN_W].max
     rows = l6_bar_rows(m, bar ? bar[2] : w)
     rects += [bar.first(3) + [l6_bar_h(rows)]] if bar
@@ -389,7 +390,7 @@ module Lode
     return l unless part_mono?(id)
 
     chips = Thread.current[:lode_chips]
-    plain = to_mono(l, [hex_rgb(m[:background]) || BG, hex_rgb((m[:styles] || {}).dig(id, 'tile'))])
+    plain = to_mono(l, [hex_rgb(m[:background]) || BG, hex_rgb((m[:styles] || {}).dig(id, 'tile')), Thread.current[:lode_back]])
     # A button's label is still a button's label.
     l.zip(plain) { |a, b| chips[b] = true if !a.equal?(b) && chips.key?(a) } if chips
     plain
@@ -600,14 +601,18 @@ module Lode
 
   # The bars in per rows, placed by l6_bar_slots (the chips in two rows with split).
   def self.l6_bars(l, src, m, per, split = false)
-    rows, k = vital_bar_rows(m)
+    rows, k = vital_bar_rows(m, src)
     chips = rows.size <= 9
     slots, = l6_bar_slots(rows.size, chips, per, split: split)
     at = ->(item) { c, r = slots[item]; [2 + L6_BAR_CELL[0] * c, 2 + L6_BAR_CELL[1] * r] }
     with_font(k) do
-      rows.each_with_index do |(_kind, grad, name, frac, value, tip), i|
+      rows.each_with_index do |(kind, grad, name, frac, value, tip), i|
         x, y = at.(i)
-        pill(l, src, x, y, L3_BAR_W, frac, grad, name, value)
+        if bar_art?(src)
+          bar_art(l, src, x, y - 1, frac, *bar_look(kind == :slim ? :resource : grad, name, m), value)
+        else
+          pill(l, src, x, y, L3_BAR_W, frac, grad, name, value)
+        end
         l << { kind: :region, key: "bar_#{i}", x1: x, y1: y, x2: x + L3_BAR_W, y2: y + 13, label: tip } if tip
       end
     end

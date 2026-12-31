@@ -20,17 +20,6 @@ module Lode
     "#{Line.name_of(id)}.#{use}" if use
   end
 
-  # Draws the pictures a bar is about to show, once each; only what you know is ever drawn.
-  def self.hot_ready(ids)
-    @hot_drawn ||= {}
-    dir = File.join(DATA_DIR, 'lode')
-    names = ids.map(&:to_s).select { |id| Line::USES.key?(id) && !@hot_drawn[id] }
-    gone = names.reject { |id| File.exist?(File.join(dir, Line.file_name(Line.name_of(id)))) }
-    msg "Drawing #{gone.size} hotbar icons (the first time only)..." if gone.size > 20
-    names.each { |id| @hot_drawn[id] = true }
-    gone.each { |id| Line.ensure(dir, Line.name_of(id).to_s) }
-  end
-
   # Lich's table of one kind, or nil (a Lich without it).
   def self.hot_module(letter)
     name = HOT_MOVES.dig(letter, 1)
@@ -50,7 +39,6 @@ module Lode
     groups = [{ id: 'h', title: 'STEALTH', list: sneaks }]
     HOT_MOVES.each { |letter, (title, _)| groups << { id: letter, title: title, list: safely(title, []) { hot_moves_of(letter) } } }
     @hot_moves = groups.reject { |g| g[:list].empty? }
-    safely('hotbar icons', nil) { hot_ready(@hot_moves.flat_map { |g| g[:list].map { |mv| mv[:id] } }) }
     @hot_moves
   end
 

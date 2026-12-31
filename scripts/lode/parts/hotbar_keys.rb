@@ -12,8 +12,7 @@ module Lode
                    %w[Insert Pause ScrollLock Backquote Minus Equal BracketLeft BracketRight Backslash Semicolon Quote Comma Period Slash]).freeze
 
   # { [code, state] => region }
-  def self.hot_keys
-    saved = settings['hot-keys']
+  def self.hot_keys(saved = settings['hot-keys'])
     return {} unless saved.is_a?(Hash)
 
     saved.each_with_object({}) do |(name, region), out|
@@ -39,7 +38,7 @@ module Lode
 
   def self.hot_keys_on?
     l6 = l6_view
-    HOT_PARTS.any? { |bar| part_shown?(l6, bar) }
+    HOT_PARTS.any? { |bar| part_on_board?(l6, bar) }
   end
 
   # The keymap entries of the buttons' keys.

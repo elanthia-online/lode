@@ -13,7 +13,7 @@
 
   The toolbar picks the background, a layout (Custom 1, layouts of your own,
   or a board laid out for a common screen size), text size, how statuses
-  show (text, line art or icon art, in color, full color or black and white) and READ,
+  show (text or art, in full color or grayscale) and READ,
   which reads new game text to a screen reader or the computer's voice. HIGHLIGHTS, TRIGGERS, MACROS,
   SETTINGS and ADVANCED open dialogs laid out as Wrayth's are, and
   CUSTOMIZE LAYOUT moves and sizes every part; IMPORT/EXPORT there reads
@@ -32,11 +32,9 @@
   their saved settings, and does not start them again: beside Saga, start
   them yourself after closing the suite. What their * commands did is
   typed as *lode <word> (*lode help lists them); the old names go to the
-  game as typed. The line art in black and white and in color, the race
-  dolls, the hair your own doll is drawn with and the feed pictures are
-  drawn into data/lode/ on first run. The icon art, the full color line
-  art and the two plain dolls are an optional download from LODE's GitHub
-  release: ;lode art install, or the box in SETTINGS.
+  game as typed. The race dolls, the hair your own doll is drawn with, the
+  white feed pictures and all the grayscale art are made in data/lode/ on
+  first run; every other picture comes with LODE.
 
   The bounty button in CREATURES (Get New Bounty, Complete Bounty, Go2
   Guard, Go2 Furrier, Turn In, Forage Workflow, Gem Workflow) stops bigshot,
@@ -63,8 +61,8 @@
     ;lode --doll-file=<path>    - your own doll image (.png)
     ;lode --effect-icons=<2-72> - buff and debuff icon size
     ;lode --font-scale=<0.75-3> - text size
-    ;lode --icon-color=color|full|bw - one color by use, full color, or black and white
-    ;lode --icons=text|line|icons - how statuses show
+    ;lode --icon-color=full|grayscale - full color or grayscale
+    ;lode --icons=text|art     - how statuses show
     ;lode --import-saga[=file]  - Saga highlights, triggers, etc.
     ;lode --links=on|off        - story links (Alt+L)
     ;lode --macro-set=<name>    - the macro set in use
@@ -72,7 +70,7 @@
     ;lode --map-command=on|off  - ;map opens the suite's map
     ;lode --messaging=on|off    - death/arrival markers in story
     ;lode --on-top=on|off       - keep it above other windows
-    ;lode --onslaught=on|off    - check the next onslaught
+    ;lode --onslaught=on|off    - the Gem Onslaught in the calendar
     ;lode --part-dividers=on|off - divider lines between parts
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
@@ -91,7 +89,6 @@
     ;lode --target-row=on|off   - your target on its own row
     ;lode --treasure-names=full|noun - treasure names or nouns
     ;lode frontend install|remove - LODE on the launcher
-    ;lode art install|remove    - the optional art (about 20 MB)
     ;lode --triggers=on|off     - run the triggers
     ;lode help                  - list the options
     ;lode list                  - show the saved settings
@@ -100,6 +97,7 @@
     *lode calendar [words]      - the events calendars (or *lode cal)
     *lode disarms               - the rooms you lost an item in
     *lode filter spam|animals|flares|combat [mode] - story filters
+    *lode filter preps [clear <number>|all] - the preps it learned to hide
     *lode gone [words]          - the items that left you, and where
     *lode inventory [words]     - search what you wear and carry
     *lode messaging help        - messaging markers
@@ -112,9 +110,113 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.0.0
+  Version: 1.1.0
 
   Recently changed:
+    v1.1.0 (2026-12-23)
+      - feat: creature health as numbers beside the health bar: current, maximum and
+        percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
+      - feat: hold the mouse over a chat picture to read what the channel is.
+      - feat: the Help channel has its own picture, a raised hand.
+      - feat: players coming and going are shown by what happened, not by a list of
+        wordings, so a new way of moving is filtered too.
+      - feat: a spell prep no list knows is learned once that player's own cast has
+        followed it a few times, then filtered with the others. A line said or done to
+        you is never learned. *lode filter preps lists what it learned, by number;
+        *lode filter preps clear 3 forgets the third, and clear all forgets them all.
+      - feat: corpse and gear decay is filtered by what just left the room, so wordings
+        the old list did not have are hidden too. A disk or coffin that drops what it
+        held on the ground always shows.
+      - feat: the Gem Onslaught is in the CALENDAR, its picture either side of the name.
+        LODE asks the game when a start or end comes due, when the skyships come or go,
+        and every few hours, and an alarm on it moves with its start. An alarm that
+        rang does not ring again when the same start comes out a minute different.
+      - feat: the CALENDAR's events show your text highlights.
+      - fix: HIGHLIGHTS shows a see-through color's whole code (#rrggbbaa), not its first six digits.
+      - fix: the INVENTORY part and the list of what left you (*lode gone) ask the game
+        for your inventory once, then follow what it sends anyway. Asking each time your
+        hands or a box changed could put silver back in Lich's list of a box that a
+        script had just emptied.
+      - fix: a creature hit for more than it had left shows 0 health, not less.
+      - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
+        followed the last one listed.
+      - fix: a very tall ROUNDTIME part no longer freezes the window: its captions
+        grew past the largest text the window takes.
+      - fix: Reset to default settings also puts back the CREATURES target row and
+        health numbers, and the doll and your looks on it.
+      - fix: the Favorites hotbar scrolls with the wheel when it holds more than it can
+        show, as the other two do.
+      - fix: clicking a TIMERS row just as it changes, or as you hide its kind, never
+        runs another row's command.
+      - fix: a new window size in SETTINGS takes effect when the window opens again.
+      - fix: a narrow CALENDAR puts each event's title on a line of its own.
+      - fix: a narrow CALENDAR folds its buttons behind MENU, beside BACK, so the events
+        show without scrolling; its status line keeps the clock, the rest on the mouse.
+      - fix: what someone does to a player who just walked in, or a thing that shares
+        their name, is no longer taken for that player's movement. Nor is that
+        player shaking off a stun, a line of their fight with a creature, or what
+        they do after coming out of hiding.
+      - fix: with the game's > prompt shown in the story, lines that an ignore hid or another window
+        took no longer leave a row of empty > behind.
+      - fix: CHECK IN at an inn no longer freezes the window: the character manager's
+        menu takes what you type.
+      - fix: IMPORT/EXPORT saves the window's size and place on the screen, and an
+        import takes the window there. Files from before do not have them.
+      - fix: IMPORT/EXPORT and its backups keep the hotbar buttons you made, their
+        keys and places, and your own quick links. Keep and merge puts a file's
+        beside yours.
+      - fix: text a trigger caught never starts a Lich command, nor does it in a Saga
+        script the trigger hands it to: only a ; the script itself writes does.
+      - feat: ANNOUNCEMENTS shows the time each one came.
+      - feat: IMPORT/EXPORT brings in far more of a Saga file: its layout, with each
+        panel's place, opens as a layout of your own; side drawers become layouts
+        their Saga keys switch to and back ({left drawer}, {right drawer},
+        {top drawer}); fonts, sizes, colors and backgrounds; the settings LODE has
+        too; scripts and %variables%.
+      - feat: Saga scripts run here: .name in the command line, a macro or a trigger
+        starts one, Esc stops it, {pause script} holds it. A script sends the
+        game commands only: one with a line for Lich (;go2 bank) stops there,
+        unless SETTINGS, Command line allows it. Ruby (;e ...) and new aliases
+        stop it even then, and it can never leave the start of a Lich command in a
+        %variable%. A line that begins with one of your own Lich aliases still runs
+        that alias, here and in a trigger.
+      - feat: IMPORT/EXPORT says so when a file's triggers, macros, hotbar
+        buttons, quick links, %variables% or Saga scripts can send commands to
+        Lich, and when a button from the file takes a key one of your macros is on.
+      - feat: modules can share a spot as tabs: right-click one, then Attach to
+        another module... Click a tab to open it, drag it to move it, right-click it
+        to make it separate again. A gold mark shows new lines behind a tab.
+      - feat: the map can have a window of its own: DETACH in its strip (or its
+        menu) opens it, ATTACH puts it back. It keeps its size and place, and your
+        macro keys work there.
+      - feat: the map shows the commands out of the room you are in (go gate, climb
+        wall...), each in the color of the room it leads to. Hold the mouse over
+        another room for its own. The map's menu, Exit labels, shows every room's
+        or none. Only for a map that comes with a picture without the words and its
+        list in data/regional_maps; the usual maps look as before.
+      - fix: titles in a wider font no longer run into the buttons beside them.
+      - feat: a part can have a background color of its own: right-click it, then
+        Background color..., or Text style. (Not the map or the command line.)
+      - feat: the Training window: -10, -1, +1 and +10 on every row, columns that
+        sort, what the next rank and the whole goal cost, and the Ascension
+        abilities' own prices and requirements.
+      - feat: INVENTORY has + ALL and - ALL, to list what is in every container
+        or in none.
+      - feat: every picture now comes with LODE, with nothing to download, and most
+        of the hotbar pictures are redrawn. ;lode art install is gone.
+      - feat: the toolbar shows TEXT or ART, in FULL COLOR or GRAYSCALE. Grayscale has
+        real shades on the hotbars. LINE ART and ICON ART are both ART now, COLOR is
+        FULL COLOR and B&W is GRAYSCALE; your settings change over by themselves.
+      - feat: every race has a new doll, man and woman. Your own gets the hair and
+        beard from your PROFILE, with every cut, texture, streak and tip the five
+        feature shops sell.
+      - feat: right-click the doll, then Clothes color, to pick what the dolls wear.
+      - feat: in ART the bars and the ROUNDTIME dial have metal frames, and each bar
+        its own icon. TEXT keeps the plain bars with their names.
+      - feat: the statuses and the seven armor skills have new pictures.
+      - If you had the optional art, these folders in data/lode are no longer used and
+        can be deleted: bw1, full1, full1line, hotbar1, hotfull1, hotfull1line, lich,
+        and icons, full and fullline in msg1.
     v1.0.0 (2026-12-17)
       - First public release.
 =end
@@ -142,9 +244,6 @@ when 'list'
   exit
 when 'frontend'
   Lode.frontend(args[1])
-  exit
-when 'art'
-  Lode.art_command(args[1])
   exit
 end
 

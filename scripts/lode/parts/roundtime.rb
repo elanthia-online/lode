@@ -11,6 +11,7 @@ module Lode
   RT_KINDS = [[:hard, 'Hard RT', 'Roundtime'], [:cast, 'Cast RT', 'Cast roundtime']].freeze
   RT_TINT = { hard: rgb(255, 70, 64), cast: rgb(48, 156, 255) }.freeze
   RT_TEXT = { hard: rgb(255, 220, 216), cast: rgb(206, 232, 255) }.freeze
+  RT_NAME = { hard: rgb(255, 172, 135), cast: rgb(146, 214, 255) }.freeze # its name under an idle dial
   RT_IDLE_TEXT = rgb(150, 158, 172, 0.7)
   RT_STYLES = %w[dial blocks hourglass].freeze
   RT_STYLE_NAMES = { 'dial' => 'Dial (as Saga)', 'blocks' => 'Blocks (as Wrayth)', 'hourglass' => 'Hourglass' }.freeze
@@ -25,7 +26,7 @@ module Lode
   def self.rt_tint(kind) = mono? ? MONO_INK : RT_TINT[kind]
   def self.rt_text(kind) = mono? ? MONO_INK : RT_TEXT[kind]
 
-  # As the statuses go (the toolbar's TEXT / LINE ART / ICON ART): text, Hard RT
+  # As the statuses go (the toolbar's TEXT / ART): text, Hard RT
   # and Cast RT in their colours with the seconds under each; else the look
   # picked (rt-style), an hourglass with a sword or a wand standing for each.
   def self.rt_layers(l, src, rt, w, h)
@@ -140,17 +141,14 @@ module Lode
   # Which gauge it is: its hourglass, in the gauge's color.
   def self.rt_emblem(l, src, kind, x, y, size, dim: false)
     size = size.round
-    return unless src[:prefix] && size.positive?
+    return unless src[:pics] && size.positive?
 
-    full = BwArt.full(src, RT_ART[kind])
-    l << { kind: :image, src: src[:prefix] + (full || BwArt.file(src, RT_ART[kind])), x: x.round, y: y.round, w: size, h: size,
-           opacity: dim ? 0.45 : 1.0 }
-    l.last[:tint] = rt_tint(kind) unless full
+    l << { kind: :image, x: x.round, y: y.round, w: size, h: size, opacity: dim ? 0.45 : 1.0, **StatusArt.image(src, RT_ART[kind]) }
   end
 
   # A ring lit for the part of the roundtime left, round its hourglass,
-  # the seconds under it in the gauge's colour; idle, the ring faint, the
-  # hourglass dim, and the gauge's name under it.
+  # the seconds under it in the gauge's colour; idle, the ring faint and the
+  # gauge's name under it. A metal rim goes round the ring, as on the bars.
   def self.rt_ring(l, src, kind, short, g, x, y, w, h)
     d = rt_ring_size(w, h)
     return if d < 14 || !src[:prefix]
@@ -169,13 +167,14 @@ module Lode
     else
       l << { kind: :image, src: src[:prefix] + RtArt.dial_name(step), x: dx, y: dy, w: d, h: d, tint: rt_tint(kind) }
     end
-    inner = (d * 0.5).round
+    inner = (d * 0.62).round
     ix = dx + (d - inner) / 2
     iy = dy + (d - inner) / 2
-    rt_emblem(l, src, kind, ix, iy, inner, dim: idle)
+    rt_emblem(l, src, kind, ix, iy, inner)
+    l << { kind: :image, src: Pictures.url(src, 'bars', 'rim', gray: mono?), x: dx, y: dy, w: d, h: d } if src[:pics]
     text = idle ? short : secs.to_s
     size = idle ? rt_fit(short, [ns * 0.62, 6].max.round(1), w) : rt_fit(text, ns, w)
-    label(l, x, dy + d, w, nh, text, idle ? RT_IDLE_TEXT : rt_tint(kind), align: :center, size: size, strong: true, fixed: true)
+    label(l, x, dy + d, w, nh, text, idle ? (mono? ? RT_IDLE_TEXT : RT_NAME[kind]) : rt_tint(kind), align: :center, size: size, strong: true, fixed: true)
     l.last[:countdown] = { end: g[:end_ms] } if g[:live]
   end
 

@@ -185,12 +185,20 @@ module Lode
     t = timer_module
     return { live: false } unless t
 
-    cmds = []
+    # Each click is keyed by its command, so a click on a row that changed
+    # (or went) as the page was drawn again runs nothing, never the row now there.
+    # A second row with the same command (one spell under two names) gets
+    # _2: the WebUI refuses a page whose regions share a key.
+    cmds = {}
     cmd = lambda do |c|
       next nil if c.to_s.empty?
 
-      cmds << c.to_s
-      cmds.size - 1
+      base = Zlib.crc32(c.to_s).to_s(36)
+      id = base
+      n = 1
+      id = "#{base}_#{n += 1}" while cmds.key?(id)
+      cmds[id] = c.to_s
+      id
     end
     rows = []
     clock = timer_clock_format(t)
@@ -267,7 +275,8 @@ module Lode
     track_all = %i[spells buffs cooldowns debuffs].to_h { |c| [c, cmd.("*lode trackall #{c}")] }
     hide = timers_hidden
     rows.reject! { |r| hide.include?(r[:sec]) }
-    @timer_cmds = cmds
+    # Only what is still drawn can be clicked: a kind just hidden runs nothing.
+    @timer_cmds = cmds.slice(*rows.flat_map { |r| [r[:cmd], r[:x]] }.compact, *track_all.values.compact)
     out = { live: true, rows: rows, left: t.duration_position == 'left', track_all: track_all, hide: hide }
     # As far as the longest way it is drawn goes: the one-column list has a header (or None) for each kind more.
     @timer_rows = [rows.size, timer_list_lines(out).size].max
@@ -276,8 +285,8 @@ module Lode
 
   # A timer row clicked: *lode commands run here; anything else (incant, ;go2)
   # is sent as if typed.
-  def self.timer_click(index)
-    c = (@timer_cmds || [])[index]
+  def self.timer_click(id)
+    c = (@timer_cmds || {})[id.to_s]
     return unless c
     return command_queue << [:timers, c] if c.match?(TIMER_CMD) && @own_timers
 

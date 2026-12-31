@@ -13,8 +13,7 @@ module Lode
   def self.hot_bar_of(region) = HOT_OWN_RX.find { |_, rx| region.to_s.match?(rx) }&.first
 
   # { region => { text:, command:, icon: } }, only what is set.
-  def self.hot_own(bar)
-    saved = settings[HOT_OWN.fetch(bar)]
+  def self.hot_own(bar, saved = settings[HOT_OWN.fetch(bar)])
     return {} unless saved.is_a?(Hash)
 
     saved.each_with_object({}) do |(region, h), out|
@@ -131,7 +130,6 @@ module Lode
       b.merge!(art: script ? :play : :keys, drawn: HOT_PLAIN[script ? :script : :macro], use: 'stun') unless same
     end
     if (pic = hot_pic(own[:icon]))
-      hot_pic_ready(pic) # its white line art, for B&W
       b.merge!(art: nil, drawn: pic, use: pic.split('.').last, picked: true)
     elsif own[:icon]
       b.merge!(art: hot_icon_key(own[:icon]), drawn: nil, picked: true)
@@ -276,7 +274,7 @@ module Lode
       x = 2 + HOT_PICK_CELL * (i % cols)
       y = 2 + HOT_PICK_CELL * (i / cols)
       l << { kind: :rectangle, mode: :fill, x: x, y: y, w: HOT_PICK_CELL - 4, h: HOT_PICK_CELL - 4, color: rgb(232, 190, 70, 0.35) } if now == drawn
-      l << { kind: :image, src: "#{src[:prefix]}#{hot_pic_file(src, drawn)}", x: x + 2, y: y + 2, w: HOT_PICK_CELL - 8, h: HOT_PICK_CELL - 8 }
+      l << { kind: :image, src: hot_pic_url(src, drawn), x: x + 2, y: y + 2, w: HOT_PICK_CELL - 8, h: HOT_PICK_CELL - 8 }
       l << { kind: :region, key: "p:#{drawn}", x1: x, y1: y, x2: x + HOT_PICK_CELL - 4, y2: y + HOT_PICK_CELL - 4, label: name, activates: true }
     end
     [l, 4 + HOT_PICK_CELL * ((list.size + cols - 1) / cols)]
@@ -304,7 +302,7 @@ module Lode
             pic = Lode.hot_pic(icon)
             if pic && src[:prefix]
               composite(key: 'hot_box_pic', width: 28, height: 28, scale: 1,
-                        layers: [{ kind: :image, src: "#{src[:prefix]}#{Lode.hot_pic_file(src, pic)}", x: 0, y: 0, w: 28, h: 28 }])
+                        layers: [{ kind: :image, src: Lode.hot_pic_url(src, pic), x: 0, y: 0, w: 28, h: 28 }])
             end
             button(key: 'hot_box_pick', label: pic ? Lode.hot_pic_name(pic)[0, 24] : (icon.empty? ? 'Usual picture' : 'Picture'),
                    tooltip: 'Pick its picture from every hotbar picture', on: { activate: proc { events << [:quick, :hot_pic_open] } })

@@ -164,8 +164,7 @@ module Lode
       values = settings_section_fields(sections).to_h { |f| [f[:key], settings_value(f[:key])] }
       # What the boxes showed, so Okay acts only on a box the player changed:
       # a copy of its own, since a new tab order writes what was typed into 'values'.
-      { 'sections' => sections, 'values' => values, 'opened' => values.transform_values { |v| v.is_a?(String) ? v.dup : v },
-        'full-art-shown' => values['full-art'] }
+      { 'sections' => sections, 'values' => values, 'opened' => values.transform_values { |v| v.is_a?(String) ? v.dup : v } }
     end
   end
 
@@ -208,9 +207,12 @@ module Lode
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
+      yes_no.('creature-hp-current', 'HP: current (150), when the game reports it'),
+      yes_no.('creature-hp-max', 'HP: maximum (300; with current, 150/300)'),
+      yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
-      yes_no.('onslaught', 'Ask the game when the next onslaught is, every minute'),
+      yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
       yes_no.('messaging', 'Format game notices and channel messages'),
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
@@ -226,7 +228,6 @@ module Lode
       yes_no.('disarm-box', 'Show the room in a box when I am disarmed or lose an item'),
       yes_no.('item-log', 'Keep a list of the items that leave me, and the room (*lode gone)'),
       yes_no.('hot-ready-flash', 'Flash a hotbar button when its cooldown ends'),
-      yes_no.('full-art', "Icon art, full color line art and the plain dolls (downloaded from LODE's GitHub release when I press Okay, about #{full_art_size})"),
       *ALERT_KINDS.flat_map do |kind, name|
         [yes_no.("alert-#{kind}", "Play a sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}"),
          { key: "alert-#{kind}-sound", type: :select, label: "Sound for #{name.start_with?('a') ? 'an' : 'a'} #{name}", options: alert_options(kind), play: kind }]
@@ -250,7 +251,7 @@ module Lode
     [
       { name: 'Frontend', about: 'How the whole LODE window looks and behaves.',
         fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
-                 f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('full-art'), f.('palette')],
+                 f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
@@ -280,7 +281,10 @@ module Lode
       { name: 'Command line', about: 'Where you type, and the keys that send commands.',
         fields: [f.('macros-on', 'Macro keys on (F-keys, number pad...)'), f.('tab-target', 'Tab targets the next creature'),
                  f.('macro-set', 'Macro set in use (Alt+0 to Alt+9 switch sets)')],
-        more: [['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]]],
+        more: [['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
+               ['Saga scripts', [f.('script-lich', 'Saga scripts may send Lich commands, like ;go2 bank')],
+                'Off, a script that sends one stops there. Those commands can install and run anything on this computer, so turn it on only if you trust every script you have. ' \
+                'On or off, a line that begins with one of your own Lich aliases still runs that alias.']],
         note: 'What each key sends: MACROS in the toolbar.' },
       { name: 'Bars', about: 'Health, mana, stamina, spirit, stance, encumbrance and mind.',
         fields: [f.('display-fxp', 'Show field experience numbers in the mind bar'), f.('display-resources', 'Show your profession\'s resource bars'),
@@ -292,8 +296,11 @@ module Lode
       { name: 'Creatures', about: 'The creatures in the room with you.',
         fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
                  f.('creatures-bottom')],
-        more: [['Onslaught', [f.('onslaught', 'Ask the game when the next onslaught is, every minute (when LODE starts)')]]], note: restyle },
-      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')], note: restyle },
+        more: [['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
+                'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
+               ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
+      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
+        note: "#{restyle}\nSpell preps the spam filter learned by itself: *lode filter preps lists them, *lode filter preps clear 3 (or all) shows them again." },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Buffs and debuffs', about: 'Your spells and effects, with the time each has left.',
@@ -343,8 +350,7 @@ module Lode
               "Add to favorites puts it on the Favorites hotbar, a part of its own with favorites from both bars, in the order you move them to: " \
               "place it anywhere in CUSTOMIZE LAYOUT. While it is hidden, each favorite is back on its own bar. " \
               "Set a key... gives a button a key (F5, Alt+Q, Num7...), shown on the button. It presses the button while this window has the keyboard, and comes before a macro on the same key.\n" \
-              "Right-click beside the buttons for text, line art or icon art, the buttons' color, and to bring removed ones back.\n" \
-              "The icons' colors: red attacks, yellow is utility, blue buffs, green heals.\n" \
+              "Right-click beside the buttons for text or art, full color or grayscale, and to bring removed ones back.\n" \
               "SKIN and LOOT are for the dead creature you targeted last, or the first dead one here when you targeted none of them.\n" \
               "Under them: hide, ambush and waylay, and every maneuver, weapon technique, shield and armor specialization, feat and warcry Lich says you know " \
               "(;infomon sync if some are missing). Passive ones have nothing to press and are left out. " \
@@ -380,7 +386,6 @@ module Lode
 
     case key
     when 'saga-import-now' then false
-    when 'full-art' then full_art_installed?
     when 'links', 'story-buffer', 'url-links', 'local-echo', 'sounds', 'wheel-scroll', /\Aquick-/ then advanced_value(key)
     when 'macro-set' then macro_set_name
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
@@ -399,8 +404,7 @@ module Lode
     case f[:type]
     when :checkbox then v ? true : false
     when :number_input
-      n = v.to_f.clamp(f[:min], f[:max])
-      f[:step].is_a?(Float) ? n.round(2) : n.round
+      on_step(v, f[:min], f[:max], f[:step] || 1)
     when :select then f[:options].any? { |o| o[:value] == v.to_s } ? v.to_s : :none
     else v.to_s.strip
     end
@@ -419,7 +423,6 @@ module Lode
       k = k.to_s
       f = by_key[k]
       next if f.nil? || v.nil? || k == 'saga-import-now'
-      next if k == 'full-art' # dialog_ok downloads or removes it
 
       v = settings_typed(f, v)
       next if v == :none
@@ -431,6 +434,12 @@ module Lode
 
       settings[k] = v
       changed << k
+    end
+    # The saved window size would win over the new scale next time (as --scale does it).
+    @scale_changed = true if changed.include?('scale')
+    if changed.include?('scale') && settings['window'].is_a?(Hash)
+      at = settings['window']['position']
+      settings['window'] = at ? { 'position' => at } : nil
     end
     @macro_sets = @macro_bindings = nil if changed.include?('macro-set')
     @trigger_rules = nil if changed.include?('triggers-on')
@@ -592,7 +601,7 @@ module Lode
       id = dr['part'].to_s
       v.merge!(part: id, sk: d[:sk].to_i, parts: style_choices, style: (dr['styles'][id] || {}).dup, window: style_window?(id),
                sizable: style_sizable?(id), bg: settings['background'],
-               status: STATUS_WINDOWS.include?(id) ? { px: status_window_px(id, dr['styles']), global: status_mode(settings['icons']) || 'icons', ink: status_ink(settings['icon-color']) || 'color' } : nil)
+               status: STATUS_WINDOWS.include?(id) ? { px: status_window_px(id, dr['styles']), global: status_mode(settings['icons']) || 'icons', ink: status_ink(settings['icon-color']) || 'full' } : nil)
     when 'layouts'
       v[:list] = dr['list'].map do |r|
         note = if r['from'] then "new: a copy of #{layout_name(r['from'])}"

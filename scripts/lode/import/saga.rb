@@ -3,6 +3,7 @@
 module Lode
   # --- importing Saga's settings ------------------------------------------------
   SAGA_FILE = 'saga-settings.json'.freeze
+  SAGA_HAS = %w[customHighlights customStreams layout macros macroSets fontPrefs displayPrefs scripts ignores triggers].freeze # any of these: Saga's
 
   # Saga's colours as #rrggbb or #rrggbbaa, else nil.
   def self.saga_color(value)
@@ -34,9 +35,9 @@ module Lode
     path = File.join(defined?(LICH_DIR) ? LICH_DIR : Dir.pwd, SAGA_FILE) if path.empty?
     raise "no Saga settings at #{path}" unless File.file?(path)
 
-    raw = JSON.parse(File.read(path, encoding: 'BOM|UTF-8'))
+    raw = finite_only(JSON.parse(File.read(path, encoding: 'BOM|UTF-8')))
     c = raw['characterSettings'].is_a?(Hash) ? raw['characterSettings'] : raw
-    raise "#{path} is not a Saga settings export" unless c.is_a?(Hash) && (c['customHighlights'] || c['customStreams'])
+    raise "#{path} is not a Saga settings export" unless c.is_a?(Hash) && SAGA_HAS.any? { |k| c[k] }
 
     skipped = []
     groups = Array(c['highlightGroups']).select { |g| g.is_a?(Hash) }.to_h { |g| [g['id'], g] }
@@ -121,8 +122,8 @@ module Lode
     font = c['fontPrefs'].is_a?(Hash) ? c['fontPrefs'] : {}
     { path: path, character: raw['character'].to_s, highlights: highlights, triggers: triggers, ignores: ignores,
       streams: streams, presets: presets, switches: switches, macros: saga_macros(c),
-      numlock: [true, false].include?(numlock) ? numlock : nil, text: saga_color(font['color']) || STORY_TEXT,
-      skipped: skipped, other_sources: other_sources }
+      numlock: [true, false].include?(numlock) ? numlock : nil, text: saga_color(font['propColor'] || font['color']) || STORY_TEXT,
+      skipped: skipped, other_sources: other_sources, raw: raw, own: c }
   end
 
   # --import-saga (and the setup window's Import now): Saga's file over what
@@ -132,6 +133,8 @@ module Lode
   # @return [Hash] counts, for the message
   def self.saga_import(path = nil)
     p = saga_parse(path)
+    raise "#{p[:path]} has no highlights or streams: IMPORT/EXPORT brings in the rest" unless p[:own]['customHighlights'] || p[:own]['customStreams']
+
     highlights, triggers, ignores, streams, presets = p.values_at(:highlights, :triggers, :ignores, :streams, :presets)
     p[:switches].each { |k, v| settings[k] = v }
     mine = settings['triggers'].to_s.lines.map(&:chomp)
@@ -171,7 +174,7 @@ module Lode
     names = Array(saga['streams']).map { |st| st['name'] } # Saga's, not your own windows
     text = "Imported from Saga: #{r[:highlights]} highlights (#{r[:sounds]} with sounds, #{r[:toasts]} with toasts), " \
            "#{r[:ignores]} ignores, #{r[:presets]} text presets, #{r[:triggers]} new triggers, " \
-           "#{r[:streams]} custom streams#{names.empty? ? '' : " (#{names.join(', ')})"}. The streams are parts: CUSTOMIZE LAYOUT places them."
+           "#{r[:streams]} custom streams#{names.empty? ? '' : " (#{names.join(', ')})"}. The streams are parts: CUSTOMIZE LAYOUT places them. IMPORT/EXPORT brings in the layout, fonts and scripts too."
     text += " Skipped #{r[:skipped].size} patterns Ruby cannot read: #{r[:skipped].first(3).map(&:inspect).join(', ')}." unless r[:skipped].empty?
     text += " Only the main window feeds a stream here (#{r[:other_sources].join(', ')} use others too)." unless r[:other_sources].empty?
     if (mac = r[:macros])

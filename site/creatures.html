@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Creatures by region: LODE for GemStone IV</title>
-<meta name="description" content="72 creatures of GemStone IV, drawn for LODE's battle view and arranged by region and hunting ground.">
+<meta name="description" content="148 creatures of GemStone IV, drawn for LODE's battle view and arranged by region and hunting ground.">
 <link rel="icon" type="image/png" href="lode_icon.png">
 <style>
 *{box-sizing:border-box}body{background:#000;color:#f5ebd5;margin:0;font:16px/1.55 Georgia,serif;--gold:#e7ba70;--line:#47351e}main,header,footer{width:min(1140px,91%);margin:auto}header,nav,footer,.controls,.brand,.title,.tray{display:flex;align-items:center;gap:22px}header,footer{justify-content:space-between;padding:18px 0}header{border-bottom:1px solid var(--line)}a{color:inherit;text-decoration:none}a:hover,button:hover{color:var(--gold)}.brand{font:bold 25px Georgia;letter-spacing:5px;gap:10px}.brand img{width:34px;height:34px}nav,footer,.controls,button,select,small,p,.tray{font:15px/1.5 Arial,sans-serif;color:#d0ccc7}nav{gap:30px}
@@ -14,7 +14,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 @media(max-width:900px){nav{gap:15px}.grid{grid-template-columns:repeat(3,1fr)}.magic,.races{grid-template-columns:repeat(2,1fr)}.tray span{width:100%;margin:3px 0}.hero{padding-inline:0}.tray img:nth-child(7){display:none}}
 @media(max-width:700px){header{flex-direction:column;gap:12px}nav{flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:14px}.hero{display:flex;flex-direction:column;text-align:center;gap:20px}.eyebrow,.tray{justify-content:center}.eyebrow:before{display:none}h1 i{display:inline;font-size:.49em;vertical-align:middle}h1{font-size:13vw;margin:10px 0}p{font-size:16px;margin:0 auto 18px}.hero>img{max-width:350px}.grid{gap:20px 10px}figure,.hair figure{font-size:15px}section{padding:18px 0 35px}.magic small{letter-spacing:1px}.controls select{width:100%}button{font-size:14px;padding:7px}.title,h2{gap:10px}footer{font-size:13px}}
 </style>
-<link rel="stylesheet" href="lode.css?v=5ac7f30e">
+<link rel="stylesheet" href="lode.css?v=bb5df609">
 <style>
 /* Creatures by region */
 .beast-head{padding:34px 0 20px;text-align:center}
@@ -34,6 +34,7 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 .beasts img{width:100%;max-width:240px;height:auto;aspect-ratio:1;object-fit:contain;object-position:50% 100%;margin:0 auto 12px}
 .beasts figcaption{flex:1;display:flex;flex-direction:column;line-height:1.3;color:#f5ebd5}
 .beasts small{margin-top:auto;padding-top:5px;letter-spacing:1px}
+.beasts .also{font-size:14px;color:#c3bbae;margin-top:3px}
 .bosses{display:flex;flex-wrap:wrap;justify-content:center;margin-bottom:44px}
 .bosses li{flex:0 0 480px;max-width:100%}
 .bosses img{max-width:480px}
@@ -45,9 +46,9 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 <header id="top"><a href="./" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav aria-label="Sections"><a href="./#what">What it is</a><a href="./#demo">Demo</a><a href="./#parts">Every part</a><a href="./#yours">Make it yours</a><a href="./#access">Accessibility</a><a href="./#art">Art</a><a href="creatures.html" aria-current="page">Creatures</a><a href="./#get">Get it</a></nav></header>
 <main id="main" tabindex="-1">
 <section class="beast-head"><h1>Creatures</h1>
-<p class="lead">72 creatures drawn for LODE's Battle view, arranged by where you hunt them. More are being drawn, starting with the rest of the Icemule region.</p>
+<p class="lead">148 creatures drawn for LODE's Battle view, arranged by where you hunt them. Every creature around Icemule Trace is here, and more regions are on the way.</p>
 <p class="lead small"><em class="v">testing</em> Battle is finished but not in a release yet. <a class="u" href="./#battle-view">Watch it in action</a>.</p>
-<nav class="jump" aria-label="Regions"><a href="#hinterwilds">The Hinterwilds <span>21</span></a><a href="#crystalhall">The Giantroad and Crystalhall <span>8</span></a><a href="#moonsedge">Moonsedge <span>7</span></a><a href="#rift">The Rift <span>17</span></a><a href="#abbey">The Abbey <span>4</span></a><a href="#crawling-shore">The Crawling Shore <span>4</span></a><a href="#old-ta-faendryl">Old Ta'Faendryl <span>5</span></a><a href="#onslaughts">Empyrean Onslaughts <span>6</span></a></nav></section>
+<nav class="jump" aria-label="Regions"><a href="#hinterwilds">The Hinterwilds <span>21</span></a><a href="#crystalhall">The Giantroad and Crystalhall <span>8</span></a><a href="#moonsedge">Moonsedge <span>7</span></a><a href="#rift">The Rift <span>18</span></a><a href="#den-of-rot">The Den of Rot <span>4</span></a><a href="#crawling-shore">The Crawling Shore <span>4</span></a><a href="#aenatumgana">Mount Aenatumgana <span>8</span></a><a href="#farm">The Abandoned Farm <span>11</span></a><a href="#pinefar">Pinefar and the Northern Mountains <span>6</span></a><a href="#ice-plains">The Icemule Trail and the Ice Plains <span>6</span></a><a href="#glatoph">Glatoph <span>8</span></a><a href="#abbey">The Abbey and the High Plains <span>7</span></a><a href="#thurfel">Thurfel's Island <span>10</span></a><a href="#around-town">Around the town <span>19</span></a><a href="#old-ta-faendryl">Old Ta'Faendryl <span>5</span></a><a href="#onslaughts">Empyrean Onslaughts <span>6</span></a></nav></section>
 <section class="region"><div class="title"><h2>Icemule Trace</h2></div>
 <p class="lead">The snowbound north, and what waits past the town gates.</p>
 <div class="area" id="hinterwilds"><h3>The Hinterwilds</h3><p class="count">21 creatures</p><ul class="beasts bosses">
@@ -99,7 +100,8 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 <li><figure><img loading="lazy" src="c-ashen_patrician_vampire.webp?v=ba1dbb" width="512" height="512" alt="A pale, black-haired noble in a blue and silver coat, lunging with a rapier"><figcaption>Ashen patrician vampire<small>Level 107</small></figcaption></figure></li>
 </ul>
 </div>
-<div class="area" id="rift"><h3>The Rift</h3><p class="count">17 creatures</p><ul class="beasts">
+<div class="area" id="rift"><h3>The Rift</h3><p class="count">18 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-naisirc.webp?v=4a9558" width="512" height="512" alt="A muscular spirit of green smoke with lightning around its fists"><figcaption>Naisirc<small>Level 75</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-raving_lunatic.webp?v=ddeb39" width="512" height="512" alt="A wild-eyed, red-haired person in patched rags, screaming and holding a wavy dagger"><figcaption>Raving lunatic<small>Level 77</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-seraceris.webp?v=cd0d15" width="512" height="512" alt="A floating spirit in torn pale robes, with green light streaming from its eyes"><figcaption>Seraceris<small>Level 78</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-vvrael_witch.webp?v=824f77" width="512" height="512" alt="A black-haired woman in flowing dark robes, holding a dagger and a cluster of crystals"><figcaption>Vvrael witch<small>Level 80</small></figcaption></figure></li>
@@ -119,7 +121,7 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 <li><figure><img loading="lazy" src="c-lich.webp?v=fccd4b" width="512" height="512" alt="A skeletal figure with long white hair and glowing blue eyes, in tattered gray robes, with a jeweled staff"><figcaption>Lich<small>Level 110</small></figcaption></figure></li>
 </ul>
 </div>
-<div class="area" id="abbey"><h3>The Abbey</h3><p class="count">4 creatures</p><ul class="beasts">
+<div class="area" id="den-of-rot"><h3>The Den of Rot</h3><p class="count">4 creatures</p><ul class="beasts">
 <li><figure><img loading="lazy" src="c-supple_ivasian_inciter.webp?v=3406f6" width="512" height="512" alt="A dark-haired fighter in bright green with a red jewel at the chest, holding a green whip"><figcaption>Supple ivasian inciter<small>Level 66</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-athletic_dark_eyed_incubus.webp?v=7cedd9" width="512" height="512" alt="A bare-chested man with long black hair and black eyes, hands out like claws, dark smoke curling from his legs"><figcaption>Athletic dark-eyed incubus<small>Level 68</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-seething_pestilent_vision.webp?v=d87f89" width="512" height="512" alt="A clawed cloud of green sickness with white eyes, flies buzzing around it"><figcaption>Seething pestilent vision<small>Level 70</small></figcaption></figure></li>
@@ -131,6 +133,105 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 <li><figure><img loading="lazy" src="c-gaunt_feral_selkie.webp?v=8f03be" width="512" height="512" alt="A thin, wild figure under a spotted sealskin hood, with a necklace of teeth and a belt of seaweed and bone"><figcaption>Gaunt feral selkie<small>Level 57</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-bony_tenthsworn_occultist.webp?v=d91110" width="512" height="512" alt="A gaunt figure in a dark red hooded robe with a twisted red staff, red mist rising from one hand"><figcaption>Bony tenthsworn occultist<small>Level 59</small></figcaption></figure></li>
 <li><figure><img loading="lazy" src="c-desiccated_half_krolvin_strigoi.webp?v=051dac" width="512" height="512" alt="A withered, gray-blue, fanged figure in rags, crouched with one clawed hand raised"><figcaption>Desiccated half-krolvin strigoi<small>Level 61</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="aenatumgana"><h3>Mount Aenatumgana</h3><p class="count">8 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-polar_bear.webp?v=560c66" width="512" height="512" alt="A white bear walking forward and roaring"><figcaption>Polar bear<small>Level 44</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-ice_wraith.webp?v=e4c2e6" width="512" height="512" alt="A floating blue and white spirit in a high-collared robe, arms spread, snow swirling below"><figcaption>Ice wraith<small>Level 45</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-major_glacei.webp?v=e1ecac" width="512" height="512" alt="A figure of jagged ice shards, about to throw a chunk of ice"><figcaption>Major glacei<span class="also">Also: minor glacei</span><small>Level 47</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-seeker.webp?v=83f812" width="512" height="512" alt="A bent old figure in brown rags with closed, sunken eyes, pointing ahead and leaning on a stick"><figcaption>Seeker<small>Level 52</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-wooly_mammoth.webp?v=4642f7" width="512" height="512" alt="A shaggy red-brown mammoth with long curved tusks, its trunk raised"><figcaption>Wooly mammoth<small>Level 52</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-ice_golem.webp?v=f5026d" width="512" height="512" alt="A giant built of snow-capped ice blocks, one fist raised"><figcaption>Ice golem<small>Level 53</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-lesser_ice_elemental.webp?v=846584" width="512" height="512" alt="A wave of ice and snow with a crackling blue light at its heart"><figcaption>Lesser ice elemental<span class="also">Also: ice elemental</span><small>Level 53</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-sabre_tooth_tiger.webp?v=f7aaec" width="512" height="512" alt="An orange striped tiger with two long, curved fangs"><figcaption>Sabre-tooth tiger<small>Level 53</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="farm"><h3>The Abandoned Farm</h3><p class="count">11 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-wraith.webp?v=246260" width="512" height="512" alt="A hooded, gray-faced wraith in tattered blue, holding a long sword"><figcaption>Wraith<small>Level 15</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-zombie.webp?v=2f561a" width="512" height="512" alt="A gray-skinned dead woman in a torn dress, arms stretched out in front"><figcaption>Zombie<small>Level 23</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-elder_tree_spirit.webp?v=0108ea" width="512" height="512" alt="A bare, gray, twisted tree leaning forward, with pale green flames along its back"><figcaption>Elder tree spirit<span class="also">Also: tree spirit</span><small>Level 30</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-rotting_farmhand.webp?v=33b77f" width="512" height="512" alt="A dead-eyed farmhand in a straw hat and patched overalls, holding a rusty pitchfork"><figcaption>Rotting farmhand<small>Level 32</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-spectral_woodsman.webp?v=ce8d7e" width="512" height="512" alt="A ghostly bearded woodsman in a red plaid shirt, holding a rusty axe, his legs blue mist"><figcaption>Spectral woodsman<small>Level 35</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-writhing_icy_bush.webp?v=c0ab82" width="512" height="512" alt="A tall leafy green bush covered in snow and icicles, with branches like clawed hands"><figcaption>Writhing icy bush<small>Level 36</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-blackened_decaying_tumbleweed.webp?v=bc3e33" width="512" height="512" alt="A black ball of dead, tangled branches with three long thorns reaching out"><figcaption>Blackened decaying tumbleweed<small>Level 39</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-writhing_frost_glazed_vine.webp?v=c876a7" width="512" height="512" alt="A thick green vine, coiled like a snake, with thorns and a coat of frost"><figcaption>Writhing frost-glazed vine<small>Level 40</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-dark_frosty_plant.webp?v=5be00c" width="512" height="512" alt="A thorny plant with drooping yellow flowers and snow on its dark leaves"><figcaption>Dark frosty plant<small>Level 45</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-large_thorned_shrub.webp?v=e91cd0" width="512" height="512" alt="A dense tangle of brown vines with big curved thorns and a few red leaves"><figcaption>Large thorned shrub<small>Level 48</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-shriveled_icy_creeper.webp?v=5fca82" width="512" height="512" alt="Bare brown vines tipped with thorns and hung with icicles and dead leaves"><figcaption>Shriveled icy creeper<small>Level 50</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="pinefar"><h3>Pinefar and the Northern Mountains</h3><p class="count">6 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-arctic_wolverine.webp?v=ec3bba" width="512" height="512" alt="A white and reddish-brown wolverine, crouched and snarling"><figcaption>Arctic wolverine<small>Level 24</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-wolverine.webp?v=afa176" width="512" height="512" alt="A brown and gold wolverine reared up on its hind legs, claws out"><figcaption>Wolverine<small>Level 24</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-snow_leopard.webp?v=1777db" width="512" height="512" alt="A tan and white leopard with black rosettes and a thick ringed tail, snarling"><figcaption>Snow leopard<small>Level 27</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-caribou.webp?v=554e57" width="512" height="512" alt="A brown and cream caribou with great antlers, charging"><figcaption>Caribou<small>Level 32</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-grizzly_bear.webp?v=e73b7c" width="512" height="512" alt="A brown bear standing on its hind legs and roaring"><figcaption>Grizzly bear<small>Level 38</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-frozen_corpse.webp?v=8c3fb3" width="512" height="512" alt="A frozen, white-bearded climber with rope and a pack, swinging a pickaxe"><figcaption>Frozen corpse<small>Level 42</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="ice-plains"><h3>The Icemule Trail and the Ice Plains</h3><p class="count">6 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-ghost_wolf.webp?v=e08ca3" width="512" height="512" alt="A pale blue wolf leaping, its hind legs and tail trailing off into mist"><figcaption>Ghost wolf<small>Level 16</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-ice_hound.webp?v=696121" width="512" height="512" alt="A shaggy gray and white dog breathing blue frost"><figcaption>Ice hound<small>Level 24</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-arctic_manticore.webp?v=4e27c4" width="512" height="512" alt="A shaggy white lion-like beast with a bearded man's face and a blue scorpion tail"><figcaption>Arctic manticore<small>Level 29</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-skeletal_ice_troll.webp?v=811363" width="512" height="512" alt="A troll's skeleton caked in ice and rusted chainmail, dragging a frozen axe"><figcaption>Skeletal ice troll<small>Level 31</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-cold_guardian.webp?v=71b125" width="512" height="512" alt="A twisting column of ice and snow with a jagged grin, holding out a glowing ball of frost"><figcaption>Cold guardian<small>Level 34</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-storm_giant.webp?v=a55dcc" width="512" height="512" alt="A gray-bearded giant in a blue cloak, leaning on a great hammer, lightning at his fingers"><figcaption>Storm giant<small>Level 39</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="glatoph"><h3>Glatoph</h3><p class="count">8 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-ice_skeleton.webp?v=149845" width="512" height="512" alt="A skeleton with chunks of dark blue ice stuck to its bones"><figcaption>Ice skeleton<small>Level 3</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-firephantom.webp?v=9c22cc" width="512" height="512" alt="A thin, screaming ghost made of yellow and red fire"><figcaption>Firephantom<small>Level 6</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-fire_guardian.webp?v=442743" width="512" height="512" alt="A huge figure of flame and black smoke with clenched fists"><figcaption>Fire guardian<small>Level 16</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-steel_golem.webp?v=5a31c3" width="512" height="512" alt="A rusty golem of steel plates, gears and pipes, with long blades for fingers"><figcaption>Steel golem<small>Level 20</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-ice_troll.webp?v=52fb23" width="512" height="512" alt="A white troll with icicles for hair, in rusted chainmail, holding an ice-covered axe"><figcaption>Ice troll<small>Level 29</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-arctic_titan.webp?v=ae98ca" width="512" height="512" alt="A blue-skinned, bald giant with a black beard, raising an axe and a round shield"><figcaption>Arctic titan<small>Level 36</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-snow_crone.webp?v=374095" width="512" height="512" alt="A white-robed hag with wild blue hair, pointing, with a dagger of ice in her other hand"><figcaption>Snow crone<small>Level 36</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-frost_giant.webp?v=fb6fa4" width="512" height="512" alt="A pale giant with blue hair and beard, in brown furs, holding an axe with an ice blade"><figcaption>Frost giant<span class="also">Also: tundra giant, lesser ice giant, greater ice giant</span><small>Level 38</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="abbey"><h3>The Abbey and the High Plains</h3><p class="count">7 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-snow_spectre.webp?v=f938f1" width="512" height="512" alt="A ghost of white ice in a dark blue cloak, claws out, its body a curl of blue mist"><figcaption>Snow spectre<small>Level 9</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-silverback_orc.webp?v=6092af" width="512" height="512" alt="A gray-skinned orc with long silver hair, in a leather vest and gray fur, holding a curved sword"><figcaption>Silverback orc<small>Level 14</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-arctic_puma.webp?v=52d2aa" width="512" height="512" alt="A gray-brown puma stalking forward, teeth bared"><figcaption>Arctic puma<small>Level 15</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-mountain_ogre.webp?v=fa7b14" width="512" height="512" alt="A heavy, long-haired ogre in stitched hides, holding a pickaxe"><figcaption>Mountain ogre<small>Level 16</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-dark_shambler.webp?v=906921" width="512" height="512" alt="A hulking black figure with small white eyes, in studded leather, a huge sword on its shoulder"><figcaption>Dark shambler<small>Level 17</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-nedum_vereri.webp?v=c32354" width="512" height="512" alt="A pale woman in a torn cream gown with red roses, holding a spiked mace and reaching out"><figcaption>Nedum vereri<small>Level 18</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-arch_wight.webp?v=06756d" width="512" height="512" alt="A skull-faced wight in a teal and gold robe, one hand raised, a curved sword in the other"><figcaption>Arch wight<small>Level 20</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="thurfel"><h3>Thurfel's Island</h3><p class="count">10 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-monkey.webp?v=3833b0" width="512" height="512" alt="An orange monkey in a blue coat and yellow bow tie, holding a coil of red rope"><figcaption>Monkey<small>Level 6</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-crystal_crab.webp?v=916b3a" width="512" height="512" alt="A crab with a shell and claws like cut blue crystal"><figcaption>Crystal crab<small>Level 8</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-crocodile.webp?v=7412ce" width="512" height="512" alt="A green crocodile with its jaws wide open and its tail raised"><figcaption>Crocodile<small>Level 9</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-rabid_guard_dog.webp?v=6c828a" width="512" height="512" alt="A scruffy brown dog in a spiked collar and broken chain, foaming at the mouth"><figcaption>Rabid guard dog<small>Level 10</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-wall_guardian.webp?v=5accbd" width="512" height="512" alt="A freckled guard in chainmail, gripping a war pick with a red coral handle"><figcaption>Wall guardian<small>Level 11</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-deranged_sentry.webp?v=a690ca" width="512" height="512" alt="A shouting guard in red leather and a hat covered with seashells, holding a long halberd"><figcaption>Deranged sentry<small>Level 13</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-luminous_arachnid.webp?v=9e5562" width="512" height="512" alt="A pale spider with glowing blue-green diamonds on its body and legs"><figcaption>Luminous arachnid<small>Level 15</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-phosphorescent_worm.webp?v=d493ae" width="512" height="512" alt="A brown worm dripping with bright yellow slime, its round mouth full of teeth"><figcaption>Phosphorescent worm<small>Level 16</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-spiked_cavern_urchin.webp?v=2804ab" width="512" height="512" alt="A dark ball covered in long pale spikes, with one round, toothed mouth"><figcaption>Spiked cavern urchin<small>Level 17</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-massive_grahnk.webp?v=bd8fca" width="512" height="512" alt="A huge olive-skinned brute with a stone club, a red coral shield and a squid on its breastplate"><figcaption>Massive grahnk<small>Level 20</small></figcaption></figure></li>
+</ul>
+</div>
+<div class="area" id="around-town"><h3>Around the town</h3><p class="count">19 creatures</p><ul class="beasts">
+<li><figure><img loading="lazy" src="c-carrion_worm.webp?v=90fa31" width="512" height="512" alt="A fat gray worm whose round, toothed mouth is ringed with tentacles"><figcaption>Carrion worm<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-giant_rat.webp?v=3c58ab" width="512" height="512" alt="A large brown rat with a long curled tail, hissing"><figcaption>Giant rat<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-kobold.webp?v=42e0c9" width="512" height="512" alt="A small, red-skinned, horned kobold with a spear and a plank shield"><figcaption>Kobold<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-rolton.webp?v=246ca2" width="512" height="512" alt="A shaggy, dirty sheep-like animal with yellow eyes and big front teeth"><figcaption>Rolton<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-skeleton.webp?v=3a2b5a" width="512" height="512" alt="A skeleton in a torn brown cloak, holding up a dagger"><figcaption>Skeleton<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-zombie_rolton.webp?v=776ddb" width="512" height="512" alt="A rotting, sheep-like animal reared up, ribs showing, with one bulging green eye"><figcaption>Zombie rolton<small>Level 1</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-cave_gnome.webp?v=3ecfe3" width="512" height="512" alt="A lumpy-headed, gray-bearded gnome leaping with a hatchet and a small round shield"><figcaption>Cave gnome<small>Level 2</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-lesser_frost_shade.webp?v=c52925" width="512" height="512" alt="A gray-blue ghost of a hooded man with a small axe, his feet fading to mist"><figcaption>Lesser frost shade<small>Level 2</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-phantom.webp?v=8aee23" width="512" height="512" alt="A white hooded sheet of a ghost with a black, empty face, one hand raised"><figcaption>Phantom<small>Level 2</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-rabid_squirrel.webp?v=2545b6" width="512" height="512" alt="A gray squirrel with bald patches and red eyes, foaming at the mouth"><figcaption>Rabid squirrel<small>Level 2</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-thyril.webp?v=4ff1b0" width="512" height="512" alt="A furry, mole-like creature in leather armor, with a curved sword and a round shield"><figcaption>Thyril<small>Level 2</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-greater_ice_spider.webp?v=e5f046" width="512" height="512" alt="A big, furry white spider with dark fangs and claws"><figcaption>Greater ice spider<small>Level 3</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-hobgoblin.webp?v=729972" width="512" height="512" alt="A green-skinned hobgoblin in red leather, holding a feathered spear, a skull at the belt"><figcaption>Hobgoblin<small>Level 3</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-mountain_snowcat.webp?v=cc4d0d" width="512" height="512" alt="A white wildcat with black spots and a ringed tail, one paw raised"><figcaption>Mountain snowcat<small>Level 3</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-white_vysan.webp?v=399a12" width="512" height="512" alt="A round, pale, veined ball of flesh with small arms and legs and an angry face"><figcaption>White vysan<small>Level 3</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-dark_apparition.webp?v=0128d7" width="512" height="512" alt="Two screaming ghost faces in a swirl of dark blue mist, clawed hands reaching out"><figcaption>Dark apparition<small>Level 5</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-leaper.webp?v=011f9a" width="512" height="512" alt="A glossy green, frog-like beast with sharp teeth and long clawed fingers, reaching forward"><figcaption>Leaper<small>Level 6</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-lesser_orc.webp?v=60feb5" width="512" height="512" alt="A gray-green orc with a wooden club and a round shield"><figcaption>Lesser orc<small>Level 6</small></figcaption></figure></li>
+<li><figure><img loading="lazy" src="c-snowy_cockatrice.webp?v=d8cad8" width="512" height="512" alt="A white bird with a rooster's red comb and a long, scaly blue tail"><figcaption>Snowy cockatrice<small>Level 6</small></figcaption></figure></li>
 </ul>
 </div>
 </section>

@@ -95,6 +95,7 @@ module Lode
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
                                     'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
+                    'bars' => %w[bar-health bar-mana bar-stamina bar-spirit bar-stance bar-burden bar-mind display-resources display-bonuses].to_h { |k| [k, 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100' },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
@@ -111,6 +112,7 @@ module Lode
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers, the counts and bounty, and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
+                        'bars' => 'which bars it shows',
                         'battle' => 'its names, health numbers, the dead, the hazards, the players along the top and your bars',
                         'hazards' => 'whether they show behind the story too, and their names there',
                         'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',

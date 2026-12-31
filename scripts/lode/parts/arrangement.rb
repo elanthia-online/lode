@@ -196,6 +196,13 @@ module Lode
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
+      # BARS: each of them on or off.
+      gauges = if id == 'bars'
+                 BAR_SHOWS.map do |k, (key, text); on|
+                   on = settings[key] != false
+                   [k, text, on, @style_procs[[id, :show, k, on]] ||= proc { @style_queue << [:dialog, :bar_show, k, !on] }]
+                 end
+               end
       # HAZARDS: behind the story's corner too.
       both = if id == 'hazards'
                on = hazards_show[:mode] == 'both'
@@ -315,6 +322,10 @@ module Lode
             hero[:shows].each { |k, text, on, flip| button(key: "cr_show_#{k.tr('.', '_')}", label: text, indicator: :check, checked: on, on: { activate: flip }) }
             divider(key: 'd_hp')
             hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
+          end
+          if gauges
+            divider(key: 'd_gauges')
+            gauges.each { |k, text, on, flip| button(key: "gauge_#{k}", label: text, indicator: :check, checked: on, on: { activate: flip }) }
           end
           if fight
             divider(key: 'd_battle')

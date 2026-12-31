@@ -68,6 +68,13 @@ module Lode
     'creature-show-hazards'  => true,
     'creature-show-dead'     => true,
     'creature-show-bounty'   => true,
+    'bar-health'             => true, # BAR_SHOWS
+    'bar-mana'               => true,
+    'bar-stamina'            => true,
+    'bar-spirit'             => true,
+    'bar-stance'             => true,
+    'bar-burden'             => true,
+    'bar-mind'               => true,
     'battle-names'           => true,
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
     'battle-dead'            => true,

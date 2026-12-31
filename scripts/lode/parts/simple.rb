@@ -308,7 +308,8 @@ module Lode
 
   def self.simple_bars(m)
     rows = vital_bar_rows(m)[0].map { |_, _, name, _, value, tip| [:text, tip && tip.include?(value.to_s) ? tip : "#{name.capitalize}: #{value}"] }
-    rows + (m[:bonuses] || []).map { |_, _, _, tip| [:text, tip.to_s] }
+    rows += (m[:bonuses] || []).map { |_, _, _, tip| [:text, tip.to_s] }
+    rows.empty? ? [[:text, "#{BARS_NONE}. #{BARS_NONE_TIP}"]] : rows
   end
 
   # The wounds and scars, and a button to cure each.

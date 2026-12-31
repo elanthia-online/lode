@@ -159,7 +159,7 @@ module Lode
   # smaller where the creatures over them would have too little room.
   # @return [Integer] the height they take
   def self.battle_bars(l, src, m, bt, w, h)
-    rows, k = vital_bar_rows(m.merge(resources: nil), src)
+    rows, k = vital_bar_rows(m.merge(resources: nil, bars_off: nil), src)
     cw, ch = L6_BAR_CELL
     most = h - title_px - battle_under_h(bt) - (bt[:group].to_a.empty? ? 0 : battle_member_h + 2) - (list_px(:battle) + 3) - 2
     # The creatures' room can shrink further, but only for the smallest bars there are.

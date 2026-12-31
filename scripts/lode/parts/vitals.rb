@@ -218,6 +218,7 @@ module Lode
             else
               [:pill, :mind, 'MIND', m[:mind_value].to_f / 100, "#{m[:mind_value].to_i}%", "Mind: #{m[:mind_text]}"]
             end
+    rows.reject! { |r| m[:bars_off].include?(r[1]) } if m[:bars_off]
     if m[:resources]
       weekly, total = m[:resources]
       type = m[:resource_type].to_s.strip.upcase

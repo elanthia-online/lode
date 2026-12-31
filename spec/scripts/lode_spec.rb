@@ -434,6 +434,111 @@ RSpec.describe 'lode.lic' do
       expect(drawn.map { |l| l[:text] }.compact.join(' ')).to include('HEALTH')
     end
 
+    describe 'each on or off' do
+      let(:chips) { [[:lum, 'LUM', false, 'Gift of Lumnis'], [:fash, 'FASH', false, 'Tutelage'], [:rpa, 'RPA', true, 'RPA: active'], [:scroll, '50%', true, 'Scroll']] }
+
+      around do |example|
+        was = suite::BAR_SHOWS.values.to_h { |key, _| [key, suite.settings[key]] }
+        example.run
+      ensure
+        suite.settings.merge!(was)
+      end
+
+      before { allow(suite).to receive(:save_settings) }
+
+      # The part as the page draws it: at the size and in the rows it works out.
+      def fitted(off = [], width = 160, height = 200, **mod)
+        m = model.merge(bonuses: chips, bars_off: off).merge(mod)
+        zoom, *rows = suite.l6_bars_fit(m, width, height)
+        [suite.l6_part_layers('bars', m, src, (width / zoom).floor, (height / zoom).floor, bar_rows: rows), zoom]
+      end
+
+      def said(layers) = layers.select { |l| l[:kind] == :region }.map { |l| l[:label][/\A[\w%]+/] }
+
+      it 'has a switch for each, which the menu and SETTINGS set' do
+        expect(suite.bars_off).to be_empty
+        suite::BAR_SHOWS.each do |what, (key, _)|
+          suite.dialog_handle([:dialog, :bar_show, what, false])
+          expect(suite.settings[key]).to be(false), what
+          expect(suite.bars_off).to eq([what.to_sym])
+          expect(suite.part_resets).to include('bars')
+          suite.dialog_handle([:dialog, :bar_show, what, true])
+          expect(suite.bars_off).to be_empty
+        end
+        suite.dialog_handle([:dialog, :bar_show, 'font-scale', false]) # nothing else is set by it
+        expect(suite.settings['font-scale']).not_to be(false)
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include(*suite::BAR_SHOWS.values.map(&:first))
+        allow(suite).to receive(:msg)
+        suite.dialog_handle([:dialog, :bar_show, 'mana', false])
+        suite.part_reset('bars')
+        expect(suite.settings['bar-mana']).to be(true)
+      end
+
+      it 'leaves out the ones that are off, and no gap where they were' do
+        all = %w[Health Mana Stamina Spirit Stance Encumbrance Mind Resource Nature Gift Tutelage RPA Scroll]
+        expect(said(fitted[0])).to match_array(all)
+        { health: 'Health', mana: 'Mana', stamina: 'Stamina', spirit: 'Spirit', stance: 'Stance', burden: 'Encumbrance', mind: 'Mind' }.each do |what, name|
+          layers, = fitted([what])
+          expect(said(layers)).to match_array(all - [name]), what.to_s
+          tops = layers.select { |l| l[:key].to_s.start_with?('bar_', 'bonus_') }.map { |l| l[:y1] }.uniq.sort
+          expect(tops.first).to be <= 3
+          expect(tops.each_cons(2).map { |a, b| b - a }.max).to be <= suite::L6_BAR_CELL[1] + 2, what.to_s
+        end
+      end
+
+      it 'has the room of the chips and the resources too when those are off' do
+        expect(fitted([], 160, 100, bonuses: nil, resources: nil)[1]).to be > fitted([], 160, 100, resources: nil)[1]
+        layers, = fitted([], 160, 200, bonuses: nil, resources: nil)
+        expect(said(layers)).to eq(%w[Health Mana Stamina Spirit Stance Encumbrance Mind])
+        layers, = fitted([:mind], 160, 200, resources: nil)
+        expect(said(layers).last(4)).to eq(%w[Gift Tutelage RPA Scroll])
+      end
+
+      it 'keeps MIND with the chips, and the two resources, each in one column' do
+        m = model.merge(bonuses: chips)
+        expect(suite.l6_bar_shape(m)).to eq(lead: 6, mind: 1, rest: 2, chips: true)
+        expect(suite.l6_bar_shape(m.merge(bars_off: %i[mind mana]))).to eq(lead: 5, mind: 0, rest: 2, chips: true)
+        column = ->(shape, per, *items) { suite.l6_bar_slots(shape, per)[0].values_at(*items).map(&:first).uniq.size }
+        expect(column.({ lead: 6, mind: 1, rest: 2, chips: true }, 7, 6, :chips)).to eq(1)
+        expect(column.({ lead: 4, mind: 1, rest: 2, chips: true }, 5, 4, :chips)).to eq(1)
+        expect(column.({ lead: 4, mind: 0, rest: 2, chips: false }, 5, 4, 5)).to eq(1)
+        # Nine bars and both rows of chips, all in one column.
+        expect(suite.l6_bars_fit(m, 100, 400)[1, 2]).to eq([11, true])
+      end
+
+      it 'draws any choice of them in any size' do
+        kinds = %i[health mana stamina spirit stance burden mind]
+        [[], *kinds.map { |k| [k] }, *kinds.map { |k| kinds - [k] }, kinds].each do |off|
+          [{}, { bonuses: nil }, { resources: nil }, { bonuses: nil, resources: nil }].each do |mod|
+            [[80, 20], [160, 200], [900, 24], [300, 66]].each do |w, h|
+              layers, = fitted(off, w, h, **mod)
+              places = layers.select { |l| l[:kind] == :region }.map { |l| l.values_at(:x1, :y1) }
+              expect(places.uniq.size).to eq(places.size)
+              expect(places.size).to eq([(7 - off.size) + (mod.key?(:resources) ? 0 : 2) + (mod.key?(:bonuses) ? 0 : 4), 1].max)
+            end
+          end
+        end
+      end
+
+      it 'says how to have them back when every one is off' do
+        off = %i[health mana stamina spirit stance burden mind]
+        layers, = fitted(off, 160, 200, bonuses: nil, resources: nil)
+        expect(layers.find { |l| l[:kind] == :label }[:text]).to start_with('Every bar')
+        expect(layers.find { |l| l[:kind] == :region }[:label]).to include('Right-click BARS')
+        gone = model.merge(bars_off: off, resources: nil)
+        expect(suite.simple_bars(gone).map(&:last).join).to include('Every bar is off')
+        some = suite.simple_bars(model.merge(bars_off: %i[mana])).map(&:last).join(' ')
+        expect(some).to include('Health')
+        expect(some).not_to include('Mana')
+      end
+
+      it 'leaves your bars in BATTLE alone' do
+        m = model.merge(bars_off: %i[health mana], battle: { list: [], hits: {}, names: true, health: 'numbers', bars: 100 })
+        mine = suite.l6_part_layers('battle', m, src, 800, 200).select { |l| l[:key].to_s.start_with?('mine_') }
+        expect(mine.size).to eq(7)
+      end
+    end
+
     it 'is a page the WebUI takes' do
       layers = drawn
       expect { Lich::WebUI::Contract::COMPOSITE_LAYER }.not_to raise_error
@@ -4721,6 +4826,25 @@ RSpec.describe 'lode.lic' do
         binds.find { |(cid, _), _| cid == btn.cid }.last.call
         expect(events.pop(true)).to eq([:dialog, :timers_show, k, hidden.include?(k)]), k.to_s
       end
+    end
+
+    it 'gives each bar of BARS a switch that flips that bar' do
+      events = Queue.new
+      suite.settings['bar-mana'] = false
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE',
+                                        root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      suite.style_menus(tb, events, %w[bars battle], {})
+      tree = tb.build
+      binds = tb.instance_variable_get(:@bindings)
+      suite::BAR_SHOWS.each_key do |k|
+        btns = tree.each.select { |c| c.props[:key] == "gauge_#{k}" }
+        expect(btns.size).to eq(1), k
+        expect(btns[0].props[:checked]).to be(k != 'mana'), k
+        binds.find { |(cid, _), _| cid == btns[0].cid }.last.call
+        expect(events.pop(true)).to eq([:dialog, :bar_show, k, k == 'mana']), k
+      end
+    ensure
+      suite.settings['bar-mana'] = true
     end
 
     it 'puts the health numbers, the target row and the doll back with Reset to default settings' do

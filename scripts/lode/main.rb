@@ -21,7 +21,7 @@ module Lode
     {
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
-      bonuses: s['display-bonuses'] ? exp_bonuses : nil,
+      bonuses: s['display-bonuses'] ? exp_bonuses : nil, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
               atp: s['display-atp'], tp: s['display-tp'], percentcap: s['display-percentcap'] },
       today: UserVars.uberbar_xp_per_day.to_i, per_hour: @exp[:per_hour], pulse: @exp[:last_pulse] + @asc[:pulse],

@@ -309,6 +309,21 @@ module Lode
     save_settings
   end
 
+  # What BARS shows, each on or off: [its setting, its name].
+  BAR_SHOWS = { 'health' => ['bar-health', 'Health'], 'mana' => ['bar-mana', 'Mana'], 'stamina' => ['bar-stamina', 'Stamina'], 'spirit' => ['bar-spirit', 'Spirit'],
+                'stance' => ['bar-stance', 'Stance'], 'burden' => ['bar-burden', 'Encumbrance'], 'mind' => ['bar-mind', 'Mind'],
+                'resources' => ['display-resources', "Your profession's resource bars"],
+                'bonuses' => ['display-bonuses', "The Lumnis, Fash'lo'nae, RPA and 50% scroll chips"] }.freeze
+
+  def self.bars_off = BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
+
+  def self.bar_show_set(what, on)
+    return unless BAR_SHOWS.key?(what)
+
+    settings[BAR_SHOWS[what][0]] = on ? true : false
+    save_settings
+  end
+
   # What CREATURES says over its list, each on or off: by its count's icon, or the bounty.
   CREATURE_SHOWS = { 'claw.creature' => 'creature-show-count', 'hazard.hazard' => 'creature-show-hazards', 'skull.dead' => 'creature-show-dead',
                      'bounty' => 'creature-show-bounty' }.freeze

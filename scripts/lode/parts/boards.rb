@@ -554,11 +554,15 @@ module Lode
     [1, 2, 3, 6].find { |c| (6 + c - 1) / c <= rows && across.include?(c) } || across.max || 1
   end
 
-  # How many bars there are, the bonus chips counting as one more (two with
-  # split: LUM and FASH over RPA and 50%, each row of them larger).
-  def self.l6_bar_count(m, split = false)
-    n = vital_bar_rows(m)[0].size
-    n <= 9 ? n + (split ? 2 : 1) : n
+  BARS_NONE = 'Every bar is off'
+  BARS_NONE_TIP = 'Right-click BARS, or SETTINGS, Bars, to turn them on'
+
+  # What BARS has to place: how many lead (HEALTH to ENC), whether MIND is
+  # there, how many are last (the resources), and whether the chips are.
+  def self.l6_bar_shape(m, rows = vital_bar_rows(m)[0])
+    lead = rows.count { |kind, key| kind == :pill && key != :mind }
+    mind = rows.count { |_, key| key == :mind }
+    { lead: lead, mind: mind, rest: rows.size - lead - mind, chips: !(m[:bonuses] || []).empty? }
   end
 
   # The bars' rows and size in a part w by h: of every row count, the one
@@ -566,14 +570,13 @@ module Lode
   # the bonus chips in two rows (split) when that draws the bars no smaller.
   # @return [Array(Float, Integer, Boolean)] zoom (within L6_ZOOM_RANGE), rows, split
   def self.l6_bars_fit(m, w, h)
-    nbars = vital_bar_rows(m)[0].size
-    best = nil
-    [true, false].each do |split|
-      n = l6_bar_count(m, split)
-      next if split && n == nbars # no chips
-
+    shape = l6_bar_shape(m)
+    nbars = shape.values_at(:lead, :mind, :rest).sum
+    best = [1.0, 1, false] if nbars.zero? && !shape[:chips]
+    (shape[:chips] ? [true, false] : [false]).each do |split|
+      n = nbars + (shape[:chips] ? (split ? 2 : 1) : 0)
       n.downto(1) do |per|
-        c = l6_bar_slots(nbars, n > nbars, per, split: split)[1]
+        c = l6_bar_slots(shape, per, split: split)[1]
         z = [w.to_f / (c * L6_BAR_CELL[0]), h.to_f / (per * L6_BAR_CELL[1])].min
         best = [z, per, split] if best.nil? || z > best[0] + 1e-6
       end
@@ -584,10 +587,10 @@ module Lode
   # Where each bar goes with per rows: down each column, then the next.
   # HEALTH, MANA, STAMINA, SPIRIT, STANCE and ENC first; MIND with the bonus
   # chips (LUM, FASH, RPA, 50%) under it; WEEKLY over the resource total,
-  # always last. Neither pair is split across columns. On one row MIND,
+  # always last. Those that are off leave no gap. Neither pair is split across columns. On one row MIND,
   # WEEKLY and the total end it, the chips just before MIND.
   # @return [Array(Hash, Integer)] { bar index or :chips => [column, row] }, columns
-  def self.l6_bar_slots(nbars, chips, per, split: false)
+  def self.l6_bar_slots(shape, per, split: false)
     slots = {}
     col = row = 0
     place = lambda do |item|
@@ -605,11 +608,9 @@ module Lode
       end
       items.each(&place)
     end
-    lead = (0...[nbars, 6].min).to_a
-    mind = nbars > 6 ? [6] : []
-    rest = (7...nbars).to_a
+    lead, mind, rest = (0...shape.values_at(:lead, :mind, :rest).sum).to_a.then { |all| [all.shift(shape[:lead]), all.shift(shape[:mind]), all] }
     lead.each(&place)
-    chip_rows = chips ? (split ? %i[chips chips2] : [:chips]) : []
+    chip_rows = shape[:chips] ? (split ? %i[chips chips2] : [:chips]) : []
     if per == 1
       chip_rows.each(&place)
       (mind + rest).each(&place)
@@ -623,8 +624,14 @@ module Lode
   # The bars in per rows, placed by l6_bar_slots (the chips in two rows with split).
   def self.l6_bars(l, src, m, per, split = false)
     rows, k = vital_bar_rows(m, src)
-    chips = rows.size <= 9
-    slots, = l6_bar_slots(rows.size, chips, per, split: split)
+    shape = l6_bar_shape(m, rows)
+    chips = shape[:chips]
+    if rows.empty? && !chips
+      label(l, 4, 2, L3_BAR_W, row_px, clip_w(BARS_NONE, L3_BAR_W, BODY_SIZE), CAPTION, size: BODY_SIZE)
+      return l << { kind: :region, key: 'bars_none', x1: 4, y1: 2, x2: 4 + L3_BAR_W, y2: 2 + row_px, label: "#{BARS_NONE}. #{BARS_NONE_TIP}" }
+    end
+
+    slots, = l6_bar_slots(shape, per, split: split)
     at = ->(item) { c, r = slots[item]; [2 + L6_BAR_CELL[0] * c, 2 + L6_BAR_CELL[1] * r] }
     with_font(k) do
       rows.each_with_index do |(kind, grad, name, frac, value, tip), i|
@@ -641,7 +648,7 @@ module Lode
 
     if split
       # Two a row: LUM and FASH, then RPA and 50%.
-      %i[chips chips2].zip((m[:bonuses] || []).each_slice(2).to_a) do |slot, two|
+      %i[chips chips2].zip(m[:bonuses].each_slice(2).to_a) do |slot, two|
         next unless two
 
         x, y = at.(slot)

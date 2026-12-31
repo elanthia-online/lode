@@ -511,7 +511,7 @@ module Lode
             # While arranging a canvas stands in for a story window; the lines are the window's.
             own = m[:story_native] && (Lode.l6_story_id?(sid) || (L6_FEEDS.include?(sid) && !m[:feed_pictures])) ? true : false
             fk = own ? Lode.font_scale : Lode.l6_part_font(sid, *sizing[:rect][2, 2])
-            fit = Lode.with_font(fk) { Lode.l6_line_fit(sid, styles[sid], own, bare, v[:outlines] == true, scale) } unless sid == 'creatures' && Lode.creatures_brief?(m)
+            fit = Lode.with_font(fk) { Lode.l6_line_fit(sid, styles[sid], own, bare, v[:outlines] == true, scale, m) } unless sid == 'creatures' && Lode.creatures_brief?(m)
             size_focus = Lode.l6_size_box(self, events, sizing, scale, page_w, page_h, fit)
           end
           boxes << Lode.disarm_box(self, events, m[:disarm_box], scale, page_w) if m[:disarm_box] && !arrange && !m[:dialog]
@@ -640,7 +640,7 @@ module Lode
   # one line], board pixels, at the font size, style and titles it has now;
   # nil for a part that is not (the doll, the hotbars...). window: it is one
   # of Lich's story windows, whose lines the browser draws (1.25 of the font).
-  def self.l6_line_fit(id, style, window, bare, outline, scale)
+  def self.l6_line_fit(id, style, window, bare, outline, scale, m = {})
     k = style_factor(style) || 1
     if window
       font = (BODY_SIZE * font_scale * scale * k).round(2).clamp(6, 96)
@@ -654,7 +654,7 @@ module Lode
           when 'room' then [title, row_px]
           when 'players' then [title + 2, pc_row]
           when 'buffs', 'debuffs' then [title, text_window?(id) ? row_px : fx_row(id)]
-          when 'creatures' then [2 + creatures_top(0), cr_h(L3_WIDE[:creature_h])]
+          when 'creatures' then [2 + creatures_top(0, m.dig(:suite, :creatures, :shows, 'bounty') == false ? creatures_extra(m[:suite][:creatures], 0) : 0), cr_h(L3_WIDE[:creature_h])]
           when 'hands' then [2, row_px]
           when 'timers' then [4, row_px]
           when 'bonuses' then [6 + chip_h(fixed: true), row_px]

@@ -15,6 +15,10 @@ module Lode
   BATTLE_BAR = 6
   BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
   BATTLE_GROUP_BAR = 4
+  BATTLE_BARS_SIZE = [75, 300].freeze # percent of their own size
+  BATTLE_BARS_STEP = 25 # from the right-click menu
+  BATTLE_BARS_LEAST = 0.6 # as small as they get where there is no room
+  BATTLE_KEEP = 32 # and the picture height they leave the creatures
   BATTLE_HAZARDS = 0.4 # the most of the width hazards take from the creatures
   BATTLE_HAZARD_GROW = 0.75 # their size, of the tallest creature's
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
@@ -100,11 +104,13 @@ module Lode
     hp_text(hp, { 'percent' => %w[percent], 'both' => %w[current max percent] }.fetch(show, %w[current max]))
   end
 
-  def self.battle_layers(l, src, bt, w, h)
+  # m: the page's model, for your own bars.
+  def self.battle_layers(l, src, bt, w, h, m = {})
     bt ||= {}
     section(l, 0, 'BATTLE', w: w)
     battle_get(l, src, bt[:art], w)
     list = bt[:list] || []
+    h -= in_window('battle') { battle_bars(l, src, m, bt, w, h) } if bt[:bars]
     top = title_px
     top += in_window('battle') { battle_group_row(l, src, bt, w, h, top) }
     hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
@@ -116,7 +122,7 @@ module Lode
     in_window('battle') do
       words = text_mode?
       px = list_px(:battle)
-      under = BATTLE_BAR + (row_px * (bt[:names] == false ? 1 : 2)) + 6
+      under = battle_under_h(bt)
       floor = [h - under, top + 16].max # a part too low for it all shows the top of it
       tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
       # The hazards take the right end; the creatures stay in the middle as long as they keep clear of them.
@@ -148,7 +154,63 @@ module Lode
                                                                      tip: art[:busy] ? 'Downloading the creature pictures' : art[:said] || "Download the creature pictures from LODE's page on GitHub", state: '')
   end
 
-  # Your group along the top, in the middle: each one's status, name and health
+  # Your own bars along the bottom, under everything else: the BARS part's, at
+  # the size chosen for them alone, on as many rows as the width asks for, and
+  # smaller where the creatures over them would have too little room.
+  # @return [Integer] the height they take
+  def self.battle_bars(l, src, m, bt, w, h)
+    rows, k = vital_bar_rows(m.merge(resources: nil), src)
+    cw, ch = L6_BAR_CELL
+    most = h - title_px - battle_under_h(bt) - (bt[:group].to_a.empty? ? 0 : battle_member_h + 2) - (list_px(:battle) + 3) - 2
+    # The creatures' room can shrink further, but only for the smallest bars there are.
+    zoom = (bt[:bars] / 100.0).step(BATTLE_BARS_LEAST, -0.05).find { |z| battle_bars_h(rows.size, z, w) <= most - BATTLE_KEEP }
+    zoom ||= BATTLE_BARS_LEAST if battle_bars_h(rows.size, BATTLE_BARS_LEAST, w) <= most - 16
+    return 0 unless zoom
+
+    lines = (battle_bars_h(rows.size, zoom, w) / (ch * zoom)).round
+    per = (rows.size.to_f / lines).ceil
+    x0 = (w - (per * cw * zoom)) / 2
+    y0 = h - (lines * ch * zoom)
+    with_font(k) do
+      rows.each_with_index do |(_, grad, name, frac, value, tip), i|
+        one = []
+        if bar_art?(src) then bar_art(one, src, 2, 0, frac, *bar_look(grad, name, m), value)
+        else pill(one, src, 2, 1, L3_BAR_W, frac, grad, name, value)
+        end
+        x = x0 + (cw * zoom * (i % per))
+        y = y0 + (ch * zoom * (i / per))
+        l.concat(zoomed(one, zoom, x, y))
+        l << { kind: :region, key: "mine_#{i}", x1: x.round, y1: y.round, x2: (x + (cw * zoom)).round, y2: (y + (ch * zoom)).round, label: tip || "#{name.capitalize}: #{value}" }
+      end
+    end
+    (h - y0).ceil + 2
+  end
+
+  # How high count bars are at zoom, on as many rows as w needs.
+  def self.battle_bars_h(count, zoom, w)
+    per = ((w - 4) / (L6_BAR_CELL[0] * zoom)).floor
+    per.positive? ? (count.to_f / per).ceil * L6_BAR_CELL[1] * zoom : Float::INFINITY
+  end
+
+  # The heights under a creature's floor line, and of one of the players along the top.
+  def self.battle_under_h(bt) = BATTLE_BAR + (row_px * (bt[:names] == false ? 1 : 2)) + 6
+  def self.battle_member_h = [row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max + BATTLE_GROUP_BAR + 5
+
+  # Layers drawn at 0, 0, zoom times as large at x, y. Each edge is rounded for
+  # itself, so what touched still does.
+  def self.zoomed(layers, zoom, x, y)
+    layers.map do |ly|
+      x1, y1, x2, y2 = [x + (ly[:x] * zoom), y + (ly[:y] * zoom), x + ((ly[:x] + ly[:w]) * zoom), y + ((ly[:y] + ly[:h]) * zoom)]
+      next ly.merge(x: x1.round(2), y: y1.round(2), w: (x2 - x1).round(2), h: (y2 - y1).round(2)) if ly[:kind] == :rectangle
+
+      at = { x: [x1.round, 0].max, y: [y1.round, 0].max }
+      at.merge!(w: [x2.round - at[:x], 1].max, h: [y2.round - at[:y], 1].max)
+      at[:font_size] = (ly[:font_size] * zoom).round(2).clamp(*LABEL_PX) if ly[:font_size]
+      ly.merge(at)
+    end
+  end
+
+  # Your group along the top, or everyone, in the middle: each one's status, name and health
   # over a thin bar. Two rows of them where the creatures keep enough room.
   # @return [Integer] the height they take
   def self.battle_group_row(l, src, bt, w, h, top)
@@ -157,7 +219,7 @@ module Lode
 
     size = text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)
     line = [row_px, size].max
-    tall = line + BATTLE_GROUP_BAR + 5
+    tall = battle_member_h
     cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
     rows = [(all.size.to_f / cols).ceil, cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1].min
     wide = [(w - 8) / cols, wide_px(BATTLE_GROUP_CELL[1])].min
@@ -168,6 +230,9 @@ module Lode
     end
     if shown < all.size
       label(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", CAPTION, size: BODY_SIZE)
+      x = x0 + (wide * (shown % cols))
+      y = top + (tall * (shown / cols))
+      l << { kind: :region, key: 'grp_more', x1: x, y1: y, x2: x + wide - 10, y2: y + line, label: clip("+#{all.size - shown} more: #{all.drop(shown).map { |pc| pc[:name] }.join(', ')}", 200) }
     end
     (tall * rows) + 2
   end
@@ -186,7 +251,7 @@ module Lode
     sw = 0 if x + w - nx - sw - 4 < 40 # no room beside the name: its bar and tip still say it
     room = [x + w - nx - (sw.zero? ? 0 : sw + 4), 8].max
     name = clip_w(pc[:name], room, BODY_SIZE)
-    label(l, nx, ty, room, row_px, name, pc[:away] ? CAPTION : VALUE, size: BODY_SIZE, strong: true)
+    label(l, nx, ty, room, row_px, name, pc[:away] ? CAPTION : (bt.dig(:people, :room) && pc[:group] ? GOLD : VALUE), size: BODY_SIZE, strong: true)
     left = room - text_w(name, BODY_SIZE, strong: true).ceil - 5
     worded = text_mode? && !status.empty? && left >= 16
     label(l, nx + room - left, ty, left, row_px, clip_w(status, left, BODY_SIZE), status_text, size: BODY_SIZE) if worded
@@ -199,7 +264,9 @@ module Lode
     end
     # It begins as the words on it do, so a screen reader says them once.
     tip = [pc[:name], (status if worded), (says if sw.positive?)].compact.join(' ')
-    tip += " - #{[(status unless worded || status.empty?), ("#{pc[:hp].join('/')} health" if pc[:hp] && !(sw.positive? && says.include?(pc[:hp].join('/')))), ('not in the room' if pc[:away]), 'in your group'].compact.join(', ')}"
+    more = [(status unless worded || status.empty?), ("#{pc[:hp].join('/')} health" if pc[:hp] && !(sw.positive? && says.include?(pc[:hp].join('/')))), ('not in the room' if pc[:away]),
+            ('in your group' unless pc[:group] == false)].compact
+    tip += " - #{more.join(', ')}" unless more.empty?
     l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + at[:line] + BATTLE_GROUP_BAR + 1, label: clip(tip, 200) }
   end
 
@@ -208,7 +275,7 @@ module Lode
   # alone: there are no creatures to leave room for.
   # @return [Integer] how much of the width they take
   def self.battle_hazards(l, src, names, bt, at, alone: false)
-    return 0 if names.empty?
+    return 0 if names.empty? || (!alone && at[:w] < 48) # the creatures come first
 
     most = [alone ? at[:w] - 8 : (at[:w] * BATTLE_HAZARDS).floor, 16].max
     least = text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT

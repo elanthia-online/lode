@@ -79,7 +79,7 @@ module Lode
     styles.delete(id)
     settings['styles'] = styles.empty? ? nil : styles
     hot_key_drop(*hot_keys.values.select { |r| hot_bar_of(r) == id }) if HOT_BARS.include?(id)
-    PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v, v) }
+    PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v) { v.match?(/\A\d+\z/) ? v.to_i : v } }
     @looks_wanted = true if id == 'doll' # its looks are back on: draw them, as the menu's switch does
     # Text style open: its draft forgets the part too, so Okay keeps the reset.
     if @dialog && @dialog[:kind] == 'style'
@@ -306,6 +306,20 @@ module Lode
     return unless CREATURE_HP_SHOWS.include?(which)
 
     settings["creature-hp-#{which}"] = on ? true : false
+    save_settings
+  end
+
+  # What CREATURES says over its list, each on or off: by its count's icon, or the bounty.
+  CREATURE_SHOWS = { 'claw.creature' => 'creature-show-count', 'hazard.hazard' => 'creature-show-hazards', 'skull.dead' => 'creature-show-dead',
+                     'bounty' => 'creature-show-bounty' }.freeze
+  CREATURE_SHOW_NAMES = { 'claw.creature' => 'Creature count', 'hazard.hazard' => 'Hazard count', 'skull.dead' => 'Dead count', 'bounty' => 'Bounty' }.freeze
+
+  def self.creature_shows = CREATURE_SHOWS.transform_values { |key| settings[key] != false }
+
+  def self.creature_show_set(what, on)
+    return unless CREATURE_SHOWS.key?(what)
+
+    settings[CREATURE_SHOWS[what]] = on ? true : false
     save_settings
   end
 

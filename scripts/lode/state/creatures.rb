@@ -99,11 +99,13 @@ module Lode
         badges: [], hp: nil, target: false,
         dead: true }
     end
-    lines, action = bounty_lines(cw)
+    shows = creature_shows
+    counts = counts.select { |spec,| shows.fetch(spec, true) }
+    lines, action = shows['bounty'] ? bounty_lines(cw) : [[], nil]
     { counts: counts, list: list.select { |c| c[:id] =~ /\A\d+\z/ }, lines: lines, action: action,
       hazards: hazards.map { |h| h.name.to_s },
       names: settings['creature-names'] == 'noun' ? 'noun' : 'full', target_row: settings['target-row'] != false,
-      brief: settings['creature-brief'] == true,
+      brief: settings['creature-brief'] == true, shows: shows,
       hp_show: CREATURE_HP_SHOWS.select { |k| settings["creature-hp-#{k}"] == true } }
   end
 

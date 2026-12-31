@@ -136,13 +136,13 @@ module Lode
     creatures = suite[:creatures] || {}
     style_menus(b, events, ids, m[:styles] || {}, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], creatures.fetch(:target_row, true), src, m[:rt],
                 suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show],
-                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed, battle: m[:battle], brief: creatures[:brief] == true)
+                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed, battle: m[:battle], brief: creatures[:brief] == true, cr_shows: creatures[:shows] || {})
   end
 
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [], battle: nil, brief: false)
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [], battle: nil, brief: false, cr_shows: {})
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -187,6 +187,10 @@ module Lode
                        on = shows.include?(k)
                        [k, on, @style_procs[[id, :hp, k, on]] ||= proc { @style_queue << [:dialog, :creature_hp, k, !on] }]
                      end,
+                 shows: CREATURE_SHOW_NAMES.map do |k, text; on|
+                          on = cr_shows[k] != false
+                          [k, text, on, @style_procs[[id, :show, k, on]] ||= proc { @style_queue << [:dialog, :creature_show, k, !on] }]
+                        end,
                  brief: brief, flip_brief: @style_procs[[id, :brief, brief]] ||= proc { @style_queue << [:dialog, :creature_brief, !brief] },
                  on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
@@ -207,10 +211,13 @@ module Lode
                 flip = lambda do |key, on, action|
                   @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
-                { health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
+                { bars: now[:bars], steps: [1, -1].to_h { |way| [way, @style_procs[[id, :bars, way]] ||= proc { @style_queue << [:dialog, :battle_bars_step, way] }] },
+                  health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
-                             ['battle-group', 'Your group along the top', !now[:group].nil?, :battle_set],
+                             ['battle-group', 'Your group along the top', now.dig(:people, :group) == true, :battle_set],
+                             ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true, :battle_set],
+                             ['battle-bars', 'Your bars along the bottom', !now[:bars].nil?, :battle_set],
                              ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
@@ -304,6 +311,8 @@ module Lode
                    on: { activate: hero[:flip] })
             button(key: 'cr_brief', label: 'Only counts and bounty while BATTLE shows', indicator: :check, checked: hero[:brief],
                    on: { activate: hero[:flip_brief] })
+            divider(key: 'd_shows')
+            hero[:shows].each { |k, text, on, flip| button(key: "cr_show_#{k.tr('.', '_')}", label: text, indicator: :check, checked: on, on: { activate: flip }) }
             divider(key: 'd_hp')
             hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
           end
@@ -312,6 +321,11 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
+            if fight[:bars]
+              divider(key: 'd_battle_bars')
+              button(key: 'battle-bars-up', label: "Larger bars (now #{fight[:bars]}%)", disabled: fight[:bars] >= BATTLE_BARS_SIZE[1], on: { activate: fight[:steps][1] })
+              button(key: 'battle-bars-down', label: 'Smaller bars', disabled: fight[:bars] <= BATTLE_BARS_SIZE[0], on: { activate: fight[:steps][-1] })
+            end
             divider(key: 'd_battle_art')
             busy = fight[:art][:busy]
             button(key: 'battle_art', label: busy ? "Downloading creature pictures: #{busy}" : (fight[:art][:none] ? 'Download the creature pictures' : 'Look for new creature pictures'),

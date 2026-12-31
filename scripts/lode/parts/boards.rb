@@ -370,13 +370,14 @@ module Lode
 
     rw, rh = L6_ROOMY_PARTS[id] || L6_ROOMY
     k = [font_scale, [w / rw.to_f, h / rh.to_f].min.clamp(1.0, FONT_RANGE.last)].min.floor(2)
-    id == 'creatures' ? l6_creatures_font(k, h) : k
+    id == 'creatures' ? l6_creatures_font(k, h, (m || {}).dig(:suite, :creatures)) : k
   end
 
   # The creatures' text, at most k: two rows (or as many as at 100%) always
   # stay under the target's, else there would be nothing to scroll.
-  def self.l6_creatures_font(k, h)
-    under = ->(f) { with_font(f) { l6_creature_rows(h) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
+  def self.l6_creatures_font(k, h, c = nil)
+    bare = c && c.dig(:shows, 'bounty') == false
+    under = ->(f) { with_font(f) { l6_creature_rows(h, bare ? creatures_extra(c, 0) : 0) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
     want = [under.(1.0), 2].min
     ([k] + FONT_STEPS.reverse.select { |f| f > 1 && f < k }).find { |f| under.(f) >= want } || 1.0
   end
@@ -385,10 +386,14 @@ module Lode
   # there to show the creatures.
   def self.creatures_brief?(m) = m && m[:battle] && m.dig(:suite, :creatures, :brief) ? true : false
 
-  # Its text then: the largest up to the size asked that keeps the bounty's button inside.
+  # Its text then: the largest up to the size asked that keeps every count and the bounty's button inside.
   def self.l6_brief_font(m, w, h)
-    lines = m.dig(:suite, :creatures, :lines)
-    ([font_scale] + FONT_STEPS.reverse.select { |f| f > 1 && f < font_scale }).find { |f| with_font(f) { creatures_top(0, cr_info_extra(lines, w)) <= h } } || 1.0
+    was = Thread.current[:lode_chip]
+    Thread.current[:lode_chip] = true # it is drawn with the larger chips
+    c = m.dig(:suite, :creatures) || {}
+    ([font_scale] + FONT_STEPS.reverse.select { |f| f > 1 && f < font_scale }).find { |f| with_font(f) { creature_lines(c, w, h)[:fits] } } || 1.0
+  ensure
+    Thread.current[:lode_chip] = was
   end
 
   def self.l6_creature_rows(h, extra = 0) = [(h - 2 - creatures_top(0, extra)) / cr_h(L3_WIDE[:creature_h]), 1].max
@@ -462,7 +467,7 @@ module Lode
       @timer_bar_steps = nil
     when 'bonuses' then combat_layers(l, src, s[:combat], w, h)
     when 'rt' then rt_layers(l, src, m[:rt], w, h)
-    when 'battle' then battle_layers(l, src, m[:battle], w, h)
+    when 'battle' then battle_layers(l, src, m[:battle], w, h, m)
     when 'bigshot' then bigshot_layers(l, src, m[:bigshot], w, h)
     when 'calendar' then calendar_layers(l, src, m[:calendar], w, h)
     when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
@@ -478,9 +483,9 @@ module Lode
       hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i, row_h: row_h)
     when 'creatures'
       # As players: a column for every L6_COL pixels (wider for larger text), filled as its fill order says.
-      rows = l6_creature_rows(h, cr_info_extra((s[:creatures] || {})[:lines], w))
+      rows = l6_creature_rows(h, creatures_extra(s[:creatures], w))
       n = [w / wide_px(L6_COL), 1].max
-      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows, brief: creatures_brief?(m)), w: w, cols: n, scroll: lists['creatures'].to_i,
+      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows, brief: creatures_brief?(m), h: h), w: w, cols: n, scroll: lists['creatures'].to_i,
                                                                                    across: !fill_down?('creatures'))
     when 'treasure'
       rows = [(h - title_px - 1) / row_px, 1].max

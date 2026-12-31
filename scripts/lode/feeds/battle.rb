@@ -90,7 +90,9 @@ module Lode
     look = { names: settings['battle-names'] != false, health: BATTLE_HP_SHOWS.key?(settings['battle-health']) ? settings['battle-health'] : 'numbers',
              dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
-    look[:group] = look[:test] ? battle_test_group : battle_group(players) if settings['battle-group'] == true
+    look[:bars] = battle_bars_size if settings['battle-bars'] == true
+    look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true }
+    look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
     return look.merge(battle_test_now) if look[:test]
 
     list = battle_order((creatures || {})[:list] || [])
@@ -101,9 +103,19 @@ module Lode
   end
 
   def self.battle_set(key, value)
-    return unless %w[battle-names battle-dead battle-health battle-hazards battle-group].include?(key)
+    return unless %w[battle-names battle-dead battle-health battle-hazards battle-group battle-room battle-bars].include?(key)
 
     settings[key] = value
+    save_settings
+  end
+
+  def self.battle_bars_size = (settings['battle-bars-size'] || 100).to_i.clamp(*BATTLE_BARS_SIZE)
+
+  # The right-click menu's larger and smaller, on whole steps.
+  def self.battle_bars_step(way)
+    step = BATTLE_BARS_STEP
+    now = battle_bars_size
+    settings['battle-bars-size'] = (way.positive? ? (now / step + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_BARS_SIZE)
     save_settings
   end
 

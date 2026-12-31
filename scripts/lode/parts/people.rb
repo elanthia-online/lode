@@ -331,21 +331,76 @@ module Lode
     [font_scale, [room / text, 1.0].max].min.floor(2)
   end
 
+  # Down to its counts and bounty: each count on a line under the heading, then
+  # the bounty and its button, so the part can be narrow. A part too low for
+  # that has more of them on a line, then its usual heading, then smaller icons:
+  # the counts always show.
+  # @return [Hash] per: how many counts to a line (nil: in the heading), px: their icons, fits: whether it all does
+  def self.creature_lines(c, w, h)
+    counts = c[:counts] || []
+    most = text_window?(:creatures) ? 0 : list_px(:creatures)
+    return { per: 1, px: most, fits: true } if counts.empty?
+
+    room = h - title_px - creature_bounty_h(c, w)
+    wide = ->(px) { in_window('creatures') { counts.map { |spec, n, _| creature_count_w(spec, n, text_mode? ? 1 : 2, px) }.max } }
+    fit = ->(px) { (1..counts.size).find { |per| (w - 8) / per >= wide.(px) && cr_count_h(px) * (counts.size / per.to_f).ceil <= room } }
+    per = fit.(most)
+    return { per: per, px: most, fits: true } if per
+    return { per: nil, px: most, fits: true } if creature_heading_fits?(c, w) && creatures_top(0, creatures_extra(c, w)) <= h
+
+    least = [most, row_px].min
+    px = most.step(least, -1).find(&fit) || least
+    { per: fit.(px) || ((w - 8) / wide.(px)).clamp(1, counts.size), px: px, fits: fit.(px) ? true : false }
+  end
+
+  # The bounty's lines and button, right under each other.
+  def self.creature_bounty_h(c, w) = cr_info(c[:lines], w).sum { |i| i[4] } + (c[:action] ? chip_h + 4 : 0)
+
+  # Whether every count has room in the heading, at its smallest.
+  def self.creature_heading_fits?(c, w)
+    with_font(1.0) do
+      at = [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max + chip_width('NOUN') + 6
+      in_window('creatures') { at + (c[:counts] || []).sum { |spec, n, _| creature_count_w(spec, n, text_mode? ? 1 : 2, list_px(:creatures)) + 10 } - 10 <= w - 4 }
+    end
+  end
+
+  # A count's words, as many as fit: "3 creatures", "3 crit", or 3 beside its icon.
+  def self.creature_count_words(spec, n, short) = short == 2 && !text_mode? ? n.to_s : count_text(spec, n, short.positive?)
+  def self.creature_count_w(spec, n, short, px) = (text_mode? ? 0 : px + 4) + text_w(creature_count_words(spec, n, short), BODY_SIZE).ceil + 2
+
+  def self.creature_count_lines(l, src, counts, y0, w, per, px)
+    high = cr_count_h(px)
+    wide = (w - 8) / per
+    short = (text_mode? ? [0, 1] : [0, 2]).find { |s| counts.all? { |spec, n, _| creature_count_w(spec, n, s, px) <= wide } } || 2
+    counts.each_with_index do |(spec, n, tip), i|
+      x = 4 + (wide * (i % per))
+      y = y0 + (high * (i / per))
+      tx = x + (text_mode? ? 0 : px + 4)
+      icon(l, src, spec, x, y + ((high - px) / 2), px) unless text_mode?
+      room = [x + wide - tx, 8].max
+      label(l, tx, y + ((high - row_px) / 2), room, row_px, clip_w(creature_count_words(spec, n, short), room, BODY_SIZE), VALUE, size: BODY_SIZE)
+      l << { kind: :region, key: "tip_count_#{i}", x1: x, y1: y, x2: x + wide, y2: y + high, label: tip } if tip
+    end
+    high * ((counts.size + per - 1) / per)
+  end
+
   # The creatures heading, counts, the onslaught and bounty lines and the
   # rows, across w; with cols, the rows fill one 200 pixel column, then the next.
   # across: filled a row at a time, left to right (L6), else down each column.
   def self.creatures_layers(l, src, s, y0, opts, w: SUITE_W, cols: 1, scroll: nil, across: false)
     c = s[:creatures] || {}
-    head = cr_head_h
+    per, px = creature_lines(c, w, opts[:h].to_i).values_at(:per, :px) if opts[:brief]
+    head = per ? title_px : cr_head_h
     noun = c[:names] == 'noun'
-    with_font(in_window('creatures') { creatures_head_font(c[:counts] || [], w) }) do
+    with_font(in_window('creatures') { creatures_head_font(per ? [] : c[:counts] || [], w) }) do
       section(l, y0, 'CREATURES', w: w, h: head)
       cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
       ty = y0 + (head - title_px) / 2 # the title's line in the heading
       chip(l, src, cx, ty, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'cw_names',
-                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only', state: '')
-      in_window('creatures') { creature_counts(l, src, c[:counts] || [], cx + chip_width('NOUN') + 6, y0, head, w - 4) }
+                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only', state: '') unless per && cx + chip_width('NOUN') > w - 4
+      in_window('creatures') { creature_counts(l, src, c[:counts] || [], cx + chip_width('NOUN') + 6, y0, head, w - 4) } unless per
     end
+    head += in_window('creatures') { creature_count_lines(l, src, c[:counts] || [], y0 + head, w, per, px) } if per
     act = c[:action]
     act_w = act ? [chip_width(act[0]), w - 8].min : 0
     # The onslaught and bounty lines, each wrapped onto as many lines as it needs.
@@ -359,8 +414,8 @@ module Lode
       texts.each_with_index { |t, j| label(l, x, ty + row_px * j, w - 4 - x, row_px, t, color, size: BODY_SIZE) }
       y += lh
     end
-    extra = cr_info_extra(c[:lines], w)
-    chip(l, src, 4, y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    extra = creatures_extra(c, w)
+    chip(l, src, 4, per ? y + 2 : y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
     return list_clamp('creatures', 0, 0) if opts[:brief] # BATTLE has the list
 
     rows = opts[:creatures]

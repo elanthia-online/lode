@@ -7664,12 +7664,57 @@ RSpec.describe 'lode.lic' do
             expect(chip[:y2]).to be <= h, scale.to_s
           end
         end
-        low = suite.with_font(2.0) { suite.creatures_top(0) } + 2 # just enough for the heading, far too low for a list
+        low = suite.with_font(2.0) { suite.creatures_top(0) } + 8 # just enough for the heading, far too low for a list
         with, without = suite.with_font(2.0) { [model, model(battle: nil)].map { |m| suite.l6_part_font('creatures', 600, low, m) } }
         expect(with).to eq(2.0)
         expect(without).to be < 2.0
       end
 
+      def spots(layers) = layers.select { |ly| ly[:key].to_s.start_with?('tip_count_') }
+
+      it 'has each count on a line of its own, then the bounty and its button, so it can be narrow' do
+        [90, 130, 400].each do |w|
+          part = suite.l6_part_layers('creatures', model, src, w, 200)
+          at = spots(part)
+          expect(at.map { |r| r[:x1] }.uniq).to eq([4])
+          expect(at.map { |r| r[:y1] }).to eq(at.map { |r| r[:y1] }.sort.uniq)
+          bounty = part.find { |ly| ly[:text].to_s.start_with?('Report') }
+          button = part.find { |ly| ly[:key] == 'cw_action' }
+          expect([at.last[:y2], bounty[:y]].max).to eq(bounty[:y])
+          expect(button[:y1]).to be > bounty[:y]
+          expect(part.select { |ly| ly[:kind] == :region }.map { |r| r[:x2] }.max).to be <= w
+          expect(words(part).grep(/crit/)).to be_empty # an icon says it better
+          expect(part.reject { |ly| ly[:kind] == :region }.map { |ly| ly[:x] + ly[:w] }.max).to be <= w if w >= 130 # (the title alone is 60 wide)
+        end
+        expect(words(suite.l6_part_layers('creatures', model, src, 130, 200))).to include('3 creatures', '0 hazards', '1 dead')
+        expect(words(suite.l6_part_layers('creatures', model, src, 60, 200))).to include('3', '0', '1') # beside their icons
+        allow(suite).to receive_messages(text_mode?: true, text_window?: true)
+        expect(words(suite.l6_part_layers('creatures', model, src, 70, 200))).to include('3 crit', '0 haz', '1 dead')
+      end
+
+      it 'never loses a count: more to a line, the usual heading, or smaller icons where it is low' do
+        [20, 40, 72].each do |px|
+          allow(suite).to receive(:list_px).and_return(px)
+          [[60, 60], [90, 72], [100, 110], [150, 60], [300, 50], [600, 40]].each do |w, h|
+            [1.0, 2.0].each do |scale|
+              suite.with_font(scale) do
+                font = suite.l6_part_font('creatures', w, h, model)
+                part = suite.with_font(font) { suite.l6_part_layers('creatures', model, src, w, h) }
+                expect(spots(part).size).to eq(3), "#{px} #{w}x#{h} #{scale}"
+                said = spots(part).map { |r| part.find { |ly| ly[:kind] == :label && ly[:x].between?(r[:x1], r[:x2]) && ly[:y].between?(r[:y1] - 1, r[:y2]) && ly[:text] =~ /\A\d/ } }
+                expect(said.compact.size).to eq(3), "#{px} #{w}x#{h} #{scale}"
+                expect(part.reject { |ly| ly[:kind] == :region }).to all(satisfy { |ly| ly[:x] >= 0 && ly[:y] >= 0 && ly[:w].positive? && ly[:h].positive? })
+              end
+            end
+          end
+        end
+        allow(suite).to receive(:list_px).and_return(60)
+        part = suite.l6_part_layers('creatures', model, src, 100, 110)
+        expect(spots(part).map { |r| r[:y2] }.max).to be < part.find { |ly| ly[:key] == 'cw_action' }[:y1]
+        expect(part.find { |ly| ly[:key] == 'cw_action' }[:y2]).to be <= 110
+        allow(suite).to receive(:list_px).and_return(24)
+        expect(spots(suite.l6_part_layers('creatures', model, src, 400, 72)).map { |r| r[:y1] }.uniq.size).to eq(1) # low and wide: side by side
+      end
       it 'is chosen from the right-click menu and saved' do
         allow(suite).to receive(:save_settings)
         stub_const('Lode::GameObj', double(npcs: [], targets: [], loot: []))
@@ -7683,6 +7728,134 @@ RSpec.describe 'lode.lic' do
         expect(suite.creatures_state[:brief]).to be(false)
       ensure
         suite.settings['creature-brief'] = was
+      end
+    end
+
+    describe 'the counts and the bounty of CREATURES, each on or off' do
+      around do |example|
+        was = suite::CREATURE_SHOWS.values.to_h { |k| [k, suite.settings[k]] }
+        example.run
+      ensure
+        suite.settings.merge!(was)
+      end
+
+      before do
+        allow(suite).to receive(:save_settings)
+        stub_const('Lode::GameObj', double(npcs: [], targets: [], loot: []))
+        stub_const('Lode::XMLData', double(current_target_id: '0'))
+        allow(suite).to receive_messages(creature_window: nil, bounty_lines: [[['Kill 3', nil]], ['Go2 Guard', 'Go there', true]])
+      end
+
+      it 'has a switch for each, with BATTLE or without' do
+        seen = -> { suite.creatures_state.then { |c| c[:counts].map(&:first) + (c[:lines] + [c[:action]].compact).map(&:first) } }
+        all = ['claw.creature', 'hazard.hazard', 'skull.dead', 'Kill 3', 'Go2 Guard']
+        expect(seen.call).to eq(all)
+        { 'claw.creature' => %w[claw.creature], 'hazard.hazard' => %w[hazard.hazard], 'skull.dead' => %w[skull.dead], 'bounty' => ['Kill 3', 'Go2 Guard'] }.each do |what, gone|
+          suite.dialog_handle([:dialog, :creature_show, what, false])
+          expect(seen.call).to eq(all - gone), what
+          expect(suite.part_resets).to include('creatures')
+          suite.dialog_handle([:dialog, :creature_show, what, true])
+          expect(seen.call).to eq(all), what
+        end
+        suite.dialog_handle([:dialog, :creature_show, 'font-scale', false]) # nothing else is set by it
+        expect(suite.settings['font-scale']).not_to be(false)
+        expect(suite.settings.key?(nil)).to be(false)
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include(*suite::CREATURE_SHOWS.values)
+      end
+
+      it 'gives the bounty\'s room to the list' do
+        c = spec.busy_model[:suite][:creatures]
+        first = lambda do |shows, lines, brief: false|
+          m = { suite: { creatures: c.merge(shows: shows, lines: lines, action: nil, target_row: false, brief: brief) } }
+          layers = suite.l6_part_layers('creatures', m, src, 300, 200)
+          [layers.select { |ly| ly[:key].to_s.match?(/\A(?:tgt|loot)_/) }.map { |ly| ly[:y1] }.min, layers.count { |ly| ly[:key].to_s.match?(/\A(?:tgt|loot)_/) }]
+        end
+        with = first.({ 'bounty' => true }, [['Kill 3', nil]])
+        without = first.({ 'bounty' => false }, [])
+        expect(with[0] - without[0]).to be >= 2 * suite.row_px
+        expect(without[1]).to be >= with[1]
+        expect(without[0]).to be >= suite.cr_head_h
+      end
+    end
+
+    describe 'with your own bars along the bottom' do
+      let(:mine) { spec.busy_model.slice(:health, :mana, :stamina, :spirit, :stance_value, :stance_text, :enc_value, :enc_text, :mind_value, :mind_text).merge(resources: [20_000, 90_000], resource_type: 'Vitality') }
+
+      def barred(size, w: 992, h: 175, list: [foe('1')], **more)
+        suite.l6_part_layers('battle', mine.merge(battle: { list: list, hits: {}, names: true, health: 'numbers', bars: size }.merge(more)), src, w, h)
+      end
+
+      def bars(layers) = layers.select { |ly| ly[:key].to_s.start_with?('mine_') }
+      def wide(layers) = bars(layers).first.then { |r| r[:x2] - r[:x1] }
+
+      it 'has the seven of them, on one row when there is room, under everything else' do
+        l = barred(100)
+        expect(bars(l).map { |r| r[:label][/\A\w+/] }).to eq(%w[Health Mana Stamina Spirit Stance Encumbrance Mind])
+        expect(bars(l).map { |r| r[:y1] }.uniq.size).to eq(1)
+        expect(bars(l).map { |r| r[:y2] }.max).to be <= 175
+        low = l.find { |ly| ly[:text].to_s.end_with?('giant warg') }
+        expect(low[:y] + low[:h]).to be <= bars(l).first[:y1]
+        expect(bars(barred(100, w: 500)).map { |r| r[:y1] }.uniq.size).to eq(2)
+        expect(bars(barred(nil))).to be_empty
+      end
+
+      it 'changes only their own size, and leaves the creatures room' do
+        sizes = [75, 100, 150, 300].map { |s| barred(s, h: 500) }
+        expect(sizes.map { |l| wide(l) }).to eq(sizes.map { |l| wide(l) }.sort.uniq)
+        name = sizes.map { |l| l.find { |ly| ly[:text].to_s.end_with?('giant warg') } }
+        expect(name.map { |ly| ly.values_at(:h, :font_size) }.uniq.size).to eq(1)
+        [75, 150, 300].each { |s| expect(pictures(barred(s)).first[:h]).to be >= suite::BATTLE_KEEP * 0.9 }
+        expect(wide(barred(300))).to be > wide(barred(100)) # as large as there is room for
+      end
+
+      it 'keeps every layer inside, whatever the size, as TEXT too, with everything else on' do
+        crowd = (1..30).map { |i| foe(i.to_s, statuses: %w[stunned prone webbed], badges: Array.new(3, 'bolt.stun'), badge_lich: Array.new(3, 'stun')) }
+        pals = Array.new(20) { |i| { name: "P#{i}", status: 'stunned', badge: 'bolt.stun', lich: nil, hp: [1, 2], away: false, group: i < 3 } }
+        [false, true].each do |text|
+          allow(suite).to receive(:text_mode?).and_return(text)
+          [[992, 175], [1900, 500], [300, 200], [160, 110], [90, 60], [30, 40]].each do |w, h|
+            [75, 100, 300].each do |size|
+              l = barred(size, w: w, h: h, list: crowd, group: pals, people: { group: true, room: true }, hazards: %w[web cloud])
+              solid = l.select { |ly| %i[image label].include?(ly[:kind]) }
+              expect(solid.flat_map { |ly| ly.values_at(:x, :y, :w, :h) }).to all(be_a(Integer))
+              expect(l.reject { |ly| ly[:kind] == :region }).to all(satisfy { |ly| ly[:x] >= 0 && ly[:y] >= 0 && ly[:w].positive? && ly[:h].positive? }), "#{w}x#{h} #{size} #{l.find { |ly| ly[:kind] != :region && [ly[:x], ly[:y], ly[:w] - 1, ly[:h] - 1].min.negative? }}"
+              expect(bars(l).all? { |r| r[:x1] >= 0 && r[:x2] <= w && r[:y2] <= h }).to be(true), "#{w}x#{h} #{size}"
+              expect(l.size).to be <= 512
+            end
+          end
+        end
+      end
+
+      it 'is switched and sized from the menu and SETTINGS, and is off until then' do
+        keys = %w[battle-bars battle-bars-size battle-room]
+        was = keys.to_h { |k| [k, suite.settings[k]] }
+        allow(suite).to receive(:save_settings)
+        expect(suite.battle_state(shown, {})).not_to include(:bars)
+        suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
+        expect(suite.battle_state(shown, {})[:bars]).to eq(100)
+        suite.dialog_handle([:dialog, :battle_bars_step, 1])
+        expect(suite.battle_state(shown, {})[:bars]).to eq(125)
+        suite.settings['battle-bars-size'] = 110
+        suite.dialog_handle([:dialog, :battle_bars_step, 1])
+        expect(suite.battle_bars_size).to eq(125)
+        suite.settings['battle-bars-size'] = 110
+        suite.dialog_handle([:dialog, :battle_bars_step, -1])
+        expect(suite.battle_bars_size).to eq(100)
+        9.times { suite.dialog_handle([:dialog, :battle_bars_step, -1]) }
+        expect(suite.battle_bars_size).to eq(75)
+        suite.settings['battle-bars-size'] = 9000
+        expect(suite.battle_bars_size).to eq(300)
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include(*keys)
+        allow(suite).to receive_messages(msg: nil, part_resets: ['battle'])
+        suite.part_reset('battle')
+        expect(suite.settings.values_at(*keys)).to eq([false, 100, false])
+      ensure
+        suite.settings.merge!(was)
+      end
+
+      it 'leaves them to BARS on the simple page' do
+        said = suite.simple_read('battle', mine.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', bars: 100 }), src)
+        expect(said.flatten.join(' ')).not_to match(/Stamina|Encumbrance/i)
       end
     end
 
@@ -7797,6 +7970,46 @@ RSpec.describe 'lode.lic' do
         expect(pictures(layers).first[:y]).to be >= low
         expect(layers.select { |ly| ly[:kind] == :image && ly[:y] < low }.size).to eq(1) # the one status, nothing else
         expect(words(drawn([foe('1')], group: pals, health: 'percent'))).to include('85%')
+      end
+
+      it 'can have everyone in the room, your group first and in gold' do
+        me('Boss', [90, 90])
+        here = [{ name: 'Ally', group: true, badges: [], badge_lich: [] }, { name: 'Passer', group: false, status: 'stunned', badges: ['bolt.stun'], badge_lich: ['stun'] }]
+        allow(suite).to receive(:group_nouns).and_return(%w[Ally Scout Boss])
+        names = ->(group, room) { suite.battle_people({ list: here }, group: group, room: room).map { |pc| pc.values_at(:name, :group, :away) } }
+        expect(names.(true, false)).to eq([['Ally', true, false], ['Scout', true, true]])
+        expect(names.(false, true)).to eq([['Ally', true, false], ['Passer', false, false]])
+        expect(names.(true, true)).to eq([['Ally', true, false], ['Scout', true, true], ['Passer', false, false]])
+        layers = drawn([foe('1')], group: suite.battle_people({ list: here }, group: true, room: true), people: { group: true, room: true })
+        ink = ->(name) { layers.find { |ly| ly[:text] == name }[:foreground] }
+        expect([ink.('Ally'), ink.('Passer')]).to eq([suite::GOLD, suite::VALUE])
+        expect(cells(layers).map { |r| r[:label] }).to include('Ally - in your group', 'Passer - stunned')
+      end
+
+      it 'names whoever has no room there' do
+        many = Array.new(12) { |i| pal("P#{i}", group: false) }
+        more = cells(drawn([foe('1')], group: many, people: { group: false, room: true })).last
+        expect(more[:label]).to match(/\A\+(\d+) more: P\d+, .*P11\z/)
+        expect(more[:label].scan('P').size).to eq(more[:label][/\d+/].to_i)
+      end
+
+      it 'is chosen on its own, and asks for the group too' do
+        was = suite.settings['battle-room']
+        suite.settings['battle-group'] = false
+        allow(suite).to receive_messages(group_nouns: [], group_health: nil)
+        expect(suite.battle_state(shown, {}, { list: [{ name: 'Passer' }] })[:group]).to be_nil
+        suite.dialog_handle([:dialog, :battle_set, 'battle-room', true])
+        state = suite.battle_state(shown, {}, { list: [{ name: 'Passer' }] })
+        expect(state[:group].map { |pc| pc[:name] }).to eq(['Passer'])
+        expect(state[:people]).to eq(group: false, room: true)
+        allow(suite).to receive_messages(part_shown?: true, quiet_job: true)
+        stub_const('Lode::Group', double(checked?: false))
+        stub_const('Lode::Script', double(running?: false))
+        allow(LodeCharManager).to receive(:open?).and_return(false)
+        suite.group_ask
+        expect(suite).to have_received(:quiet_job)
+      ensure
+        suite.settings['battle-room'] = was
       end
 
       it 'takes no room with no group' do

@@ -93,8 +93,10 @@ module Lode
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
-                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false' },
-                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false' },
+                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
+                                    **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
+                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
+                                  'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100' },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
                     'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
@@ -108,8 +110,8 @@ module Lode
                   .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
-  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
-                        'battle' => 'its names, health numbers, the dead, the hazards and your group',
+  PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers, the counts and bounty, and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
+                        'battle' => 'its names, health numbers, the dead, the hazards, the players along the top and your bars',
                         'hazards' => 'whether they show behind the story too, and their names there',
                         'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
@@ -224,6 +226,17 @@ module Lode
   # The heading, two lines, the bounty button row, the rows.
   # extra: the onslaught and bounty lines' wrapped lines (cr_info_extra).
   def self.creatures_top(y0, extra = 0) = y0 + cr_head_h + 2 * cr_line_h + extra + chip_h + 3 # under the bounty's chip
+
+  # c: creatures_state. With the bounty off, the list has its room.
+  def self.creatures_extra(c, w)
+    return cr_info_extra((c || {})[:lines], w) unless (c || {}).dig(:shows, 'bounty') == false
+
+    -(2 * in_window('creatures') { cr_line_h }) - chip_h
+  end
+
+  # A count on a line of its own, its icon px large.
+  def self.cr_count_h(px) = text_window?(:creatures) ? row_px : [row_px, px + 2].max
+
   # The onslaught and bounty lines: an icon half the creatures' size, never under the text.
   def self.cr_line_px = (list_px(:creatures) * 0.5).round.clamp(row_px - 1, [36, row_px - 1].max)
   def self.cr_line_h = text_window?(:creatures) ? row_px : [row_px, cr_line_px + 1].max

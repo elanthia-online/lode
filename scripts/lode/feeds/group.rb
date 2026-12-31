@@ -1,4 +1,4 @@
-# Your group in BATTLE: who is in it, how they are, and their health.
+# Your group, or everyone in the room, in BATTLE: who is in it, how they are, and their health.
 require 'fileutils'
 require 'json'
 
@@ -45,7 +45,7 @@ module Lode
   # Lich forgets who is in the group when you join another one, until GROUP is
   # sent: asked quietly, only while BATTLE shows the group.
   def self.group_ask
-    return unless settings['battle-group'] == true && part_shown?(model && model[:l6], 'battle')
+    return unless (settings['battle-group'] == true || settings['battle-room'] == true) && part_shown?(model && model[:l6], 'battle')
     return unless Group.respond_to?(:checked?) && !Group.checked?
     return if (@group_asked && Time.now - @group_asked < GROUP_ASK) || Script.running?('go2') || LodeCharManager.open?
 
@@ -79,7 +79,20 @@ module Lode
     here = ((players || {})[:list] || []).to_h { |pc| [pc[:name], pc] }
     (group_nouns.uniq - [Char.name.to_s, '']).map do |name| # (Lich has no name for one it has not seen yet)
       pc = here[name] || {}
-      { name: name, status: pc[:status], badge: (pc[:badges] || []).first, lich: (pc[:badge_lich] || []).first, hp: group_health(name), away: pc.empty? }
+      { name: name, status: pc[:status], badge: (pc[:badges] || []).first, lich: (pc[:badge_lich] || []).first, hp: group_health(name), away: pc.empty?, group: true }
+    end
+  end
+
+  # The players along BATTLE's top: your group, everyone in the room (your
+  # group first, as in PLAYERS), or both, which has the group's absent ones too.
+  def self.battle_people(players, group:, room:)
+    list = group ? battle_group(players) : []
+    return list unless room
+
+    have = list.map { |pc| pc[:name] }
+    list + ((players || {})[:list] || []).reject { |pc| have.include?(pc[:name]) }.map do |pc|
+      { name: pc[:name], status: pc[:status], badge: (pc[:badges] || []).first, lich: (pc[:badge_lich] || []).first, hp: group_health(pc[:name]), away: false,
+        group: pc[:group] ? true : false }
     end
   end
 

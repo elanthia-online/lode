@@ -19,7 +19,7 @@ function show(i) {
   at = (i + STEPS.length) % STEPS.length
   const [title, text, , scene] = STEPS[at], n = scenes.findLastIndex(([, k]) => k <= at)
   $('shot').src = $('full').href = name(at)
-  $('shot').alt = 'LODE demo: ' + text
+  $('shot').alt = 'LODE window, scene ' + (n + 1) + '. The caption below tells what it shows.'
   $('ct').textContent = title; $('cx').textContent = text
   $('cs').textContent = `Scene ${n + 1} of ${scenes.length}`
   document.querySelector('#bar i').style.width = (at + 1) / STEPS.length * 100 + '%'
@@ -27,9 +27,10 @@ function show(i) {
   new Image().src = name((at + 1) % STEPS.length)
   frame()
 }
-function stop() { clearInterval(timer); timer = 0; $('play').textContent = 'Play' }
+function stop() { clearInterval(timer); timer = 0; $('play').textContent = 'Play'; $('cx').setAttribute('aria-live', 'polite') }
 $('play').onclick = () => {
   if (timer) return stop()
+  $('cx').setAttribute('aria-live', 'off') // not read over you while it plays
   timer = setInterval(() => show(at + 1), HOLD); $('play').textContent = 'Pause'; show(at + 1)
 }
 $('next').onclick = () => { stop(); show(at + 1) }

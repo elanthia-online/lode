@@ -207,7 +207,7 @@ module Lode
                 flip = lambda do |key, on, action|
                   @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
-                { health: now[:health],
+                { health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
                              ['battle-group', 'Your group along the top', !now[:group].nil?, :battle_set],
@@ -312,6 +312,10 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
+            divider(key: 'd_battle_art')
+            busy = fight[:art][:busy]
+            button(key: 'battle_art', label: busy ? "Downloading creature pictures: #{busy}" : (fight[:art][:none] ? 'Download the creature pictures' : 'Look for new creature pictures'),
+                   disabled: busy ? true : false, on: { activate: fight[:get] })
           end
           if both
             divider(key: 'd_haz')

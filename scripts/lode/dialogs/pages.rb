@@ -1065,6 +1065,20 @@ module Lode
     sel
   end
 
+  # The creature pictures: how many there are, and the button for more. Not a setting, so nothing for Okay to keep.
+  def self.dialog_creature_art(ui, events)
+    art = CreatureArt.view
+    have = art[:none] ? 'You have none yet, so every creature has the claw sign.' : "You have #{art[:count]}."
+    ui.divider(key: 'dlg_creature_art_d')
+    ui.text(key: 'dlg_creature_art_h', content: 'Creature pictures', emphasis: :strong)
+    ui.text(key: 'dlg_creature_art_m', content: "From LODE's page on GitHub, and only when you ask. A picture you made yourself (data/lode/creatures) is left alone.", tone: :neutral)
+    ui.stack(key: 'dlg_creature_art', orientation: :horizontal, gap: 8) do
+      button(key: 'dlg_creature_art_get', label: art[:busy] ? "Downloading: #{art[:busy]}" : (art[:none] ? 'Download the pictures' : 'Look for new ones'), disabled: art[:busy] ? true : false,
+             on: { activate: proc { events << [:dialog, :creature_art] } })
+      text(key: 'dlg_creature_art_said', content: art[:busy] ? '' : art[:said] || have, tone: :neutral)
+    end
+  end
+
   # SETTINGS: a tab down the left for the whole window and for each part
   # with options, one plain line on what it covers, its everyday choices,
   # then the rest under headings (all shown: nothing folded away), and a
@@ -1122,6 +1136,7 @@ module Lode
                   text(key: "dlg_sm_#{slug}_#{j}", content: about, tone: :neutral) if about
                   list.each { |f| field.(self, f) }
                 end
+                Lode.dialog_creature_art(self, events) if s[:creature_art]
                 text(key: "dlg_sn_#{slug}", content: s[:note], tone: :neutral) if s[:note]
               end
             end

@@ -62,6 +62,10 @@ module Lode
 
   # Which picture a creature has, and how large it is drawn; looked up once a name.
   def self.battle_kind(id, name)
+    unless BattleArt.all.equal?(@battle_kinds_art) # other pictures since
+      @battle_kinds = nil
+      @battle_kinds_art = BattleArt.all
+    end
     (@battle_kinds ||= {})[name] ||= begin
       kind = creature_record(id)&.then { |rec| rec.respond_to?(:template) ? rec.template : nil }
       { art: BattleArt.find(kind&.name, name), grow: battle_grow(kind.respond_to?(:height) ? kind.height : nil, kind&.max_hp) }.freeze
@@ -84,7 +88,7 @@ module Lode
     return nil unless part_shown?(l6, 'battle')
 
     look = { names: settings['battle-names'] != false, health: BATTLE_HP_SHOWS.key?(settings['battle-health']) ? settings['battle-health'] : 'numbers',
-             dead: settings['battle-dead'] != false, test: battle_test? }
+             dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:group] = look[:test] ? battle_test_group : battle_group(players) if settings['battle-group'] == true
     return look.merge(battle_test_now) if look[:test]

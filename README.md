@@ -55,6 +55,9 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
 - The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
   GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
   all the grayscale pictures are made from LODE's own files on first run.
+- The creature pictures for BATTLE are a download of their own: GET PICTURES in
+  its heading. Your own go in Lich's `data/lode/creatures/`, named as the
+  creature (`cave_troll.png`).
 
 ## Coming from UberSuite
 

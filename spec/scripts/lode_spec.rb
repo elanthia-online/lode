@@ -142,6 +142,7 @@ end
 
 RSpec.describe 'lode.lic' do
   before { skip 'needs a lich-5 checkout with WebUI (LICH5_PATH)' unless LodeSpec::WEBUI }
+  before { allow(LodeSpec.suite::BattleArt).to receive(:all).and_return({}) } # no creature pictures, unless an example has some
 
   let(:spec) { LodeSpec }
   let(:suite) { LodeSpec.suite }
@@ -7919,6 +7920,222 @@ RSpec.describe 'lode.lic' do
         expect(suite::BattleArt.all).to eq('cold_wyrm' => ['cold-wyrm.png', 30, 40])
       ensure
         suite::BattleArt.instance_variable_set(:@all, nil)
+      end
+    end
+
+    describe 'the download of the creature pictures' do
+      let(:art) { suite::CreatureArt }
+      let(:dir) { Dir.mktmpdir('lode_creature_art') }
+      let(:here) { File.join(dir, 'lode', 'creatures') }
+      let(:set) { { 'cold_wyrm.png' => png(30, 40), 'warg.png' => png(50, 20) } }
+
+      before do
+        stub_const('DATA_DIR', dir)
+        allow(suite).to receive(:msg)
+        allow(suite::BattleArt).to receive(:all).and_call_original
+        suite::BattleArt.forget
+        %i[@said @step @job].each { |v| art.instance_variable_set(v, nil) }
+      end
+
+      after do
+        FileUtils.rm_rf(dir)
+        suite::BattleArt.forget
+        %i[@said @step @job].each { |v| art.instance_variable_set(v, nil) }
+      end
+
+      def png(w, h, more = '') = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR".b + [w, h].pack('NN') + "\x08\x03\0\0\0rest#{more}".b
+
+      def pack(files)
+        out = StringIO.new(String.new(encoding: Encoding::BINARY))
+        Zlib::GzipWriter.wrap(out) do |gz|
+          Gem::Package::TarWriter.new(gz) do |tar|
+            files.each { |name, data| data == :link ? tar.add_symlink(name, '../../lich.db3', 0o644) : tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) } }
+          end
+          gz.finish
+        end
+        out.string
+      end
+
+      # GitHub, with this pack on it.
+      def github(bytes, digest: "sha256:#{Digest::SHA256.hexdigest(bytes)}", size: bytes.bytesize, sent: bytes)
+        asset = { name: art::PACK, state: 'uploaded', size: size, digest: digest, browser_download_url: 'https://github.com/x/pack' }
+        allow(art).to receive(:get) do |url, _most, &progress|
+          next JSON.generate(assets: [asset]) if url == art::RELEASE
+
+          expect(url).to eq('https://github.com/x/pack')
+          progress&.call(sent.bytesize / 2)
+          sent
+        end
+      end
+
+      def files = Dir.children(here).sort
+
+      it 'puts them in their folder, for BATTLE to find at once, and fetches the same set only once' do
+        github(pack(set))
+        expect(art.view).to include(none: true, count: 0, busy: nil)
+        art.run
+        expect(files).to eq(%w[cold_wyrm.png pack.txt warg.png])
+        expect(File.binread(File.join(here, 'warg.png'))).to eq(set['warg.png'])
+        expect(suite::BattleArt.all).to eq('cold_wyrm' => ['cold_wyrm.png', 30, 40], 'warg' => ['warg.png', 50, 20])
+        expect(art.view).to include(none: false, count: 2, said: 'Creature pictures: 2 new or changed, 2 in all.')
+        art.run
+        expect(art).to have_received(:get).exactly(3).times # GitHub's answer twice, the file once
+        expect(art.view[:said]).to eq('You have the newest creature pictures (2).')
+        File.delete(File.join(here, 'warg.png')) # one lost: fetched again
+        art.run
+        expect(files).to include('warg.png')
+      end
+
+      it 'replaces what an earlier set brought, keeps a picture of your own, and deletes nothing' do
+        FileUtils.mkdir_p(here)
+        File.binwrite(File.join(here, 'warg.png'), png(9, 9, 'mine'))
+        File.binwrite(File.join(here, 'my_pet.png'), png(8, 8))
+        github(pack(set))
+        art.run
+        expect(art.view[:said]).to eq('Creature pictures: 1 new or changed, 2 in all. 1 of your own stayed as they are.')
+        github(pack('cold_wyrm.png' => png(31, 41), 'warg.png' => png(51, 21)))
+        art.run
+        expect(suite::BattleArt.all['cold_wyrm']).to eq(['cold_wyrm.png', 31, 41])
+        expect(suite::BattleArt.all['warg']).to eq(['warg.png', 9, 9])
+        github(pack('cold_wyrm.png' => png(31, 41)))
+        art.run
+        expect(files).to eq(%w[cold_wyrm.png my_pet.png pack.txt warg.png])
+      end
+
+      it 'does not take a picture Windows would not replace for one of your own' do
+        github(pack(set))
+        art.run
+        github(pack(set.merge('warg.png' => png(51, 21))))
+        allow(suite::Art).to receive(:place) # refused, as while the page reads it
+        art.run
+        expect(art.view[:said]).to include('warg.png is in use; try again')
+        allow(suite::Art).to receive(:place).and_call_original
+        art.run
+        expect(suite::BattleArt.all['warg']).to eq(['warg.png', 51, 21])
+      end
+
+      it 'writes nothing when anything in the file is not a creature picture' do
+        big = png(10, 10, 'x' * art::EACH)
+        [{ '../../evil.png' => png(1, 1) }, { 'sub/warg.png' => png(1, 1) }, { 'C:warg.png' => png(1, 1) }, { 'warg.rb' => png(1, 1) }, { "warg.png\n.rb" => png(1, 1) },
+         { 'warg.png' => :link }, { 'warg.png' => 'puts 1' * 20 }, { 'warg.png' => '' }, { 'warg.png' => big }, { 'warg.png' => png(1025, 10) }, { 'warg.png' => png(0, 10) }].each do |bad|
+          github(pack({ 'cold_wyrm.png' => png(30, 40) }.merge(bad)))
+          art.run
+          expect(art.view[:said]).to include('not a creature picture'), bad.keys.first
+          expect(Dir.exist?(here)).to be(false), bad.keys.first
+        end
+        github(pack({}))
+        art.run
+        expect(art.view[:said]).to include('empty')
+        stub_const('Lode::CreatureArt::MOST', 60)
+        expect { art.unpack(pack(set)) }.to raise_error(/not a creature picture/) # more than the whole may hold
+      end
+
+      it 'takes only the file GitHub has the checksum of, whole' do
+        good = pack(set)
+        { { digest: nil } => 'no checksum', { digest: "md5:#{'a' * 32}" } => 'no checksum', { digest: "sha256:#{'a' * 64}" } => 'did not arrive whole',
+          { sent: good[0..-2] } => 'did not arrive whole', { size: 0 } => 'a size it should not have', { size: art::MOST + 1 } => 'a size it should not have' }.each do |how, why|
+          github(good, **how)
+          art.run
+          expect(art.view[:said]).to include(why), how.inspect[0, 60]
+          expect(Dir.exist?(here)).to be(false)
+        end
+        allow(art).to receive(:get).and_return('{"assets":[]}')
+        art.run
+        expect(art.view[:said]).to include('there are none on GitHub yet')
+      end
+
+      # The web, address by address.
+      def web(answers)
+        allow(Net::HTTP).to receive(:start) do |host, _port, opts, &talk|
+          expect(opts[:use_ssl]).to be(true)
+          http = Object.new
+          http.define_singleton_method(:request) do |asked, &blk|
+            code, more, parts = answers.fetch("#{host}#{asked.path}")
+            answer = Net::HTTPResponse::CODE_TO_OBJ[code].new('1.1', code, '')
+            answer['location'] = more if more
+            answer.define_singleton_method(:read_body) { |&each_part| parts.each(&each_part) }
+            blk.call(answer)
+          end
+          talk.call(http)
+        end
+      end
+
+      it 'follows GitHub to its own file hosts and nowhere else, and stops at the size' do
+        web('github.com/a' => ['302', 'https://release-assets.githubusercontent.com/b', []], 'release-assets.githubusercontent.com/b' => ['200', nil, %w[ab cd]],
+            'github.com/away' => ['302', 'https://example.com/b', []], 'github.com/plain' => ['302', 'http://github.com/a', []],
+            'github.com/round' => ['302', '/round', []], 'github.com/gone' => ['404', nil, []], 'github.com/sick' => ['503', nil, []])
+        seen = []
+        expect(art.get('https://github.com/a', 4) { |n| seen << n }).to eq('abcd')
+        expect(seen).to eq([2, 4])
+        expect { art.get('https://github.com/a', 3) }.to raise_error(/larger than it should be/)
+        %w[https://github.com/away https://github.com/plain https://github.com.example.com/a https://notgithub.com/a file:///C:/a].each do |url|
+          expect { art.get(url, 9) }.to raise_error(/away from GitHub/), url
+        end
+        expect { art.get('https://github.com/round', 9) }.to raise_error(/in circles/)
+        expect { art.get('https://github.com/gone', 9) }.to raise_error(/none on GitHub yet/)
+        expect { art.get('https://github.com/sick', 9) }.to raise_error(/answered 503/)
+      end
+
+      it 'starts from the heading, the menu and SETTINGS, one at a time' do
+        gate = Queue.new
+        begun = Queue.new
+        allow(art).to receive(:run) do
+          begun << 1
+          gate.pop
+        end
+        suite.handle_region('battle_art')
+        expect(art.view[:busy]).to eq('asking')
+        first = art.instance_variable_get(:@job)
+        suite.dialog_handle([:dialog, :creature_art])
+        expect(art.instance_variable_get(:@job)).to equal(first)
+        gate << 1
+        first.join
+        expect(art.view[:busy]).to be_nil
+        suite.dialog_handle([:dialog, :creature_art])
+        gate << 1
+        art.instance_variable_get(:@job).join
+        expect(begun.size).to eq(2)
+      end
+
+      it 'offers them in the heading until there are some, and says how far it is' do
+        bar = lambda do |view, w = 600|
+          drawn([], w: w, art: { none: true, count: 0, busy: nil, said: nil }.merge(view)).select { |ly| ly[:text].to_s.include?('PICTURES') || ly[:key] == 'battle_art' }
+        end
+        expect(bar.({}).map { |ly| ly[:text] || ly[:key] }).to contain_exactly('GET PICTURES', 'battle_art')
+        expect(bar.({ busy: '45%' }).filter_map { |ly| ly[:text] }).to eq(['PICTURES 45%'])
+        expect(bar.({ busy: '45%' }).none? { |ly| ly[:activates] }).to be(true)
+        expect(bar.({ none: false, count: 2 })).to be_empty
+        expect(bar.({}, 90)).to be_empty # no room beside the title
+      end
+
+      it 'sees a set that another LODE downloaded' do
+        now = Time.at(1_800_000_000)
+        allow(Time).to receive(:now) { now }
+        expect(suite.battle_kind('1', 'giant warg')[:art]).to be_nil
+        art.take(pack(set), 'a' * 64)
+        expect(suite::BattleArt.all).to eq({})
+        now += suite::BattleArt::LOOK_SECONDS
+        expect(suite::BattleArt.all.keys).to eq(%w[cold_wyrm warg])
+        expect(suite.battle_kind('1', 'giant warg')[:art]).to eq('warg')
+      end
+
+      it 'has its button in SETTINGS, which Okay does not save' do
+        suite.dialog_open('settings')
+        page = lambda do
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+          tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+          tb.build.each.to_h { |c| [c.props[:key].to_s, c.props] }
+        end
+        expect(page.call['dlg_creature_art_get']).to include(label: 'Download the pictures', disabled: false)
+        art.take(pack(set), 'a' * 64)
+        suite::BattleArt.forget
+        expect(page.call['dlg_creature_art_get'][:label]).to eq('Look for new ones')
+        expect(page.call['dlg_creature_art_said'][:content]).to eq('You have 2.')
+        allow(art).to receive(:view).and_return(none: false, count: 2, busy: '45%', said: nil)
+        expect(page.call['dlg_creature_art_get']).to include(label: 'Downloading: 45%', disabled: true)
+        expect(suite.settings_section_fields(suite.dialog_view[:sections]).map { |f| f[:key] }.grep(/creature.art/)).to be_empty
+      ensure
+        suite.dialog_close
       end
     end
 

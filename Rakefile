@@ -20,6 +20,34 @@ task :gem do
   end
 end
 
+desc 'Pack a folder of creature pictures into dist/lode-creatures.tar.gz, for the creature-art release'
+task :creature_art, [:folder] do |_, args|
+  require 'fileutils'
+  require 'stringio'
+  require_relative 'scripts/lode/feeds/creature_art'
+  art = Lode::CreatureArt
+  pics = Dir.glob('*.png', base: args[:folder] || abort('rake "creature_art[folder of pictures]"')).sort
+  abort "no pictures in #{args[:folder]}" if pics.empty?
+  # The same pictures always make the same file, so nobody downloads a set they have.
+  ENV['SOURCE_DATE_EPOCH'] = '1'
+  out = StringIO.new(String.new(encoding: Encoding::BINARY))
+  Zlib::GzipWriter.wrap(out, Zlib::BEST_COMPRESSION) do |gz|
+    gz.mtime = 1
+    Gem::Package::TarWriter.new(gz) do |tar|
+      pics.each do |name|
+        png = File.binread(File.join(args[:folder], name))
+        abort "#{name}: save it with a palette (8-bit), as it is several times smaller" unless png.byteslice(24, 2) == "\x08\x03".b
+        tar.add_file_simple(name, 0o644, png.bytesize) { |io| io.write(png) }
+      end
+    end
+    gz.finish
+  end
+  art.unpack(out.string) # as LODE does before it takes one
+  FileUtils.mkdir_p(File.join(__dir__, 'dist'))
+  File.binwrite(File.join(__dir__, 'dist', art::PACK), out.string)
+  puts "built dist/#{art::PACK} (#{pics.size} pictures, #{out.string.bytesize / 1024} KB)"
+end
+
 desc 'Remove dist/'
 task :clean do
   require 'fileutils'

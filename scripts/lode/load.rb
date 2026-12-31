@@ -68,6 +68,7 @@ module LodeFiles
     feeds/combat_stats
     feeds/battle
     feeds/group
+    feeds/creature_art
     feeds/calendar_engine
     feeds/calendar
     session/frontend

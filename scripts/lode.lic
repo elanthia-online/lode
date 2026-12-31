@@ -136,6 +136,8 @@
         choices and a test. It turns on Lich's combat tracking, for the damage. While it
         shows, CREATURES can keep to its counts and your bounty (right-click CREATURES), and
         it can show the room's hazards at its right end (right-click BATTLE).
+      - feat: the creature pictures are a download of their own: GET PICTURES in BATTLE, its
+        right-click menu, or SETTINGS, Battle. A creature without one has the claw sign.
       - feat: BATTLE can show your group along the top, each with their status. The game tells
         nobody else's health, so that shows for your own characters, in LODE on the same computer.
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and

@@ -651,6 +651,7 @@ module Lode
 
     case region
     when 'bg_button' then @bg_menu = !@bg_menu
+    when 'battle_art' then CreatureArt.start
     when /\Abg_(?:default|\h{6}|\d+_\d+)\z/
       pick = bg_pick(region)
       return unless pick

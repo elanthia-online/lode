@@ -33,12 +33,23 @@ module Lode
   module BattleArt
     FOLDER = 'creatures'
 
+    LOOK_SECONDS = 5 # between two looks for a set another LODE downloaded
+
     @all = nil # looked for again when LODE is loaded again
+
+    def self.forget = @all = nil
 
     def self.slug(name) = name.to_s.downcase.gsub(/[^a-z0-9]+/, '_').gsub(/\A_|_\z/, '')
 
     # { slug => [file name, width, height] }
     def self.all
+      if @all.nil? || Time.now.to_i - @looked >= LOOK_SECONDS
+        @looked = Time.now.to_i
+        note = File.join(DATA_DIR, 'lode', FOLDER, CreatureArt::NOTE)
+        set = File.file?(note) ? File.mtime(note) : nil
+        @all = nil unless set == @set
+        @set = set
+      end
       @all ||= Dir.glob(File.join(DATA_DIR, 'lode', FOLDER, '*.png')).each_with_object({}) do |path, found|
         head = File.binread(path, 24).to_s
         next unless head.bytesize == 24 && head.byteslice(1, 3) == 'PNG'
@@ -92,6 +103,7 @@ module Lode
   def self.battle_layers(l, src, bt, w, h)
     bt ||= {}
     section(l, 0, 'BATTLE', w: w)
+    battle_get(l, src, bt[:art], w)
     list = bt[:list] || []
     top = title_px
     top += in_window('battle') { battle_group_row(l, src, bt, w, h, top) }
@@ -122,6 +134,18 @@ module Lode
       mw = [wide_px(60), room].min
       label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
     end
+  end
+
+  # In the heading while there are no pictures: the button that downloads them, and how far it is.
+  def self.battle_get(l, src, art, w)
+    return unless art && (art[:none] || art[:busy]) && !in_window('battle') { text_mode? }
+
+    text = art[:busy] ? "PICTURES #{art[:busy]}" : 'GET PICTURES'
+    cw = chip_width(text)
+    return if w - cw - 4 < text_w('BATTLE', CAP_SIZE, strong: true) + 12
+
+    chip(l, src, w - cw - 4, 0, cw, text, art[:busy] ? true : false, key: art[:busy] ? nil : 'battle_art',
+                                                                     tip: art[:busy] ? 'Downloading the creature pictures' : art[:said] || "Download the creature pictures from LODE's page on GitHub", state: '')
   end
 
   # Your group along the top, in the middle: each one's status, name and health

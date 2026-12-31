@@ -307,6 +307,7 @@ module Lode
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
         fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-hazards'), f.('battle-group')],
+        creature_art: true,
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
               "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \
               "Your group: the game does not tell anyone's health but yours, so it shows for your own characters, each in LODE on this computer.\n#{restyle}" },

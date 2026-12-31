@@ -299,7 +299,8 @@ module Lode
         more: [['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
-      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')], note: restyle },
+      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
+        note: "#{restyle}\nSpell preps the spam filter learned by itself: *lode filter preps lists them, *lode filter preps clear 3 (or all) shows them again." },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Buffs and debuffs', about: 'Your spells and effects, with the time each has left.',
@@ -403,8 +404,7 @@ module Lode
     case f[:type]
     when :checkbox then v ? true : false
     when :number_input
-      n = v.to_f.clamp(f[:min], f[:max])
-      f[:step].is_a?(Float) ? n.round(2) : n.round
+      on_step(v, f[:min], f[:max], f[:step] || 1)
     when :select then f[:options].any? { |o| o[:value] == v.to_s } ? v.to_s : :none
     else v.to_s.strip
     end

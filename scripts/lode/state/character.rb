@@ -165,7 +165,7 @@ module Lode
         if @own_creatures
           cw.push_recent_line(line.to_s.strip)
           cw.track_panic_line(line.to_s)
-          cw.onslaught_heard(line.to_s.gsub(/<[^>]*>/, '').strip) if line.to_s.include?('Far above') || line.to_s.include?('Faint vibrations')
+          cw.onslaught_heard(line.to_s.gsub(/<[^>]*>/, '').strip) if line.to_s.match?(cw::ONSLAUGHT_WORDS)
           if line.to_s.match?(/captain|(?:captai|capta|capt|cap|ca|c)</i)
             plain = line.to_s.gsub(/<[^>]*>/, '')
             cw.reset_empyrean_since_captain_count! if plain =~ cw::CAPTAIN_FLEE_PATTERN || plain =~ cw::CAPTAIN_DEFEATED_PATTERN

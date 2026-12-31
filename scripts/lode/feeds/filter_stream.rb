@@ -4,6 +4,7 @@ LodeFilters::PRESERVED_ON_DROP = %r{
   <output\ class="[^"]*"\s*/>
   | <prompt\b[^>]*>.*?</prompt>
   | <(?:pushBold|popBold|popStream)\s*/>
+  | <(?:exposeContainer|container|clearContainer)\b[^>]*/> | <inv\b[^>]*>.*?</inv>
   | <(?:roundTime|castTime|pushStream|clearStream|indicator|nav|streamWindow)\b[^>]*/>
   | <(?<pw_block>dialogData|openDialog|compass|left|right|spell)\b[^>]*(?<!/)>.*?</\k<pw_block>>
   | <(?:dialogData|left|right|spell)\b[^>]*/>
@@ -410,7 +411,7 @@ def LodeFilters.downstream_proc
     end
 
     # Looting - Decay Message: the corpse or gear that rots away leaves the
-    # room objects in the same burst (LodeFilters.decay_line?).
+    # room objects in the same burst, or a wording known for it (LodeFilters.decay_line?).
     if LodeFilters.decay_line?(line)
       LodeFilters.debug_filter("Decay Message (loot)", line)
       next nil

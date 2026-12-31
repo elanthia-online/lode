@@ -767,7 +767,8 @@ module Lode
                              on: { submit: proc { |ev| go.call(ev) } })
               e = rx = ic = on = nil
               stack(key: 'dlg_p_tf', orientation: :horizontal, gap: 12) do
-                e = number_input(key: "dlg_p_te_#{k}", label: 'At most every (s)', value: (item[:cooldown] || 1.0).to_f,
+                every = Lode.on_step(item[:cooldown] || 1.0, 0, 3600, 0.5)
+                e = number_input(key: "dlg_p_te_#{k}", label: 'At most every (s)', value: every,
                                  min: 0, max: 3600, step: 0.5, digits: 1, width: 130)
                 rx = checkbox(key: "dlg_p_trx_#{k}", label: 'Regular expression', checked: item[:regex] ? true : false, align: :end)
                 ic = checkbox(key: "dlg_p_tic_#{k}", label: 'Ignore case', checked: item.key?(:icase) ? item[:icase] : true, align: :end)
@@ -776,7 +777,7 @@ module Lode
               inputs.concat([p, c, e, rx, ic, on])
               go = proc do |ev|
                 s = ev.submission
-                events << [:dialog, :apply, { 'pattern' => s[p.cid].to_s, 'command' => s[c.cid].to_s, 'cooldown' => s[e.cid],
+                events << [:dialog, :apply, { 'pattern' => s[p.cid].to_s, 'command' => s[c.cid].to_s, 'cooldown' => (s[e.cid].to_f - every).abs < 0.001 ? item[:cooldown] || every : s[e.cid],
                                               'regex' => s[rx.cid], 'icase' => s[ic.cid], 'on' => s[on.cid] }]
               end
               text(key: 'dlg_p_th', tone: :neutral,
@@ -900,7 +901,7 @@ module Lode
               columns(key: "dlg_ar_#{f[:key]}", count: 2, weights: [1, 0], row_align: :center) do
                 text(slot: '0', key: "#{key}_t", content: f[:label])
                 refs[f[:key]] = if f[:type] == :number_input
-                                  number_input(slot: '1', key: key, label: '', value: v.to_i.clamp(f[:min], f[:max]), min: f[:min],
+                                  number_input(slot: '1', key: key, label: '', value: Lode.on_step(v, f[:min], f[:max], f[:step] || 1), min: f[:min],
                                                max: f[:max], step: f[:step], width: 96, tooltip: f[:tooltip])
                                 else
                                   checkbox(slot: '1', key: key, label: '', checked: v ? true : false, tooltip: f[:tooltip])
@@ -942,7 +943,7 @@ module Lode
         component(:select, key: "dlg_sty_p_#{k}", label: 'Panel', options: parts, value: d[:part].to_s,
                   tooltip: 'The panel to style (a right-click on a panel opens this for it)',
                   on: { change: proc { |ev| events << [:dialog, :style_part, ev.payload[:value].to_s] } })
-        number_input(key: "dlg_sty_z_#{k}", label: 'Size %', value: size.clamp(*STYLE_SIZES), min: STYLE_SIZES[0], max: STYLE_SIZES[1],
+        number_input(key: "dlg_sty_z_#{k}", label: 'Size %', value: Lode.on_step(size, *STYLE_SIZES, 5), min: STYLE_SIZES[0], max: STYLE_SIZES[1],
                      step: 5, width: 90, disabled: !d[:sizable],
                      tooltip: d[:sizable] ? (d[:window] ? 'Its text larger or smaller' : 'The panel drawn larger or smaller: its text and icons') : 'The compass, doll and bars have their own size (CUSTOMIZE LAYOUT)',
                      on: { change: set.('size') })
@@ -959,7 +960,7 @@ module Lode
                  Lode::STATUS_INKS.map { |i| { value: i, label: Lode::STATUS_INK_NAMES[i].capitalize } }
           component(:select, key: "dlg_sty_k_#{k}", label: 'In', options: inks, value: Lode.status_ink(st['ink']).to_s,
                     tooltip: 'Its icons in full color or grayscale (the toolbar button sets every window)', on: { change: set.('ink') })
-          number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: sv[:px], min: Lode::ICON_PX_RANGE[0],
+          number_input(key: "dlg_sty_i_#{k}", label: 'Icon size (px)', value: Lode.on_step(sv[:px], *Lode::ICON_PX_RANGE), min: Lode::ICON_PX_RANGE[0],
                        max: Lode::ICON_PX_RANGE[1], step: 1, width: 90,
                        tooltip: 'Its icons, 2 to 72 pixels (rows grow to fit)', on: { change: set.('icons') })
         end
@@ -1067,7 +1068,7 @@ module Lode
                                    **(f[:options].any? { |o| o[:value] == v.to_s } ? { value: v.to_s } : {}) }
                         f[:play] ? dialog_sound_choice(ui, events, f[:play], choice) : ui.component(:select, **choice)
                       when :number_input
-                        ui.number_input(key: key, label: f[:label], value: v.to_f.clamp(f[:min], f[:max]), min: f[:min], max: f[:max],
+                        ui.number_input(key: key, label: f[:label], value: Lode.on_step(v, f[:min], f[:max], f[:step] || 1), min: f[:min], max: f[:max],
                                         step: f[:step] || 1, **tip)
                       when :textarea
                         ui.component(:textarea, key: key, label: f[:label], value: v.to_s, rows: f[:rows] || 4, max_length: 8000, **tip)

@@ -17,7 +17,7 @@ module Lode
       return file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
     end
 
-    raw = JSON.parse(File.read(path, encoding: 'BOM|UTF-8'))
+    raw = finite_only(JSON.parse(File.read(path, encoding: 'BOM|UTF-8')))
     notes = []
     if raw.is_a?(Hash) && TRANSFER_FORMATS.include?(raw['format'])
       got = raw['categories'].is_a?(Hash) ? raw['categories'] : {}
@@ -406,11 +406,13 @@ module Lode
 
       backup = transfer_backup
       before = Marshal.load(Marshal.dump(settings))
+      scripts = saga_scripts.map(&:dup) # in a file of their own
       begin
         done = transfer_apply(file, picks, merge: dr['merge'])
       rescue StandardError
         settings.replace(before) # nothing half done
         @story_rules = @saga_slow = @trigger_rules = @macro_sets = @macro_bindings = nil
+        scripts_save(scripts) unless saga_scripts == scripts
         save_settings
         raise
       end

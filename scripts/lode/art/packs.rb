@@ -28,8 +28,9 @@ module Lode
         target = File.join(place, "#{name}.png")
         next if made[name] == sums[name] && File.file?(target)
 
+        gray = gray_png(bytes) or next # shown in color
         FileUtils.mkdir_p(place)
-        Art.place(target, gray_png(bytes))
+        Art.place(target, gray)
       end
       Art.place(list, sums.map { |name, sum| "#{name} #{sum}\n" }.join) if fresh.positive?
       fresh
@@ -37,14 +38,20 @@ module Lode
 
     # A palette PNG in grays, its light and dark stretched over the whole
     # range so every picture reads by them alone. Only the palette changes.
+    # Each pixel has to be one plain byte: 8 bits, a palette, no interlace, no row filters.
+    # @return [String, nil] nil for a picture that is not so
     def self.gray_png(png)
       parts = chunks(png)
-      width, height, = parts.assoc('IHDR')[1].unpack('NN')
+      width, height, depth, type, _, _, lace = parts.assoc('IHDR')[1].unpack('NNC5')
+      return nil unless [depth, type, lace] == [8, 3, 0]
+
       colors = parts.assoc('PLTE')[1].bytes.each_slice(3).to_a
       alphas = parts.assoc('tRNS')&.last.to_s.bytes
       light = colors.map { |r, g, b| r * 0.35 + g * 0.5 + b * 0.15 }
       count = Array.new(colors.size, 0)
       rows = Zlib::Inflate.inflate(parts.select { |type, _| type == 'IDAT' }.map(&:last).join)
+      return nil unless rows.bytesize == height * (width + 1) && (0...height).all? { |y| rows.getbyte(y * (width + 1)).zero? }
+
       height.times { |y| rows.byteslice(y * (width + 1) + 1, width).each_byte { |i| count[i] += 1 } }
       solid = count.each_index.select { |i| (alphas[i] || 255) > 200 && count[i].positive? }.sort_by { |i| light[i] }
       low = share(solid, light, count, 0.08) || 0.0

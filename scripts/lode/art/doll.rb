@@ -76,14 +76,20 @@ module Lode
   # Text Style shows each color as it is picked.
   def self.doll_clothes = style_view.dig('doll', 'clothes').to_s[/\A#\h{6}\z/]
 
-  # Whether the dolls have to be drawn again: asked for, or in clothes of another color.
-  def self.looks_due? = @looks_wanted || (@looks_dir && doll_clothes != @looks_clothes)
+  # Whether the dolls have to be drawn again: asked for, in clothes of another color, or your
+  # gender is known since. Lich can learn your race and gender after LODE starts: it waits for the race.
+  def self.looks_due?
+    return false unless character_race
+
+    @looks_wanted || (@looks_dir ? doll_clothes != @looks_clothes || character_gender != @looks_gender : false)
+  end
 
   # Makes the man and the woman of your race, in color and in grayscale. Yours has the hair, beard
   # and skin PROFILE FULL tells of (read quietly, once), unless its menu says not to. A quiet job.
   def self.load_looks
     dir = @looks_dir
     @looks_clothes = clothes = doll_clothes
+    @looks_gender = character_gender
     race = character_race
     return unless dir && race && race_dolls?
 

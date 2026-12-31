@@ -1193,6 +1193,7 @@ RSpec.describe 'lode.lic' do
       { "Far above Icemule Trace, three immense blue-grey skyships cut across the sky, #{steam}"        => [true, 'Icemule Trace'],
         "Far overhead, three immense blue-grey skyships cut across the sky, #{steam}"                    => [true, nil],
         'Far above Icemule Trace, three immense blue-grey Empyrean skyships depart, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
+        'Far overhead, three immense blue-grey Empyrean skyships pass by, smoke-streaked and torn as though fresh from battle.' => [nil, nil],
         'A deep, uneasy thrum rolls through the space around you, punctuated by weary metallic groans.'  => [nil, nil],
         'Faint vibrations roll through the space around you, punctuated by weary metallic groans.'       => [nil, nil] }.each do |line, (on, town)|
         ivars.each { |v| cw.instance_variable_set(v, nil) }
@@ -5646,6 +5647,47 @@ RSpec.describe 'lode.lic' do
       expect(suite.settings['variables']).to eq(variables)
     ensure
       suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'still has the scripts after a restart when the disk fills while the imported ones are written' do
+      suite.scripts_save([{ 'name' => 'mine', 'alias' => 'mine', 'body' => 'put bow' }])
+      mine = suite.saga_scripts
+      cats = { 'scripts' => { 'scripts' => [{ 'name' => 'theirs', 'alias' => 'theirs', 'body' => 'put axe' }] } }
+      file = { path: 'x.json', kind: 'lode', cats: cats, counts: { 'scripts' => [1, ''] } }
+      suite.instance_variable_set(:@dialog, { kind: 'transfer', tab: 0, draft: { 'loaded' => file, 'picks' => ['scripts'], 'merge' => false } })
+      allow(suite).to receive_messages(transfer_backup: 'b.json', dialog_close: nil)
+      # The disk fills half way through the text, whichever way it is written.
+      full = 0
+      allow(File).to receive(:binwrite).and_wrap_original do |write, to, text, *rest|
+        next write.call(to, text, *rest) unless text.include?('theirs')
+
+        write.call(to, text[0, text.size / 2])
+        full += 1
+        raise Errno::ENOSPC
+      end
+      allow(Tempfile).to receive(:create).and_wrap_original do |create, *args, &block|
+        create.call(*args) do |f|
+          allow(f).to receive(:write).and_wrap_original do |write, text|
+            write.call(text[0, text.size / 2])
+            full += 1
+            raise Errno::ENOSPC
+          end
+          block.call(f)
+        end
+      end
+      suite.transfer_ok({})
+      expect(full).to eq(1)
+      expect(suite.instance_variable_get(:@dialog)).to include(error: true, note: a_string_starting_with('Import failed'))
+      suite.instance_variable_set(:@saga_scripts, nil) # as after a restart: read from disk
+      expect(suite.saga_scripts).to eq(mine)
+      expect(Dir.children(dir).grep(/scripts/)).to eq(['scripts.json'])
+    ensure
+      suite.instance_variable_set(:@dialog, nil)
+    end
+
+    it 'names two saved layouts apart when the names are cut right after a 2' do
+      names = ['Hunting monitors 2 wide', 'Hunting monitors 2 tall', 'Hunting monitors 2 old'].each_with_object([]) { |n, had| had << suite.saga_layout_name(n, had) }
+      expect(names).to eq(['Hunting monitors 2', 'Hunting monitors 3', 'Hunting monitors 4'])
     end
 
     it 'takes no number that is not one, from any part of a LODE or a Saga file' do

@@ -816,7 +816,7 @@ end
 # the time left or the next start.
 LodeCreatures::ONSLAUGHT_WORDS = /blue-grey|metallic groans/.freeze # in every line below
 LodeCreatures::ONSLAUGHT_ARRIVE = /\AFar (?:above (.+?)|overhead), three immense blue-grey (?:Empyrean )?skyships cut across the sky/.freeze
-LodeCreatures::ONSLAUGHT_LEAVE = /\A(?:Far\ (?:above\ .+?|overhead),\ three\ immense\ blue-grey\ (?:Empyrean\ )?skyships\ depart\b|
+LodeCreatures::ONSLAUGHT_LEAVE = /\A(?:Far\ (?:above\ .+?|overhead),\ three\ immense\ blue-grey\ (?:Empyrean\ )?skyships\ (?:depart|pass\ by)\b|
                                       (?:Faint\ vibrations\ roll|A\ deep,\ uneasy\ thrum\ rolls)\ through\ the\ space\ around\ you,\ punctuated\ by\ weary\ metallic\ groans)/x.freeze
 LodeCreatures::ONSLAUGHT_LENGTH = 4 * 3600 # how long one runs; the game answers 3:59 left just after a start
 LodeCreatures::ONSLAUGHT_SAFETY = 3 * 3600 # asked at least this often, in case a GM moves one

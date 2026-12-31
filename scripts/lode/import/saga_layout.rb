@@ -72,8 +72,9 @@ module Lode
   # in the file's order, so the same file brought in again replaces the same layouts.
   def self.saga_layout_name(name, taken)
     name = name.to_s.strip
-    [nil, *2..(taken.size + 1)].each do |n|
-      short = "#{name[0, SAGA_NAME - (n ? n.to_s.size + 1 : 0)]}#{" #{n}" if n}"
+    (1..).each do |n|
+      number = n > 1 ? " #{n}" : ''
+      short = "#{name[0, SAGA_NAME - number.size]}#{number}"
       return short unless taken.include?(short)
     end
   end

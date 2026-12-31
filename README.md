@@ -51,7 +51,7 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   filters, the screen reader, inventory search and more.
 - The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
   GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
-  the grayscale hotbar pictures are made from LODE's own files on first run.
+  all the grayscale pictures are made from LODE's own files on first run.
 
 ## Coming from UberSuite
 

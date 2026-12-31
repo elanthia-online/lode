@@ -1054,7 +1054,7 @@ RSpec.describe 'lode.lic' do
   end
 
   describe 'the resolution layouts' do
-    it 'keeps the fight around the story: roundtime under the bars, every part but Bigshot, the calendar, the inventory and the hotbars on the large ones' do
+    it 'keeps the fight around the story: roundtime under the bars, every part but Battle, Bigshot, the calendar, the inventory and the hotbars on the large ones' do
       suite::BOARDS.each do |key, _name, _kind, width, height|
         r = suite.board_defaults(key)
         board_h = height - suite::BOARD_CHROME - suite::L6_TOP
@@ -1062,7 +1062,7 @@ RSpec.describe 'lode.lic' do
         expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
         expect(r['rt'][0]).to eq(r['bars'][0]), key
         expect(r).not_to have_key('bigshot')
-        expect(r.keys.sort).to eq((suite::L6_IDS - %w[bigshot calendar inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[battle bigshot calendar inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
       end
       expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
     end
@@ -7275,7 +7275,7 @@ RSpec.describe 'lode.lic' do
         letters = (suite::L6_IDS - ['prompt']).to_h { |id| [id, suite.kb_letter(id)] }
         expect(letters.values).to all(match(/\A[A-Z]\z/))
         expect(letters.values).not_to include('K')
-        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 2, 'H' => 2)
+        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 3, 'H' => 2)
         expect(suite.kb_about).to include('C Creatures', 'H Hotbar then Magic hotbar')
       end
 
@@ -7601,6 +7601,224 @@ RSpec.describe 'lode.lic' do
         expect(of_type('group').map { |g| g.props[:a11y_role].to_s }).to include('dialog')
         expect(of_type('text_input').map { |f| f.cid }.grep(/cmd_/)).to be_empty
       end
+    end
+  end
+
+  describe 'the BATTLE part' do
+    let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
+    let(:arts) { { 'niveous_giant_warg' => ['niveous_giant_warg.png', 360, 300], 'gigas_shield_maiden' => ['gigas_shield-maiden.png', 200, 360] } }
+    let(:shown) { { rects: { 'battle' => [0, 0, 600, 200] } } }
+
+    before do
+      allow(suite::BattleArt).to receive(:all).and_return(arts)
+      %i[@battle_kinds @battle_hits @battle_places @battle_room @battle_test @battle_test_hits @battle_due @battle_heard].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    after { %i[@battle_test @battle_hits @battle_heard].each { |v| suite.instance_variable_set(v, nil) } }
+
+    def foe(id, more = {})
+      { id: id, name: 'niveous giant warg', full: 'niveous giant warg', noun: 'warg', art: 'niveous_giant_warg', grow: 1.0, statuses: [], badges: [], badge_lich: [], hp: [450, 600], target: false, dead: false }.merge(more)
+    end
+
+    def drawn(list, w: 600, h: 200, **more) = suite.l6_part_layers('battle', { battle: { list: list, hits: {}, names: true, health: 'numbers' }.merge(more) }, src, w, h)
+    def pictures(layers) = layers.select { |ly| ly[:kind] == :image && ly[:src].include?('/creatures/') && !ly[:tint] }
+    def words(layers) = layers.filter_map { |ly| ly[:text] }
+
+    it 'starts hidden, is worked out only while it shows, and has its own page in SETTINGS' do
+      expect(suite.l6_default_on?('battle')).to be(false)
+      expect(suite.battle_state({ rects: {} }, { list: [foe('1')] })).to be_nil
+      expect(suite.part_settings('battle')).to eq('Battle')
+    end
+
+    it 'finds the picture of a kind by its name, a boss too, whatever the hyphens' do
+      art = suite::BattleArt
+      expect(art.find(nil, 'niveous giant warg')).to eq('niveous_giant_warg')
+      expect(art.find('Gigas shield-maiden')).to eq('gigas_shield_maiden')
+      expect(art.find('glorious niveous giant warg')).to eq('niveous_giant_warg')
+      expect(art.find('giant warg', 'warg')).to be_nil
+      expect(art.url({ prefix: '/data/' }, 'gigas_shield_maiden')).to eq('/data/creatures/gigas_shield-maiden.png')
+    end
+
+    it 'reads only real pictures from its folder' do
+      allow(suite::BattleArt).to receive(:all).and_call_original
+      Dir.mktmpdir('lode_battle') do |dir|
+        FileUtils.mkdir_p(File.join(dir, 'lode', 'creatures'))
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'cold-wyrm.png'), "\x89PNG\r\n\x1a\n\0\0\0\rIHDR".b + [30, 40].pack('NN') + 'rest')
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'cut_short.png'), "\x89PNG".b)
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'not_one.png'), 'x' * 40)
+        stub_const('DATA_DIR', dir)
+        suite::BattleArt.instance_variable_set(:@all, nil)
+        expect(suite::BattleArt.all).to eq('cold_wyrm' => ['cold-wyrm.png', 30, 40])
+      ensure
+        suite::BattleArt.instance_variable_set(:@all, nil)
+      end
+    end
+
+    it 'stands them side by side on one floor line, in proportion, statuses over the head and health under it' do
+      l = drawn([foe('1', target: true, statuses: ['stunned'], badges: ['bolt.stun'], badge_lich: ['stun']), foe('2', grow: 0.6)])
+      one, two = pictures(l)
+      expect(one[:y] + one[:h]).to eq(two[:y] + two[:h])
+      expect(one[:x] + one[:w]).to be <= two[:x]
+      expect(one[:w] / one[:h].to_f).to be_within(0.03).of(1.2)
+      expect(two[:h]).to be_within(1).of(one[:h] * 0.6)
+      badge = l.find { |ly| ly[:src].to_s.include?('status/stun') }
+      expect(badge[:y] + badge[:h]).to be <= one[:y]
+      expect(badge[:x] + (badge[:w] / 2)).to be_within(2).of(one[:x] + (one[:w] / 2))
+      bar = l.find { |ly| ly[:kind] == :rectangle && ly[:h] == suite::BATTLE_BAR && ly[:color] == suite.hp_color(0.75) }
+      health = l.find { |ly| ly[:text] == '450/600' }
+      name = l.find { |ly| ly[:text] == 'niveous giant warg' }
+      expect([one[:y] + one[:h], bar[:y], health[:y], name[:y]]).to eq([one[:y] + one[:h], bar[:y], health[:y], name[:y]].sort)
+      expect(name[:foreground]).to eq(suite::GOLD)
+      expect(l.count { |ly| ly[:kind] == :marker }).to eq(1)
+      expect(l.select { |ly| ly[:kind] == :region }.map { |ly| ly[:key] }).to eq(%w[tgt_1 tgt_2])
+    end
+
+    it 'fades the dead, to be looted, and lifts what flies off the floor' do
+      l = drawn([foe('1', dead: true, hp: nil), foe('2', statuses: ['flying']), foe('3')])
+      dead, up, down = pictures(l)
+      expect([dead[:opacity], up[:opacity]]).to eq([0.3, 1.0])
+      expect(up[:y] + up[:h]).to be < down[:y] + down[:h]
+      expect(words(l)).to include('dead')
+      expect(l.find { |ly| ly[:key] == 'loot_1' }).to include(activates: true)
+    end
+
+    it 'keeps every layer inside what a page takes, however many there are and however small it is' do
+      hits = (1..30).to_h { |i| [i.to_s, Array.new(6) { |n| { id: i.to_s, n: n, amount: 40 + n, at: 1_800_000_000_000 + (n * 100) } }] }
+      busy = { statuses: %w[stunned prone webbed rooted flying], badges: Array.new(5, 'bolt.stun'), badge_lich: Array.new(5, 'stun') }
+      [[60, 28], [90, 60], [200, 120], [1000, 200], [1900, 900]].each do |w, h|
+        [1.0, 3.0].each do |font|
+          l = suite.with_font(font) { drawn((1..30).map { |i| foe(i.to_s, busy) }, w: w, h: h, hits: hits) }
+          l.each do |ly|
+            %i[x y w h x1 y1 x2 y2].each { |k| expect(ly[k]).to be_an(Integer), "#{k} #{ly}" if ly.key?(k) && ly[:kind] != :rectangle }
+            expect(ly.values_at(:x, :y).min).to be >= 0, ly.to_s if %i[label marker].include?(ly[:kind])
+            expect(ly.values_at(:w, :h).compact.min).to be >= 0, ly.to_s if ly[:w]
+          end
+        end
+      end
+      expect(words(drawn((1..30).map { |i| foe(i.to_s) }, w: 600))).to include('+21 more')
+    end
+
+    it 'floats each hit up its creature by the browser\'s clock, and turns it red no more than once a second' do
+      allow(suite).to receive(:rt_clock?).and_return(true)
+      at = 1_800_000_000_000
+      hits = { '1' => [{ id: '1', n: 0, amount: 118, at: at }, { id: '1', n: 1, amount: 9, at: at + 130 }] }
+      l = drawn([foe('1'), foe('2')], hits: hits)
+      steps = l.select { |ly| ly[:text] == '118' && ly[:foreground][:r] == suite::BATTLE_INK[:r] }
+      expect(steps.first[:shown_from]).to eq(at)
+      expect(steps.last[:shown_until]).to eq(at + suite::BATTLE_HIT_MS)
+      expect(steps.each_cons(2).all? { |a, b| a[:shown_until] == b[:shown_from] && b[:y] <= a[:y] }).to be(true)
+      pic = pictures(l).first
+      expect(steps).to all(satisfy { |ly| ly[:y].between?(pic[:y] - ly[:h], pic[:y] + pic[:h]) })
+      expect(steps.first[:font_size]).to be > l.find { |ly| ly[:text] == '9' }[:font_size]
+      expect(l.count { |ly| ly[:shown_from] && ly[:kind] == :image }).to eq(1)
+      expect(suite.battle_flashes([0, 100, 999, 1000, 1500, 2100].map { |ms| { at: ms } })).to eq([0, 1000, 2100])
+      allow(suite).to receive(:rt_clock?).and_return(false)
+      expect(drawn([foe('1')], hits: hits).select { |ly| ly.key?(:shown_from) || ly.key?(:shown_until) }).to be_empty
+    end
+
+    it 'says it in words when statuses are text, and in SETTINGS\' choice of health' do
+      suite.apply_icon_sizes({ icons: 'text' })
+      l = drawn([foe('1', statuses: %w[stunned natures_decay])])
+      expect(l.none? { |ly| ly[:kind] == :image }).to be(true)
+      expect(words(l)).to include('stunned, natures', 'decay').or include('stunned, natures decay')
+      { 'numbers' => '450/600', 'percent' => '75%', 'both' => '450/600 75%' }.each { |k, text| expect(suite.battle_hp([450, 600], k)).to eq(text) }
+      expect(words(drawn([foe('1')], names: false))).not_to include('niveous giant warg')
+    ensure
+      suite.apply_icon_sizes({})
+    end
+
+    it 'gives hits that land together a moment each, asks for one redraw, and forgets them after' do
+      events = Queue.new
+      now = 1_800_000_000_000
+      allow(suite).to receive(:battle_now) { now }
+      3.times { suite.battle_hit(events, { id: 7, amount: 20 }) }
+      suite.battle_hit(events, { id: 8, amount: 5 })
+      suite.battle_hit(events, { id: 8, amount: 0 })
+      expect(events.size).to eq(1)
+      up = suite.battle_hits_now
+      expect(up['7'].map { |hit| hit[:at] - now }).to eq([0, 130, 260])
+      expect(up['8'].map { |hit| hit[:amount] }).to eq([5])
+      suite.battle_hit(events, { id: 8, amount: 5 })
+      expect(events.size).to eq(2)
+      now += suite::BATTLE_HIT_MS + 261
+      expect(suite.battle_hits_now).to be_empty
+    end
+
+    it 'hears the combat tracker only while it shows' do
+      tracker = class_double('Lich::Gemstone::Combat::Tracker', on: 'x', off: nil, enabled?: false, enable!: nil).as_stubbed_const
+      was = suite.model
+      suite.model = { l6: { rects: {} } }
+      suite.battle_tick(Queue.new)
+      expect(tracker).not_to have_received(:on)
+      suite.model = { l6: shown }
+      2.times { suite.battle_tick(Queue.new) }
+      expect(tracker).to have_received(:on).with(:damage, name: suite::BATTLE_HEARS).once
+      expect(tracker).to have_received(:enable!).once
+      suite.model = { l6: { rects: {} } }
+      suite.battle_tick(Queue.new)
+      expect(tracker).to have_received(:off).with(suite::BATTLE_HEARS).once
+    ensure
+      suite.model = was
+    end
+
+    it 'keeps everyone in the place they came to, the target and the dead too' do
+      allow(suite).to receive(:creature_record).and_return(nil)
+      go = ->(list) { suite.battle_state(shown, { list: list, names: 'full' })[:list].map { |cr| cr[:id] } }
+      plain = ->(id, more = {}) { foe(id, more).except(:art, :grow) }
+      expect(go.([plain.('1'), plain.('2'), plain.('3')])).to eq(%w[1 2 3])
+      expect(go.([plain.('3', target: true), plain.('4'), plain.('2'), plain.('1', dead: true)])).to eq(%w[1 2 3 4])
+      suite.settings['battle-dead'] = false
+      expect(go.([plain.('3'), plain.('4'), plain.('1', dead: true)])).to eq(%w[3 4])
+      expect(suite.battle_state(shown, { list: [plain.('3')], names: 'noun' })[:list].first).to include(name: 'warg', art: 'niveous_giant_warg')
+    ensure
+      suite.settings['battle-dead'] = true
+    end
+
+    it 'takes its room from the foot of the story, and gives it back' do
+      was = suite.settings.slice('design', 'l6')
+      suite.settings['design'] = 'l6'
+      suite.settings['l6'] = { 'story' => [10, 50, 700, 500, true] }
+      suite.l6_save('battle', on: true)
+      rects, = suite.l6_layout
+      expect(rects.values_at('story', 'battle')).to eq([[10, 50, 700, 300], [10, 350, 700, 200]])
+      suite.l6_save('battle', on: false)
+      expect(suite.l6_layout[0]['story']).to eq([10, 50, 700, 500])
+      suite.l6_save('battle', on: true)
+      expect(suite.l6_layout[0].values_at('story', 'battle')).to eq([[10, 50, 700, 300], [10, 350, 700, 200]])
+      suite.l6_save('battle', [900, 0, 400, 200]) # moved away: the story is left as it is
+      suite.l6_save('battle', on: false)
+      expect(suite.l6_layout[0]['story']).to eq([10, 50, 700, 300])
+      suite.l6_save('battle', on: true)
+      expect(suite.l6_layout[0].values_at('story', 'battle')).to eq([[10, 50, 700, 300], [900, 0, 400, 200]])
+      suite.settings['l6'] = { 'story' => [10, 50, 700, 150, true] } # too low to share
+      suite.l6_save('battle', on: true)
+      expect(suite.l6_layout[0]['story']).to eq([10, 50, 700, 150])
+    ensure
+      %w[design l6].each { |k| was.key?(k) ? suite.settings[k] = was[k] : suite.settings.delete(k) }
+    end
+
+    it 'has a test with every picture there is, that sends nothing' do
+      now = 1_800_000_000_000
+      allow(suite).to receive(:battle_now) { now }
+      allow(suite::BattleArt).to receive(:all).and_return((1..7).to_h { |i| ["kind_#{i}", ["kind_#{i}.png", 10, 10]] })
+      suite.dialog_handle([:dialog, :battle_test, true])
+      st = suite.battle_state(shown, {})
+      expect(st[:list].map { |cr| cr[:art] }).to eq(%w[kind_1 kind_2 kind_3 kind_4 kind_5])
+      l = suite.l6_part_layers('battle', { battle: st }, src, 900, 200)
+      expect(l.any? { |ly| ly[:activates] }).to be(false)
+      now += 7000
+      expect(suite.battle_state(shown, {})[:list][1]).to include(dead: true, hp: [0, 600])
+      now += 2000
+      expect(suite.battle_state(shown, {})[:list].map { |cr| cr[:art] }).to eq(%w[kind_6 kind_7])
+      now += 8000
+      expect(suite.battle_test?).to be(false)
+    end
+
+    it 'reads as words and buttons on the simple page, without the flying numbers' do
+      bt = { list: [foe('1', target: true, statuses: ['stunned']), foe('2')], hits: { '1' => [{ id: '1', n: 0, amount: 777, at: 1_800_000_000_000 }] }, names: true, health: 'numbers' }
+      items = suite.simple_read('battle', { battle: bt }, src)
+      expect(items.count { |it| it[0] == :button }).to eq(2)
+      expect(items.flatten.join(' ')).to include('your target: niveous giant warg', 'stunned', '450/600').and(satisfy { |t| !t.include?('777') })
     end
   end
 

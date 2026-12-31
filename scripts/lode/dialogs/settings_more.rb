@@ -38,7 +38,7 @@ module Lode
     'speech' => 'Communication', 'thoughts' => 'Communication', 'announcements' => 'Communication',
     'doll' => 'Doll', 'bars' => 'Bars', 'buffs' => 'Buffs and debuffs', 'debuffs' => 'Buffs and debuffs',
     'hands' => 'Frontend', 'timers' => 'Timers', 'bonuses' => 'AS/CS/DS/TD', 'rt' => 'Roundtime', 'hazards' => 'Hazards',
-    'creatures' => 'Creatures', 'treasure' => 'Treasure', 'bigshot' => 'Bigshot', 'calendar' => 'Calendar',
+    'creatures' => 'Creatures', 'battle' => 'Battle', 'treasure' => 'Treasure', 'bigshot' => 'Bigshot', 'calendar' => 'Calendar',
     'inventory' => 'Inventory', 'hotbar' => 'Hotbars', 'hotmagic' => 'Hotbars', 'hotfav' => 'Hotbars',
     'story' => 'Story', 'prompt' => 'Command line', 'quick' => 'Quick links', 'map' => 'Map'
   }.freeze

@@ -20,6 +20,7 @@ module LodeFiles
     parts/effects
     parts/page
     parts/hazard_corner
+    parts/battle
     parts/vitals
     parts/bar_look
     parts/timers
@@ -65,6 +66,7 @@ module LodeFiles
     feeds/map_words
     feeds/char_manager
     feeds/combat_stats
+    feeds/battle
     feeds/calendar_engine
     feeds/calendar
     session/frontend

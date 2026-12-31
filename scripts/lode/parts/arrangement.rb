@@ -13,7 +13,7 @@ module Lode
     %w[gems Gemstones fit], %w[room Room fit], %w[compass Compass zoom], %w[players Players fit],
     %w[speech Speech fit], %w[thoughts Thoughts fit], %w[announcements Announcements fit], %w[doll Doll zoom],
     %w[bars Bars fit], %w[buffs Buffs fit], %w[debuffs Debuffs fit], ['hands', 'Hands and feet', 'fit'],
-    %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[treasure Treasure fit],
+    %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[battle Battle fit], %w[treasure Treasure fit],
     %w[bigshot Bigshot fit], %w[calendar Calendar fit], %w[inventory Inventory fit],
     %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
     %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
@@ -136,13 +136,13 @@ module Lode
     creatures = suite[:creatures] || {}
     style_menus(b, events, ids, m[:styles] || {}, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], creatures.fetch(:target_row, true), src, m[:rt],
                 suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show],
-                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed)
+                hazards_show: m[:hazard_corner] || {}, tabbed: tabbed, battle: m[:battle])
   end
 
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.
-  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [])
+  def self.style_menus(b, events, ids, styles, own = [], resets = [], names = {}, doll_now = nil, target_row = true, src = {}, rt = nil, combat_now = nil, quick: nil, opened: nil, timers: nil, hp_show: nil, hazards_show: {}, tabbed: [], battle: nil)
     @style_procs = nil unless @style_queue.equal?(events)
     @style_queue = events
     @style_procs ||= {}
@@ -200,6 +200,17 @@ module Lode
                  named: named, flip_named: @style_procs[[id, :named, named]] ||= proc { @style_queue << [:dialog, :hazard_names, !named] },
                  on: on, flip: @style_procs[[id, :both, on]] ||= proc { @style_queue << [:dialog, :hazard_both, !on] } }
              end
+      # BATTLE: what is under each creature, and its test.
+      fight = if id == 'battle'
+                now = battle || {}
+                flip = lambda do |key, on, action|
+                  @style_procs[[id, key, on]] ||= proc { @style_queue << (action == :battle_test ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
+                end
+                { health: now[:health],
+                  healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
+                  switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
+                             ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
+              end
       # The parts that fill rows of items: left to right, or top to bottom,
       # and the lists that can start from the bottom.
       fill = if FILL_PARTS.key?(id)
@@ -289,6 +300,12 @@ module Lode
                    on: { activate: hero[:flip] })
             divider(key: 'd_hp')
             hero[:hp].each { |k, on, flip| button(key: "hp_#{k}", label: CREATURE_HP_NAMES[k], indicator: :check, checked: on, on: { activate: flip }) }
+          end
+          if fight
+            divider(key: 'd_battle')
+            BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
+            divider(key: 'd_battle_shows')
+            fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
           end
           if both
             divider(key: 'd_haz')

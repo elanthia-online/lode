@@ -141,7 +141,7 @@ module Lode
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
-  L6_ADDED = %w[rt bigshot calendar inventory hotbar hotmagic hotfav].freeze
+  L6_ADDED = %w[battle rt bigshot calendar inventory hotbar hotmagic hotfav].freeze
   def self.l6_default_on?(id)
     key = settings['design'].to_s
     BOARD_KEYS.include?(key) ? board_defaults(key).key?(id) : !L6_ADDED.include?(id)
@@ -244,6 +244,7 @@ module Lode
     return (@l6_map_default ||= l6_free_spot(l6_defaults, *MAP_START).freeze) if id == 'map'
     # Roundtime (1.1.0) starts hidden: shown, it takes a free space of its size.
     return (@l6_rt_default ||= l6_free_spot(l6_defaults, *RT_START).freeze) if id == 'rt'
+    return (@l6_battle_default ||= l6_free_spot(l6_defaults, *BATTLE_START).freeze) if id == 'battle'
     return (@l6_bigshot_default ||= l6_free_spot(l6_defaults, *BIGSHOT_START).freeze) if id == 'bigshot'
     return (@l6_inv_default ||= l6_free_spot(l6_defaults, *INV_START).freeze) if id == 'inventory'
     return (@l6_cal_default ||= l6_free_spot(l6_defaults, *CAL_START).freeze) if id == 'calendar'
@@ -266,12 +267,37 @@ module Lode
     slot = l6_slot
     all = settings[slot].is_a?(Hash) ? settings[slot].dup : {}
     rects, = l6_layout
+    rect = battle_room(all, rects, on) if id == 'battle' && rect.nil?
     old = all[id].is_a?(Array) && all[id].size == 5 ? all[id][0, 4] : nil
     all.delete(id) # saved last, so drawn on top
     all['tabs'] = tabs_without(all['tabs'], id) if !on && all['tabs'] # hidden, it is no tab either
     all[id] = (rect || rects[id] || old || l6_default(id)).map(&:to_i) + [on]
     settings[slot] = all
     save_settings
+  end
+
+  # The Battle part goes under the story: shown, it takes its height from the
+  # story's foot, hidden, the story has it back. One put anywhere else, or a
+  # story that is hidden, too low or in tabs, is left alone.
+  # @return [Array, nil] where to put the part, nil: where it was
+  def self.battle_room(all, rects, on)
+    story = rects['story']
+    return if story.nil? || on == rects.key?('battle') || Array(all['tabs']).any? { |g| Array(g.is_a?(Hash) ? g['ids'] : g).include?('story') }
+
+    x, y, w, h = story
+    if on
+      was = all['battle'].is_a?(Array) && all['battle'].size == 5 && all['battle'][0, 4].all?(Integer) ? all['battle'][0, 4] : nil
+      tall = was ? was[3] : [BATTLE_H, (h * BATTLE_SHARE).floor].min
+      spot = [x, y + h - tall, w, tall]
+      return if (was && was != spot) || h - tall < BATTLE_STORY_MIN
+
+      all['story'] = [x, y, w, h - tall, true]
+      spot
+    else
+      spot = rects['battle']
+      all['story'] = [x, y, w, h + spot[3], true] if spot[0] == x && spot[2] == w && spot[1] == y + h
+      nil
+    end
   end
 
   # What L6 draws besides the game: the parts' places and the arranging state.

@@ -63,6 +63,9 @@ module Lode
     'creature-hp-current'    => false,
     'creature-hp-max'        => false,
     'creature-hp-percent'    => false,
+    'battle-names'           => true,
+    'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
+    'battle-dead'            => true,
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,

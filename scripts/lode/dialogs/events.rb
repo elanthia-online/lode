@@ -123,6 +123,8 @@ module Lode
     return hazard_both_set(args[0]) if action == :hazard_both
     return hazard_test_set(args[0]) if action == :hazard_test
     return hazard_names_set(args[0]) if action == :hazard_names
+    return battle_set(args[0].to_s, args[1]) if action == :battle_set
+    return battle_test_set(args[0]) if action == :battle_test
     return creature_hp_set(args[0].to_s, args[1]) if action == :creature_hp
     return fill_set(args[0], args[1]) if action == :fill_set
     return bottom_set(args[0], args[1]) if action == :bottom_set

@@ -10,7 +10,7 @@ module Lode
   # (l6_part_layers), so a change to a part is a change here too.
   SIMPLE_TIP = 'One column of text and plain buttons: for a screen reader, the keyboard, or very large text (Ctrl and + zooms it)'.freeze
   SIMPLE_CMD = /\A\*lode\s+simple\s*\z/i.freeze
-  SIMPLE_ORDER = %w[bars rt hands room compass map creatures players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
+  SIMPLE_ORDER = %w[bars rt hands room compass map creatures battle players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
                     gems bigshot calendar inventory quick speech thoughts announcements].freeze
   SIMPLE_OPEN = %w[bars rt hands room compass creatures players doll].freeze # those open until you say
   SIMPLE_W = 620 # each part is drawn this wide, and as tall as it needs, so no name is cut
@@ -221,6 +221,11 @@ module Lode
     return simple_bars(m) if id == 'bars'
     return simple_doll(m) if id == 'doll'
 
+    # Every creature in words: a place each, and no numbers flying off them.
+    if id == 'battle' && (bt = m[:battle])
+      m = m.merge(battle: bt.merge(hits: {}))
+      return simple_layers_read(with_font(1.0) { l6_part_layers(id, m, src, BATTLE_SLOT_TEXT * 2 * [bt[:list].size, 1].max, 300) })
+    end
     w, h = L6_NATURAL[id] || [SIMPLE_NARROW[id] || SIMPLE_W, SIMPLE_H]
     items = simple_layers_read(with_font(1.0) { l6_part_layers(id, m.merge(lists: {}), src, w, h) })
     return items.map { |it| it[0] == :text && it[1].to_s =~ /\A(RIGHT|LEFT|PREP|FEET)\z/ ? [:text, "#{it[1]} nothing"] : it } if id == 'hands'

@@ -4549,6 +4549,20 @@ RSpec.describe 'lode.lic' do
       expect([white == [255], gray.size > 10]).to eq([true, true]) # each in its own way
     end
 
+    it 'makes them again when their list cannot be read or is not text' do
+      allow(pictures).to receive(:names).and_call_original
+      { 'hotbar' => %w[901 gone], 'status' => [], 'bars' => [], 'hazards' => [] }.each do |kind, list|
+        allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] })
+      end
+      expect(pictures.ensure_gray(dir)).to eq(1)
+      list = File.join(dir, pictures::GRAY, pictures::GRAY_LIST)
+      File.binwrite(list, "\xFF\xFE\x00 \xC3\n")
+      expect(pictures.ensure_gray(dir)).to eq(1)
+      %i[read binread].each { |how| allow(File).to receive(how).and_wrap_original { |real, path, *more| path == list ? raise(Errno::EACCES) : real.call(path, *more) } }
+      expect(pictures.ensure_gray(dir)).to eq(1)
+      expect(pictures.url(src, 'hotbar', 'gone', gray: true)).to eq('/pics/hotbar/gone.png')
+    end
+
     it 'shows one in color when its grayscale could not be made, and still makes the others' do
       allow(pictures).to receive(:names).and_call_original
       { 'hotbar' => %w[gone 901], 'status' => %w[stun sleep], 'bars' => [], 'hazards' => [] }.each do |kind, list|
@@ -5294,6 +5308,131 @@ RSpec.describe 'lode.lic' do
       expect(suite.hot_known([[1, 'Minor Spiritual']])).to equal(first)
       expect(infomon.sync).to eq(:synced)
       expect(suite.hot_known([[1, 'Minor Spiritual']])).not_to equal(first)
+    end
+
+    it 'has SACRIFICE for a sorcerer, with the essence held, dimmed with no target or when full' do
+      st = { target: 'a wendigo', stances: [], own: {} }
+      expect(suite.hot_usual_row(st).map { |b| b[:key] }).not_to include('hot_sacrifice')
+      row = ->(more) { suite.hot_usual_row(st.merge(more)).find { |b| b[:key] == 'hot_sacrifice' } }
+      expect(row.(essence: 3)).to include(under: 'essence 3/5', dim: false, tip: 'Sacrifice a wendigo: shadow essence 3 of 5')
+      expect(row.(essence: 5)).to include(under: 'full 5/5', dim: true)
+      expect(row.(essence: 0, target: nil)).to include(dim: true)
+      expect(suite.hot_bar_of('hot_sacrifice')).to eq('hotbar')
+      expect(row.(essence: 3)[:drawn]).to eq('sacrifice.debuff')
+      expect(suite.hot_pic_groups.flat_map(&:last)).to include(['sacrifice.debuff', 'Sacrifice'])
+      allow(suite).to receive_messages(shadow_essence: 4, hot_own: {}, hot_stance: 'offensive')
+      stub_const('Char', double(stance: 'Guarded'))
+      expect(suite.hot_row_state(nil, nil)).to include(essence: 4)
+      expect(suite::HotArt.have?('sacrifice')).to be(true)
+    end
+
+    it 'sacrifices the target by its number, and sends nothing without one' do
+      sent = []
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:hot_own).and_return({})
+      allow(suite).to receive(:hot_targets).and_return([double(id: '77'), nil], [nil, nil])
+      2.times { suite.hot_press('hot_sacrifice') }
+      expect(sent).to eq(['sacrifice #77'])
+      expect(suite).to have_received(:msg).once
+    end
+
+    it 'counts shadow essence for sorcerers only, and shows it among the effects as a count' do
+      stub_const('Resources', double(shadow_essence: 7))
+      stub_const('Stats', double(prof: 'Sorcerer'))
+      expect(suite.shadow_essence).to eq(5)
+      stub_const('Stats', double(prof: 'Wizard'))
+      expect(suite.shadow_essence).to be_nil
+      four, full = [4, 5].map { |n| suite.shadow_essence_effect(n) }
+      expect(four).to include(name: 'Shadow Essence', time: '4/5', color: :sorcerer, lich: 'shadow_essence')
+      expect(four[:ring]).to be < suite::Icons::RING_STEPS
+      expect(full).to include(time: '5/5', color: :stun, ring: suite::Icons::RING_STEPS)
+      expect(suite::Pictures.have?('status', 'shadow_essence')).to be(true)
+    end
+
+    it 'has the new name of a spell the game renamed, whether Lich has caught up or not' do
+      name = ->(num, was) { suite.hot_spell_name(double('Spell', num: num, name: was)) }
+      expect([name.(707, 'Eye Spy'), name.(725, 'Minor Summoning'), name.(730, 'Animate Dead')])
+        .to eq(['Minor Summoning', 'Major Summoning', 'Glimpse of Misfortune'])
+      expect([name.(707, 'Minor Summoning'), name.(701, 'Blood Burst')]).to eq(['Minor Summoning', 'Blood Burst'])
+      expect(suite.hot_use(730)).to eq('debuff')
+    end
+
+    it 'has Time Stop and Solace, which are not cast with INCANT' do
+      expect(suite::HOT_UNLISTED.values_at(550, 1140).map(&:name)).to eq(['Time Stop', 'Solace'])
+      expect([550, 1140].map { |n| suite::HotArt.have?(suite::HOT_SPELL_DRAWN[n].split('.').first) }).to eq([true, true])
+      expect([550, 1140].map { |n| suite.hot_use(n) }).to eq(%w[stun alien])
+      sent = []
+      line = ['']
+      allow(suite).to receive(:do_client) { |c| sent << c }
+      allow(suite).to receive(:msg)
+      allow(suite).to receive(:prompt_text) { line[0] }
+      allow(suite).to receive(:prompt_set) { |t| line[0] = t }
+      [550, 701, 1140].each { |n| suite.hot_spell_press(n) }
+      expect(sent).to eq(['stop time', 'incant 701', 'prepare 1140'])
+      allow(suite).to receive(:hot_own).and_return({})
+      suite.hot_press('hot_s_550')
+      expect(sent.last).to eq('stop time')
+      expect(suite.hot_usual('hot_s_550')).to eq(['550', 'stop time'])
+      expect(line[0]).to eq('cast ')
+      line[0] = 'say hold on'
+      suite.hot_spell_press(1140)
+      expect(line[0]).to eq('say hold on')
+    end
+
+    it 'has a spell Lich does not list yet, by its circle ranks, until Lich lists it' do
+      known = lambda do |ranks, list|
+        stub_const('Spell', double(list: list))
+        stub_const('Lich::Gemstone::Spells', double(sorcerer: ranks, majorelemental: 0, empath: 0))
+        stub_const('XMLData', double(level: 100))
+        suite.instance_variable_set(:@hot_known, nil)
+        suite.hot_known([[7, 'SORCERER']]).flat_map(&:last)
+      end
+      expect(known.(50, [])).to match([hash_including(num: 750, name: 'Summon Horde', cost: 50)])
+      expect(known.(49, [])).to be_empty
+      listed = double('Spell', num: 750, name: 'Horde', type: 'utility', known?: true, mana_cost: 60)
+      expect(known.(50, [listed])).to match([hash_including(num: 750, name: 'Horde', cost: 60)])
+      expect(known.(50, [double('Spell', num: 750, name: 'Horde', type: 'utility', known?: false)])).to be_empty
+      expect(suite::HotArt.have?(suite::HOT_SPELL_DRAWN[750].split('.').first)).to be(true)
+    end
+
+    it 'draws the essence held first among the effects, none at 0, and none with its switch off' do
+      %w[checkdead checkkneeling checkprone checksitting checkhidden].each { |c| allow(suite).to receive(c.to_sym).and_return(false) }
+      allow(suite).to receive(:lichwindows).and_return({})
+      stub_const('Spell', double(:[] => nil))
+      stub_const('Stats', double(prof: 'Sorcerer'))
+      %w[Buffs Debuffs Cooldowns].each { |n| stub_const("Effects::#{n}", double(to_h: {})) }
+      names = lambda do |held, on|
+        stub_const('Resources', double(shadow_essence: held))
+        allow(suite).to receive(:settings).and_return({ 'display-shadow-essence' => on })
+        suite.effects_state.map { |e| [e[:name], e[:time]] }
+      end
+      expect([names.(2, true), names.(0, true), names.(2, false)]).to eq([[['Shadow Essence', '2/5']], [], []])
+    end
+
+    it 'turns its switch on once in saved settings, and leaves it off after that' do
+      was = suite.instance_variable_get(:@settings)
+      on = lambda do |saved|
+        stub_const('Lode::CharSettings', { settings: saved })
+        suite.instance_variable_set(:@settings, nil)
+        suite.settings['display-shadow-essence']
+      end
+      expect(on.({ 'display-shadow-essence' => false, 'defaults-rev' => 6 })).to be(true)
+      expect(suite.settings['defaults-rev']).to eq(7)
+      expect(on.({ 'display-shadow-essence' => false, 'defaults-rev' => 7 })).to be(false)
+    ensure
+      suite.instance_variable_set(:@settings, was)
+    end
+
+    it 'asks the game for shadow essence only for a sorcerer' do
+      asked = []
+      stub_const('Lich::Util', Module.new.tap { |m| m.define_singleton_method(:quiet_command_xml) { |c, *| asked << c } })
+      allow(suite).to receive_messages(settings: { 'display-shadow-essence' => true, 'bar-lum' => false }, bar_group_on?: false, resources_known?: true)
+      %w[Wizard Sorcerer].each do |prof|
+        stub_const('Stats', double(prof: prof))
+        suite.periodic_checks
+      end
+      expect(asked).to eq(['resource'])
     end
   end
 

@@ -6,7 +6,7 @@ module Lode
   # command, a ;script or a macro as the Macros tab writes them) or back to
   # its usual self. Kept by button, per bar; a field left empty stays as usual.
   HOT_OWN = { 'hotbar' => 'hot-own', 'hotmagic' => 'hot-magic-own' }.freeze
-  HOT_OWN_RX = { 'hotbar' => /\Ahot_(?:kill|stance_[12]|skin|loot|room|n\d{1,2}|hide|ambush|waylay|p[csafwy]_\w{2,24})\z/, 'hotmagic' => /\Ahot_(?:s_\d{3,4}|m\d{1,2})\z/ }.freeze
+  HOT_OWN_RX = { 'hotbar' => /\Ahot_(?:kill|sacrifice|stance_[12]|skin|loot|room|n\d{1,2}|hide|ambush|waylay|p[csafwy]_\w{2,24})\z/, 'hotmagic' => /\Ahot_(?:s_\d{3,4}|m\d{1,2})\z/ }.freeze
   HOT_OWN_TEXT = 24
   HOT_OWN_COMMAND = 500
 
@@ -143,11 +143,12 @@ module Lode
   def self.hot_usual(region)
     case region
     when 'hot_kill' then %w[KILL kill]
+    when 'hot_sacrifice' then ['SACRIFICE', 'sacrifice (your target)']
     when /\Ahot_stance_([12])\z/ then [hot_stance($1.to_i).upcase, "stance #{hot_stance($1.to_i)}"]
     when 'hot_skin' then ['SKIN', 'skin (the creature you killed)']
     when 'hot_loot' then ['LOOT', 'loot (the creature you killed)']
     when 'hot_room' then ['LOOT ROOM', 'loot room']
-    when /\Ahot_s_(\d+)\z/ then [$1, "incant #{$1}"]
+    when /\Ahot_s_(\d+)\z/ then [$1, hot_spell_sends($1)]
     when *HOT_SNEAKS.keys then [HOT_SNEAKS[region], hot_move_command(region, nil)]
     when HOT_MOVE_RX then [hot_technique(region)&.dig(:name) || $2, safely('technique', nil) { hot_move_command(region, nil) }.to_s]
     when HOT_NEW_RX then ['New button', 'a command is needed']
@@ -381,13 +382,16 @@ module Lode
 
     case region
     when 'hot_kill' then do_client(+'kill')
+    when 'hot_sacrifice'
+      target = hot_targets[0]
+      target ? do_client(+"sacrifice ##{target.id}") : msg('You have no target to sacrifice.')
     when /\Ahot_stance_([12])\z/ then do_client(+"stance #{hot_stance(Regexp.last_match(1).to_i)}")
     when 'hot_room' then do_client(+'loot room')
     when 'hot_skin', 'hot_loot'
       corpse = hot_targets[1]
       what = region.delete_prefix('hot_')
       corpse ? do_client(+"#{what} ##{corpse.id}") : msg("Nothing dead here to #{what}.")
-    when /\Ahot_s_(\d+)\z/ then do_client(+"incant #{Regexp.last_match(1)}")
+    when /\Ahot_s_(\d+)\z/ then hot_spell_press(Regexp.last_match(1))
     when *HOT_SNEAKS.keys, HOT_MOVE_RX then hot_move_send(region)
     end
   end

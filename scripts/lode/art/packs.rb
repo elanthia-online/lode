@@ -33,10 +33,17 @@ module Lode
     # @return [Integer] how many were made
     def self.ensure_gray(dir) = GRAYS.sum { |kind, (folder, how)| make_grays(kind, File.join(dir, folder), how) }
 
+    # What made.txt lists. One that cannot be read counts as empty: every picture is then made again.
+    def self.made_list(list)
+      File.file?(list) ? File.binread(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
+    rescue SystemCallError
+      {}
+    end
+
     # One that cannot be read or written is left out, and tried again at the next start.
     def self.make_grays(kind, place, how)
       list = File.join(place, GRAY_LIST)
-      made = File.file?(list) ? File.read(list).lines.map(&:split).select { |pair| pair.size == 2 }.to_h : {}
+      made = made_list(list)
       sums = {}
       fresh = names(kind).keys.count do |name|
         @unmade[[kind, name]] = true

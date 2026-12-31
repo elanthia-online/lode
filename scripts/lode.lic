@@ -136,6 +136,9 @@
         choices and a test. It turns on Lich's combat tracking, for the damage. While it
         shows, CREATURES can keep to its counts and your bounty (right-click CREATURES), and
         it can show the room's hazards at its right end (right-click BATTLE).
+      - feat: for sorcerers, shadow essence shows among the buffs (2/5, gold when full) and the hotbar has
+        a SACRIFICE button. The Magic hotbar has Time Stop (550), Summon Horde (750) and Solace
+        (1140), and the new names and pictures of 707, 725 and 730.
       - feat: each bar of BARS can be turned off, and each of LUM, FASH, RPA and 50%: right-click it, or
         SETTINGS, Bars. What is left fills the space.
       - feat: down to its counts and bounty, CREATURES has each on a line of its own, so it can be narrow.

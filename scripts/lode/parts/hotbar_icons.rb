@@ -128,7 +128,7 @@ module Lode
                        7 => 'SORCERER', 9 => 'WIZARD', 10 => 'BARD', 11 => 'EMPATH', 12 => 'MINOR MENTAL', 16 => 'PALADIN' }.freeze
   def self.hot_pic_groups
     @hot_pic_groups ||= begin
-      usual = [['kill.debuff', 'Kill'], *HOT_STANCE_DRAWN.map { |st, d| [d, "Stance #{st}"] }, ['skin.stun', 'Skin'], ['loot.stun', 'Loot'],
+      usual = [['kill.debuff', 'Kill'], ['sacrifice.debuff', 'Sacrifice'], *HOT_STANCE_DRAWN.map { |st, d| [d, "Stance #{st}"] }, ['skin.stun', 'Skin'], ['loot.stun', 'Loot'],
                ['loot_all.stun', 'Loot all'], *HOT_SNEAKS.map { |k, n| [hot_art(k.delete_prefix('hot_')), n] }, [HOT_PLAIN[:script], 'A script'], [HOT_PLAIN[:macro], 'A macro']]
       names = HOT_MOVES.keys.each_with_object({}) do |letter, out|
         mod = safely('technique names', nil) { hot_module(letter) } or next
@@ -139,7 +139,7 @@ module Lode
         [title, ids.map { |id| [hot_art(id), names[id] || id.delete_prefix("#{letter}_").capitalize] }.sort_by(&:last)]
       end
       spells = HOT_SPELL_DRAWN.keys.group_by { |n| n / 100 }.sort.map do |circle, nums|
-        [HOT_CIRCLE_NAMES[circle] || "CIRCLE #{circle}", nums.sort.map { |n| [HOT_SPELL_DRAWN[n], "#{n} #{safely('spell name', nil) { Spell[n]&.name }}".strip] }]
+        [HOT_CIRCLE_NAMES[circle] || "CIRCLE #{circle}", nums.sort.map { |n| [HOT_SPELL_DRAWN[n], "#{n} #{safely('spell name', nil) { (Spell[n] || HOT_UNLISTED[n])&.then { |s| hot_spell_name(s) } }}".strip] }]
       end
       ([['HOTBAR', usual.select(&:first)]] + moves + spells).reject { |_, list| list.empty? }.freeze
     end

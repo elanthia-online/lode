@@ -55,7 +55,8 @@ module Lode
 
   # What the hotbar's usual row is drawn from.
   def self.hot_row_state(target, corpse)
-    { target: target&.name, corpse: corpse&.name, stances: [1, 2].map { |i| hot_stance(i) }, stance: Char.stance.to_s.downcase, own: hot_own('hotbar') }
+    { target: target&.name, corpse: corpse&.name, stances: [1, 2].map { |i| hot_stance(i) }, stance: Char.stance.to_s.downcase, own: hot_own('hotbar'),
+      essence: safely('shadow essence', nil) { shadow_essence } }
   end
 
   def self.hot_stance(index)
@@ -120,6 +121,34 @@ module Lode
     sc.prepend(InfomonSync) unless sc.ancestors.include?(InfomonSync)
   end
 
+  # A spell newer than Lich's own list, shown until the list has it.
+  HotUnlisted = Struct.new(:num, :name, :type, :mana_cost, :circle) do
+    def known? = defined?(Lich::Gemstone::Spells) && [Lich::Gemstone::Spells.public_send(circle).to_i, XMLData.level.to_i].min >= num % 100
+  end
+  # A mana cost of 0 is one not known: the button then says none, and is never dimmed for it.
+  HOT_UNLISTED = [[550, 'Time Stop', 'utility', 0, :majorelemental], [750, 'Summon Horde', 'utility', 50, :sorcerer], [1140, 'Solace', 'healing', 40, :empath]]
+                 .to_h { |row| [row[0], HotUnlisted.new(*row)] }.freeze
+  # What a spell's button sends where INCANT will not do: Time Stop has a command
+  # of its own (it works in roundtime and stunned), and Solace needs a player's name.
+  HOT_SPELL_SENDS = { 550 => 'stop time', 1140 => 'prepare 1140' }.freeze
+  def self.hot_spell_sends(num) = HOT_SPELL_SENDS[num.to_i] || "incant #{num}"
+
+  def self.hot_spell_press(num)
+    do_client(+hot_spell_sends(num))
+    return unless num.to_i == 1140
+
+    prompt_set('cast ') if prompt_text.empty?
+    msg 'Solace: CAST and the name of a player.'
+  end
+
+  # Spells the game has renamed: number => [the name Lich still has, the name now].
+  HOT_RENAMED = { 707 => ['Eye Spy', 'Minor Summoning'], 725 => ['Minor Summoning', 'Major Summoning'],
+                  730 => ['Animate Dead', 'Glimpse of Misfortune'] }.freeze
+  def self.hot_spell_name(spell)
+    was, now = HOT_RENAMED[spell.num.to_i]
+    was && spell.name.to_s == was ? now : spell.name.to_s
+  end
+
   # The spells known, by circle (the cost of one is a formula, so it is kept).
   def self.hot_known(circles)
     now = l6_now
@@ -128,14 +157,15 @@ module Lode
 
     hot_watch_sync
     @hot_looked = now
-    by = Spell.list.group_by { |s| s.num.to_i / 100 }
+    listed = Spell.list
+    by = (listed + HOT_UNLISTED.values.reject { |n| listed.any? { |s| s.num.to_i == n.num } }).group_by { |s| s.num.to_i / 100 }
     # your profession's circles first, then any other circle you know a spell in (from an item, a guild, ...)
     all = circles + HOT_CIRCLE_NAMES.reject { |c, _| circles.any? { |mine, _| mine == c } }.to_a
     @hot_known = all.filter_map do |circle, title|
       list = Array(by[circle]).select { |s| s.num.to_i % 100 <= 50 && s.type && s.known? }.sort_by(&:num).uniq(&:num)
       next if list.empty?
 
-      [title, list.map { |s| { num: s.num, name: s.name.to_s, kind: hot_kind(s.type), type: s.type.to_s, cost: safely('spell cost', 0) { s.mana_cost.to_i } } }]
+      [title, list.map { |s| { num: s.num, name: hot_spell_name(s), kind: hot_kind(s.type), type: s.type.to_s, cost: safely('spell cost', 0) { s.mana_cost.to_i } } }]
     end
     @hot_known
   end

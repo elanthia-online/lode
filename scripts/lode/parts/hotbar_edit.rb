@@ -6,7 +6,7 @@ module Lode
   # key. A button not in the order yet (a spell just learned) sits after the
   # one it usually follows. Spells move within their own heading.
   HOT_LISTS = { 'hotbar' => { order: 'hot-order', hidden: 'hot-hidden', favorites: 'hot-favorites' }, 'hotmagic' => { order: 'hot-magic-order', hidden: 'hot-magic-hidden', favorites: 'hot-magic-favorites' } }.freeze
-  HOT_REGIONS = %w[hot_kill hot_stance_1 hot_stance_2 hot_skin hot_loot hot_room].freeze
+  HOT_REGIONS = %w[hot_kill hot_sacrifice hot_stance_1 hot_stance_2 hot_skin hot_loot hot_room].freeze
   HOT_EMPTY = 'Every button is removed. Right-click here to bring them back'.freeze
   HOT_MOVE_WAIT = 20 # seconds "click the place" waits
 
@@ -324,12 +324,21 @@ module Lode
     rows.each { |row| row[0][2] = w if row.size == 1 }
   end
 
+  # A sorcerer's SACRIFICE: takes shadow essence from your target. Dimmed with no target, or when you can hold no more.
+  def self.hot_sacrifice_button(target, essence)
+    full = essence >= ESSENCE_MOST
+    held = "essence #{essence}/#{ESSENCE_MOST}"
+    { key: 'hot_sacrifice', top: 'SACRIFICE', under: full ? "full #{essence}/#{ESSENCE_MOST}" : held, kind: :attack, art: :ghost, drawn: 'sacrifice.debuff', dim: target.nil? || full,
+      tip: "#{target ? "Sacrifice #{target}" : 'Sacrifice your target'}: shadow essence #{essence} of #{ESSENCE_MOST}#{', you can hold no more' if full}" }
+  end
+
   # The hotbar's usual row and the buttons you added, as they come.
   def self.hot_usual_row(st)
     corpse = st[:corpse]
     body = corpse || 'nothing dead here'
     buttons = [{ key: 'hot_kill', top: 'KILL', under: st[:target] || 'no target', kind: :attack, art: :claws, drawn: 'kill.debuff', dim: st[:target].nil?,
                  tip: st[:target] ? "Attack #{st[:target]}: kill" : 'Attack your target: kill' }]
+    buttons << hot_sacrifice_button(st[:target], st[:essence]) if st[:essence]
     Array(st[:stances]).each_with_index do |s, i|
       now = s == st[:stance]
       buttons << { key: "hot_stance_#{i + 1}", top: s.upcase, cap: HOT_STANCE_CAPS[s], under: now ? 'your stance' : 'stance', kind: :ward, art: HOT_STANCE_ART[s], drawn: HOT_STANCE_DRAWN[s], lit: now,

@@ -36,6 +36,11 @@ module Lode
         s['doll'] = 'auto' unless %w[custom figure robed].include?(s['doll'].to_s)
         s['defaults-rev'] = 6
       end
+      # 1.1.0: shadow essence shows among the buffs; until now its switch did nothing, and was off.
+      if s['defaults-rev'].to_i < 7
+        s['display-shadow-essence'] = true
+        s['defaults-rev'] = 7
+      end
       # 1.45.0: the old designs L1 to L5 are gone; Custom 1 takes their place.
       s['design'] = 'l6' if %w[l1 l2 l3 l4 l5].include?(s['design'].to_s)
       s['icons'] = status_mode(s['icons']) || 'icons' # emoji and line art are gone

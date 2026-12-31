@@ -47,6 +47,7 @@ module LodeFiles
     parts/tabs
     parts/story
     parts/simple
+    parts/simple_menus
     feeds/messaging
     feeds/creature_rows
     feeds/creatures
@@ -60,6 +61,7 @@ module LodeFiles
     feeds/timer_view
     feeds/map
     feeds/map_exits
+    feeds/map_words
     feeds/char_manager
     feeds/combat_stats
     feeds/calendar_engine

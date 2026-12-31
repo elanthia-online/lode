@@ -115,7 +115,7 @@ module Lode
           stack(key: 'hk_row', orientation: :horizontal, gap: 6) do
             tb = nil
             go = proc { |ev| events << [:quick, :hot_key_typed, ev.submission[tb.cid].to_s] }
-            tb = text_input(key: "hk_t#{s[:rev]}", value: '', max_length: 24, width: 150, placeholder: s[:key] ? "now #{s[:key]}" : 'or type it: Alt+Q', on: { submit: go })
+            tb = text_input(key: "hk_t#{s[:rev]}", a11y_label: 'Shortcut, typed', value: '', max_length: 24, width: 150, placeholder: s[:key] ? "now #{s[:key]}" : 'or type it: Alt+Q', on: { submit: go })
             submit(tb, [tb])
             button(key: 'hk_set', label: 'Set', submit: [tb], on: { activate: go })
             button(key: 'hk_none', label: 'No key', on: { activate: proc { events << [:quick, :hot_key_drop, s[:key_for]] } }) if s[:key]

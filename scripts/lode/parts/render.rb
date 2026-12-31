@@ -521,7 +521,11 @@ module Lode
         if kb && !behind
           drawn = windows.any? ? parts.map { |pt| windows.include?(pt[0]) ? pt[0, 8] + [[]] : pt } : parts
           stops = Lode.kb_stops(v, drawn, scale, at, [bar, bar_place, scale * bar_zoom], tabs, boxes, windows)
-          stops.each { |s| s[:scroll] = Lode.kb_wheel(s, panel_slots[s[:part]], drawn, scale) unless arrange || windows.include?(s[:part]) }
+          stops.each do |s|
+            s[:scroll] = Lode.kb_wheel(s, panel_slots[s[:part]], drawn, scale) unless arrange || windows.include?(s[:part])
+            s[:in] = Lode.kb_slot(s, panel_slots[s[:part]], drawn, scale)&.first
+          end
+          Lode.kb_badges(self, parts.reject { |pt| pt[0] == 'prompt' }, v[:names] || {}, scale, page_w, page_h)
           here = Lode.kb_find(kb, stops)
           if (stop = here && stops[here])
             hot = stop[:key].start_with?('inv_r_') || (menus.include?(stop[:part]) && HOT_PARTS.intersect?([stop[:part], *Array((v[:panels] || {}).dig(stop[:part], :parts))]))
@@ -543,7 +547,7 @@ module Lode
         Lode.tab_attach_menu(self, events, mn, at.(spot[0] + 12, spot[1] + 18).values.map { |n| n.clamp(0, 65_536) })
       end
       # Each part's right-click menu (Text style...).
-      Lode.style_menus(self, events, menus, styles, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], ((m[:suite] || {})[:creatures] || {}).fetch(:target_row, true), src, m[:rt], (m[:suite] || {})[:combat], quick: m[:quick], opened: m[:hot_menu], timers: (m[:suite] || {})[:timers], hp_show: ((m[:suite] || {})[:creatures] || {})[:hp_show], tabbed: tabbed) unless menus.empty?
+      Lode.part_menus(self, events, menus, m, src, opened: m[:hot_menu], tabbed: tabbed) unless menus.empty?
       Lode.prompt_menu(self, events) if !arrange && order.include?('prompt')
       Lode.hot_button_menu(self, events, m[:hot_menu]) if m[:hot_menu] && m[:hot_menu][:region] && !arrange
       Lode.hot_button_menu(self, events, m[:hot_menu][:from]) if m[:hot_menu] && m[:hot_menu][:from] && !arrange
@@ -659,12 +663,12 @@ module Lode
         stack(key: 'l6_size_row', orientation: :horizontal, gap: 4) do
           wb = hb = nb = nil
           go = proc { |ev| events << [:l6, :size_set, ev.submission[wb.cid].to_s, ev.submission[hb.cid].to_s, *(nb && [ev.submission[nb.cid].to_s, fit])] }
-          wb = text_input(key: "l6_size_w#{s[:rev]}", value: w.to_s, max_length: 6, width: 64, placeholder: 'width', on: { submit: go })
+          wb = text_input(key: "l6_size_w#{s[:rev]}", a11y_label: 'Width', value: w.to_s, max_length: 6, width: 64, placeholder: 'width', on: { submit: go })
           text(key: 'l6_size_by', content: 'x')
-          hb = text_input(key: "l6_size_h#{s[:rev]}", value: h.to_s, max_length: 6, width: 64, placeholder: 'height', on: { submit: go })
+          hb = text_input(key: "l6_size_h#{s[:rev]}", a11y_label: 'Height', value: h.to_s, max_length: 6, width: 64, placeholder: 'height', on: { submit: go })
           if fit
             text(key: 'l6_size_or', content: 'or')
-            nb = text_input(key: "l6_size_n#{s[:rev]}", value: fit[2].to_s, max_length: 4, width: 48, placeholder: 'lines', on: { submit: go })
+            nb = text_input(key: "l6_size_n#{s[:rev]}", a11y_label: 'Lines of text', value: fit[2].to_s, max_length: 4, width: 48, placeholder: 'lines', on: { submit: go })
             text(key: 'l6_size_lines', content: 'lines')
           end
           all = [wb, hb, nb].compact

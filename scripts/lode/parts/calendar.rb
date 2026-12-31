@@ -482,12 +482,12 @@ module Lode
         fields = []
         go = proc { |ev| events << [:calendar, :add, *fields.map { |f| ev.submission[f.cid].to_s }] }
         stack(key: 'cal_box_row1', orientation: :horizontal, gap: 4) do
-          fields << text_input(key: "cal_box_d#{s[:rev]}", value: '', max_length: 12, width: 90, placeholder: 'date', on: { submit: go })
-          fields << text_input(key: "cal_box_t#{s[:rev]}", value: '', max_length: 20, width: 100, placeholder: 'time', on: { submit: go })
-          fields << text_input(key: "cal_box_n#{s[:rev]}", value: '', max_length: 80, width: 240, placeholder: 'title', on: { submit: go })
+          fields << text_input(key: "cal_box_d#{s[:rev]}", a11y_label: 'Date', value: '', max_length: 12, width: 90, placeholder: 'date', on: { submit: go })
+          fields << text_input(key: "cal_box_t#{s[:rev]}", a11y_label: 'Time', value: '', max_length: 20, width: 100, placeholder: 'time', on: { submit: go })
+          fields << text_input(key: "cal_box_n#{s[:rev]}", a11y_label: 'Title', value: '', max_length: 80, width: 240, placeholder: 'title', on: { submit: go })
         end
         stack(key: 'cal_box_row2', orientation: :horizontal, gap: 4) do
-          fields << text_input(key: "cal_box_w#{s[:rev]}", value: '', max_length: 80, width: 200, placeholder: 'where (Lich 1438)', on: { submit: go })
+          fields << text_input(key: "cal_box_w#{s[:rev]}", a11y_label: 'Where', value: '', max_length: 80, width: 200, placeholder: 'where (Lich 1438)', on: { submit: go })
           fields << select(key: "cal_box_r#{s[:rev]}", options: Lode::CAL_REPEAT_OPTIONS, value: 'once')
           fields.first(4).each { |f| submit(f, fields) }
           button(key: 'cal_box_add', label: 'Add', variant: :primary, submit: fields, on: { activate: go })

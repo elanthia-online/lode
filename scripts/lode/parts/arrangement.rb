@@ -129,6 +129,15 @@ module Lode
     end
   end
 
+  # The parts' right-click menus, from the model.
+  def self.part_menus(b, events, ids, m, src, opened: nil, tabbed: [])
+    v = m[:l6] || {}
+    suite = m[:suite] || {}
+    creatures = suite[:creatures] || {}
+    style_menus(b, events, ids, m[:styles] || {}, v[:own] || [], v[:resets] || [], v[:names] || {}, m[:doll], creatures.fetch(:target_row, true), src, m[:rt],
+                suite[:combat], quick: m[:quick], opened: opened, timers: suite[:timers], hp_show: creatures[:hp_show], tabbed: tabbed)
+  end
+
   # Each part's right-click menu: Text style... and back to the usual one,
   # and Reset to default settings (resets: the parts with any to reset).
   # The same callbacks every render, so a pick as the page redraws counts.

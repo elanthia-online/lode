@@ -7194,6 +7194,20 @@ RSpec.describe 'lode.lic' do
         end
       end
 
+      it 'says the time left on a row as the cursor comes, and not every second after' do
+        layers = [{ kind: :region, key: 'tmc_1', label: 'Haste: cast it', activates: true, x1: 0, y1: 0, x2: 90, y2: 10 }, { kind: :label, text: '12:34', x: 60, y: 0, w: 30, h: 10 }]
+        stop = suite.kb_regions('timers', layers, { x: 0, y: 0 }, 1.0).first
+        expect(suite.kb_spoken({ n: 1 }, stop)).to eq('Haste: cast it, 12:34 left')
+        later = stop.merge(clock: { text: '12:33' })
+        expect(suite.kb_spoken({ n: 1 }, later)).to eq('Haste: cast it, 12:34 left')
+        expect(suite.kb_spoken({ n: 2 }, later)).to eq('Haste: cast it, 12:33 left')
+        now = Time.now.to_f * 1000
+        words = [30, 90, 3_590, 7_300].map { |secs| suite.kb_word({ text: '0s', countdown: { end: now + (secs * 1000), format: 'compact' } }) }
+        expect(words).to eq(%w[30s 2m 1h 3h])
+      ensure
+        suite.instance_variable_set(:@kb_time, nil)
+      end
+
       it 'moves and sizes a part while the layout is arranged' do
         suite.instance_variable_set(:@l6_arrange, true)
         suite.instance_variable_set(:@kb_drawn, { stops: [{ part: 'hands', key: 'part', kind: :part, x: 0, y: 0, w: 9, h: 9 }], i: 0 })
@@ -7208,11 +7222,148 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'Alt and a letter, while the cursor is on' do
+      def alt(letter) = key("Key#{letter}", 8)
+      def at = suite.kb_now.slice(:part, :key)
+      def keys = suite.kb_keymap([]).select { |k| k[:state] == 8 }.map { |k| k[:code] }
+
+      it 'gives every module a letter, and only two letters stand for two modules' do
+        letters = (suite::L6_IDS - ['prompt']).to_h { |id| [id, suite.kb_letter(id)] }
+        expect(letters.values).to all(match(/\A[A-Z]\z/))
+        expect(letters.values).not_to include('K')
+        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 2, 'H' => 2)
+        expect(suite.kb_about).to include('C Creatures', 'H Hotbar then Magic hotbar')
+      end
+
+      it 'goes straight to the module, and is the page\'s only while the cursor is on' do
+        page
+        expect(suite.kb_key('KeyC', 8)).to be(false)
+        expect(keys).to eq(['KeyK'])
+        key('KeyK', 8)
+        expect(keys.size).to eq(26)
+        alt('C')
+        expect(at).to eq(part: 'creatures', key: 'part')
+        expect(kb_name).to match(/\ACreatures.*Alt\+C\z/)
+        alt('S')
+        expect(at).to eq(part: 'story', key: 'part')
+        alt('K')
+        expect(suite.kb_state).to be_nil
+      end
+
+      it 'shows each letter on its module, and none once the cursor is off' do
+        page
+        badges = -> { of_type('composite').find { |c| c.cid.end_with?('kb_keys') } }
+        expect(badges.call).to be_nil
+        key('KeyK', 8)
+        shown = badges.call.props[:layers].filter_map { |l| l[:text] }
+        expect(shown).to match_array((suite.l6_layout[0].keys - ['prompt']).map { |id| suite.kb_letter(id) })
+        key('Escape')
+        expect(badges.call).to be_nil
+      end
+
+      it 'takes turns between two with one letter, a stream of your own among them' do
+        rects = { 'buffs' => [0, 0, 200, 150], 'bigshot' => [0, 200, 200, 150], 'cs_u0000a' => [300, 0, 200, 150] }
+        allow(suite).to receive(:l6_view).and_return({ rects: rects, names: { 'cs_u0000a' => 'Bank talk' } })
+        stops = rects.keys.map { |id| { part: id, key: 'part', kind: :part, x: 0, y: 0, w: 9, h: 9, name: id } }
+        suite.kb_start
+        went = Array.new(4) do
+          i = stops.index { |s| s[:part] == (suite.kb_state[:at] || {})[:part] } || 0
+          suite.kb_drawn(i.zero? && suite.kb_state[:at].nil? ? [{ part: 'toolbar', key: 'x', kind: :region }] + stops : stops, i, false)
+          suite.kb_key('KeyB', 8)
+          suite.kb_state[:at][:part]
+        end
+        expect(went).to eq(%w[buffs bigshot cs_u0000a buffs])
+      end
+
+      it 'opens a module that is behind a tab, and finds one inside a module of your own' do
+        allow(suite).to receive(:l6_view).and_return({ rects: { 'story' => [0, 0, 9, 9], 'cp_u0000a' => [9, 9, 9, 9] }, names: { 'cp_u0000a' => 'Mine' },
+                                                       tabs: [{ ids: %w[story map], on: 'story' }], panels: { 'cp_u0000a' => { parts: %w[room timers] } } })
+        opened = []
+        allow(suite).to receive(:tab_select) { |id| opened << id }
+        stops = [{ part: 'story', key: 'part', kind: :part }, { part: 'cp_u0000a', key: 'part', kind: :part },
+                 { part: 'cp_u0000a', key: 'a', kind: :region, in: 'room' }, { part: 'cp_u0000a', key: 'b', kind: :region, in: 'timers' }]
+        suite.kb_start
+        suite.kb_drawn(stops, 0, false)
+        suite.kb_key('KeyM', 8)
+        expect(opened).to eq(['map'])
+        expect(suite.kb_state[:at]).to include(part: 'map', key: 'part')
+        suite.kb_key('KeyT', 8)
+        expect(suite.kb_state[:at]).to include(part: 'cp_u0000a', key: 'b')
+      end
+
+      it 'names one that is hidden, and stays where it is' do
+        page
+        key('KeyK', 8)
+        alt('C')
+        allow(suite).to receive(:l6_view).and_return({ rects: { 'creatures' => [0, 0, 9, 9] } })
+        suite.kb_key('KeyL', 8)
+        expect(suite.kb_said[:text]).to eq('Calendar: not on this layout')
+        expect(suite.kb_state[:at]).to include(part: 'creatures')
+      end
+
+      it 'leaves the cursor\'s own key alone when that is another letter' do
+        settings['access-key'] = 'Alt+B'
+        expect(suite.kb_letter('buffs')).to eq('K')
+        suite.kb_start
+        expect(suite.kb_keymap([]).count { |k| k[:code] == 'KeyB' && k[:state] == 8 }).to eq(1)
+      end
+    end
+
+    describe 'the map by keyboard' do
+      before do
+        suite.instance_variable_set(:@map_box, [300, 150, 1200, 900])
+        suite.instance_variable_set(:@map_at, [500, 200])
+        LodeMap.instance_variable_set(:@center_rev, 5)
+        suite.kb_start
+        suite.kb_drawn([{ part: 'map', key: 'part', kind: :part, scroll: 'map' }], 0, false)
+      end
+
+      after do
+        %i[@map_box @map_at @map_user_scroll].each { |v| suite.instance_variable_set(v, nil) }
+        %i[@center @center_rev @center_point].each { |v| LodeMap.instance_variable_set(v, nil) }
+      end
+
+      def middle = LodeMap.instance_variable_get(:@center)[0]
+
+      it 'moves a third of its box a press with Shift and an arrow, and stops at the edge' do
+        expect(suite.kb_keymap([])).to include({ code: 'ArrowLeft', state: 1 }, { code: 'PageDown', state: 0 }, { code: 'Home', state: 1 })
+        suite.kb_key('ArrowRight', 1)
+        expect(middle).to eq([600 + 150, 200 + 75])
+        suite.kb_key('PageDown', 0)
+        expect(middle).to eq([600 + 150, 250 + 75])
+        10.times { suite.kb_key('ArrowUp', 1) }
+        10.times { suite.kb_key('ArrowRight', 1) }
+        expect(middle).to eq([900 + 150, 75])
+      end
+
+      it 'goes back to your room with Shift+Home' do
+        allow(LodeMap).to receive(:marker_room).and_return(double(image_coords: [10, 20, 30, 40]))
+        suite.kb_key('Home', 1)
+        expect(LodeMap.instance_variable_get(:@center_point)).to eq([20, 30])
+      end
+
+      it 'has the same keys in the map\'s own window, unless a macro has them' do
+        expect(suite.map_keymap([]).map { |k| k[:code] }).to match_array(%w[ArrowLeft ArrowRight ArrowUp ArrowDown Home])
+        allow(suite).to receive(:macro_has?) { |k| k == ['ArrowLeft', 1] }
+        expect(suite.map_key?('ArrowLeft', 1)).to be(false)
+        expect(suite.map_key?('ArrowRight', 1)).to be(true)
+        LodeMap.handle([:map, :key, 'ArrowRight'])
+        expect(middle).to eq([600 + 150, 275])
+      end
+    end
+
     describe 'names and dialogs' do
       it 'names every button and field' do
         page
         expect(regions.select { |r| r[:activates] && r[:label].to_s.strip.empty? }).to be_empty
         expect(of_type('text_input').map { |f| f.props[:a11y_label] || f.props[:label] }).to all(match(/\w/))
+      end
+
+      it 'names the field of every small box too, not by its placeholder alone' do
+        bare = Dir[File.join(LodeSpec::FILES_DIR, '**', '*.rb')].flat_map do |file|
+          File.read(file, encoding: 'UTF-8').scan(/(?<![\w:'])(?:text_input|textarea)(\((?:[^()]|\g<1>)*\))/).flatten.reject { |call| call.include?('label:') }
+        end
+        expect(bare).to be_empty
       end
 
       it 'starts a name with the words drawn, and says what is on' do
@@ -7314,6 +7465,84 @@ RSpec.describe 'lode.lic' do
         drawn = tb.build.each.to_a
         expect(drawn.count { |c| c.type.to_s == 'button' }).to eq(suite::SIMPLE_MAX)
         expect(drawn.map { |c| c.props[:content].to_s }).to include(a_string_matching(/\AAnd 60 more/))
+      end
+
+      it 'has the map in words: the room, its ways out and where each leads' do
+        there = ->(id, title, image = 'a.png') { double(id: id, title: [title], image: image) }
+        proc_way = Struct.new(:code) { def _dump = code }
+        here = double(id: 5, title: ['[Town Square]'], image: 'a.png',
+                      wayto: { '9' => 'go gate', '7' => 'north', '8' => proc_way.new('fput "event transport ta\'vaalor"'), '6' => proc_way.new('move "climb wall"; waitrt?') })
+        rooms = { 9 => there.(9, '[Bank]', 'b.png'), 7 => there.(7, '[North Road]'), 8 => there.(8, '[Far]'), 6 => there.(6, '[Wall]') }
+        stub_const('Room', Module.new.tap { |m| m.define_singleton_method(:[]) { |id| rooms[id] }; m.define_singleton_method(:current) { here } })
+        LodeMap.instance_variable_set(:@fake_room, nil)
+        LodeMap.instance_variable_set(:@ways, nil)
+        allow(LodeMap).to receive_messages(map_name: 'The Town', notes: { '5' => 'good hunting' }, exit_map: nil)
+        words = LodeMap.words
+        expect(words).to include(room: 5, title: 'Town Square', found: false, note: 'good hunting')
+        expect(words[:ways]).to eq([[7, 'north', 'North Road'], [9, 'go gate', 'Bank, on another map'], [6, 'climb wall', 'Wall']])
+        page(simple: true, simple_open: ['map'], map_words: words)
+        expect(of_type('text').map { |t| t.props[:content] }).to include('You are here: Town Square, room 5, on the map The Town', 'Your note: good hunting')
+        button = of_type('button').find { |b| b.props[:label] == 'go gate: Bank, on another map' }
+        @tb.bindings.find { |(cid, event), _| cid == button.cid && event.to_s == 'activate' }.last.call(Struct.new(:payload).new({}))
+        walked = []
+        allow(LodeMap).to receive(:start_script) { |*a| walked << a }
+        suite.simple_handle(events.pop)
+        expect(walked).to eq([['go2', ['9', '_disable_confirm_']]])
+      ensure
+        LodeMap.instance_variable_set(:@ways, nil)
+      end
+
+      it 'gives the map\'s find box the focus, and the page the rest' do
+        page(simple: true, simple_open: ['map'], map_words: { room: 5, title: 'X', ways: [], dialog: { kind: :find, rev: 3 } })
+        expect(facility(:focus)).to match(/find_q3/)
+        expect(of_type('text_input').map(&:cid).grep(/cmd_/)).not_to be_empty
+      end
+
+      it 'has a module\'s right-click menu as buttons, without what only the drawing needs' do
+        page(simple: true)
+        labels = -> { of_type('button').map { |b| b.props[:label] } }
+        expect(labels.call).to include('Creatures options')
+        expect(labels.call.grep(/health as/i)).to be_empty
+        suite.settings['simple-page'] = true
+        suite.simple_handle([:simple, :options, 'creatures'])
+        page(simple: true, simple_menu: suite.simple_menu_state)
+        expect(labels.call).to include('Creatures options: close', 'Hide this module', a_string_matching(/\ASettings: Creatures/i))
+        expect(labels.call.grep(/: (on|off)\z/)).not_to be_empty
+        expect(labels.call.grep(/Text style|Background color|icons/)).to be_empty
+        hide = of_type('button').find { |b| b.props[:label] == 'Hide this module' }
+        @tb.bindings.find { |(cid, event), _| cid == hide.cid && event.to_s == 'activate' }.last.call(Struct.new(:payload).new({}))
+        expect(events.pop).to eq([:dialog, :part_hide, 'creatures'])
+        suite.simple_handle([:simple, :options, 'creatures'])
+        expect(suite.simple_menu_state).to be_nil
+      end
+
+      it 'opens the options of one hotbar button, and of a container' do
+        items = [[:button, 'KILL', 'KILL', 'hot_kill', [:region, 'hot_kill']], [:button, 'EMPATH', 'EMPATH', 'hot_c_11', [:region, 'hot_c_11']]]
+        expect(suite.simple_item_menus(events, 'hotbar', items, nil).map { |it| it[2] || it[1] }).to eq(['Options of one button', 'Options: KILL'])
+        box = [[:button, 'a sack', 'a sack', 'inv_r_1', [:simple, :inv, { kind: :box, id: '7' }]], [:button, 'a gem', 'a gem', 'inv_r_2', [:simple, :inv, { kind: :item, id: '8' }]]]
+        menu = suite.simple_item_menus(events, 'inventory', box, nil)
+        expect(menu.map { |it| it[2] || it[1] }).to eq(['Menu of a container', 'Options: a sack'])
+        menu.last.last.call
+        rows = [[0, 0, 9, 9, { kind: :box, id: '7', name: 'a sack' }]]
+        suite.instance_variable_set(:@inv_drawn, rows)
+        clicked = []
+        allow(suite).to receive(:inv_click) { |row, *| clicked << row[:toggle] }
+        suite.simple_handle(events.pop)
+        expect(clicked).to eq([nil])
+        hot = { rev: -1, part: 'hotbar', region: 'hot_kill', name: 'KILL', bar: 'hotbar', pos: [0, 0] }
+        said = suite.simple_menu_items({}, spec.art, events, 'hotbar', { part: 'hotbar', region: 'hot_kill', hot: hot }, 'hot_kill').map { |it| it[2] || it[1] }
+        expect(said).to include('Options of KILL', 'Customize KILL', 'Add to favorites', 'Remove from the bar')
+        expect(said.grep(/whole bar/)).to be_empty
+      ensure
+        suite.instance_variable_set(:@inv_drawn, nil)
+      end
+
+      it 'lists the hidden modules, each to bring back' do
+        v = { rects: { 'room' => [0, 0, 100, 100] }, hidden: %w[compass map story] }
+        page(simple: true, l6: v)
+        expect(of_type('button').map { |b| b.props[:label] }).to include('List the hidden modules (1)')
+        page(simple: true, l6: v, simple_open: ['hidden'])
+        expect(of_type('button').map { |b| b.props[:label] }).to include('Bring back Compass')
       end
 
       it 'gives a dialog the whole page, and leaves Tab to the browser' do

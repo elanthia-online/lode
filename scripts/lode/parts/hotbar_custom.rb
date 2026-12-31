@@ -172,17 +172,22 @@ module Lode
 
   # A right-click on a bar: region, the button under it, or nil for the bar's own menu.
   def self.hot_menu_open(part, region, x, y)
-    bar = hot_bar_of(region)
     @hot_menu_rev = @hot_menu_rev.to_i + 1
-    @hot_menu = { rev: @hot_menu_rev, part: part.to_s, pos: [x.to_i.clamp(0, 65_536), y.to_i.clamp(0, 65_536)],
-                  removed: hot_removed(hot_bars_in(part)), bars: hot_bars_in(part), shows: hot_shows(hot_bars_in(part)) }
-    return unless bar
+    @hot_menu = { rev: @hot_menu_rev, **hot_menu_of(part, region, x, y) }
+  end
+
+  # What that menu shows, as things are now.
+  def self.hot_menu_of(part, region, x, y)
+    bar = hot_bar_of(region)
+    menu = { part: part.to_s, pos: [x.to_i.clamp(0, 65_536), y.to_i.clamp(0, 65_536)],
+             removed: hot_removed(hot_bars_in(part)), bars: hot_bars_in(part), shows: hot_shows(hot_bars_in(part)) }
+    return menu unless bar
 
     stance = region[/\Ahot_stance_([12])\z/, 1]&.to_i
     own = hot_own(bar)[region]
-    @hot_menu.merge!(region: region, name: (own && (own[:text] || (own[:command] if hot_new?(region)))) || hot_usual(region)[0], own: own ? true : false,
-                     new: hot_new?(region), bar: hot_at(region), favorite: hot_list(bar, :favorites).include?(region), hotkey: hot_key_names[region],
-                     stance: stance, now: stance && hot_stance(stance), **hot_ends_of(hot_at(region), region))
+    menu.merge(region: region, name: (own && (own[:text] || (own[:command] if hot_new?(region)))) || hot_usual(region)[0], own: own ? true : false,
+               new: hot_new?(region), bar: hot_at(region), favorite: hot_list(bar, :favorites).include?(region), hotkey: hot_key_names[region],
+               stance: stance, now: stance && hot_stance(stance), **hot_ends_of(hot_at(region), region))
   end
 
   # From the bars' menus and the customize box: [:quick, :hot_..., ...].
@@ -297,7 +302,7 @@ module Lode
           nb = cb = nil
           go = proc { |ev| events << [:quick, :hot_save, s[:hot], *[nb, cb].map { |c| ev.submission[c.cid].to_s }, icon] }
           stack(key: 'hot_box_row', orientation: :horizontal, gap: 6) do
-            nb = text_input(key: "hot_box_n#{s[:rev]}", value: own[:text].to_s, max_length: Lode::HOT_OWN_TEXT, width: 200,
+            nb = text_input(key: "hot_box_n#{s[:rev]}", a11y_label: 'Name of the button', value: own[:text].to_s, max_length: Lode::HOT_OWN_TEXT, width: 200,
                             placeholder: "name (#{name})", on: { submit: go })
             pic = Lode.hot_pic(icon)
             if pic && src[:prefix]
@@ -309,7 +314,7 @@ module Lode
             button(key: 'hot_box_unpick', label: 'Usual', disabled: icon.empty?, tooltip: 'Its usual picture',
                    on: { activate: proc { events << [:quick, :hot_pic, ''] } })
           end
-          cb = text_input(key: "hot_box_c#{s[:rev]}", value: own[:command].to_s, max_length: Lode::HOT_OWN_COMMAND, width: 420,
+          cb = text_input(key: "hot_box_c#{s[:rev]}", a11y_label: 'What the button does', value: own[:command].to_s, max_length: Lode::HOT_OWN_COMMAND, width: 420,
                           placeholder: "what it does (#{sends})", on: { submit: go })
           submit(nb, [nb, cb])
           submit(cb, [nb, cb])

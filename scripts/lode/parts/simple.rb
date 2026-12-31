@@ -10,7 +10,7 @@ module Lode
   # (l6_part_layers), so a change to a part is a change here too.
   SIMPLE_TIP = 'One column of text and plain buttons: for a screen reader, the keyboard, or very large text (Ctrl and + zooms it)'.freeze
   SIMPLE_CMD = /\A\*lode\s+simple\s*\z/i.freeze
-  SIMPLE_ORDER = %w[bars rt hands room compass creatures players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
+  SIMPLE_ORDER = %w[bars rt hands room compass map creatures players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
                     gems bigshot calendar inventory quick speech thoughts announcements].freeze
   SIMPLE_OPEN = %w[bars rt hands room compass creatures players doll].freeze # those open until you say
   SIMPLE_W = 620 # each part is drawn this wide, and as tall as it needs, so no name is cut
@@ -24,12 +24,12 @@ module Lode
 
   def self.simple_open = settings['simple-open'].is_a?(Array) ? settings['simple-open'] : SIMPLE_OPEN
 
-  # The parts it lists: your layout's, those of its modules and behind its tabs too.
+  # The parts it lists: your layout's, those of its modules and behind its tabs too, and the map.
   def self.simple_ids(v)
     ids = (v[:rects] || {}).keys + (v[:tabs] || []).flat_map { |g| g[:ids] }
     ids += ids.flat_map { |id| Array((v[:panels] || {}).dig(id, :parts)) }
     own = ids.uniq.select { |id| id.start_with?('cs_') }
-    (SIMPLE_ORDER & ids) + own
+    (SIMPLE_ORDER & (ids + ['map'])) + own # the map in words needs no map on the layout
   end
 
   def self.simple_px(k = 1.0) = (SIMPLE_TEXT * font_scale * k).round(1).clamp(6, 96)
@@ -41,7 +41,7 @@ module Lode
     Thread.current[:lode_top] = 0
     Thread.current[:lode_bare] = true # no titles in the drawings: each has a heading here
     over = simple_over(ui, m, src, events, w, h)
-    cmd = nil
+    cmd = ask = nil
     unless over
       inner = [w - (2 * SIMPLE_PAD) - SIMPLE_BAR, 120].max
       ui.group(key: 'simple', padding: SIMPLE_PAD, border_width: 0, radius: 0, margin: 0, background: BG) do
@@ -51,14 +51,15 @@ module Lode
           Lode.simple_heading(self, 'sp_h_story', 'Story')
           Lode.simple_story(self, m, events, 'story', inner, [(h * 0.45).round, 140].max)
           cmd = Lode.simple_prompt(self, m, events, inner)
-          Lode.simple_ids(m[:l6] || {}).each { |id| Lode.simple_part(self, m, src, events, id, inner) }
+          Lode.simple_ids(m[:l6] || {}).each { |id| ask = Lode.simple_part(self, m, src, events, id, inner) || ask }
+          Lode.simple_hidden(self, m, events, inner)
         end
       end
       story_menu(ui, events, m[:story_menu]) if m[:story_menu]
       set_menu = (m[:prompt] || {})[:set_menu]
       macro_menu(ui, events, set_menu) if set_menu
     end
-    simple_facilities(ui, m, over, cmd)
+    simple_facilities(ui, m, over || (ask && [ask, 1_100_000_000 + m[:map_words][:dialog][:rev].to_i]), cmd)
   ensure
     Thread.current[:lode_top] = top_was
     Thread.current[:lode_bare] = bare_was
@@ -107,7 +108,7 @@ module Lode
     target, rev = over || [cmd, (m[:prompt] || {})[:focus].to_i]
     if macro_keys?
       keys = if m[:dialog] then [{ code: 'Escape', state: 0, in_text: true }]
-             elsif over then m[:quick_box][:key_for] && hot_key_capture
+             elsif over && m[:quick_box] then m[:quick_box][:key_for] && hot_key_capture
              else macro_keymap(recall: true).reject { |k| k[:code] == 'Tab' }
              end
       ui.facility(:keymap, keys) if keys
@@ -126,13 +127,13 @@ module Lode
   end
 
   # Buttons side by side, as many in a row as the page has room for.
-  # list: [key, words, spoken name, what it does]; a press of one keeps the focus on it.
+  # list: [key, words, spoken name, what it does, what it asks first (or nil)]; a press of one keeps the focus on it.
   def self.simple_buttons(b, key, list, inner)
     cols = (inner / (SIMPLE_BUTTON_W * [font_scale, 1.0].max)).floor.clamp(1, 6)
     fs = simple_px
     b.grid(key: key, cols: cols, gap: 6) do
-      list.each do |k, words, name, go|
-        button(key: k, label: words, a11y_label: name, font_size: fs, font_unit: :px, on: { activate: go })
+      list.each do |k, words, name, go, ask|
+        button(key: k, label: words[0, 500], a11y_label: name[0, 500], font_size: fs, font_unit: :px, on: { activate: go }, **(ask ? { confirm: ask } : {}))
       end
     end
   end
@@ -173,23 +174,30 @@ module Lode
     box.cid
   end
 
-  # One part: its heading, a button that shows or hides it, and what is on it.
+  # One part: its heading, a button that shows or hides it, its options and what is on it.
+  # @return [String, nil] a box the map has open, to take the focus
   def self.simple_part(b, m, src, events, id, inner)
     name = l6_name(m[:l6], id)
     open = (m[:simple_open] || SIMPLE_OPEN).include?(id)
     toggle = proc { events << [:simple, :toggle, id] }
     fs = simple_px
+    ask = nil
     b.stack(key: "sp_p_#{id}", gap: 6) do
       Lode.simple_heading(self, "sp_h_#{id}", name)
       button(key: "sp_t_#{id}", label: "#{open ? 'Hide' : 'Show'} #{name}", align: :start, font_size: fs, font_unit: :px, on: { activate: toggle })
       if open
-        if Lode.l6_story_id?(id) || (L6_FEEDS.include?(id) && m[:story_native] && !m[:feed_pictures])
+        items = Lode.l6_story_id?(id) || L6_FEEDS.include?(id) || id == 'map' ? [] : Lode.simple_read(id, m, src)
+        Lode.simple_options(self, m, src, events, id, items, inner) if Lode.style_part?(id)
+        if id == 'map' then ask = Lode.simple_map(self, m, events, inner)
+        elsif Lode.l6_story_id?(id) || (L6_FEEDS.include?(id) && m[:story_native] && !m[:feed_pictures])
           Lode.simple_story(self, m, events, id, inner, 180)
         else
-          Lode.simple_items(self, id, Lode.simple_read(id, m, src), events, inner)
+          items = Lode.simple_read(id, m, src) if L6_FEEDS.include?(id)
+          Lode.simple_items(self, id, items, events, inner)
         end
       end
     end
+    ask
   end
 
   # Text as text, and buttons next to each other as a row of buttons.
@@ -312,7 +320,8 @@ module Lode
   # What an inventory row stands for, wherever it is drawn: a hand, a button, or an item's own id.
   def self.inv_mark(row) = row && row.slice(:kind, :side, :id)
 
-  # [:simple, :toggle, part] or [:simple, :inv, its row's mark].
+  # [:simple, :toggle, part], [:simple, :options, part, a hotbar's button], [:simple, :walk, room]
+  # or [:simple, :inv or :inv_menu, an inventory row's mark].
   def self.simple_handle(ev)
     case ev[1]
     when :toggle
@@ -320,10 +329,15 @@ module Lode
       list.include?(ev[2]) ? list.delete(ev[2]) : list << ev[2]
       settings['simple-open'] = list
       save_settings
-    when :inv
+    when :options
+      now = { part: ev[2], region: ev[3] }
+      # Again on a part shuts its options; on one button's it goes back to the part's.
+      @simple_menu = ev[3].nil? && @simple_menu == now ? nil : now
+    when :walk then LodeMap.walk(ev[2])
+    when :inv, :inv_menu
       # The row as it is now; none, should the item have left meanwhile.
       row = ev[2] && Array(@inv_drawn).map(&:last).find { |r| inv_mark(r) == ev[2] } or return
-      row = row.merge(toggle: true) if row[:kind] == :box && row[:shut] != 'locked'
+      row = row.merge(toggle: true) if ev[1] == :inv && row[:kind] == :box && row[:shut] != 'locked'
       inv_click(row, 40, 40)
     end
   end
@@ -335,7 +349,7 @@ module Lode
     settings['simple-page'] = on ? true : false
     save_settings
     @l6_arrange = @l6_menu = @l6_options = false
-    @l6_drag = @l6_size = @l6_frozen = nil
+    @l6_drag = @l6_size = @l6_frozen = @simple_menu = nil
     kb_leave
     prompt_refocus
   end

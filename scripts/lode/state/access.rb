@@ -10,6 +10,15 @@ module Lode
   KB_KEYS = { ['Tab', 0] => :next, ['Tab', 1] => :back, ['ArrowRight', 0] => :next, ['ArrowLeft', 0] => :back, ['ArrowDown', 0] => :part_next,
               ['ArrowUp', 0] => :part_back, ['Home', 0] => :first, ['End', 0] => :last, ['Escape', 0] => :stop }.freeze
   KB_SCROLL = { ['PageDown', 0] => 1, ['PageUp', 0] => -1 }.freeze
+  # While it is on, Alt and a letter goes to a module. Two with one letter
+  # take turns, those of your own after these by their name's first letter.
+  # (Alt and a digit stays the macro sets'.)
+  KB_LETTERS = { 'announcements' => 'A', 'buffs' => 'B', 'bigshot' => 'B', 'creatures' => 'C', 'debuffs' => 'D', 'treasure' => 'E', 'hotfav' => 'F',
+                 'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
+                 'compass' => 'O', 'players' => 'P', 'quick' => 'Q', 'room' => 'R', 'story' => 'S', 'timers' => 'T', 'rt' => 'U', 'bars' => 'V',
+                 'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z' }.freeze
+  # The map, by the cursor on it: a third of its window a press.
+  KB_MAP = { 'ArrowLeft' => [-1, 0], 'ArrowRight' => [1, 0], 'ArrowUp' => [0, -1], 'ArrowDown' => [0, 1] }.freeze
   KB_MENU = [['ContextMenu', 0], ['F10', 1]].freeze
   # CUSTOMIZE LAYOUT: what the arrows do to the part the cursor is on.
   KB_ARROWS = { 'ArrowLeft' => [-1, 0], 'ArrowRight' => [1, 0], 'ArrowUp' => [0, -1], 'ArrowDown' => [0, 1] }.freeze
@@ -17,7 +26,8 @@ module Lode
   KB_PAGE = 300 # a page, in the wheel's pixels
   KB_KEY_CHOICES = ['Alt+K', 'F6', 'F7', 'F8', 'F9', 'Alt+B', 'Alt+J', 'Ctrl+Alt+K', 'Shift+F6', ''].freeze
   KB_KEY_ABOUT = 'For playing without a mouse, or with a screen reader. The key turns it on: Tab or the arrows move it, Page Up and Page Down scroll, ' \
-                 'Enter presses, the Menu key or Shift+F10 opens the right-click menu, Esc goes back to the command line. A macro on the same key wins.'.freeze
+                 'Enter presses, the Menu key or Shift+F10 opens the right-click menu, Esc goes back to the command line. A macro on the same key wins. ' \
+                 'While it is on, Alt and the letter shown on a module goes straight to it.'.freeze
   # The events after which the focus is asked for again: a menu, a box or a dialog may have had it.
   KB_AFTER = %i[dialog quick story_menu story_verb story_menu_closed macro_menu macro_pick macro_menu_closed map disarm].freeze
 
@@ -26,6 +36,44 @@ module Lode
     text = settings['access-key'].to_s
     @kb_key_set = [text, macro_key(text)&.first(2)] unless @kb_key_set && @kb_key_set[0] == text
     @kb_key_set[1]
+  end
+
+  # A module's letter; the cursor's own key keeps its letter, and K stands in for it.
+  def self.kb_letter(id, name = nil)
+    letter = KB_LETTERS[id] || (id == 'prompt' ? nil : name.to_s.upcase[/[A-Z]/]) or return
+    letter == kb_own_letter ? 'K' : letter
+  end
+
+  def self.kb_own_letter = (k = kb_key_set) && k[1] == 8 ? k[0][/\AKey([A-Z])\z/, 1] : nil
+
+  # What SETTINGS says of it: the keys, then each module's letter.
+  def self.kb_about
+    modules = KB_LETTERS.keys.group_by { |id| kb_letter(id) }.sort
+    "#{KB_KEY_ABOUT} " + modules.map { |letter, ids| "#{letter} #{ids.map { |id| L6_NAMES[id] }.join(' then ')}" }.join(', ') + '.'
+  end
+
+  # Alt and a letter: to the module that has it, the next one each time it is
+  # pressed. Behind a tab it is opened, in a module of your own its first
+  # button is found; one that is hidden is only named.
+  def self.kb_jump(letter)
+    d = @kb_drawn or return
+    v = l6_view || {}
+    names = v[:names] || {}
+    shown = (v[:rects] || {}).keys | (v[:tabs] || []).flat_map { |g| g[:ids] }
+    panel = shown.select { |id| id.start_with?('cp_') }.flat_map { |id| Array((v[:panels] || {}).dig(id, :parts)).map { |part| [part, id] } }.to_h
+    all = (L6_IDS + names.keys).uniq.select { |id| kb_letter(id, l6_name(v, id)) == letter }
+    here = all.select { |id| shown.include?(id) || panel.key?(id) }
+    if here.empty?
+      gone = all.map { |id| l6_name(v, id) }
+      return kb_say(gone.empty? ? "No module has the letter #{letter}" : "#{gone.join(' and ')}: not on this layout")
+    end
+
+    now = kb_now || {}
+    id = here[((here.index(now[:in]) || here.index(now[:part]) || -1) + 1) % here.size]
+    at = shown.include?(id) ? id : panel[id]
+    tab_select(at)
+    inside = at != id && d[:stops].index { |s| s[:part] == at && s[:in] == id }
+    kb_go_to(inside ? kb_at(d[:stops], inside) : { part: at, key: 'part', i: d[:i].to_i, nth: 0 })
   end
 
   def self.kb_key_name = (k = kb_key_set) && macro_key_name(*k)
@@ -50,6 +98,8 @@ module Lode
       mine += KB_KEYS.keys.map { |code, state| { code: code, state: state, in_text: %w[Tab Escape].include?(code) } }
       mine += KB_SCROLL.keys.map { |code, state| { code: code, state: state } } if kb_scrolls(kb_now)
       mine += KB_MENU.map { |code, state| { code: code, state: state } } if (@kb_drawn || {})[:menu]
+      mine += ('A'..'Z').reject { |c| c == kb_own_letter }.map { |c| { code: "Key#{c}", state: 8 } }
+      mine += (KB_MAP.keys + ['Home']).map { |code| { code: code, state: 1 } } if !@l6_arrange && kb_scrolls(kb_now) == 'map'
       if @l6_arrange
         mine += KB_ARROWS.keys.map { |code| { code: code, state: 1 } } + [{ code: 'Delete', state: 0 }]
       end
@@ -78,6 +128,9 @@ module Lode
     if (what = KB_KEYS[key]) then what == :stop ? kb_stop : kb_step(what)
     elsif (way = KB_SCROLL[key]) then kb_scroll(way)
     elsif KB_MENU.include?(key) then kb_menu
+    elsif key[1] == 8 && (letter = key[0][/\AKey([A-Z])\z/, 1]) then kb_jump(letter)
+    elsif key[1] == 1 && kb_scrolls(kb_now) == 'map' && (KB_MAP.key?(key[0]) || key[0] == 'Home')
+      LodeMap.key(key[0])
     else return false
     end
     true
@@ -174,7 +227,8 @@ module Lode
 
   def self.kb_scroll(way)
     id = kb_scrolls(kb_now) or return
-    if l6_story_id?(id) then story_scroll(id, way * KB_PAGE)
+    if id == 'map' then LodeMap.pan(0, way)
+    elsif l6_story_id?(id) then story_scroll(id, way * KB_PAGE)
     elsif L6_LISTS.include?(id) || L6_PANES.include?(id) then list_scroll(id, way * KB_PAGE)
     elsif id == 'timers' then timers_scroll(way * 3)
     elsif id == 'bonuses' then bonus_scroll(way * 3)

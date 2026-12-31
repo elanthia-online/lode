@@ -120,9 +120,13 @@
         key or Shift+F10 opens the right-click menu, Esc goes back to the command
         line. It moves, sizes and hides parts in CUSTOMIZE LAYOUT too. SETTINGS,
         Command line has its key; a macro you have on that key wins.
+      - feat: while that cursor is on, Alt and a letter goes straight to a module (Alt+C
+        Creatures, Alt+S Story, Alt+M Map). Each module shows its letter. Shift and an
+        arrow moves the map, Shift+Home brings it back to your room.
       - feat: the simple page (Layout menu, SETTINGS or *lode simple) shows the same
         parts as text and plain buttons in one column, for screen readers and very
-        large text; the browser's zoom works on it.
+        large text; the browser's zoom works on it. It has the map in words (your room
+        and where each way out leads) and the right-click menus as buttons.
       - feat: buttons say what they are and whether they are on to a screen reader (and
         in the mouse's tips), and a dialog takes the focus, keeps it, and gives it back.
       - feat: creature health as numbers beside the health bar: current, maximum and

@@ -13,6 +13,7 @@ module Lode
   KB_FOCUS_REV = 1_300_000_000 # the focus revisions of its moves (the dialogs' are above, the command line's below)
   KB_RING = 3 # page pixels, with a black line inside and outside it
   KB_RING_COLOR = rgb(255, 214, 64)
+  KB_TIME = /\A(?:\d+(?::\d\d)+|\d+[smhd])\z/ # 12:34, 1:02:03, 45s, 2m
   KB_NAME_MAX = 480 # a name's most characters (WebUI takes 512)
   KB_ABOUT_MAX = 1500
   KB_NATIVE = (FOCUS_TYPES + [:table]).freeze
@@ -48,9 +49,11 @@ module Lode
     name = l6_name(v, id)
     said = if v[:arrange] then 'arrows move it, Shift and an arrow sizes it, Delete hides it, Enter types its size'
            elsif window then 'Page Up and Page Down scroll it'
+           elsif id == 'map' then 'Shift and an arrow, Page Up and Page Down move it, Shift+Home goes back to your room'
            else count.zero? ? nil : "#{count} #{count == 1 ? 'item' : 'items'}, Tab for the first"
            end
-    { part: id, key: 'part', kind: :part, x: place[:x], y: place[:y], w: w, h: h, name: [name, said].compact.join(': '),
+    letter = kb_letter(id, name)
+    { part: id, key: 'part', kind: :part, x: place[:x], y: place[:y], w: w, h: h, name: [name, said].compact.join(': ') + (letter ? ". Alt+#{letter}" : ''),
       about: window || v[:arrange] ? nil : kb_words(layers) }
   end
 
@@ -62,10 +65,17 @@ module Lode
     said.empty? ? nil : said[0, KB_ABOUT_MAX]
   end
 
-  # A label's text; one the browser counts down has only its last word here.
+  # A label's text; one the browser counts down has only its last word here,
+  # so the time is worked out as the browser shows it.
   def self.kb_word(ly)
     ends = ly.dig(:countdown, :end) or return ly[:text].to_s.strip
-    left = [((ends - (Time.now.to_f * 1000)) / 1000.0).ceil, 0].max
+    left = ((ends - (Time.now.to_f * 1000)) / 1000.0).ceil
+    return ly[:text].to_s.strip unless left.positive?
+
+    case ly[:countdown][:format].to_s
+    when 'compact' then return left < 60 ? "#{left}s" : (left <= 3540 ? "#{(left / 60.0).ceil}m" : "#{(left / 3600.0).ceil}h")
+    when 'seconds', '' then return left.to_s
+    end
     left >= 3600 ? format('%d:%02d:%02d', left / 3600, left / 60 % 60, left % 60) : format('%d:%02d', left / 60, left % 60)
   end
 
@@ -77,8 +87,30 @@ module Lode
       inv = ly[:key].to_s.start_with?('inv_')
       { part: part, key: ly[:key].to_s, kind: inv ? :inv : (ly[:activates] ? :region : :info),
         x: place[:x] + (ly[:x1] * scale), y: place[:y] + (ly[:y1] * scale),
-        w: (ly[:x2] - ly[:x1]) * scale, h: (ly[:y2] - ly[:y1]) * scale, name: ly[:label].to_s }
+        w: (ly[:x2] - ly[:x1]) * scale, h: (ly[:y2] - ly[:y1]) * scale, name: ly[:label].to_s, clock: kb_clock(layers, ly) }.compact
     end
+  end
+
+  # The time drawn on a region, if there is one.
+  def self.kb_clock(layers, region)
+    layers.find do |ly|
+      next unless ly[:kind] == :label && (ly[:countdown] || ly[:text].to_s.match?(KB_TIME))
+
+      x = ly[:x].to_f + (ly[:w].to_f / 2)
+      y = ly[:y].to_f + (ly[:h].to_f / 2)
+      x.between?(region[:x1], region[:x2]) && y.between?(region[:y1], region[:y2])
+    end
+  end
+
+  # What is said of a stop: its name, and the time left on it as the cursor
+  # came. Kept while it stays there, or a screen reader would say every second.
+  def self.kb_spoken(kb, stop)
+    return stop[:name] unless stop[:clock]
+
+    mark = [kb[:n], stop[:part], stop[:key]]
+    @kb_time = [mark, kb_word(stop[:clock])] unless @kb_time && @kb_time[0] == mark
+    left = @kb_time[1]
+    left.empty? || stop[:name].match?(/(?<!\w)#{Regexp.escape(left)}(?!\w)/) ? stop[:name] : "#{stop[:name][0, KB_NAME_MAX - 20]}, #{left} left"
   end
 
   def self.kb_tabs(part, group, names, scale, at)
@@ -106,14 +138,40 @@ module Lode
     return nil if KB_OWN.include?(stop[:part]) || stop[:kind] == :native
 
     id = stop[:part]
-    return id if l6_wheel?(id)
+    return id if id == 'map' || l6_wheel?(id)
     return nil unless slots
 
-    _, x, y, _, _, z, = parts.find { |p, *| p == id }
+    [kb_slot(stop, slots, parts, scale), *slots].find { |s| s && l6_wheel?(s[0]) }&.first
+  end
+
+  # In a module of your own: the place of the part a stop is on, nil for the module itself.
+  def self.kb_slot(stop, slots, parts, scale)
+    return nil if slots.nil? || %i[part native].include?(stop[:kind])
+
+    _, x, y, _, _, z, = parts.find { |p, *| p == stop[:part] }
     px = ((stop[:x] + (stop[:w] / 2)) / scale - x) / z
     py = ((stop[:y] + (stop[:h] / 2)) / scale - l6_top - y) / z
-    under = stop[:kind] != :part && slots.find { |_, sx, sy, sw, sh| px >= sx && px < sx + sw && py >= sy && py < sy + sh }
-    [under, *slots].find { |s| s && l6_wheel?(s[0]) }&.first
+    slots.find { |_, sx, sy, sw, sh| px >= sx && px < sx + sw && py >= sy && py < sy + sh }
+  end
+
+  # Each module's letter in its corner while the cursor is on, over the board as one picture.
+  # parts: render_l6's; scale: board pixels to the page's.
+  def self.kb_badges(b, parts, names, scale, page_w, page_h)
+    size = (CAP_SIZE * font_scale * [scale, 1.0].max).round(1).clamp(11, 28)
+    h = (size * 1.4).ceil
+    l = parts.flat_map do |id, x, y, w, *|
+      letter = kb_letter(id, l6_name({ names: names }, id)) or next []
+      bw = (size * 1.5).ceil
+      bx = ((x + (w / 2.0)) * scale - (bw / 2.0)).round.clamp(0, [page_w.floor - bw, 0].max)
+      by = ((l6_top + y) * scale).round.clamp(0, [page_h.floor - h, 0].max)
+      [{ kind: :rectangle, mode: :fill, x: bx, y: by, w: bw, h: h, color: rgb(0, 0, 0) },
+       { kind: :rectangle, mode: :stroke, x: bx + 0.5, y: by + 0.5, w: bw - 1, h: h - 1, color: KB_RING_COLOR, line_width: 1 },
+       { kind: :label, x: bx, y: by + ((h - (size * 1.25)) / 2).floor, w: bw, h: (size * 1.25).ceil, text: letter, align: :center, font_unit: :px, font_size: size,
+         font_family: FONT, foreground: KB_RING_COLOR, emphasis: :strong }]
+    end
+    return if l.empty?
+
+    b.composite(key: 'kb_keys', placement: { x: 0, y: 0, pass_through: true }, width: page_w.ceil, height: page_h.ceil, scale: 1, clip_layers: true, layers: trim(l))
   end
 
   # Where the cursor is among these stops: what a press just opened, else
@@ -142,6 +200,7 @@ module Lode
     w = w.clamp(8, [page_w.floor - x, 8].max)
     h = h.clamp(8, [page_h.floor - y, 8].max)
     ring = kb_ring_layers(w, h)
+    spoken = kb_spoken(kb, stop)
     edge = KB_RING + 2
     fs = (BODY_SIZE * font_scale * [@l6_geometry[0], 1.0].max).round(1).clamp(12, 40)
     note, nw, nh = kb_note(stop, fs, page_w)
@@ -153,7 +212,7 @@ module Lode
       # The mouse goes through all three, to what is under them.
       group(key: 'kb', placement: { x: x, y: y, pass_through: true }, padding: 0, border_width: 0, radius: 0, margin: 0,
             **(menu ? { context_menu: menu } : {})) do
-        cid = button(key: "kb_#{kb[:n]}", label: ' ', a11y_label: stop[:name][0, KB_NAME_MAX], width: w, min_height: h, opacity: 0.0,
+        cid = button(key: "kb_#{kb[:n]}", label: ' ', a11y_label: spoken[0, KB_NAME_MAX], width: w, min_height: h, opacity: 0.0,
                      **(stop[:about] ? { a11y_description: stop[:about] } : {}), on: { activate: go }).cid
       end
       composite(key: 'kb_ring', placement: { x: [x - edge, 0].max, y: [y - edge, 0].max, pass_through: true }, width: w + (2 * edge), height: h + (2 * edge),

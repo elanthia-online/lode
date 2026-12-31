@@ -239,7 +239,7 @@ module Lode
     out[:no_ok] = true
     out[:cancel] = 'Close'
     b.columns(key: 'dlg_iv_head', count: 2, weights: [1, 0], row_align: :center) do
-      q = text_input(slot: '0', key: "dlg_iv_q_#{k}", value: v[:query].to_s, max_length: 100, search: true, change_mode: :input,
+      q = text_input(slot: '0', key: "dlg_iv_q_#{k}", a11y_label: 'Search your things', value: v[:query].to_s, max_length: 100, search: true, change_mode: :input,
                      placeholder: 'Search: a name, a word from its description, or a kind such as gem or weapon',
                      on: { change: proc { |ev| events << [:dialog, :inv, :query, ev.payload[:value].to_s] } })
       out[:focus] = q.cid
@@ -404,7 +404,7 @@ module Lode
           can = !s[:fixed] && !fixed
           goal = proc { |ev| events << [:dialog, :tr, :goal, d[:sel], ev.payload[:value]] unless ev.payload[:value].to_s.strip.empty? }
           text(key: 'dlg_tr_goal_l', content: 'Goal', tone: :neutral)
-          text_input(key: "dlg_tr_goal_#{d[:sel]}_#{d[:ed]}_#{k}", value: s[:goal].to_s, max_length: 2, width: 56, disabled: !can,
+          text_input(key: "dlg_tr_goal_#{d[:sel]}_#{d[:ed]}_#{k}", a11y_label: 'Ranks you want', value: s[:goal].to_s, max_length: 2, width: 56, disabled: !can,
                      tooltip: 'Type the ranks you want', on: { change: goal })
           button(key: 'dlg_tr_max', label: 'Max', disabled: !can || s[:goal] >= s[:max], tooltip: 'All its ranks', on: { activate: fire.(:max) })
           button(key: 'dlg_tr_asnow', label: 'As now', disabled: !can || s[:goal] == s[:ranks], tooltip: 'Leave it as it is',
@@ -767,7 +767,7 @@ module Lode
             text(key: 'dlg_p_ask', content: ask) if ask
             case pr[:kind]
             when 'text', 'sound', 'set_name', 'plan_name'
-              t = text_input(key: "dlg_p_t_#{k}", value: (pr[:kind] == 'sound' ? item[:sound] : item[:text]).to_s, max_length: 500,
+              t = text_input(key: "dlg_p_t_#{k}", a11y_label: title, value: (pr[:kind] == 'sound' ? item[:sound] : item[:text]).to_s, max_length: 500,
                              placeholder: { 'sound' => SOUND_EXAMPLE, 'set_name' => 'Hunting', 'plan_name' => 'Level 100' }.fetch(pr[:kind], ''),
                              on: { submit: proc { |ev| go.call(ev) } })
               inputs << t

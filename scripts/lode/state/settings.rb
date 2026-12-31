@@ -163,6 +163,9 @@ module Lode
 
         settings['story-hazards'] = want
         msg "the room's hazards behind the story: #{HAZARD_CORNER_MODES[want].downcase.sub('hazards', 'HAZARDS')}"
+      when 'story-hazard-names'
+        settings['story-hazard-names'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "the hazard pictures in the story #{settings['story-hazard-names'] ? 'now have' : 'no longer have'} their names"
       when 'story-hazard-size', 'story-hazard-strength'
         size = name == 'story-hazard-size'
         range = size ? HAZARD_CORNER_SIZE : HAZARD_CORNER_STRENGTH
@@ -322,7 +325,8 @@ module Lode
     respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
     respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while HAZARDS is hidden, always, never"
-    respond '  --story-hazard-size=60-400, --story-hazard-strength=10-100   their pixels, and how solid (percent)'
+    respond '  --story-hazard-size=60-400, --story-hazard-strength=1-100   their pixels, and how solid (percent)'
+    respond '  --story-hazard-names=on|off          each one\'s name on its picture there'
     respond '  --story-prompt=on|off                the game\'s > prompt (R> in roundtime) in the story, as Saga shows it'
     respond '  --links=on|off                       story links: click to send, an object for its verbs (or Alt+L while it runs)'
     respond '  --triggers=on|off                    run the triggers (TRIGGERS in the toolbar sets them)'
@@ -383,6 +387,7 @@ module Lode
     fields << { key: 'story-times', type: :checkbox, label: 'Show the time of each line in the story window', group: 'Window' }
     fields << { key: 'story-hazards', type: :select, label: "The room's hazards behind the story's bottom right corner", group: 'Window',
                 options: HAZARD_CORNER_MODES.map { |k, text| { value: k, label: text } } }
+    fields << { key: 'story-hazard-names', type: :checkbox, label: "Each hazard's name on its picture in the story", group: 'Window' }
     fields << { key: 'story-hazard-size', type: :number_input, label: 'Hazard picture size in the story (pixels)', min: HAZARD_CORNER_SIZE[0], max: HAZARD_CORNER_SIZE[1], group: 'Window' }
     fields << { key: 'story-hazard-strength', type: :number_input, label: 'How solid the hazard pictures in the story are (percent)', min: HAZARD_CORNER_STRENGTH[0],
                 max: HAZARD_CORNER_STRENGTH[1], group: 'Window' }

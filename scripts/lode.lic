@@ -132,9 +132,9 @@
       - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and
         catches five more kinds: cyclones, orbs, crimson mists, tempests and anomalies.
       - feat: with the HAZARDS module hidden, the room's hazards show large and faded behind
-        the story's bottom right corner, x2 for two of a kind. Right-click HAZARDS to have
-        both, or to see every one as a test. SETTINGS, Hazards has their size and how
-        solid they are.
+        the story's bottom right corner, by name, x2 for two of a kind. Right-click HAZARDS
+        to have both, to hide the names, or to see every one as a test. SETTINGS, Hazards
+        has their size and how solid they are, from 1 to 100 percent.
       - feat: creature health as numbers beside the health bar: current, maximum and
         percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.
       - feat: hold the mouse over a chat picture to read what the channel is.

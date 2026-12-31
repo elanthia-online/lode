@@ -48,7 +48,7 @@ module Lode
   # A hazard's picture (pictures/status), by its name, the first that matches.
   # One whose picture is not made yet has the next that matches; none, the warning sign.
   HAZARD_ART = [
-    [/acidic/, 'hazard_acid_mist'], [/crimson mist/, 'hazard_crimson_mist'],
+    [/acidic|acid mist/, 'hazard_acid_mist'], [/crimson mist/, 'hazard_crimson_mist'],
     # A fire cloud begins as an ominous cloud; Call Lightning (125) is a churning, then a dark cloud: the lightning bolt.
     [/(?:fire|ominous) cloud|cloud of (?:fire|flame)/, 'hazard_fire_cloud'], [/green cloud/, 'hazard_acid_mist'],
     [/gas cloud|cloud of gas/, 'hazard_gas_cloud'], [/cloud/, 'hazard_cloud'], [/\bweb\b/, 'hazard_web'],

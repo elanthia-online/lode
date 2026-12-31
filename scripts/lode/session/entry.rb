@@ -132,6 +132,7 @@ module Lode
     'feed-pictures'          => true,
     'story-times'            => false,
     'story-hazards'          => 'auto',
+    'story-hazard-names'     => true,
     'story-hazard-size'      => 180,
     'story-hazard-strength'  => 50,
     'story-prompt'           => false,

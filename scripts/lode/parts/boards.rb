@@ -457,6 +457,7 @@ module Lode
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
     when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
+      s = { creatures: { hazards: hazard_test_arts.map { |art| hazard_test_name(art) } } } if m.dig(:hazard_corner, :test)
       count = ((s[:creatures] || {})[:hazards] || []).size
       row_h = src[:pics] ? hazard_row_h(count, h - title_px - 1, [w / wide_px(L6_COL), 1].max) : row_px
       rows = [(h - title_px - 1) / row_h, 1].max

@@ -195,7 +195,9 @@ module Lode
       both = if id == 'hazards'
                on = hazards_show[:mode] == 'both'
                test = hazards_show[:test] ? true : false
+               named = hazards_show[:names] != false
                { test: test, flip_test: @style_procs[[id, :test, test]] ||= proc { @style_queue << [:dialog, :hazard_test, !test] },
+                 named: named, flip_named: @style_procs[[id, :named, named]] ||= proc { @style_queue << [:dialog, :hazard_names, !named] },
                  on: on, flip: @style_procs[[id, :both, on]] ||= proc { @style_queue << [:dialog, :hazard_both, !on] } }
              end
       # The parts that fill rows of items: left to right, or top to bottom,
@@ -291,7 +293,8 @@ module Lode
           if both
             divider(key: 'd_haz')
             button(key: 'haz_story', label: 'Show in the story too', indicator: :check, checked: both[:on], on: { activate: both[:flip] })
-            button(key: 'haz_test', label: 'Test: show every hazard in the story', indicator: :check, checked: both[:test], on: { activate: both[:flip_test] })
+            button(key: 'haz_names', label: 'Names on the pictures in the story', indicator: :check, checked: both[:named], on: { activate: both[:flip_named] })
+            button(key: 'haz_test', label: 'Test: show every hazard', indicator: :check, checked: both[:test], on: { activate: both[:flip_test] })
           end
           if rtm
             divider(key: 'd_rt')

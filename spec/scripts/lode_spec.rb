@@ -7676,6 +7676,50 @@ RSpec.describe 'lode.lic' do
       expect(suite.hazard_arts('putrid green cloud').first).to eq('hazard_acid_mist')
     end
 
+    it 'has each name on its picture, whole at the end, until that is switched off' do
+      m = model(['gas cloud', 'gas cloud', 'an unearthly silvery blue globe of light', 'a web', 'a vine'])
+      named = m.merge(hazard_corner: m[:hazard_corner].merge(names: true))
+      names = drawn(named).find { |c| c.cid.to_s.end_with?('l6h_names') }.props[:layers].select { |l| l[:text] }
+      expect(names.map { |l| l[:text] }).to match(['gas cloud x2', a_string_ending_with('blue globe of light'), 'a web', '+1'])
+      names.first(3).zip(pics(named)).each do |l, pic|
+        expect([l[:x] >= pic[:x], l[:x] + l[:w] <= pic[:x] + pic[:w], l[:y]]).to eq([true, true, pic[:y]])
+      end
+      expect(names[3][:y]).to eq(names[2][:y] + suite.row_px)
+      expect(marks(m)).to eq(%w[x2 +1])
+      expect(suite.hazard_plate_name('an unearthly silvery blue globe', 2, 60)).to eq('globe x2')
+      allow(suite).to receive(:save_settings)
+      suite.dialog_handle([:dialog, :hazard_names, false])
+      expect(suite.hazard_corner_state[:names]).to be(false)
+      suite.dialog_handle([:dialog, :hazard_names, true])
+      expect(suite.hazard_corner_state[:names]).to be(true)
+    end
+
+    it 'tests every hazard in the HAZARDS module too, each with its own picture' do
+      names = suite.hazard_test_arts.map { |art| suite.hazard_test_name(art) }
+      expect(names.map { |n| suite.hazard_arts(n).first }).to eq(suite.hazard_test_arts)
+      m = model(['a web'], hidden: false)
+      shown = lambda do |test|
+        l = suite.l6_part_layers('hazards', m.merge(hazard_corner: m[:hazard_corner].merge(test: test)), spec.art.merge(pics: 'x/'), 400, 400)
+        [l.filter_map { |x| x[:text] }, l.select { |x| x[:kind] == :image }.map { |x| x[:src][/hazard_\w+/] }]
+      end
+      text, images = shown.(true)
+      expect(text).to include('HAZARDS 19', *names)
+      expect(images).to match_array(suite.hazard_test_arts)
+      expect(shown.(false)).to eq([['HAZARDS 1', 'a web'], ['hazard_web']])
+    end
+
+    it 'takes how solid the pictures are from 1 to 100 percent' do
+      was = suite.settings['story-hazard-strength']
+      { 1 => 1, 100 => 100, 0 => 1, 250 => 100 }.each do |set, want|
+        suite.settings['story-hazard-strength'] = set
+        expect(suite.hazard_corner_state[:strength]).to eq(want)
+      end
+      m = model(['a web'])
+      expect(pics(m.merge(hazard_corner: m[:hazard_corner].merge(strength: 1))).first[:opacity]).to eq(0.01)
+    ensure
+      suite.settings['story-hazard-strength'] = was
+    end
+
     it 'uses the gray pictures LODE made in grayscale' do
       allow(suite).to receive(:mono?).and_return(true)
       expect(suite.hazard_corner_image({ pics: '/pics/', prefix: '/data/' }, ['hazard_web'])).to eq(src: '/data/gray_hazards1/hazard_web.png')
@@ -7700,14 +7744,14 @@ RSpec.describe 'lode.lic' do
       suite.dialog_handle([:dialog, :hazard_both, true])
       expect(suite.hazard_corner_state[:mode]).to eq('both')
       suite.dialog_handle([:dialog, :hazard_both, false])
-      expect(suite.hazard_corner_state).to eq(mode: 'auto', test: false, size: 180, strength: 50)
+      expect(suite.hazard_corner_state).to eq(mode: 'auto', test: false, names: true, size: 180, strength: 50)
       section = suite.settings_sections_grouped.find { |s| s[:name] == 'Hazards' }
-      expect(section[:fields].map { |f| f[:key] }).to eq(%w[story-hazards story-hazard-size story-hazard-strength])
+      expect(section[:fields].map { |f| f[:key] }).to eq(%w[story-hazards story-hazard-names story-hazard-size story-hazard-strength])
     end
 
     it 'tests every hazard at once, named, inside the story, and ends by itself' do
       [[1500, 900], [640, 480], [1920, 1080]].each do |win|
-        m = model([], hidden: false, mode: 'off')
+        m = model([], hidden: false, mode: 'both')
         m = m.merge(hazard_corner: m[:hazard_corner].merge(test: true))
         box = [win[0] * 0.5, win[1] * 0.4].map(&:to_i)
         l, names = suite.hazard_corner_layers(m, spec.art.merge(pics: 'x/'), *box, true)
@@ -7722,7 +7766,11 @@ RSpec.describe 'lode.lic' do
         expect(images.combination(2).none? { |a, b| (a[:x] - b[:x]).abs < a[:w] && (a[:y] - b[:y]).abs < a[:h] }).to be(true)
         expect(l.flat_map { |i| i.values_at(:x, :y, :w, :h) }).to all(be_an(Integer))
       end
-      m = model([], hidden: false, mode: 'auto')
+      test = ->(m) { m.merge(hazard_corner: m[:hazard_corner].merge(test: true)) }
+      expect(corner(test.(model([], hidden: false)))).to be_nil # only in HAZARDS, until told to show in the story too
+      expect(corner(test.(model([], mode: 'off')))).to be_nil
+      expect(pics(test.(model([]))).size).to eq(19)
+      m = model([], hidden: false, mode: 'both')
       expect(pics(m.merge(hazard_corner: m[:hazard_corner].merge(test: true))).size).to eq(19)
       all = drawn(m.merge(hazard_corner: m[:hazard_corner].merge(test: true)))
       at = ->(key) { all.index { |c| c.cid.to_s.end_with?(key) } }

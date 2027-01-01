@@ -53,6 +53,8 @@ module Lode
 
   # A line of effects, text only.
   def self.battle_fx_row = row_px
+  # The size asked for the doll: its own, or the largest there is where it is to fill the part.
+  def self.battle_doll_asked(want) = (want[:fill] ? BATTLE_DOLL_SIZE[1] : (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE)) / 100.0
   def self.battle_status_px(zoom) = (BATTLE_STATUS * zoom).round.clamp(*BATTLE_STATUS_PX)
 
   def self.battle_fx_px(zoom) = (BATTLE_FX * zoom).round.clamp(*BATTLE_FX_PX)
@@ -124,7 +126,7 @@ module Lode
   # the statuses and debuffs, then the buffs: the doll is last.
   def self.battle_side_icons(want, fit)
     own_w, own_h = BATTLE_DOLL_BOX
-    asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
+    asked = battle_doll_asked(want)
     bad = want[:debuffs] ? true : false
     buffs = want[:buffs] ? true : false
     said = fit[:acts].to_i
@@ -163,7 +165,7 @@ module Lode
     high.each_key { |what| high[what] = 0 if fit[:room] - high.values.sum < least }
     return nil if fit[:room] - high.values.sum < least
 
-    asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
+    asked = battle_doll_asked(want)
     full_w = own_w + (fit[:over].to_i * 2) # the doll with its picture's margins
     zoom = [(fit[:room] - high.values.sum) / own_h.to_f, (fit[:most] - 4) / full_w.to_f, asked].min
     grid_w = high[:bars].zero? ? 0 : fit[:grid_w]

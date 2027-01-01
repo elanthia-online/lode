@@ -9691,6 +9691,25 @@ RSpec.describe 'lode.lic' do
           .to eq(suite.simple_read('creatures', model(battle: nil), src).count { |kind,| kind == :button })
       end
 
+      it 'puts the bounty button beside its words where the part is too low for it under them' do
+        quiet = model(suite: { creatures: crs.merge(counts: [], lines: [['Report to Guild', :gold, nil]], action: ['Complete Bounty', 'Runs it', true]) })
+        find = lambda do |part|
+          [part.find { |ly| ly[:key] == 'cw_action' }, part.find { |ly| ly[:kind] == :label && ly[:text] == 'Report to Guild' }]
+        end
+        chip, said = find.(suite.l6_part_layers('creatures', quiet, src, 270, 300))
+        expect(chip[:y1]).to be >= said[:y] + said[:h] - 2 # with the room, under them as ever
+        low = suite.title_px + suite.row_px + 6
+        chip, said = find.(suite.l6_part_layers('creatures', quiet, src, 270, low))
+        expect(chip[:y2]).to be <= low
+        expect(chip[:x1]).to be >= said[:x] + suite.text_w('Report to Guild', suite::BODY_SIZE)
+        expect(chip[:x2]).to be <= 270
+        expect(said[:x] + said[:w]).to be <= chip[:x1] # the words stop short of it
+        expect((chip[:y1] + chip[:y2]) / 2.0).to be_within(4).of(said[:y] + (said[:h] / 2.0)) # on their line
+        # Too narrow for both on a line, it stays under them.
+        chip, said = find.(suite.l6_part_layers('creatures', quiet, src, 150, low))
+        expect(chip[:x1]).to eq(4) if chip && said
+      end
+
       it 'keeps the bounty button inside a low part, however large the text' do
         [1.0, 1.5, 2.0, 3.0].each do |scale|
           suite.with_font(scale) do
@@ -12265,6 +12284,40 @@ RSpec.describe 'lode.lic' do
         arm = l.find { |ly| ly[:key] == 'rightArm' }
         expect(arm[:x2] - arm[:x1]).to eq(24) # its areas grow with it
         expect(suite.battle_doll_drawn).to eq(100) # (the last one drawn)
+      end
+
+      it 'fills the part where that is asked: as large as there is room for, whatever its size, until a step gives it a size again' do
+        was = %w[battle-doll battle-doll-size battle-doll-fill].to_h { |k| [k, suite.settings[k]] }
+        allow(suite).to receive(:save_settings)
+        plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', more) }, me, 1400, h, src) } }
+        expect(plan.(800, size: 100)[:zoom]).to eq(1.0)
+        full = plan.(800, size: 100, fill: true)
+        expect(full[:zoom]).to be > 2.5
+        expect(plan.(1600, size: 100, fill: true)[:zoom]).to eq(suite::BATTLE_DOLL_SIZE[1] / 100.0) # never past the largest size there is
+        expect(plan.(300, size: 100, fill: true)[:zoom]).to be_between(1.0, 2.0) # a lower part: what it has room for
+        narrow = suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', fill: true) }, me, 500, 800, src) }
+        expect(narrow[:w]).to be <= 250 # the creatures keep half the part
+        expect(suite::DEFAULT_SETTINGS['battle-doll-fill']).to be(false)
+        expect(suite::PART_SWITCHES['battle']).to include('battle-doll-fill' => 'false')
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('battle-doll-fill')
+        suite.settings.merge!('battle-doll' => 'left', 'battle-doll-size' => 100, 'battle-doll-fill' => false)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).not_to have_key(:fill)
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll-fill', true])
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to include(fill: true, size: 100)
+        suite.instance_variable_set(:@battle_doll_drawn, 212)
+        items = lambda do
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, Queue.new, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          %w[battle-doll-fill battle-doll-up battle-doll-down].map { |key| tree.each.find { |c| c.props[:key] == key }.props.values_at(:label, :checked, :disabled) }
+        end
+        expect(items.call).to eq([['As large as BATTLE has room for', true, false], ['Larger (now 212%: it fills BATTLE)', false, true], ['Smaller', false, false]])
+        suite.dialog_handle([:dialog, :battle_doll_step, -1]) # from the size that is seen
+        expect(suite.settings.values_at('battle-doll-fill', 'battle-doll-size')).to eq([false, 200])
+        expect(items.call.first).to eq(['As large as BATTLE has room for', false, false])
+      ensure
+        suite.settings.merge!(was)
+        suite.instance_variable_set(:@battle_doll_drawn, nil)
       end
 
       it 'is made larger and smaller from the menu, on whole steps, and Smaller starts from the size that is seen' do

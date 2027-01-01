@@ -312,6 +312,7 @@ module Lode
       look[:doll] = { side: settings['battle-doll'], debuffs: settings['battle-doll-debuffs'] != false, buffs: settings['battle-doll-buffs'] != false,
                       bars: %w[doll compact].include?(settings['battle-bars-place']), compact: settings['battle-bars-place'] == 'compact',
                       hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
+      look[:doll][:fill] = true if settings['battle-doll-fill'] == true
       if look[:bars] && look[:doll][:compact] && !simple?
         look[:rt] = battle_rt unless settings[BATTLE_BAR_RT[0]] == false
         # The bonus chips are BATTLE's own here: each on or off apart from the BARS part's.
@@ -438,7 +439,7 @@ module Lode
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-dead' => BATTLE_DEADS, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
                    'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS, 'battle-doll-actions' => ACT_LINES }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-doll-ring battle-doll-status battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
+  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-doll-ring battle-doll-status battle-doll-fill battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
                  BATTLE_PICKS.keys).freeze
 
   # What is done with the dead, whatever an earlier LODE saved there (a switch: yes counted them).
@@ -524,6 +525,11 @@ module Lode
     step = BATTLE_DOLL_STEP
     now = battle_doll_size
     now = [now, battle_doll_drawn].min if way.negative? && battle_doll_drawn
+    # From a doll that fills the part, a step is from the size that is seen, and it is a size of its own again.
+    if settings['battle-doll-fill'] == true
+      now = battle_doll_drawn || now
+      settings['battle-doll-fill'] = false
+    end
     settings['battle-doll-size'] = (way.positive? ? ((now / step) + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_DOLL_SIZE)
     save_settings
   end

@@ -240,6 +240,7 @@ module Lode
                   fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
+                  doll_fill: [settings['battle-doll-fill'] == true, flip.('battle-doll-fill', settings['battle-doll-fill'] == true, :battle_set)],
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
                   doll: [['battle-doll-status', 'Your statuses in a row of their own over it'], ['battle-doll-debuffs', 'Your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it'],
@@ -420,9 +421,15 @@ module Lode
               size = fight[:doll_size]
               seen = side == 'off' ? nil : fight[:doll_drawn]
               tight = seen ? seen < size : false
-              button(key: 'battle-doll-up', label: tight ? "Larger (now #{seen}%: BATTLE has no room for more)" : "Larger (now #{size}%)",
-                     disabled: side == 'off' || tight || size >= BATTLE_DOLL_SIZE[1], on: { activate: fight[:doll_steps][1] })
-              button(key: 'battle-doll-down', label: 'Smaller', disabled: side == 'off' || [size, seen || size].min <= BATTLE_DOLL_SIZE[0], on: { activate: fight[:doll_steps][-1] })
+              roomy, flip_roomy = fight[:doll_fill]
+              button(key: 'battle-doll-fill', label: 'As large as BATTLE has room for', indicator: :check, checked: roomy, disabled: side == 'off', on: { activate: flip_roomy })
+              larger = if roomy then seen ? "Larger (now #{seen}%: it fills BATTLE)" : 'Larger'
+                       else tight ? "Larger (now #{seen}%: BATTLE has no room for more)" : "Larger (now #{size}%)"
+                       end
+              button(key: 'battle-doll-up', label: larger,
+                     disabled: side == 'off' || roomy || tight || size >= BATTLE_DOLL_SIZE[1], on: { activate: fight[:doll_steps][1] })
+              button(key: 'battle-doll-down', label: 'Smaller', disabled: side == 'off' || (roomy ? (seen || size) : [size, seen || size].min) <= BATTLE_DOLL_SIZE[0],
+                     on: { activate: fight[:doll_steps][-1] })
             end
             group(key: 'battle-bars-menu', menu: :submenu, label: 'Your bars') do
               size = fight[:bars]

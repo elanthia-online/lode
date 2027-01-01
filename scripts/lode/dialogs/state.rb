@@ -223,6 +223,7 @@ module Lode
       { key: 'battle-fixed-rows', type: :number_input, label: 'Fixed: rows', min: BATTLE_FIXED['rows'][1][0], max: BATTLE_FIXED['rows'][1][1], step: 1 },
       pick.('battle-face', 'The creatures face', BATTLE_FACES.merge('left' => battle_left_label(BATTLE_FACES['left']))),
       pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES.merge('left' => battle_left_label(BATTLE_DOLL_SIDES['left']))),
+      yes_no.('battle-doll-fill', 'The doll as large as BATTLE has room for, whatever its size (it takes up to half the width)'),
       { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
       yes_no.('battle-doll-status', 'Your statuses in a row of their own over the doll, which keeps its room (off: they head the debuffs)'),
       yes_no.('battle-doll-debuffs', 'Your debuffs in a column at the doll\'s left'), yes_no.('battle-doll-buffs', 'Your buffs at its right'),
@@ -349,7 +350,7 @@ module Lode
                 'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
                 'the next ones go out from there, in columns when there is more than one row. Filling their rows, a creature is as tall as a row has room for ' \
                 'and no wider than leaves four places side by side; with that off they have the size you give, and are drawn smaller only where the rows do not fit the height.'],
-               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-status'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits'), f.('battle-doll-ring'), f.('battle-doll-actions')],
+               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-fill'), f.('battle-doll-status'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits'), f.('battle-doll-ring'), f.('battle-doll-actions')],
                 'Your injury doll at one side, from the heading down, with your statuses in a row over it (or, with that off, ahead of your debuffs), your debuffs in a column at its left and your buffs at its right, all sized with it. The creatures face it. ' \
                 'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it the lines of what you did go first, then your bars, then the statuses and debuffs, then the buffs: ' \
                 'make BATTLE taller for a larger doll and all the rest. A click on a wound tends it, or cures it for an Empath, as on DOLL, and a wound that bleeds or is bandaged is marked as there. ' \

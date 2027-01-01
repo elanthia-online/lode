@@ -369,6 +369,17 @@ module Lode
   # The bounty's lines and button, right under each other.
   def self.creature_bounty_h(c, w) = cr_info(c[:lines], w).sum { |i| i[4] } + (c[:action] ? chip_h + 4 : 0)
 
+  # Whether the bounty's button goes beside its words: where the part (h high; nil, not known) ends before a
+  # button under them would, and the words keep at least half the width. top: where the words start.
+  def self.creature_action_beside?(c, w, h, top, act_w, brief)
+    return false unless c[:action] && h.to_i.positive? && !Array(c[:lines]).empty? && act_w + 6 <= w / 2
+
+    under = if brief then top + cr_info(c[:lines], w).sum { |i| i[4] } + 2
+            else top + (2 * in_window('creatures') { cr_line_h }) + creatures_extra(c, w)
+            end
+    under + chip_h > h
+  end
+
   # Whether every count has room in the heading, at its smallest.
   def self.creature_heading_fits?(c, w)
     with_font(1.0) do
@@ -419,16 +430,25 @@ module Lode
     # The onslaught and bounty lines, each wrapped onto as many lines as it needs.
     y = y0 + head
     info = cr_info(c[:lines], w)
+    # A part too low for the button under the bounty's words has it beside them, at the right, and
+    # the words wrap in what is left: low and wide, it all still shows.
+    beside = creature_action_beside?(c, w, opts[:h], y0 + head, act_w, per ? true : false)
+    tw = beside ? w - act_w - 6 : w
+    info = cr_info(c[:lines], tw) if beside
     info.each do |texts, tone, spec, x, lh|
       color = tone == :gold ? GOLD : (tone == :dim ? CAPTION : VALUE)
       line_h, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
       in_window('creatures') { icon(l, src, spec, 4, y + ((line_h - ipx) / 2), ipx) if spec && !text_mode? && src[:prefix] }
       ty = y + (line_h - row_px) / 2 # the first line in the icon's middle
-      texts.each_with_index { |t, j| label(l, x, ty + row_px * j, w - 4 - x, row_px, t, color, size: BODY_SIZE) }
+      texts.each_with_index { |t, j| label(l, x, ty + row_px * j, tw - 4 - x, row_px, t, color, size: BODY_SIZE) }
       y += lh
     end
     extra = creatures_extra(c, w)
-    chip(l, src, 4, per ? y + 2 : y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    if act && beside
+      chip(l, src, w - 4 - act_w, y0 + head + [(in_window('creatures') { cr_line_h } - chip_h) / 2, 0].max, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1])
+    elsif act
+      chip(l, src, 4, per ? y + 2 : y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1])
+    end
     return list_clamp('creatures', 0, 0) if opts[:brief] # BATTLE has the list
 
     rows = opts[:creatures]

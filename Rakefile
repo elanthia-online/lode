@@ -50,6 +50,37 @@ task :creature_art, [:folder] do |_, args|
   puts "built dist/#{art::PACK} (#{pics.size} pictures, #{out.string.bytesize / 1024} KB)"
 end
 
+desc 'Pack a folder of redrawn maps (maps/*.png and rooms/*.json) into dist/lode-maps.tar.gz, for the regional-maps release'
+task :map_pack, [:folder] do |_, args|
+  require 'fileutils'
+  require 'stringio'
+  require_relative 'scripts/lode/feeds/creature_art'
+  require_relative 'scripts/lode/feeds/map_pack'
+  pack = Lode::MapPack
+  from = args[:folder] || abort('rake "map_pack[folder]"')
+  files = Dir.glob('{maps/*.png,rooms/*.json}', base: from).sort
+  abort "no maps in #{from}" if files.empty?
+  ENV['SOURCE_DATE_EPOCH'] = '1' # the same maps always make the same file
+  out = StringIO.new(String.new(encoding: Encoding::BINARY))
+  Zlib::GzipWriter.wrap(out, Zlib::BEST_COMPRESSION) do |gz|
+    gz.mtime = 1
+    Gem::Package::TarWriter.new(gz) do |tar|
+      about = File.binread(File.join(__dir__, 'NOTICE-MAPS')).delete("\r")
+      tar.add_file_simple(pack::ABOUT, 0o644, about.bytesize) { |io| io.write(about) }
+      files.each do |name|
+        data = File.binread(File.join(from, name))
+        abort "#{name}: save it with a palette (8-bit), as it is several times smaller" if name.end_with?('.png') && data.byteslice(24, 2) != "\x08\x03".b
+        tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) }
+      end
+    end
+    gz.finish
+  end
+  maps, = pack.survey(out.string) # as LODE does before it takes one
+  FileUtils.mkdir_p(File.join(__dir__, 'dist'))
+  File.binwrite(File.join(__dir__, 'dist', pack::PACK), out.string)
+  puts "built dist/#{pack::PACK} (#{maps.size} maps, #{out.string.bytesize / 1024} KB)"
+end
+
 desc 'Remove dist/'
 task :clean do
   require 'fileutils'

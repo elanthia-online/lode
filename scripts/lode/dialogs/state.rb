@@ -247,6 +247,7 @@ module Lode
       yes_no.('messaging', 'Format game notices and channel messages'),
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
+      yes_no.('regional-maps', 'Use the redrawn maps (off: the usual ones)'),
       yes_no.('bigshot-restart', 'Picking a profile while bigshot hunts stops it and starts it again with that profile'),
       yes_no.('bigshot-start', 'Start hunting as soon as I pick a profile (when bigshot is not running)'),
       *CAL_LIST.map { |c| yes_no.("cal-show-#{c[:key]}", "The #{c[:name]} calendar") },
@@ -392,7 +393,7 @@ module Lode
               'The list has the sounds your computer comes with; Browse... takes a file of your own' \
               "#{' (.wav or .mp3)' if OS_KIND == :windows}. " \
               'Whispers to the group or aloud, and focused thoughts you send, play nothing. ' + restyle },
-      { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command')] },
+      { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command'), f.('regional-maps')], map_pack: true },
       calendar_settings_section(f),
       { name: 'Bigshot', about: 'Your saved bigshot profiles: click one to hunt with it. HUNT, STOP and SETUP are in the part.',
         fields: [f.('bigshot-restart'), f.('bigshot-start')],

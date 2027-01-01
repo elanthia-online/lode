@@ -198,6 +198,7 @@ module Lode
     'story-hazard-strength'  => 50,
     'story-prompt'           => false,
     'map-command'            => true,
+    'regional-maps'          => true, # on their rooms, once they are downloaded
     # Read aloud (1.47.0): new game text to your screen reader, the computer's voice or both.
     'reader'                 => false,
     'reader-to'              => 'auto',

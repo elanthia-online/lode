@@ -163,9 +163,10 @@ module Lode
     end
   end
 
-  # These are drawn by the height of the one that brings them: whose, and how much of it.
+  # These are drawn by another creature's height, mostly the one that brings them: whose, and how much of it.
   # The phylactery is a third of its lich; its picture has room for the barrier too.
-  BATTLE_LIKE = { 'wooden_doll' => ['darkly inked fetish master', 0.5], 'treekin_sapling' => ['treekin druid', 0.75], RELIC_ART => ['lich', 0.44] }.freeze
+  BATTLE_LIKE = { 'wooden_doll' => ['darkly inked fetish master', 0.5], 'treekin_sapling' => ['treekin druid', 0.75], RELIC_ART => ['lich', 0.44],
+                  'kobold' => ['big ugly kobold', 0.9] }.freeze
 
   def self.battle_template(name) = (Lich::Gemstone::CreatureTemplate[name] rescue nil)
 

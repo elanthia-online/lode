@@ -8545,17 +8545,19 @@ RSpec.describe 'lode.lic' do
 
     it 'keeps the sizes of what a creature brings along, next to it, in a wide place and a narrow one' do
       template = Struct.new(:name, :height, :max_hp)
-      known = { 'lich' => template.new('lich', nil, 238), 'treekin druid' => template.new('treekin druid', 8, 400), 'darkly inked fetish master' => template.new('darkly inked fetish master', 4, 238) }
+      known = { 'lich' => template.new('lich', nil, 238), 'treekin druid' => template.new('treekin druid', 8, 400), 'darkly inked fetish master' => template.new('darkly inked fetish master', 4, 238),
+                'kobold' => template.new('kobold', 3, 40), 'big ugly kobold' => template.new('big ugly kobold', 4, 50) }
       stub_const('Lich::Gemstone::CreatureTemplate', known)
-      sizes = { 'lich' => [347, 360], 'treekin_druid' => [347, 360], 'darkly_inked_fetish_master' => [320, 360], 'treekin_sapling' => [360, 329], 'wooden_doll' => [250, 298], base => [198, 196], "#{base}_2" => [198, 196] }
+      sizes = { 'lich' => [347, 360], 'treekin_druid' => [347, 360], 'darkly_inked_fetish_master' => [320, 360], 'treekin_sapling' => [360, 329], 'wooden_doll' => [250, 298], base => [198, 196], "#{base}_2" => [198, 196],
+                'kobold' => [258, 360], 'big_ugly_kobold' => [336, 360] }
       allow(suite::BattleArt).to receive(:all).and_return(sizes.to_h { |art, size| [art, ["#{art}.png", *size]] })
       tall = lambda do |name, wide|
         art = suite::BattleArt.find(name)
         suite.battle_picture([], { prefix: '' }, { art: art, **suite.battle_size(art, known[name]) }, { w: wide, tall: 400, floor: 400, top: 0, px: 20 }, wide / 2)[0][3]
       end
-      pairs = [['rotting wooden doll', 'darkly inked fetish master'], ['treekin sapling', 'treekin druid'], [base, 'lich'], ["#{base}_2", 'lich']]
+      pairs = [['rotting wooden doll', 'darkly inked fetish master'], ['treekin sapling', 'treekin druid'], [base, 'lich'], ["#{base}_2", 'lich'], ['kobold', 'big ugly kobold']]
       shares = [600, 200].map { |wide| pairs.map { |name, by| (tall[name, wide] / tall[by, wide].to_f).round(2) } }
-      expect(shares).to eq([[0.5, 0.75, 0.44, 0.44]] * 2)
+      expect(shares).to eq([[0.5, 0.75, 0.44, 0.44, 0.9]] * 2)
     end
 
     it 'is drawn among the creatures, with its state in the tip, and a click does nothing' do

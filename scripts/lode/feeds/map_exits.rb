@@ -7,7 +7,7 @@
 # zoom. Each way out has a colour of its own: its words, the dots along its
 # line and the room it leads to. Pointing at another room lists its commands. Menu > Exit labels: this room, all (the picture
 # with every word on it) or none. Menu > Compass: the rooms your compass
-# moves lead to (north, southeast...) are lit too, all in the one soft yellow.
+# moves lead to (north, southeast...) are lit too, all in the ring's red.
 module LodeMap
   EXIT_MODES = %w[room all none].freeze
   EXIT_COMPASS = /\A(?:n|s|e|w|ne|nw|se|sw|north|south|east|west|northeast|northwest|southeast|southwest)\z/i

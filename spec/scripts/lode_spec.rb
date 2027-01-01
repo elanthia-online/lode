@@ -4412,14 +4412,15 @@ RSpec.describe 'lode.lic' do
       expect(small.filter_map { |l| l[:text] }).not_to include('7')
     end
 
-    it 'lights the rooms your compass moves lead to in the one soft yellow, where that is asked' do
+    it 'lights the rooms your compass moves lead to in the one red, where that is asked' do
       expect(map::DEFAULTS['exit_compass']).to be(false)
       expect(view).not_to have_key(:compass)
       settings['exit_compass'] = true
       expect(view[:compass]).to eq([[90, 10, 20, 20, nil]]) # north of you; the cave is a go, in its own colour
       mv = { src: '/a.png', offset: [0, 0], size: [400, 300], opacity: 1.0, zoom: 1.0, exits: view }
       layers = suite.map_layers(mv)
-      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 90, y: 10, w: 20, h: 20, color: suite::GOLD))
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 90, y: 10, w: 20, h: 20, color: suite::MAP_COMPASS))
+      expect(suite::MAP_EXIT_COLORS).not_to include(suite::MAP_COMPASS)
       expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, color: suite::MAP_EXIT_COLORS[view[:rooms][0][4]]))
       expect(layers.filter_map { |l| l[:text] }).to include('go cave')
       expect(view(rooms[2])[:compass]).to eq([[90, 90, 20, 20, nil]]) # from the hill: south

@@ -12,6 +12,7 @@ module Lode
   # DETACH opens it in a window of its own (parts/map_window.rb).
   MAP_GRIP = 12 # the size grip in the map's corner, board pixels
   MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
+  MAP_COMPASS = rgb(255, 58, 58) # the rooms your compass moves lead to: the ring's red, sharp on a dimmed map
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
   MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
   MAP_EXIT_BACK = rgb(10, 12, 16, 0.9)
@@ -111,7 +112,7 @@ module Lode
     exits = mv[:exits] || {}
     (exits[:tips] || []).each_with_index { |(x1, y1, x2, y2, words), i| l << { kind: :region, key: "map_exit_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: words } }
     (exits[:dots] || []).each { |x, y, c| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 3, h: 3, color: c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT } }
-    (exits[:compass] || []).each { |x, y, w, h, number| map_exit_room(l, x, y, w, h, GOLD, number, mv[:zoom].to_f) }
+    (exits[:compass] || []).each { |x, y, w, h, number| map_exit_room(l, x, y, w, h, MAP_COMPASS, number, mv[:zoom].to_f) }
     (exits[:rooms] || []).each { |x, y, w, h, c, number| map_exit_room(l, x, y, w, h, MAP_EXIT_COLORS[c], number, mv[:zoom].to_f) }
     { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
       (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
@@ -383,7 +384,7 @@ module Lode
             waiting.('(printed on this map)')
           end
         end
-        check.('compass', 'Compass: the rooms north, south, east... of you, in yellow', mn[:compass], :compass)
+        check.('compass', 'Compass: the rooms north, south, east... of you, in red', mn[:compass], :compass)
         check.('dark', 'Dark Mode', mn[:dark], :dark)
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)

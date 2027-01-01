@@ -5,7 +5,7 @@
   beside any frontend (Wrayth, Stormfront, Profanity, Saga), or as the only
   window. Its parts are moved, sized and hidden as you like: the story with
   a command line, health/mana/stamina/spirit bars, an injury doll (click a
-  wound to CURE it), hands and prepared spell, room and compass, players
+  wound to CURE or TEND it), hands, prepared spell, room and compass, players
   with profession and status icons, creatures with every status as an icon
   (click to target, your target on its own row), treasure, buffs and debuffs
   with countdown rings, speech, thoughts, announcements, timers, bonuses,
@@ -125,21 +125,40 @@
         have it at the left or not at all). Your statuses are over it, your debuffs at its left and
         your buffs at its right, and the damage you take rises over it as a red number, twice the
         size of a creature's, and stays twice as long. The doll has a size of its own, a click on
-        it cures that area, and the creatures face it.
+        a wound cures or tends it, and the creatures face it.
       - feat: your bars in BATTLE can go under that doll, plain or compact: two a row as BARS draws
         them, with your roundtime and cast roundtime as bars that run down. LUM, FASH, RPA and 50%
         are there too, each on or off apart from BARS.
       - feat: a fixed formation for BATTLE (right-click BATTLE, Creature formation): every creature
         one size, each in the place it took, the first one nearest you, in one to four rows. Nothing
-        moves or changes size as creatures come and go. Its menu has a sketch of it.
+        moves or changes size as creatures come and go. Its menu has a sketch of it. In the
+        dynamic formation, which is how it starts, they stand at the left, in the middle or at
+        the right.
       - feat: your group along the top of BATTLE shows where each one is hurt, in words (R arm 2 is
         a rank 2 wound of the right arm), and the statuses only they can see, for your own characters
         in LODE on the same computer: the small file each LODE keeps there now has its injuries and
         statuses too. The row stands at the left, in the middle or at the right, and says "Someone
         is hiding" when the room does.
-      - change: in BATTLE the dead are counted in the heading by kind (click one to loot it) and leave
-        their place, a creature's health numbers are inside its bar, and the creatures can face left
-        or right. The room's hazards are half the size, one over the other, before the creatures.
+      - change: in BATTLE the dead are counted in the heading by kind and leave their place (click
+        one to loot it), which is how it starts, or stay greyed out where they stood (a click loots
+        that one), or both, or are not shown: right-click BATTLE, Dead creatures. A creature's
+        health numbers are inside its bar, and the creatures can face left or right. The room's
+        hazards are half the size, one over the other, before the creatures.
+      - feat: the map can be drawn behind BATTLE's creatures (right-click BATTLE, The map behind the
+        creatures), as faint or as strong as you set it. A strip over it has its zoom, and whether
+        a click and the mouse go to the creatures or to the map's rooms. It is MAP's own map, and
+        MAP need not show.
+      - feat: the doll marks a wound that bleeds with a red drop and one that is bandaged with a
+        cross, in DOLL and in BATTLE. The game says which only in HEALTH, so LODE reads every
+        HEALTH that goes by, and quietly sends HEALTH itself while you bleed or have a deep wound
+        it has read no HEALTH for: when the bleeding starts or stops, when your wounds change,
+        after you tend one, when a bandage comes off, and every 30 seconds. Right-click the doll to turn the marks off.
+      - change: a click on a wound of the doll sends TEND MY and the area, unless you are an Empath,
+        who keeps CURE. It was CURE for everyone. Right-click the doll, A click on a wound, picks
+        cure, tend or nothing. TEND is not sent for a wound that HEALTH says is not bleeding, is
+        bandaged or is beyond your skill: its tip says why.
+      - feat: CREATURES draws each creature's own picture in its rows and the target row, where
+        BATTLE has one, in the art look (right-click CREATURES, Creature pictures).
       - change: the pictures are drawn facing right. For the creatures to face left, or the doll to
         stand at the left, LODE draws each one again the other way round, once, into
         data/lode/creatures_left. It says first how many and how large (about as large again as

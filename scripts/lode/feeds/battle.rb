@@ -259,6 +259,16 @@ module Lode
              dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
+    look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
+    if BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off'
+      look[:doll] = { side: settings['battle-doll'], debuffs: settings['battle-doll-debuffs'] != false, buffs: settings['battle-doll-buffs'] != false,
+                      bars: settings['battle-bars-place'] == 'doll', hurt: settings['battle-doll-hurt-only'] != false }
+    end
+    # The pictures the other way round are made here, the first time they are wanted; the page follows as they come.
+    if look[:face] == 'left' || look.dig(:doll, :side) == 'left'
+      BattleArt.face_left
+      look[:turned] = BattleArt.left_count
+    end
     look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
     look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
@@ -271,8 +281,13 @@ module Lode
     look.merge(list: list, hits: battle_hits_now)
   end
 
+  # What the right-click menu sets: the switches, and those with a list of their own.
+  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES }.freeze
+  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only] + BATTLE_PICKS.keys).freeze
+
   def self.battle_set(key, value)
-    return unless %w[battle-names battle-dead battle-health battle-hazards battle-group battle-room battle-bars].include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }
+    return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }
+    return if BATTLE_PICKS.key?(key) && !BATTLE_PICKS[key].key?(value)
 
     settings[key] = value
     save_settings

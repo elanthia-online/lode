@@ -118,6 +118,7 @@ module Lode
     return tab_menu_event(*args) if action == :tab && args[0].is_a?(Symbol) # (a dialog's own tabs are numbers)
     return doll_pick(args[0]) if action == :doll_pick
     return doll_looks_set(args[0]) if action == :doll_looks
+    return doll_hurt_set(args[0]) if action == :doll_hurt
     return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
     return creature_brief_set(args[0]) if action == :creature_brief

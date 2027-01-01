@@ -432,7 +432,7 @@ module Lode
       feed_layers(l, src, 0, w, h, title, (s[:feed] || {})[kind], none, kind)
     when 'doll'
       d = []
-      body = figure_layers(d, m, src, nerves_top: true)
+      body = figure_layers(d, m, src, nerves_top: true, hurt_only: m[:doll_hurt] == true)
       body.each do |area, (name, cx, cy)|
         d << { kind: :region, key: area, x1: cx - 6, y1: cy - 6, x2: cx + 6, y2: cy + 6, label: "cure #{name}", activates: true }
       end

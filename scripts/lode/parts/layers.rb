@@ -113,7 +113,9 @@ module Lode
 
   # The doll, its eyes and captions, and the wound badges. @return the body map.
   # nerves_top puts NERVES over the head, in the empty strip a canvas of its own has above it.
-  def self.figure_layers(l, m, src, nerves_top: false)
+  # hurt_only leaves out the eyes, BACK and NERVES that have no wound and no scar.
+  def self.figure_layers(l, m, src, nerves_top: false, hurt_only: false)
+    hurt = ->(area) { !hurt_only || Array((m[:wounds] || {})[area]).any? { |rank| rank.to_i.positive? } }
     kind = doll_kind(m, src)
     body = kind ? doll_body(kind) : BODY
     body = body.merge('nsys' => ['nerves', body['head'][1] + 19, -6]) if nerves_top
@@ -124,11 +126,13 @@ module Lode
     end
     %w[rightEye leftEye].each do |eye|
       _n, ex, ey = body[eye]
-      l << { kind: :image, src: src[:eye], x: ex - 7, y: ey - 4, w: 14, h: 8 } if src[:eye]
+      l << { kind: :image, src: src[:eye], x: ex - 7, y: ey - 4, w: 14, h: 8 } if src[:eye] && hurt.(eye)
     end
     # Fixed: the doll grows with the text already (its column does), so these
     # captions and ranks, drawn on the art, follow the art and not A+ again.
     [%w[back BACK], %w[nsys NERVES]].each do |area, text|
+      next unless hurt.(area)
+
       _n, cx, cy = body[area]
       if area == 'nsys' && nerves_top
         label(l, cx - 39, cy - 5, 40, 9, text, CAPTION, align: :center, size: CHIP_SIZE, strong: true, fixed: true)

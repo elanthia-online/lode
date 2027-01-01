@@ -21,6 +21,7 @@ module LodeFiles
     parts/page
     parts/hazard_corner
     parts/battle
+    parts/battle_side
     parts/vitals
     parts/bar_look
     parts/timers

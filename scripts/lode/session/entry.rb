@@ -57,6 +57,7 @@ module Lode
     'gem-icons'              => 24,
     'doll'                   => 'auto',
     'doll-looks'             => true,
+    'doll-hurt-only'         => false, # the eyes, BACK and NERVES only where there is a wound or a scar
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,
@@ -89,6 +90,12 @@ module Lode
     'battle-room'            => false, # everyone else in the room too
     'battle-bars'            => false,
     'battle-bars-size'       => 100, # percent, BATTLE_BARS_SIZE
+    'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES
+    'battle-face'            => 'right', # BATTLE_FACES; with your doll there, they face it
+    'battle-doll'            => 'off', # BATTLE_DOLL_SIDES
+    'battle-doll-debuffs'    => true, # your statuses and debuffs over it
+    'battle-doll-buffs'      => true, # your buffs under it
+    'battle-doll-hurt-only'  => true,
     'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
     'battle-bar-mana'        => true,
     'battle-bar-stamina'     => true,

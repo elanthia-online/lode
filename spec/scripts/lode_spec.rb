@@ -9673,7 +9673,7 @@ RSpec.describe 'lode.lic' do
       badge = l.find { |ly| ly[:src].to_s.include?('status/stun') }
       expect(badge[:y] + badge[:h]).to be <= one[:y]
       expect(badge[:x] + (badge[:w] / 2)).to be_within(2).of(one[:x] + (one[:w] / 2))
-      bar = l.find { |ly| ly[:kind] == :rectangle && ly[:h] == suite::BATTLE_BAR && ly[:color] == suite.hp_color(0.75) }
+      bar = l.find { |ly| ly[:kind] == :rectangle && ly[:h] == suite.battle_bar_h && ly[:color] == suite.hp_color(0.75) }
       health = l.find { |ly| ly[:text] == '450/600' }
       name = l.find { |ly| ly[:text] == 'niveous giant warg' }
       expect([one[:y] + one[:h], bar[:y], health[:y], name[:y]]).to eq([one[:y] + one[:h], bar[:y], health[:y], name[:y]].sort)
@@ -9682,13 +9682,9 @@ RSpec.describe 'lode.lic' do
       expect(l.select { |ly| ly[:kind] == :region }.map { |ly| ly[:key] }).to eq(%w[tgt_1 tgt_2])
     end
 
-    it 'fades the dead, to be looted, and lifts what flies off the floor' do
-      l = drawn([foe('1', dead: true, hp: nil), foe('2', statuses: ['flying']), foe('3')])
-      dead, up, down = pictures(l)
-      expect([dead[:opacity], up[:opacity]]).to eq([0.3, 1.0])
+    it 'lifts what flies off the floor' do
+      up, down = pictures(drawn([foe('2', statuses: ['flying']), foe('3')]))
       expect(up[:y] + up[:h]).to be < down[:y] + down[:h]
-      expect(words(l)).to include('dead')
-      expect(l.find { |ly| ly[:key] == 'loot_1' }).to include(activates: true)
     end
 
     it 'keeps every layer inside what a page takes, however many there are and however small it is' do
@@ -9744,9 +9740,10 @@ RSpec.describe 'lode.lic' do
       end
 
       def spots(layers) = layers.select { |ly| ly[:kind].to_s == 'region' && ly[:key].to_s.start_with?('tgt_', 'loot_') }
+      def places(layers) = spots(layers).select { |r| r[:key].to_s.start_with?('tgt_') }
       def damage(layers) = layers.select { |ly| ly[:text].to_s =~ /\A3\d\z/ && ly[:shown_from] }
 
-      it 'keeps every creature and corpse to click, each over its own picture, as hits arrive and run out' do
+      it 'keeps every creature to click, each over its own picture, and the dead in the heading, as hits arrive and run out' do
         [[14, 1, 2], [14, 6, 0], [18, 4, 3], [24, 3, 2], [26, 2, 0], [26, 8, 4]].each do |count, each, dead|
           name = "#{count} creatures, #{each} hits, #{dead} dead"
           list = crowd(count, dead: dead)
@@ -9758,15 +9755,16 @@ RSpec.describe 'lode.lic' do
           @now = now + 60_000
           over = on_page(list)
           @now = nil
-          keys = list.map { |cr| "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}" }
+          alive, gone = list.partition { |cr| !cr[:dead] }
+          keys = gone.first(1).map { |cr| "loot_#{cr[:id]}" } + alive.map { |cr| "tgt_#{cr[:id]}" } # (one noun: one count to click)
           expect(spots(quiet).map { |r| r[:key] }).to eq(keys), name
           expect([spots(fight), spots(over)]).to all(eq(spots(quiet))), name # none moved, none lost
           expect([quiet, fight, over].map(&:size)).to all(be <= suite::LAYER_LIMIT), name
           expect(damage(fight)).not_to be_empty, name
           expect(damage(quiet) + damage(over)).to be_empty, name
           pics = fight.select { |ly| ly[:kind].to_s == 'image' && ly[:src].to_s.include?('/creatures/') && !ly[:tint] }
-          expect(pics.size).to eq(count), name
-          pics.zip(spots(fight)).each { |pic, spot| expect(pic[:x] + (pic[:w] / 2)).to be_between(spot[:x1], spot[:x2]), name }
+          expect(pics.size).to eq(alive.size), name
+          pics.zip(places(fight)).each { |pic, spot| expect(pic[:x] + (pic[:w] / 2)).to be_between(spot[:x1], spot[:x2]), name }
           expect(fight.map { |ly| ly[:text].to_s }.grep(/more\z/)).to be_empty, name
         end
       end
@@ -9779,9 +9777,10 @@ RSpec.describe 'lode.lic' do
           expect(layers.size).to be <= suite::LAYER_LIMIT
           left = layers.filter_map { |ly| ly[:text].to_s[/\A\+(\d+) more\z/, 1] }
           expect(left.size).to eq(1)
-          expect(spots(layers).size + left.first.to_i).to eq(60)
-          expect(spots(layers).map { |r| r[:key] }).to eq(Array.new(spots(layers).size) { |i| "tgt_#{i}" })
-          spots(layers).size
+          expect(places(layers).size + left.first.to_i).to eq(55) # (the five dead are a count in the heading)
+          expect(places(layers).map { |r| r[:key] }).to eq(Array.new(places(layers).size) { |i| "tgt_#{i}" })
+          expect(spots(layers).map { |r| r[:key] } - places(layers).map { |r| r[:key] }).to eq(['loot_55'])
+          places(layers).size
         end
         expect(counts.uniq.size).to eq(1)
         expect(counts.first).to be > 20
@@ -9798,7 +9797,8 @@ RSpec.describe 'lode.lic' do
           strike(list, each)
           layers = on_page(list)
           name = "#{marks} statuses, #{each} hits"
-          expect(layers.size).to be_between(suite::LAYER_LIMIT - 40, suite::LAYER_LIMIT), name
+          # (a bar's numbers are one label or two, by where its fill ends, so the count is not to the layer)
+          expect(layers.size).to be_between(suite::LAYER_LIMIT - 64, suite::LAYER_LIMIT), name
           left = layers.filter_map { |ly| ly[:text].to_s[/\A\+(\d+) more\z/, 1] }
           expect(left.size).to eq(1), name
           expect(spots(layers).size + left.first.to_i).to eq(90), name
@@ -9998,6 +9998,444 @@ RSpec.describe 'lode.lic' do
       items = suite.simple_read('battle', { battle: bt }, src)
       expect(items.count { |it| it[0] == :button }).to eq(2)
       expect(items.flatten.join(' ')).to include('your target: niveous giant warg', 'stunned', '450/600').and(satisfy { |t| !t.include?('777') })
+    end
+
+    describe 'with the dead in the heading' do
+      def heading(layers) = layers.select { |ly| ly[:y].to_i < suite.title_px - 1 && ly[:text] }.map { |ly| ly[:text] }
+
+      it 'gives them no place, counts them by noun, and loots one of a noun with a click' do
+        l = drawn([foe('1'), foe('2', dead: true, hp: nil), foe('3', dead: true, hp: nil), foe('4', dead: true, hp: nil, name: 'gigas shield-maiden', full: 'brawny gigas shield-maiden', noun: 'shield-maiden')], dead: true)
+        expect(pictures(l).size).to eq(1)
+        expect(heading(l)).to eq(['BATTLE', 'warg x2', 'shield-maiden x1'])
+        expect(l.find { |ly| ly[:src].to_s.include?('status/') && ly[:y].zero? }).not_to be_nil # the skull before them
+        expect(l.find { |ly| ly[:key] == 'loot_2' }).to include(activates: true, label: 'warg x2 dead: loot niveous giant warg')
+        expect(l.find { |ly| ly[:key] == 'loot_4' }).to include(label: 'shield-maiden x1 dead: loot brawny gigas shield-maiden')
+        expect(l.map { |ly| ly[:key] }.compact).not_to include('loot_3')
+        expect(words(l)).not_to include('dead', 'No creatures')
+      end
+
+      it 'says DEAD in words as text only, and goes by the last word of a name that has no noun' do
+        allow(suite).to receive(:text_mode?).and_return(true)
+        l = drawn([foe('2', dead: true, hp: nil, noun: nil, name: 'giant warg')], dead: true)
+        expect(heading(l)).to eq(['BATTLE', 'DEAD', 'warg x1'])
+      end
+
+      it 'leaves them out with the switch off, and says nothing of creatures while only the dead lie there' do
+        expect(heading(drawn([foe('1'), foe('2', dead: true)], dead: false))).to eq(['BATTLE'])
+        expect(words(drawn([foe('2', dead: true)], dead: true))).not_to include('No creatures')
+        expect(words(drawn([foe('2', dead: true)], dead: false))).to include('No creatures')
+      end
+
+      it 'counts the nouns it has no room for, and stays clear of the download button' do
+        nouns = %w[warg troll ogre golem wight ghoul orc kobold sprite wraith]
+        dead = nouns.each_with_index.map { |noun, i| foe((i + 1).to_s, dead: true, noun: noun) }
+        l = drawn(dead, dead: true, w: 300, art: { none: true })
+        chip = l.find { |ly| ly[:key] == 'battle_art' }
+        said = l.select { |ly| ly[:y].to_i < suite.title_px - 1 && ly[:text].to_s.match?(/ x\d|\A\+\d/) }
+        expect(said.map { |ly| ly[:x] + ly[:w] }.max).to be <= chip[:x1]
+        expect(said.last[:text]).to match(/\A\+\d+\z/)
+        shown = said.count { |ly| ly[:text].include?(' x') }
+        expect(said.last[:text]).to eq("+#{nouns.size - shown}")
+        expect(l.find { |ly| ly[:key] == 'battle_dead_more' }[:label]).to start_with("+#{nouns.size - shown} more dead: #{nouns[shown]} x1")
+        expect(drawn(dead, dead: true, w: 60).select { |ly| ly[:kind] != :region }).to all(satisfy { |ly| ly[:x] + ly[:w] <= 60 })
+      end
+
+      it 'does not send a loot from its test' do
+        l = drawn([foe('t1', dead: true)], dead: true, test: true)
+        expect(l.find { |ly| ly[:key] == 'battle_t1' }).to include(activates: false)
+      end
+    end
+
+    describe 'with the health inside the bar' do
+      def bar_of(layers, frac) = layers.find { |ly| ly[:kind] == :rectangle && ly[:color] == suite.hp_color(frac) }
+      def inside(layers, bar) = layers.select { |ly| ly[:kind] == :label && ly[:y] == bar[:y] && ly[:h] == bar[:h] }
+
+      it 'writes the numbers in it, dark on the fill and light past it, and saves the row they had' do
+        l = drawn([foe('1', hp: [300, 600])])
+        bar = bar_of(l, 0.5)
+        expect(bar[:h]).to eq(suite.battle_bar_h)
+        says = inside(l, bar)
+        expect(says.map { |ly| ly[:text] }.join).to eq('300/600')
+        expect(says.map { |ly| ly[:foreground] }).to eq([suite::DARK, suite::VALUE])
+        expect(says.first[:x]).to be >= bar[:x]
+        expect(says.last[:x] + says.last[:w]).to be <= l.find { |ly| ly[:kind] == :rectangle && ly[:y] == bar[:y] && ly[:color] == suite.track }.then { |t| t[:x] + t[:w] + 2 }
+        expect(bar[:x] + bar[:w]).to be_within(0.6).of(says.last[:x]) # the fill ends between two letters
+        name = l.find { |ly| ly[:text] == 'niveous giant warg' }
+        expect(name[:y]).to eq(bar[:y] + bar[:h] + 1)
+        expect(suite.battle_under_h({})).to be < 6 + (suite.row_px * 2) + 6
+      end
+
+      it 'is all dark when full, all light when empty, and has no bar for a creature whose health is not known' do
+        expect(inside(drawn([foe('1', hp: [600, 600])]), bar_of(drawn([foe('1', hp: [600, 600])]), 1.0)).map { |ly| ly[:foreground] }).to eq([suite::DARK])
+        l = drawn([foe('1', hp: [0, 600])])
+        expect(bar_of(l, 0.0)).to be_nil
+        expect(l.find { |ly| ly[:text] == '0/600' }).to include(foreground: suite::VALUE)
+        expect(drawn([foe('1', hp: nil)]).count { |ly| ly[:kind] == :rectangle && ly[:h] == suite.battle_bar_h }).to eq(0)
+      end
+
+      it 'makes numbers too long for a narrow bar smaller, then says the percent alone, then nothing' do
+        many = ->(n) { (1..n).map { |i| foe(i.to_s) } }
+        wide = drawn(many.(2), health: 'both')
+        expect(words(wide)).to include('450/600 ').or include('450/600 75%').or include('450/600')
+        expect(wide.select { |ly| ly[:text].to_s.match?(/\d/) }.map { |ly| ly[:font_size] }.uniq).to eq([suite::BODY_SIZE])
+        narrow = drawn(many.(9), health: 'both', w: 600)
+        texts = narrow.select { |ly| ly[:kind] == :label && ly[:text].to_s.match?(/\d/) }
+        expect(texts.map { |ly| ly[:font_size] }.max).to be < suite::BODY_SIZE
+        tight = drawn(many.(9), health: 'both', w: 420)
+        expect(words(tight).join).to include('75%')
+        expect(words(tight).join).not_to include('450')
+        expect(words(drawn(many.(1), w: 30, h: 60)).join).not_to match(/\d/)
+      end
+    end
+
+    describe 'with your doll at one side' do
+      let(:fx) do
+        [{ name: 'Stunned', icon: 'bolt.debuff', color: :debuff, ring: 5, time: '0:05', tip: 'Stunned: 5 seconds left' },
+         { name: 'Kneeling', icon: 'kneel.posture', color: :posture, time: '', tip: 'Kneeling' },
+         *(1..9).map { |i| { name: "Ward #{i}", icon: 'shield.buff', color: :buff, time: ' ', clock: { start_ms: 1000, end_ms: 90_000 }, tip: "Ward #{i}: ends at 1:00:00 PM" } }]
+      end
+      let(:me) { spec.busy_model.then { |m| m.merge(suite: m[:suite].merge(effects: fx), wounds: { 'rightArm' => [2, 0] }) } }
+
+      def doll(side = 'left', more = {}) = { side: side, debuffs: true, buffs: true, bars: false, hurt: true }.merge(more)
+      def stage(list, w: 700, h: 300, **more) = suite.l6_part_layers('battle', me.merge(battle: { list: list, hits: {}, names: true, health: 'numbers' }.merge(more)), src, w, h)
+      def figure(layers) = layers.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
+      def rings(layers, key) = layers.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?("#{key}_") }
+
+      it 'stands it at the left from the heading down, your statuses and debuffs over it, your buffs under it, the creatures beside it' do
+        l = stage([foe('1'), foe('2')], doll: doll)
+        body = figure(l)
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        expect(body[:x] + (body[:w] / 2)).to be_within(3).of(line[:x] / 2) # in the middle of its column
+        expect(pictures(l).map { |ly| ly[:x] }.min).to be > line[:x]
+        expect(l.select { |ly| ly[:key].to_s.start_with?('tgt_') }.map { |ly| ly[:x1] }.min).to be > line[:x]
+        bad = rings(l, 'bfd')
+        good = rings(l, 'bfb')
+        expect(bad.map { |ly| ly[:label] }).to eq(['Stunned: 5 seconds left', 'Kneeling'])
+        expect(bad.map { |ly| ly[:y2] }.max).to be <= body[:y]
+        expect(good.map { |ly| ly[:y1] }.min).to be >= body[:y] + body[:h] - 1
+        expect(good.map { |ly| ly[:x2] }.max).to be <= line[:x]
+        expect(good.first[:label]).to eq('Ward 1: ends at 1:00:00 PM')
+        expect(l.count { |ly| ly[:sweep] }).to eq(good.count { |ly| ly[:key] != 'bfb_more' }) # each buff's ring runs down by the browser's clock
+        expect(l.find { |ly| ly[:key] == 'rightArm' }).to include(label: 'cure right arm', activates: true)
+        expect(l.find { |ly| ly[:key] == 'rightArm' }[:x2]).to be <= line[:x]
+      end
+
+      it 'stands it at the right as well, and leaves it out with the setting off, on the simple page, and where two creatures would not fit beside it' do
+        l = stage([foe('1')], doll: doll('right'))
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        expect(figure(l)[:x] + (figure(l)[:w] / 2)).to be_within(3).of((line[:x] + 700) / 2)
+        expect(pictures(l).map { |ly| ly[:x] + ly[:w] }.max).to be < line[:x]
+        expect(figure(stage([foe('1')]))).to be_nil
+        expect(figure(stage([foe('1')], doll: doll, whole: true))).to be_nil
+        expect(figure(stage([foe('1')], doll: doll, w: 240))).to be_nil
+        expect(figure(stage([foe('1')], doll: doll, w: 280))).not_to be_nil
+      end
+
+      it 'turns the creatures to face it, whatever way they are set to face' do
+        allow(suite::BattleArt).to receive(:url) { |_, art, left: false| "/data/#{left ? 'creatures_left' : 'creatures'}/#{art}.png" }
+        shown = ->(more) { stage([foe('1')], **more).find { |ly| ly[:src].to_s.include?('niveous') }[:src] }
+        expect(shown.(doll: doll('left'), face: 'right')).to include('creatures_left/')
+        expect(shown.(doll: doll('right'), face: 'left')).to include('creatures/')
+        expect(shown.(face: 'left')).to include('creatures_left/')
+        expect(shown.(face: 'right')).to include('creatures/')
+        expect(shown.(doll: doll('right'), face: 'left', w: 240)).to include('creatures_left/') # no room for the doll: as set
+      end
+
+      it 'shows the eyes, BACK and NERVES on it only where you are hurt, unless they are always wanted' do
+        marks = ->(layers) { [layers.count { |ly| ly[:src] == src[:eye] }, words(layers) & %w[BACK NERVES]] }
+        expect(marks.(stage([foe('1')], doll: doll))).to eq([0, []])
+        expect(marks.(stage([foe('1')], doll: doll('left', hurt: false)))).to eq([2, %w[BACK NERVES]])
+        hurt = me.merge(wounds: { 'leftEye' => [0, 1], 'nsys' => [2, 0] })
+        l = suite.l6_part_layers('battle', hurt.merge(battle: { list: [foe('1')], hits: {}, doll: doll }), src, 700, 300)
+        expect(marks.(l)).to eq([1, %w[NERVES]])
+      end
+
+      it 'puts your bars under it as plain bars with the words inside, when that is asked, and along the bottom when the doll does not show' do
+        l = stage([foe('1')], doll: doll('left', bars: true), bars: 100, h: 420)
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        body = figure(l)
+        mine = l.select { |ly| ly[:key].to_s.start_with?('mine_') }
+        expect(mine.size).to eq(7)
+        expect(mine.map { |ly| ly[:x2] }.max).to be <= line[:x]
+        expect(mine.map { |ly| ly[:y1] }.min).to be >= body[:y] + body[:h] - 1
+        expect(mine.map { |ly| ly[:y2] - ly[:y1] }.uniq).to eq([13])
+        expect(words(l).join(' ')).to include('HEALTH').and include('150/300')
+        expect(rings(l, 'bfb').map { |ly| ly[:y1] }.min).to be >= mine.map { |ly| ly[:y2] }.max
+        expect(stage([foe('1')], doll: doll('left', bars: true), bars: 100, bars_off: %i[mind stance], h: 420).count { |ly| ly[:key].to_s.start_with?('mine_') }).to eq(5)
+        low = stage([foe('1')], doll: doll('left', bars: true), bars: 100, w: 240, h: 420) # too narrow for the doll
+        expect(figure(low)).to be_nil
+        expect(low.select { |ly| ly[:key].to_s.start_with?('mine_') }.map { |ly| ly[:y1] }.min).to be > 300
+        along = stage([foe('1')], doll: doll, bars: 100, h: 420)
+        expect(along.select { |ly| ly[:key].to_s.start_with?('mine_') }.map { |ly| ly[:y1] }.min).to be > 300
+        expect(stage([foe('1')], doll: doll('left', bars: true), h: 420).count { |ly| ly[:key].to_s.start_with?('mine_') }).to eq(0) # the bars are off
+      end
+
+      it 'lets the buffs go first in a low part, then the bars, then the debuffs, and the doll last' do
+        plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h) } }
+        tall = plan.(500)
+        expect(tall).to include(zoom: 1.0, buffs: suite::BATTLE_FX_ROWS)
+        expect(tall[:bars].size).to eq(7)
+        expect(tall[:debuffs]).to be_positive
+        expect(plan.(330)).to include(buffs: 1)
+        less = plan.(230)
+        expect([less[:buffs], less[:bars].to_a.size, less[:debuffs].positive?]).to eq([0, 7, true])
+        expect(plan.(150).values_at(:buffs, :bars)).to eq([0, nil])
+        expect(plan.(150)[:debuffs]).to be_positive
+        expect(plan.(110)).to include(buffs: 0, bars: nil, debuffs: 0)
+        expect(plan.(90)).to be_nil
+        expect(plan.(500, debuffs: false, buffs: false)).to include(debuffs: 0, buffs: 0)
+        # (what it holds never depends on how many effects there are)
+        expect(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me.merge(suite: {}), 700, 300) }).to eq(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me, 700, 300) })
+      end
+
+      it 'counts the effects it has no place for, names them in the tip, and lists them as text in the text look' do
+        l = stage([foe('1')], doll: doll, h: 260)
+        more = l.find { |ly| ly[:key] == 'bfb_more' }
+        shown = rings(l, 'bfb').size - 1
+        expect(more[:label]).to start_with("+#{9 - shown} more: Ward #{shown + 1}")
+        allow(suite).to receive(:text_mode?).and_return(true)
+        text = stage([foe('1')], doll: doll, w: 900, h: 400)
+        expect(words(text)).to include('Stunned', 'Kneeling', 'Ward 1')
+        expect(text.count { |ly| ly[:sweep] }).to eq(0)
+      end
+
+      it 'keeps every layer inside what a page takes, at any size and text size, with everything on' do
+        hits = (1..30).to_h { |i| [i.to_s, Array.new(6) { |n| { id: i.to_s, n: n, amount: 40 + n, at: 1_800_000_000_000 + (n * 100) } }] }
+        busy = { statuses: %w[stunned prone webbed rooted flying], badges: Array.new(5, 'bolt.stun'), badge_lich: Array.new(5, 'stun') }
+        many = (1..30).map { |i| foe(i.to_s, busy.merge(dead: i > 26)) }
+        %w[icons text].each do |mode|
+          allow(suite).to receive(:text_mode?).and_return(mode == 'text')
+          [[60, 28], [200, 120], [300, 200], [700, 300], [1000, 200], [1900, 900]].each do |w, h|
+            [1.0, 3.0].each do |font|
+              %w[left right].each do |side|
+                l = suite.with_font(font) { stage(many, w: w, h: h, hits: hits, dead: true, doll: doll(side, bars: true), bars: 100, hazards: %w[web web cloud], group: [{ name: 'Adventurer', hp: [10, 20], group: true }], people: { group: true }) }
+                name = "#{mode} #{w}x#{h} #{font} #{side}"
+                expect(l.size).to be <= suite::LAYER_LIMIT, name
+                l.each do |ly|
+                  if ly[:kind] == :region then expect([ly[:x1], ly[:y1]].min).to be >= 0, "#{name} #{ly}"
+                  else expect([ly[:x], ly[:y], ly[:w] - 0.01, ly[:h] - 0.01].min).to be >= 0, "#{name} #{ly}"
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    describe 'with the creatures facing left' do
+      let(:art) { suite::BattleArt }
+      let(:dir) { Dir.mktmpdir('lode_face') }
+
+      # An 8-bit picture with a palette, its pixels the numbers given, row by row.
+      def drawing(rows, type: 3, filter: 0)
+        chunk = ->(name, data) { [data.bytesize].pack('N') + name + data + [Zlib.crc32(name + data)].pack('N') }
+        head = [rows.first.size, rows.size, 8, type, 0, 0, 0].pack('NNC5')
+        "\x89PNG\r\n\x1a\n".b + chunk.('IHDR', head) + chunk.('PLTE', ([10, 20, 30] * 8).pack('C*')) + chunk.('tRNS', [0, 255].pack('C*')) +
+          chunk.('IDAT', Zlib::Deflate.deflate(rows.map { |row| ([filter] + row).pack('C*') }.join)) + chunk.('IEND', ''.b)
+      end
+
+      def pixels(png)
+        parts = suite::Pictures.chunks(png)
+        width, = parts.assoc('IHDR')[1].unpack('NN')
+        Zlib::Inflate.inflate(parts.assoc('IDAT')[1]).bytes.each_slice(width + 1).map { |row| row.drop(1) }
+      end
+
+      before do
+        stub_const('DATA_DIR', dir)
+        allow(art).to receive(:all).and_call_original
+        FileUtils.mkdir_p(File.join(dir, 'lode', 'creatures'))
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'warg.png'), drawing([[1, 2, 3], [4, 5, 6]]))
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'odd.png'), drawing([[1, 2, 3]], type: 2))
+        art.forget
+      end
+
+      after do
+        art.instance_variable_get(:@turning)&.join
+        art.forget
+        FileUtils.rm_rf(dir)
+      end
+
+      it 'mirrors a picture row by row and keeps everything else of it' do
+        turned = art.flipped(drawing([[1, 2, 3], [4, 5, 6]]))
+        expect(pixels(turned)).to eq([[3, 2, 1], [6, 5, 4]])
+        was, now = [drawing([[1, 2, 3], [4, 5, 6]]), turned].map { |png| suite::Pictures.chunks(png) }
+        expect(now.map(&:first)).to eq(%w[IHDR PLTE tRNS IDAT IEND])
+        expect(now.reject { |name, _| name == 'IDAT' }).to eq(was.reject { |name, _| name == 'IDAT' })
+        expect(art.flipped(art.flipped(drawing([[7, 0, 0, 1]])))).to eq(drawing([[7, 0, 0, 1]]))
+      end
+
+      it 'leaves alone a picture that is not made like the set: no palette, or filtered rows' do
+        expect(art.flipped(drawing([[1, 2, 3]], type: 2))).to be_nil
+        expect(art.flipped(drawing([[1, 2, 3]], filter: 1))).to be_nil
+      end
+
+      it 'makes the mirrored ones beside the set, once, and names one only when it is there' do
+        src = { prefix: '/data/' }
+        expect(art.url(src, 'warg', left: true)).to eq('/data/creatures/warg.png') # not made yet: as it is drawn
+        art.face_left
+        art.instance_variable_get(:@turning).join
+        made = File.join(dir, 'lode', 'creatures_left', 'warg.png')
+        expect(pixels(File.binread(made))).to eq([[3, 2, 1], [6, 5, 4]])
+        expect(File.exist?(File.join(dir, 'lode', 'creatures_left', 'odd.png'))).to be(false)
+        expect(Dir.children(File.join(dir, 'lode', 'creatures_left'))).to eq(['warg.png']) # nothing half written left behind
+        expect(art.left_count).to eq(1)
+        expect(art.url(src, 'warg', left: true)).to eq('/data/creatures_left/warg.png')
+        expect(art.url(src, 'warg')).to eq('/data/creatures/warg.png')
+        expect(art.url(src, 'odd', left: true)).to eq('/data/creatures/odd.png')
+        allow(Thread).to receive(:new).and_call_original
+        art.face_left # the set is done: nothing to do
+        expect(Thread).not_to have_received(:new)
+      end
+
+      it 'mirrors a picture again when a newer one has come, and all of them after the set is forgotten' do
+        art.face_left
+        art.instance_variable_get(:@turning).join
+        made = File.join(dir, 'lode', 'creatures_left', 'warg.png')
+        File.binwrite(File.join(dir, 'lode', 'creatures', 'warg.png'), drawing([[9, 8, 7], [6, 5, 4]]))
+        File.utime(Time.now + 5, Time.now + 5, File.join(dir, 'lode', 'creatures', 'warg.png'))
+        art.forget
+        expect(art.left_count).to eq(0)
+        art.face_left
+        art.instance_variable_get(:@turning).join
+        expect(pixels(File.binread(made))).to eq([[7, 8, 9], [4, 5, 6]])
+        expect(art.left_count).to eq(1)
+      end
+
+      it 'shows a picture as it is drawn when its mirrored one cannot be written' do
+        allow(File).to receive(:binwrite).and_call_original
+        allow(File).to receive(:binwrite).with(/creatures_left/, anything).and_raise(Errno::EACCES)
+        art.face_left
+        art.instance_variable_get(:@turning).join
+        expect(art.left_count).to eq(0)
+        expect(art.url({ prefix: '/data/' }, 'warg', left: true)).to eq('/data/creatures/warg.png')
+      end
+
+      it 'asks for them only while the creatures face left, and tells the page how many there are' do
+        allow(art).to receive(:face_left)
+        allow(art).to receive(:left_count).and_return(3)
+        was = %w[battle-face battle-doll].to_h { |k| [k, suite.settings[k]] }
+        suite.settings.merge!('battle-face' => 'right', 'battle-doll' => 'off')
+        expect(suite.battle_state(shown, { list: [] })).to include(face: 'right').and satisfy { |bt| !bt.key?(:turned) && !bt.key?(:doll) }
+        expect(art).not_to have_received(:face_left)
+        suite.settings['battle-face'] = 'left'
+        expect(suite.battle_state(shown, { list: [] })).to include(face: 'left', turned: 3)
+        suite.settings.merge!('battle-face' => 'right', 'battle-doll' => 'left')
+        expect(suite.battle_state(shown, { list: [] })).to include(turned: 3, doll: include(side: 'left'))
+        suite.settings.merge!('battle-face' => 'sideways', 'battle-doll' => 'right')
+        expect(suite.battle_state(shown, { list: [] })).to include(face: 'right').and satisfy { |bt| !bt.key?(:turned) }
+        expect(art).to have_received(:face_left).twice
+      ensure
+        suite.settings.merge!(was)
+      end
+    end
+
+    describe 'its doll, facing and bars as settings' do
+      let(:keys) { %w[battle-doll battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-face battle-bars-place battle-bars doll-hurt-only] }
+
+      around do |example|
+        was = keys.to_h { |k| [k, suite.settings[k]] }
+        example.run
+      ensure
+        suite.settings.merge!(was)
+      end
+
+      before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
+
+      it 'starts without the doll, the creatures as they are drawn, the bars along the bottom' do
+        expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['off', true, true, true, 'right', 'bottom', false, false])
+      end
+
+      it 'takes each from the right-click menu, and only what is on its list' do
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'left'])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll-buffs', false])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'doll'])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, hurt: true)
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'middle'])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-face', 'up'])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', true])
+        expect(suite.settings.values_at('battle-doll', 'battle-face', 'battle-bars-place')).to eq(%w[left right doll])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'off'])
+        expect(suite.battle_state(shown, { list: [] })).not_to have_key(:doll)
+      end
+
+      it 'has a menu for the doll, one for the facing, and the place of the bars among the bars' do
+        allow(suite::BattleArt).to receive(:face_left)
+        press = lambda do |key|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          expect(%w[battle-doll-menu battle-face-menu battle-bars-menu].map { |k| tree.each.find { |c| c.props[:key] == k }.props[:menu].to_s }).to all(eq('submenu'))
+          btn = tree.each.find { |c| c.props[:key] == key }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [btn.props[:checked], btn.props[:disabled] == true, btn.props[:label], (events.pop(true).last(2) unless events.empty?)]
+        end
+        suite.settings.merge!('battle-doll' => 'off', 'battle-face' => 'right', 'battle-bars' => true, 'battle-bars-place' => 'bottom')
+        expect(press.('battle-doll-off')).to eq([true, false, 'No doll', %w[battle-doll off]])
+        expect(press.('battle-doll-left')).to eq([false, false, 'Your doll at the left', %w[battle-doll left]])
+        expect(press.('battle-doll-buffs')).to include(true, true) # nothing to switch while there is no doll
+        expect(press.('battle-face-left')).to eq([false, false, 'Creatures face left', %w[battle-face left]])
+        expect(press.('battle-bars-bottom')[0, 2]).to eq([true, false])
+        expect(press.('battle-bars-doll')[0, 2]).to eq([false, true]) # under a doll that is not there
+        suite.settings.merge!('battle-doll' => 'right', 'battle-doll-hurt-only' => false, 'battle-bars-place' => 'doll')
+        expect(press.('battle-doll-right')[0]).to be(true)
+        expect(press.('battle-doll-hurt-only')).to eq([false, false, 'Eyes, BACK and NERVES only where you are hurt', ['battle-doll-hurt-only', true]])
+        expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your statuses and debuffs over it', ['battle-doll-debuffs', false]])
+        expect(press.('battle-bars-doll')).to eq([true, false, 'Under your doll (plain bars)', %w[battle-bars-place doll]])
+        suite.settings['battle-bars'] = false
+        expect(press.('battle-bars-bottom')[1]).to be(true)
+      end
+
+      it 'leaves those menus off the simple page, which has no doll and no pictures' do
+        menu = suite::SimpleMenu.new(suite::SIMPLE_MENU_SKIP)
+        suite.style_menus(menu, Queue.new, %w[battle], {}, battle: { bars: 100 })
+        words = menu.items.map { |it| it[0] == :head ? it[1] : it[2] }.join(' ')
+        expect(words).to include('Your group along the top')
+        expect(words).not_to match(/doll|face|NERVES/i)
+        own = suite::SimpleMenu.new(suite::SIMPLE_MENU_SKIP)
+        suite.style_menus(own, Queue.new, %w[doll], {})
+        expect(own.items.map { |it| it[0] == :head ? it[1] : it[2] }.join(' ')).not_to include('NERVES') # (its wounds are read out, not drawn)
+      end
+
+      it 'has each in SETTINGS, on the pages of BATTLE and of DOLL, and puts them back with the part' do
+        fields = suite.dialog_settings_fields.map { |f| f[:key] }
+        expect(fields).to include(*keys)
+        pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], ([*sec[:fields]] + Array(sec[:more]).flat_map { |_, list, _| list }).map { |f| f[:key] }] }
+        expect(pages['Battle']).to include(*(keys - %w[doll-hurt-only]))
+        expect(pages['Doll']).to include('doll-hurt-only')
+        suite.settings.merge!('battle-doll' => 'left', 'battle-face' => 'left', 'battle-bars-place' => 'doll', 'battle-doll-hurt-only' => false, 'doll-hurt-only' => true)
+        expect(suite.part_resets).to include('battle', 'doll')
+        suite.part_reset('battle')
+        suite.part_reset('doll')
+        expect(suite.settings.values_at(*keys)).to eq(['off', true, true, true, 'right', 'bottom', false, false])
+      end
+
+      it 'offers the same for the DOLL part: its eyes, BACK and NERVES only where you are hurt' do
+        marks = ->(m) { suite.l6_part_layers('doll', m, src, 94, 182).then { |l| [l.count { |ly| ly[:src] == src[:eye] }, l.filter_map { |ly| ly[:text] } & %w[BACK NERVES]] } }
+        clear = spec.busy_model(wounds: { 'head' => [2, 0] })
+        expect(marks.(clear)).to eq([2, %w[BACK NERVES]])
+        expect(marks.(clear.merge(doll_hurt: true))).to eq([0, []])
+        expect(marks.(spec.busy_model(doll_hurt: true, wounds: { 'rightEye' => [1, 0], 'back' => [0, 2] }))).to eq([1, %w[BACK]])
+        areas = ->(m) { suite.l6_part_layers('doll', m, src, 94, 182).select { |ly| ly[:kind] == :region }.map { |ly| ly[:key] } }
+        expect(areas.(clear.merge(doll_hurt: true))).to eq(areas.(clear)) # every area is still there to click
+        suite.dialog_handle([:dialog, :doll_hurt, true])
+        expect(suite.settings['doll-hurt-only']).to be(true)
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+        events = Queue.new
+        suite.style_menus(tb, events, ['doll'], {})
+        btn = tb.build.each.find { |c| c.props[:key] == 'doll_hurt' }
+        expect(btn.props).to include(checked: true, label: 'Eyes, BACK and NERVES only where I am hurt')
+        tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+        expect(events.pop(true)).to eq([:dialog, :doll_hurt, false])
+      end
+    end
+
+    it 'keeps the hazards no larger than two of the narrowest places, however tall the part is' do
+      sizes = ->(h) { drawn([foe('1')], w: 900, h: h, hazards: %w[web]).select { |ly| ly[:kind] == :image && !ly[:src].include?('/creatures/') && ly[:h] > 30 }.map { |ly| ly[:h] } }
+      expect(sizes.(200).max).to be < suite::BATTLE_HAZARD_MOST
+      expect(sizes.(600).max).to eq(suite::BATTLE_HAZARD_MOST)
     end
   end
 

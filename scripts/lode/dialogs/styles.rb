@@ -411,6 +411,12 @@ module Lode
     @looks_wanted = true
   end
 
+  # The doll's right-click menu: the eyes, BACK and NERVES always, or only where you are hurt.
+  def self.doll_hurt_set(on)
+    settings['doll-hurt-only'] = on ? true : false
+    save_settings
+  end
+
   # The doll's right-click menu: PROFILE FULL read again, for new hair or a new color.
   def self.doll_looks_again
     @looks_read = nil

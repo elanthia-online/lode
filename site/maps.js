@@ -13,7 +13,7 @@ const zoom = (s, x = pane.clientWidth / 2, y = pane.clientHeight / 2) => {
 }
 const open = a => {
   from = a; W = +a.dataset.w; H = +a.dataset.h
-  const of = a.closest('section').dataset.of, own = a.querySelector('.name').textContent, name = of && !a.closest('.wide') && !own.includes(of) ? own + ', ' + of : own
+  const name = a.querySelector('.name').textContent
   $('vname').textContent = name; $('file').href = a.href; document.title = name + ': LODE maps for GemStone IV'
   img = new Image(W, H); img.alt = 'Map of ' + name; img.draggable = false
   img.onerror = () => { pane.innerHTML = '<p id="said">This map could not be loaded. Close it and try again.</p>' }

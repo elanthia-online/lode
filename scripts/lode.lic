@@ -121,6 +121,24 @@
         new pictures.
       - change: in BATTLE a wooden doll is half as tall as its fetish master, and a treekin sapling
         three quarters as tall as its druid. A kobold is smaller than a big ugly kobold.
+      - feat: BATTLE can show your injury doll at its left or right (right-click BATTLE, Your injury
+        doll). Your statuses are over it, your debuffs at its left and your buffs at its right, and
+        the damage you take rises over it as a number, as it does off a creature, and stays twice as
+        long. The doll has a size of its own, a click on it cures that area, and the creatures face it.
+      - feat: your bars in BATTLE can go under that doll, plain or compact: two a row as BARS draws
+        them, with your roundtime and cast roundtime as bars that run down. LUM, FASH, RPA and 50%
+        are there too, each on or off apart from BARS.
+      - feat: a fixed formation for BATTLE (right-click BATTLE, Creature formation): every creature
+        one size, each in the place it took, the first one nearest you, in one to four rows. Nothing
+        moves or changes size as creatures come and go. Its menu has a sketch of it.
+      - feat: your group along the top of BATTLE shows where each one is hurt, in words (R arm 2 is
+        a rank 2 wound of the right arm), and the statuses only they can see, for your own characters
+        in LODE on the same computer: the small file each LODE keeps there now has its injuries and
+        statuses too. The row stands at the left, in the middle or at the right, and says "Someone
+        is hiding" when the room does.
+      - change: in BATTLE the dead are counted in the heading by kind (click one to loot it) and leave
+        their place, a creature's health numbers are inside its bar, and the creatures can face left
+        or right. The room's hazards are half the size, one over the other, before the creatures.
     v1.2.0 (2026-12-31)
       - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
         and the arrows step through every button and row, Enter presses, the Menu
@@ -191,26 +209,10 @@
         and every few hours, and an alarm on it moves with its start. An alarm that
         rang does not ring again when the same start comes out a minute different.
       - feat: the CALENDAR's events show your text highlights.
-      - fix: HIGHLIGHTS shows a see-through color's whole code (#rrggbbaa), not its first six digits.
       - fix: the INVENTORY part and the list of what left you (*lode gone) ask the game
         for your inventory once, then follow what it sends anyway. Asking each time your
         hands or a box changed could put silver back in Lich's list of a box that a
         script had just emptied.
-      - fix: a creature hit for more than it had left shows 0 health, not less.
-      - fix: each switch in the TIMERS kinds menu turns its own kind on and off; they all
-        followed the last one listed.
-      - fix: a very tall ROUNDTIME part no longer freezes the window: its captions
-        grew past the largest text the window takes.
-      - fix: Reset to default settings also puts back the CREATURES target row and
-        health numbers, and the doll and your looks on it.
-      - fix: the Favorites hotbar scrolls with the wheel when it holds more than it can
-        show, as the other two do.
-      - fix: clicking a TIMERS row just as it changes, or as you hide its kind, never
-        runs another row's command.
-      - fix: a new window size in SETTINGS takes effect when the window opens again.
-      - fix: a narrow CALENDAR puts each event's title on a line of its own.
-      - fix: a narrow CALENDAR folds its buttons behind MENU, beside BACK, so the events
-        show without scrolling; its status line keeps the clock, the rest on the mouse.
       - fix: what someone does to a player who just walked in, or a thing that shares
         their name, is no longer taken for that player's movement. Nor is that
         player shaking off a stun, a line of their fight with a creature, or what
@@ -253,7 +255,6 @@
         another room for its own. The map's menu, Exit labels, shows every room's
         or none. Only for a map that comes with a picture without the words and its
         list in data/regional_maps; the usual maps look as before.
-      - fix: titles in a wider font no longer run into the buttons beside them.
       - feat: a part can have a background color of its own: right-click it, then
         Background color..., or Text style. (Not the map or the command line.)
       - feat: the Training window: -10, -1, +1 and +10 on every row, columns that
@@ -273,6 +274,7 @@
       - feat: in ART the bars and the ROUNDTIME dial have metal frames, and each bar
         its own icon. TEXT keeps the plain bars with their names.
       - feat: the statuses and the seven armor skills have new pictures.
+      - fix: eleven smaller fixes of 1.1.0 are no longer listed here.
       - If you had the optional art, these folders in data/lode are no longer used and
         can be deleted: bw1, full1, full1line, hotbar1, hotfull1, hotfull1line, lich,
         and icons, full and fullline in msg1.

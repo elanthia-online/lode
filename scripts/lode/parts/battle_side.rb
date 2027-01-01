@@ -215,7 +215,8 @@ module Lode
     body.each do |area, (name, cx, cy)|
       ax = x + (cx * zoom)
       ay = y + ((cy + L6_DOLL_DY) * zoom)
-      l << { kind: :region, key: area, x1: [(ax - reach).round, 0].max, y1: [(ay - reach).round, 0].max, x2: (ax + reach).round, y2: (ay + reach).round, label: "cure #{name}", activates: true }
+      cmd, tip = doll_act(area, m)
+      l << { kind: :region, key: area, x1: [(ax - reach).round, 0].max, y1: [(ay - reach).round, 0].max, x2: (ax + reach).round, y2: (ay + reach).round, label: tip || name, activates: !cmd.nil? }
     end
     y + (own_h * zoom).ceil
   end

@@ -333,7 +333,7 @@ module Lode
     end
   end
 
-  # The wounds and scars, and a button to cure each.
+  # The wounds and scars, and a button to cure or tend each, as a click on the doll does.
   def self.simple_doll(m)
     hurt = (m[:wounds] || {}).select { |_, (wound, scar)| wound.to_i.positive? || scar.to_i.positive? }
     return [[:text, 'No wounds or scars']] if hurt.empty?
@@ -341,7 +341,12 @@ module Lode
     hurt.map do |area, (wound, scar)|
       name = BODY.dig(area, 0) || (area == 'nsys' ? 'nerves' : area)
       what = [("wound #{wound}" if wound.to_i.positive?), ("scar #{scar}" if scar.to_i.positive?)].compact.join(', ')
-      [:button, "#{name}: #{what}. Cure", "#{name}: #{what}. Cure #{name}", area, [:region, area]]
+      cmd, = doll_act(area, m)
+      what = [what, bleed_words((m[:bleed] || {})[area])].compact.join(', ')
+      next [:text, "#{name}: #{what}"] unless cmd
+
+      verb = cmd.split.first.capitalize
+      [:button, "#{name}: #{what}. #{verb}", "#{name}: #{what}. #{verb} #{name}", area, [:region, area]]
     end
   end
 

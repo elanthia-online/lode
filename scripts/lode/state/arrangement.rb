@@ -719,8 +719,8 @@ module Lode
       cmd = creature_window&.bounty_action_cmd.to_s
       cmd =~ /\Abounty:\w+\z/ ? bounty_action(cmd) : msg('No bounty turn-in for this step.')
     else
-      name = BODY.dig(region, 0)
-      put "cure #{name}" if name
+      cmd, = doll_act(region, model || {})
+      put cmd if cmd
     end
   end
 end

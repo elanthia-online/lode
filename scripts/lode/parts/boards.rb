@@ -434,7 +434,8 @@ module Lode
       d = []
       body = figure_layers(d, m, src, nerves_top: true, hurt_only: m[:doll_hurt] == true)
       body.each do |area, (name, cx, cy)|
-        d << { kind: :region, key: area, x1: cx - 6, y1: cy - 6, x2: cx + 6, y2: cy + 6, label: "cure #{name}", activates: true }
+        cmd, tip = doll_act(area, m)
+        d << { kind: :region, key: area, x1: cx - 6, y1: cy - 6, x2: cx + 6, y2: cy + 6, label: tip || name, activates: !cmd.nil? }
       end
       l.concat(shift(d, 0, L6_DOLL_DY))
     when 'bars' then l6_bars(l, src, m, *(bar_rows || l6_bars_fit(m, w, h)[1, 2]))

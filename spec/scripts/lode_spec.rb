@@ -8274,7 +8274,7 @@ RSpec.describe 'lode.lic' do
       it 'has the creatures, the ways out and the wounds as buttons that do what the drawing does' do
         page(simple: true)
         names = of_type('button').map { |b| b.props[:a11y_label] || b.props[:label] }
-        expect(names).to include(a_string_matching(/cave troll/), a_string_matching(/north/), a_string_matching(/head: wound 2. Cure/))
+        expect(names).to include(a_string_matching(/cave troll/), a_string_matching(/north/), a_string_matching(/head: wound 2. Tend/))
         expect(names.map(&:strip)).to all(match(/[a-z]/i))
       end
 
@@ -8820,6 +8820,402 @@ RSpec.describe 'lode.lic' do
         expect(hooks.list).not_to include(suite::RELIC_HEARS)
       ensure
         %w[simple-page simple-open].each { |key| was.key?(key) ? suite.settings[key] = was[key] : suite.settings.delete(key) }
+      end
+    end
+  end
+
+  describe 'wounds that bleed, and wounds that are bandaged' do
+    let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
+    let(:shown) { { rects: { 'doll' => [0, 0, 94, 182] } } }
+    let(:health) do
+      ['<output class="mono"/>',
+       'You have the following injuries: <d cmd="cure back">deep gashes and serious bleeding from your back</d> and <d cmd="cure nerves">a case of sporadic convulsions</d>.',
+       'You have the following scars: a very difficult time with muscle control.',
+       '',
+       'Bleeding:',
+       'Someone enters.',
+       'Area         Health per Round         Bandaged         Can Tend?         Tend Time',
+       '----------------------------------------------------------------------------------',
+       "<d cmd='tend Somebody back'>Back</d>                 1                   No               Yes                3s   ",
+       "<d cmd='tend Somebody right arm'>Right Arm</d>            4                   Yes              No                 27s  \r\n",
+       'Abdomen              12                  No               No                 -',
+       'Tail                 2                   No               Yes                3s',
+       '',
+       '                             Base  Enhanced',
+       '     Maximum Health Points:   175       <pushBold/>315<popBold/>',
+       '   Remaining Health Points:   315',
+       '<output class=""/>',
+       '<prompt time="1798749992">&gt;</prompt>']
+    end
+    let(:rows) do
+      { 'back' => { rate: 1, bandaged: false, tend: true, time: '3s' }, 'rightArm' => { rate: 4, bandaged: true, tend: false, time: '27s' },
+        'abdomen' => { rate: 12, bandaged: false, tend: false, time: '-' } }
+    end
+    let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_news @bleed_block @bleed_heard @bleed_read] }
+
+    around do |example|
+      was = suite.settings.slice('doll-bleed', 'doll-click', 'battle-doll')
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      example.run
+    ensure
+      suite.settings.merge!(was)
+      %w[doll-bleed doll-click battle-doll].each { |k| suite.settings.delete(k) unless was.key?(k) }
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    describe 'read from a HEALTH' do
+      it 'takes each row of the table: how fast it bleeds, whether it is bandaged, whether you can tend it, and how long that takes' do
+        expect(suite.bleed_read(health)).to eq(rows) # (a line of the room between them, and an area LODE does not know, are passed over)
+      end
+
+      it 'knows a HEALTH with no table (nothing bleeds) from lines that are no HEALTH' do
+        none = health.reject.with_index { |_, i| i.between?(4, 11) }
+        expect(suite.bleed_read(none)).to eq({})
+        expect(suite.bleed_read(health.first(12))).to be_nil # cut off before its end
+        expect(suite.bleed_read(['<output class="mono"/>', 'Level: 100', '<output class=""/>'])).to be_nil
+        expect(suite.bleed_read(nil)).to be_nil
+        expect(suite.bleed_read([health.join("\n")])).to eq(rows) # all of it in one piece
+      end
+
+      it 'reads every HEALTH that goes by, a line at a time, whoever asked for it' do
+        health.first(14).each { |line| suite.bleed_hear(line) }
+        expect(suite.instance_variable_get(:@bleed)).to be_nil # not until its end
+        suite.bleed_hear(health[14])
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows)
+        expect(suite.instance_variable_get(:@bleed)).to be_frozen
+        expect(suite.instance_variable_get(:@bleed_block)).to be_nil # and it is done with that list
+        health.drop(15).each { |line| suite.bleed_hear(line) }
+        none = health.reject.with_index { |_, i| i.between?(4, 11) }
+        none.each { |line| suite.bleed_hear(line) }
+        expect(suite.instance_variable_get(:@bleed)).to eq({}) # healed
+      end
+
+      it 'leaves what it knows at other lists in the same type, and at one that never ends' do
+        suite.bleed_take(rows)
+        ['<output class="mono"/>', 'Bleeding:', health[8], '<output class=""/>', '     Maximum Health Points:   175'].each { |line| suite.bleed_hear(line) }
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows) # the list was shut before a HEALTH's end came
+        (['<output class="mono"/>'] + Array.new(suite::BLEED_LINES + 5, 'a line') + ['     Maximum Health Points:   175']).each { |line| suite.bleed_hear(line) }
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows)
+        suite.bleed_hear('     Maximum Health Points:   175') # and with no list open at all
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows)
+      end
+
+      it 'notes a wound that was tended, so HEALTH is asked again' do
+        expect { suite.bleed_hear('After some effort you manage to stop the bleeding.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
+        expect { suite.bleed_hear('After some effort you manage to reduce the bleeding somewhat.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
+        expect { suite.bleed_hear('You say, "After some effort you manage to stop the bleeding."') }.not_to(change { suite.instance_variable_get(:@bleed_news).to_i })
+      end
+    end
+
+    describe 'asked of the game quietly' do
+      let(:me) { { l6: shown, wounds: { 'back' => [2, 0] } } }
+      let(:t0) { Time.at(1_900_000_000) }
+
+      before do
+        allow(suite).to receive_messages(quiet_job: true, model: me, bleed_icon?: true, bleed_dead?: false)
+        stub_const('Lode::Script', double(running?: false))
+        allow(LodeCharManager).to receive(:open?).and_return(false)
+      end
+
+      def asks = RSpec::Mocks.space.proxy_for(suite).instance_variable_get(:@messages_received).count { |name, *| name == :quiet_job }
+
+      it 'asks when the bleeding starts, not again while nothing changes, and then every so often while you bleed' do
+        suite.bleed_ask(t0)
+        expect(suite).to have_received(:quiet_job).once
+        suite.bleed_ask(t0 + 1)
+        suite.bleed_ask(t0 + suite::BLEED_AGAIN - 1)
+        expect(suite).to have_received(:quiet_job).once
+        suite.bleed_ask(t0 + suite::BLEED_AGAIN)
+        expect(suite).to have_received(:quiet_job).twice
+      end
+
+      it 'asks again when your wounds change or one was tended, but never two in a row' do
+        suite.bleed_ask(t0)
+        allow(suite).to receive(:model).and_return(me.merge(wounds: { 'back' => [2, 0], 'head' => [1, 0] }))
+        suite.bleed_ask(t0 + suite::BLEED_GAP - 1)
+        expect(suite).to have_received(:quiet_job).once # too soon
+        suite.bleed_ask(t0 + suite::BLEED_GAP)
+        expect(suite).to have_received(:quiet_job).twice
+        suite.bleed_hear('After some effort you manage to stop the bleeding.')
+        suite.bleed_ask(t0 + (suite::BLEED_GAP * 2))
+        expect(suite).to have_received(:quiet_job).exactly(3).times
+      end
+
+      it 'asks once more when the bleeding stops, to learn whether it was bandaged or healed' do
+        suite.bleed_ask(t0)
+        suite.bleed_take(rows)
+        allow(suite).to receive(:bleed_icon?).and_return(false)
+        suite.bleed_ask(t0 + 10)
+        expect(suite).to have_received(:quiet_job).twice
+        suite.bleed_ask(t0 + 500) # and not again while nothing changes: the bandage holds
+        expect(suite).to have_received(:quiet_job).twice
+      end
+
+      it 'asks nothing while there is no blood and nothing bandaged: nothing bleeds' do
+        allow(suite).to receive_messages(bleed_icon?: false, model: me.merge(wounds: { 'head' => [1, 0], 'back' => [0, 3] }))
+        suite.bleed_ask(t0)
+        expect(suite).not_to have_received(:quiet_job)
+        expect(suite.instance_variable_get(:@bleed)).to eq({})
+        suite.bleed_take({}) # a HEALTH was read since
+        allow(suite).to receive(:model).and_return(me.merge(wounds: { 'head' => [3, 0] })) # a new wound that does not bleed
+        suite.bleed_ask(t0 + 60)
+        expect(suite).not_to have_received(:quiet_job)
+      end
+
+      it 'asks once, until a HEALTH was read, where a wound is deep enough to be one that was bandaged before' do
+        allow(suite).to receive_messages(bleed_icon?: false, model: me.merge(wounds: {}))
+        suite.bleed_ask(t0) # no wounds yet: nothing bleeds
+        expect(suite).not_to have_received(:quiet_job)
+        allow(suite).to receive(:model).and_return(me) # a deep one, and no HEALTH read so far
+        suite.bleed_ask(t0 + 1)
+        suite.bleed_ask(t0 + 100)
+        expect(suite).to have_received(:quiet_job).once
+      end
+
+      it 'waits while you are dead, in the character manager, or go2 is walking, and asks as soon as it may' do
+        allow(suite).to receive(:bleed_dead?).and_return(true)
+        suite.bleed_ask(t0)
+        allow(suite).to receive(:bleed_dead?).and_return(false)
+        allow(LodeCharManager).to receive(:open?).and_return(true)
+        suite.bleed_ask(t0 + 1)
+        allow(LodeCharManager).to receive(:open?).and_return(false)
+        stub_const('Lode::Script', double(running?: true))
+        suite.bleed_ask(t0 + 2)
+        expect(suite).not_to have_received(:quiet_job)
+        stub_const('Lode::Script', double(running?: false))
+        allow(suite).to receive(:quiet_job).and_return(false) # another quiet check is still waiting for its answer
+        suite.bleed_ask(t0 + 3)
+        allow(suite).to receive(:quiet_job).and_return(true)
+        suite.bleed_ask(t0 + 4)
+        suite.bleed_ask(t0 + 5)
+        expect(suite).to have_received(:quiet_job).twice # the one that did not start, and the one that did
+      end
+
+      it 'sends HEALTH, hidden, and keeps what it says' do
+        allow(suite).to receive(:quiet_job) { |&job| job.call || true }
+        stub_const('Lich::Util', double(quiet_command_xml: health))
+        suite.bleed_ask(t0)
+        expect(Lich::Util).to have_received(:quiet_command_xml).with('health', satisfy { |from| from.match?('<output class="mono"/>') && !from.match?('mono') }, /<prompt time=/)
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows)
+        stub_const('Lich::Util', double(quiet_command_xml: [])) # no answer in time: what is known stays
+        suite.bleed_ask(t0 + suite::BLEED_AGAIN)
+        expect(suite.instance_variable_get(:@bleed)).to eq(rows)
+      end
+    end
+
+    describe 'only while a doll shows them' do
+      let(:hooks) { [] }
+
+      before do
+        calls = hooks
+        stub_const('DownstreamHook', Class.new do
+          define_singleton_method(:add) { |name, hook, **how| calls << [:add, name, hook, how] }
+          define_singleton_method(:remove) { |name| calls << [:remove, name] }
+        end)
+      end
+
+      it 'is wanted with the DOLL part, or BATTLE with your doll, and not with the switch off' do
+        suite.settings.merge!('doll-bleed' => true, 'battle-doll' => 'right')
+        expect(suite.bleed_wanted?(shown)).to be(true)
+        expect(suite.bleed_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })).to be(true)
+        expect(suite.bleed_wanted?({ rects: { 'bars' => [0, 0, 600, 200] } })).to be(false)
+        suite.settings['battle-doll'] = 'off'
+        expect(suite.bleed_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })).to be(false)
+        suite.settings['doll-bleed'] = false
+        expect(suite.bleed_wanted?(shown)).to be(false)
+        expect(suite::DEFAULT_SETTINGS.values_at('doll-bleed', 'doll-click')).to eq([true, 'auto'])
+      end
+
+      it 'listens ahead of what hides lines, passes every line on, and forgets what it knew when nothing shows it' do
+        suite.bleed_listen(true)
+        suite.bleed_listen(true)
+        expect(hooks.map { |call| call[0, 2] }).to eq([[:add, suite::BLEED_HEARS]])
+        expect(hooks[0][3]).to eq(priority: suite::BLEED_FIRST, persist: false)
+        expect(suite::BLEED_FIRST).to be > 0
+        hook = hooks[0][2]
+        expect(health.map { |line| hook.call(line) }).to eq(health)
+        expect(suite.bleed_state(shown)).to eq(rows)
+        allow(suite).to receive(:bleed_hear).and_raise('no')
+        expect(hook.call('a line')).to eq('a line') # an error in here costs no line
+        suite.settings['doll-bleed'] = false
+        expect(suite.bleed_state(shown)).to be_nil
+        allow(suite).to receive(:model).and_return({ l6: shown })
+        suite.bleed_tick
+        expect(hooks.last).to eq([:remove, suite::BLEED_HEARS])
+        expect(suite.instance_variable_get(:@bleed)).to be_nil
+        suite.bleed_listen(true)
+        suite.bleed_stop
+        expect(hooks.last).to eq([:remove, suite::BLEED_HEARS])
+      end
+
+      it 'is in the model of the page, and ticks with the rest' do
+        expect(spec::CODE).to include("bleed: safely('bleeding', nil) { bleed_state(l6) }", "safely('bleeding', nil) { bleed_tick }", 'bleed_stop rescue nil')
+      end
+    end
+
+    describe 'a click on a wound' do
+      let(:me) { spec.busy_model(wounds: { 'back' => [2, 0], 'rightArm' => [2, 0], 'abdomen' => [3, 0], 'head' => [1, 0], 'rightEye' => [1, 0], 'nsys' => [1, 0] }) }
+
+      it 'tends it with first aid for anyone but an Empath, who cures it' do
+        suite.settings['doll-click'] = 'auto'
+        expect(suite.doll_act('head', me.merge(profession: 'Warrior'))).to eq(['tend my head', 'tend head'])
+        expect(suite.doll_act('rightArm', me.merge(profession: 'Cleric'))).to eq(['tend my right arm', 'tend right arm'])
+        expect(suite.doll_act('head', me.merge(profession: nil))).to eq(['tend my head', 'tend head'])
+        expect(suite.doll_act('head', me.merge(profession: 'Empath'))).to eq(['cure head', 'cure head'])
+        expect(suite.doll_act('nsys', me.merge(profession: 'Empath'))).to eq(['cure nerves', 'cure nerves'])
+        expect(suite.doll_act('tail', me)).to eq([nil, nil])
+      end
+
+      it 'tends only what bleeds and can be tended, once a HEALTH said which, and says why not in the tip' do
+        suite.settings['doll-click'] = 'tend'
+        m = me.merge(profession: 'Empath', bleed: rows)
+        expect(suite.doll_act('back', m)).to eq(['tend my back', 'tend back - bleeding 1 a round, takes 3s'])
+        expect(suite.doll_act('rightArm', m)).to eq([nil, 'right arm - bandaged'])
+        expect(suite.doll_act('abdomen', m)).to eq([nil, 'abdomen - bleeding 12 a round, beyond your first aid'])
+        expect(suite.doll_act('head', m)).to eq([nil, 'head - not bleeding, so there is nothing to tend'])
+        expect(suite.doll_act('rightEye', m)).to eq([nil, 'right eye - first aid cannot tend it'])
+        expect(suite.doll_act('nsys', m.merge(bleed: nil))).to eq([nil, 'nerves - first aid cannot tend it'])
+        again = m.merge(bleed: { 'rightArm' => rows['rightArm'].merge(tend: true) }) # the game says a bandaged one can be tended again
+        expect(suite.doll_act('rightArm', again)).to eq(['tend my right arm', 'tend right arm - bandaged, takes 27s'])
+        expect(suite.doll_act('back', m.merge(bleed: {}))).to eq([nil, 'back - not bleeding, so there is nothing to tend'])
+      end
+
+      it 'cures for anyone where that is chosen, and does nothing where that is' do
+        suite.settings['doll-click'] = 'cure'
+        m = me.merge(profession: 'Warrior', bleed: rows)
+        expect(suite.doll_act('back', m)).to eq(['cure back', 'cure back - bleeding 1 a round'])
+        expect(suite.doll_act('rightArm', m)).to eq(['cure right arm', 'cure right arm - bandaged'])
+        expect(suite.doll_act('head', m)).to eq(['cure head', 'cure head'])
+        suite.settings['doll-click'] = 'off'
+        expect(suite.doll_act('back', m)).to eq([nil, 'back - bleeding 1 a round'])
+        expect(suite.doll_act('head', m)).to eq([nil, 'head'])
+        suite.settings['doll-click'] = 'sideways' # a value LODE never wrote: as the usual one
+        expect(suite.doll_act('head', m.merge(bleed: nil))).to eq(['tend my head', 'tend head'])
+      end
+
+      it 'sends what the tip said, and nothing where there is nothing to do' do
+        sent = []
+        allow(suite).to receive(:put) { |line| sent << line }
+        suite.settings['doll-click'] = 'auto'
+        allow(suite).to receive(:model).and_return(me.merge(profession: 'Rogue', bleed: rows))
+        %w[back rightArm head nsys].each { |area| suite.handle_region(area) }
+        expect(sent).to eq(['tend my back'])
+        allow(suite).to receive(:model).and_return(me.merge(profession: 'Empath', bleed: rows))
+        %w[back nsys].each { |area| suite.handle_region(area) }
+        expect(sent).to eq(['tend my back', 'cure back', 'cure nerves'])
+        allow(suite).to receive(:model).and_return(nil)
+        suite.handle_region('head')
+        expect(sent.last).to eq('tend my head')
+      end
+    end
+
+    describe 'on the doll' do
+      let(:me) { spec.busy_model(wounds: { 'back' => [2, 0], 'rightArm' => [2, 0], 'abdomen' => [3, 0], 'head' => [1, 0] }, profession: 'Warrior') }
+
+      def reds(layers) = layers.select { |ly| ly[:kind] == :rectangle && ly[:color] == suite::BLEED_RED }
+      def doll(m) = suite.l6_part_layers('doll', m, src, 94, 182)
+
+      it 'marks a wound that bleeds with a drop and one that is bandaged with a cross, beside its badge' do
+        plain = doll(me)
+        expect(reds(plain)).to be_empty
+        expect(doll(me.merge(bleed: {})).reject { |ly| ly[:kind] == :region }).to eq(plain.reject { |ly| ly[:kind] == :region }) # known, and nothing bleeds
+        one = doll(me.merge(bleed: rows.slice('back')))
+        two = doll(me.merge(bleed: rows.slice('rightArm')))
+        expect(reds(one).size).to eq(3) # the point of the drop
+        expect(reds(two).size).to eq(2) # the two bars of the cross
+        expect(reds(two).map { |ly| [ly[:w], ly[:h]] }).to contain_exactly([suite::BLEED_MARK_PX - 4, 2], [2, suite::BLEED_MARK_PX - 4])
+        added = one - plain
+        badge = suite::BODY['back']
+        expect(added.reject { |ly| ly[:kind] == :region }.map { |ly| ly[:x] }.min).to be >= badge[1] + (suite::BADGE_PX / 2) # at the right of the badge
+        expect(added.reject { |ly| ly[:kind] == :region }.map { |ly| ly[:y] }).to all(be_between(badge[2] + suite::L6_DOLL_DY - 8, badge[2] + suite::L6_DOLL_DY + 10))
+        all = doll(me.merge(bleed: rows))
+        expect(reds(all).size).to eq(3 + 2 + 3)
+        expect((all - plain).reject { |ly| ly[:kind] == :region }).to all(satisfy { |ly| ly[:x] >= 0 && ly[:x] + ly[:w] <= 94 && ly[:y] >= 0 && ly[:y] + ly[:h] <= 182 }) # inside the part
+        expect(reds(doll(me.merge(bleed: { 'tail' => rows['back'] })))).to be_empty # an area the doll has no place for
+      end
+
+      it 'says in each area\'s tip what a click does, and takes a click only where it does something' do
+        at = ->(m, area) { doll(m).find { |ly| ly[:kind] == :region && ly[:key] == area }.values_at(:label, :activates) }
+        suite.settings['doll-click'] = 'auto'
+        expect(at.(me, 'head')).to eq(['tend head', true])
+        m = me.merge(bleed: rows)
+        expect(at.(m, 'back')).to eq(['tend back - bleeding 1 a round, takes 3s', true])
+        expect(at.(m, 'rightArm')).to eq(['right arm - bandaged', false])
+        expect(at.(m, 'head')).to eq(['head - not bleeding, so there is nothing to tend', false])
+        expect(at.(m.merge(profession: 'Empath'), 'rightArm')).to eq(['cure right arm - bandaged', true])
+        expect(doll(m).count { |ly| ly[:kind] == :region }).to eq(doll(me).count { |ly| ly[:kind] == :region }) # every area is still there to read
+      end
+
+      it 'is the same on the doll of BATTLE, at the size that one has' do
+        suite.settings.merge!('battle-doll' => 'left', 'doll-click' => 'auto')
+        allow(suite::BattleArt).to receive_messages(all: {}, left_owed: [0, 0])
+        stage = lambda do |m, size|
+          look = { list: [], hits: {}, names: true, health: 'numbers', doll: { side: 'left', size: size, debuffs: false, buffs: false, hurt: true, bars: false } }
+          suite.l6_part_layers('battle', m.merge(battle: look), src, 700, 420)
+        end
+        plain = stage.(me, 100)
+        marked = stage.(me.merge(bleed: rows), 100)
+        expect(reds(plain)).to be_empty
+        expect(reds(marked).size).to eq(8)
+        expect(marked.find { |ly| ly[:key] == 'back' }).to include(label: 'tend back - bleeding 1 a round, takes 3s', activates: true)
+        expect(marked.find { |ly| ly[:key] == 'rightArm' }).to include(label: 'right arm - bandaged', activates: false)
+        large = stage.(me.merge(bleed: rows), 200)
+        expect(reds(large).map { |ly| ly[:w] }.max).to be > reds(marked).map { |ly| ly[:w] }.max # it grows with the doll
+      end
+
+      it 'is read out on the simple page, with a button only where a click does something' do
+        suite.settings['doll-click'] = 'auto'
+        items = suite.simple_doll(me.merge(bleed: rows))
+        expect(items).to include([:button, 'back: wound 2, bleeding 1 a round. Tend', 'back: wound 2, bleeding 1 a round. Tend back', 'back', [:region, 'back']],
+                                 [:text, 'right arm: wound 2, bandaged'], [:text, 'abdomen: wound 3, bleeding 12 a round'], [:text, 'head: wound 1'])
+        expect(suite.simple_doll(me)).to include([:button, 'head: wound 1. Tend', 'head: wound 1. Tend head', 'head', [:region, 'head']])
+        expect(suite.simple_doll(me.merge(profession: 'Empath', bleed: rows))).to include([:button, 'right arm: wound 2, bandaged. Cure', 'right arm: wound 2, bandaged. Cure right arm', 'rightArm', [:region, 'rightArm']])
+      end
+    end
+
+    describe 'as settings' do
+      it 'is a switch and a choice in the doll\'s menu, and the same two in the menu of BATTLE\'s doll' do
+        suite.settings.merge!('doll-bleed' => true, 'doll-click' => 'auto', 'battle-doll' => 'right')
+        press = lambda do |part, key|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          part == 'doll' ? suite.style_menus(tb, events, ['doll'], {}) : suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state({ rects: { 'battle' => [0, 0, 600, 200] } }, { list: [] }))
+          btn = tb.build.each.find { |c| c.props[:key] == key }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [btn.props[:indicator].to_s, btn.props[:checked], btn.props[:label], events.pop(true)]
+        end
+        allow(suite::BattleArt).to receive_messages(all: {}, left_owed: [0, 0])
+        expect(press.('doll', 'doll_bleed')).to eq(['check', true, 'Mark the wounds that bleed or are bandaged', [:dialog, :doll_set, 'doll-bleed', false]])
+        expect(press.('doll', 'doll_click_auto')).to eq(['radio', true, 'Cure it as an Empath, tend it as anyone else', [:dialog, :doll_set, 'doll-click', 'auto']])
+        expect(press.('doll', 'doll_click_tend')).to eq(['radio', false, 'Tend it (TEND, first aid)', [:dialog, :doll_set, 'doll-click', 'tend']])
+        expect(press.('doll', 'doll_click_cure')[3]).to eq([:dialog, :doll_set, 'doll-click', 'cure'])
+        expect(press.('doll', 'doll_click_off')[3]).to eq([:dialog, :doll_set, 'doll-click', 'off'])
+        expect(press.('battle', 'doll-bleed')).to eq(['check', true, 'The wounds that bleed or are bandaged, marked (on DOLL too)', [:dialog, :doll_set, 'doll-bleed', false]])
+        expect(press.('battle', 'battle-doll-click-tend')).to eq(['radio', false, 'Tend it (TEND, first aid)', [:dialog, :doll_set, 'doll-click', 'tend']])
+        suite.dialog_handle([:dialog, :doll_set, 'doll-click', 'tend'])
+        suite.dialog_handle([:dialog, :doll_set, 'doll-bleed', false])
+        expect(suite.settings.values_at('doll-bleed', 'doll-click')).to eq([false, 'tend'])
+        expect(press.('doll', 'doll_bleed')[1]).to be(false)
+        expect(press.('doll', 'doll_click_tend')[1]).to be(true)
+        expect(press.('battle', 'battle-doll-click-tend')[1]).to be(true)
+        suite.dialog_handle([:dialog, :doll_set, 'doll-click', 'amputate'])
+        suite.dialog_handle([:dialog, :doll_set, 'doll-bleed', 'maybe'])
+        suite.dialog_handle([:dialog, :doll_set, 'design', 'l1'])
+        expect(suite.settings.values_at('doll-bleed', 'doll-click')).to eq([false, 'tend'])
+        expect(suite.settings['design']).not_to eq('l1')
+      end
+
+      it 'is in SETTINGS on the page of the doll, and goes back with the part' do
+        fields = suite.dialog_settings_fields.to_h { |f| [f[:key], f] }
+        expect(fields['doll-click'][:options].map { |o| o[:value] }).to eq(%w[auto cure tend off])
+        expect(fields).to have_key('doll-bleed')
+        pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], [*sec[:fields]].map { |f| f[:key] }] }
+        expect(pages['Doll']).to include('doll-bleed', 'doll-click')
+        suite.settings.merge!('doll-bleed' => false, 'doll-click' => 'off')
+        allow(suite).to receive(:msg)
+        suite.part_reset('doll')
+        expect(suite.settings.values_at('doll-bleed', 'doll-click')).to eq([true, 'auto'])
+        expect('doll_click_menu').to match(suite::SIMPLE_MENU_SKIP)
       end
     end
   end
@@ -10793,7 +11189,7 @@ RSpec.describe 'lode.lic' do
         expect(good.map { |ly| ly[:x2] }.max).to be <= line[:x]
         expect(good.first[:label]).to eq('Ward 1: ends at 1:00:00 PM')
         expect(l.count { |ly| ly[:sweep] }).to eq(good.count { |ly| ly[:key] != 'bfb_more' }) # each buff's ring runs down by the browser's clock
-        expect(l.find { |ly| ly[:key] == 'rightArm' }).to include(label: 'cure right arm', activates: true)
+        expect(l.find { |ly| ly[:key] == 'rightArm' }).to include(label: 'tend right arm', activates: true)
         expect(l.find { |ly| ly[:key] == 'rightArm' }[:x2]).to be <= line[:x]
       end
 

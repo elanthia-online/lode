@@ -156,6 +156,11 @@ module Lode
       tinted(l, src[:dot], cx - px / 2, cy - px / 2, px, px, fill)
       label(l, cx - px / 2, cy - px / 2, px, px, rank.to_s, ink, align: :center, size: 8.5, strong: true, fixed: true)
     end
+    # Beside its badge: a wound that bleeds, or one that is bandaged.
+    (m[:bleed] || {}).each do |area, row|
+      _name, cx, cy = body[area]
+      bleed_mark(l, src, cx + (BADGE_PX / 2), cy - (BLEED_MARK_PX / 2) - 1, row) if cx
+    end
     body
   end
 end

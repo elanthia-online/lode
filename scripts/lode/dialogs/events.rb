@@ -119,6 +119,7 @@ module Lode
     return doll_pick(args[0]) if action == :doll_pick
     return doll_looks_set(args[0]) if action == :doll_looks
     return doll_hurt_set(args[0]) if action == :doll_hurt
+    return doll_set(*args) if action == :doll_set
     return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
     return creature_brief_set(args[0]) if action == :creature_brief

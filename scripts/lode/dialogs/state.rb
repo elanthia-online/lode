@@ -228,6 +228,8 @@ module Lode
       yes_no.('battle-doll-hits', 'The damage you take, as numbers over the doll'),
       pick.('battle-bars-place', 'Where your bars go', BATTLE_BARS_PLACES),
       yes_no.('doll-hurt-only', 'Show the eyes, BACK and NERVES only where you have a wound or a scar'),
+      yes_no.('doll-bleed', 'Mark the wounds that bleed (a drop) and those that are bandaged (a cross); LODE asks HEALTH quietly while you bleed'),
+      pick.('doll-click', 'A click on a wound', DOLL_CLICKS),
       yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
       yes_no.('battle-room', 'Everyone else in the room along the top too (your group has gold names)'),
       yes_no.('battle-group-hurt', "Your group's injuries in words under each one, and all their statuses"), pick.('battle-group-align', 'They stand', BATTLE_GROUP_ALIGNS),
@@ -320,7 +322,7 @@ module Lode
         more: [['Bars to show', BAR_SHOWS.values.map { |key, name| f.(key, name) }, 'The bars that are left fill the space. Your bars in BATTLE have switches of their own.'],
                ['Experience', [f.('display-loudxp', 'Say each experience pulse in the story')]]], note: restyle },
       { name: 'Doll', about: 'The figure that shows your wounds and scars.',
-        fields: [f.('doll', 'Doll picture (right-click the doll to change it too)'), f.('doll-hurt-only')],
+        fields: [f.('doll', 'Doll picture (right-click the doll to change it too)'), f.('doll-hurt-only'), f.('doll-bleed'), f.('doll-click')],
         more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})").merge(placeholder: OS_KIND == :windows ? 'e.g. C:\Pictures\my doll.png' : 'e.g. ~/Pictures/my doll.png')]]] },
       { name: 'Creatures', about: 'The creatures in the room with you.',
         fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-brief'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
@@ -344,7 +346,7 @@ module Lode
                ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits')],
                 'Your injury doll at one side, from the heading down, with your statuses over it, your debuffs at its left and your buffs at its right, all sized with it. The creatures face it. ' \
                 'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it your bars go first, then the statuses and debuffs, then the buffs: ' \
-                'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL. ' \
+                'make BATTLE taller for a larger doll and all the rest. A click on a wound tends it, or cures it for an Empath, as on DOLL, and a wound that bleeds or is bandaged is marked as there. ' \
                 'The damage you take rises over it as a red number, twice the size of a creature\'s and up twice as long: it is what your health fell by, whatever took it. ' \
                 "The pictures are drawn facing right, so the doll is at the right unless you move it. With the doll at the left, or the creatures facing left, LODE draws each picture again the other way round, " \
                 "once, into data/lode/#{BattleArt::LEFT} (as large again as the pictures: the choice says how large before you make it, and the menu asks). That folder can be deleted while nothing faces left."],

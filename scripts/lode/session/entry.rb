@@ -58,6 +58,8 @@ module Lode
     'doll'                   => 'auto',
     'doll-looks'             => true,
     'doll-hurt-only'         => false, # the eyes, BACK and NERVES only where there is a wound or a scar
+    'doll-bleed'             => true, # a mark on each wound that bleeds or is bandaged (a quiet HEALTH while you bleed)
+    'doll-click'             => 'auto', # DOLL_CLICKS: what a click on a wound does
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,

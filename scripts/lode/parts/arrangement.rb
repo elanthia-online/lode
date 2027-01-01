@@ -174,6 +174,9 @@ module Lode
                  end,
                  file: @style_procs[[id, :doll_file]] ||= proc { @style_queue << [:dialog, :open, 'settings'] },
                  hurt: (hurt = settings['doll-hurt-only'] == true), flip_hurt: @style_procs[[id, :hurt, hurt]] ||= proc { @style_queue << [:dialog, :doll_hurt, !hurt] },
+                 bleed: (bleed = settings['doll-bleed'] != false), flip_bleed: @style_procs[[id, :bleed, bleed]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-bleed', !bleed] },
+                 click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',
+                 clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
                  looks: if (src || {})[:looks]
                           on = settings['doll-looks'] != false
                           { on: on, flip: @style_procs[[id, :looks, on]] ||= proc { @style_queue << [:dialog, :doll_looks, !on] },
@@ -237,7 +240,9 @@ module Lode
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
                   doll: [['battle-doll-debuffs', 'Your statuses over it, your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
-                         ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
+                         ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] }.push(['doll-bleed', 'The wounds that bleed or are bandaged, marked (on DOLL too)', settings['doll-bleed'] != false, flip.('doll-bleed', settings['doll-bleed'] != false, :doll_set)]),
+                  click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',
+                  clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :doll_click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
                   people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
                            ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set],
@@ -399,6 +404,9 @@ module Lode
               end
               divider(key: 'battle-doll-d1')
               fight[:doll].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: side == 'off', on: { activate: go }) }
+              group(key: 'battle-doll-click-menu', menu: :submenu, label: 'A click on a wound (on DOLL too)') do
+                DOLL_CLICKS.each { |k, text| button(key: "battle-doll-click-#{k}", label: text, indicator: :radio, checked: fight[:click] == k, disabled: side == 'off', on: { activate: fight[:clicks][k] }) }
+              end
               divider(key: 'battle-doll-d2')
               # Its size: what is asked, and what is drawn where the part has no room for that.
               size = fight[:doll_size]
@@ -496,6 +504,10 @@ module Lode
             end
             button(key: 'doll_file', label: 'Pick my doll image...', on: { activate: doll[:file] })
             button(key: 'doll_hurt', label: 'Eyes, BACK and NERVES only where I am hurt', indicator: :check, checked: doll[:hurt], on: { activate: doll[:flip_hurt] })
+            button(key: 'doll_bleed', label: 'Mark the wounds that bleed or are bandaged', indicator: :check, checked: doll[:bleed], on: { activate: doll[:flip_bleed] })
+            group(key: 'doll_click_menu', menu: :submenu, label: 'A click on a wound') do
+              DOLL_CLICKS.each { |k, text| button(key: "doll_click_#{k}", label: text, indicator: :radio, checked: doll[:click] == k, on: { activate: doll[:clicks][k] }) }
+            end
             if doll[:looks]
               button(key: 'doll_looks', label: 'My hair and skin (from PROFILE)', indicator: :check, checked: doll[:looks][:on],
                      on: { activate: doll[:looks][:flip] })

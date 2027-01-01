@@ -206,6 +206,7 @@ module Lode
       pick.('rt-style', 'Looks like', RT_STYLE_NAMES), pick.('rt-layout', 'The two gauges', RT_LAYOUT_NAMES),
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
+      *COMBAT_SWITCHES.map { |k, text| yes_no.(k, text) },
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
       yes_no.('creature-pictures', 'Each creature\'s own picture in the list and the target row, where it has one (the pictures of BATTLE; a dead one is faded)'),
       yes_no.('creature-brief', 'Only the counts and your bounty while BATTLE is showing (the list is back when you hide BATTLE)'),
@@ -390,7 +391,7 @@ module Lode
       timer_settings_section(f),
       { name: 'Roundtime', about: 'How long until you can act again.', fields: [f.('rt-style'), f.('rt-layout'), f.('rt-cast')] },
       { name: 'AS/CS/DS/TD', about: 'Your attack and defense numbers for the stance you are in.',
-        fields: [f.('combat-show'), f.('combat-order')], note: restyle },
+        fields: [f.('combat-show'), f.('combat-order'), *COMBAT_SWITCHES.keys.map { |k| f.(k) }], note: restyle },
       { name: 'Communication', about: 'Speech, whispers, thoughts and announcements.',
         fields: [f.('messaging'), f.('familiar-speech'), f.('feed-pictures', 'Pictures before each line (off: select, copy, find and links instead)')],
         more: [['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
@@ -471,6 +472,7 @@ module Lode
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
     when 'combat-show' then combat_show
     when 'combat-order' then combat_order
+    when *COMBAT_SWITCHES.keys then settings[key] == true
     when *FILL_PARTS.keys.map { |id| "#{id}-fill" } then fill_setting(key.delete_suffix('-fill'), settings[key])
     when *L6_OPTION_KEYS then l6_option_on?(key)
     when /\Acal-show-(\w+)\z/ then cal_on?(Regexp.last_match(1))

@@ -171,6 +171,8 @@ module Lode
     'quick-finditems'        => false,
     'combat-show'            => 'both',
     'combat-order'           => 'together',
+    'combat-short'           => false, # AS/CS/DS/TD: shorthand names even where the long ones fit
+    'combat-lines'           => false, # AS/CS/DS/TD: a line between each stat
     'timers-hide'            => '', # the kinds the Timers part leaves out, by TIMER_SECTIONS' names
     'creatures-fill'         => 'across', # each part's fill order (FILL_PARTS): across, down, or auto (timers)
     'players-fill'           => 'across',

@@ -273,6 +273,7 @@ RSpec.describe 'lode.lic' do
     after do
       suite.settings.delete('combat-show')
       suite.settings.delete('combat-order')
+      suite::COMBAT_SWITCHES.each_key { |k| suite.settings.delete(k) }
     end
 
     # The board with the part on it and its right-click menu.
@@ -302,6 +303,40 @@ RSpec.describe 'lode.lic' do
         expect(menu_item(tree, "cshow_#{show}").props[:checked]).to be(true), "#{show} #{order}"
         expect(menu_item(tree, "corder_#{order}").props[:disabled]).to eq(show != 'both'), "#{show} #{order}"
       end
+    end
+
+    it 'has switches for shorthand names in more columns and for a line between each stat, both off at first' do
+      draw = lambda do |w, h|
+        l = []
+        suite.combat_layers(l, spec.art, suite.combat_state, w, h)
+        l
+      end
+      said = ->(l) { l.select { |ly| ly[:kind] == :label }.map { |ly| ly[:text] } }
+      lines = ->(l) { l.select { |ly| ly[:kind] == :rectangle && ly[:color] == suite.track && (ly[:w] == 1 || ly[:h] == 1) } }
+      plain = draw.(1600, 110)
+      expect(said.(plain)).to include('Physical AS (Blunt)')
+      expect(said.(plain)).not_to include('pAS')
+      expect(lines.(plain)).to be_empty
+      expect(suite.combat_state.values_at(:short, :lines)).to eq([false, false])
+
+      suite.combat_set('combat-short', true)
+      short = draw.(1600, 110)
+      expect(said.(short)).to include('pAS')
+      expect(said.(short).grep(/Physical AS/)).to be_empty
+      shorts = suite.combat_state[:items].map { |i| i[:short] }
+      names = ->(l) { l.select { |ly| ly[:kind] == :label && shorts.include?(ly[:text]) }.map { |ly| ly[:x] }.uniq.size }
+      expect(names.(draw.(700, 110))).to be > 700 / suite::COMBAT_SIDE_W # more columns than the long names get
+
+      suite.combat_set('combat-lines', true)
+      ruled = draw.(1600, 110)
+      expect(lines.(ruled).select { |ly| ly[:w] == 1 }).not_to be_empty # one stat a column: a line between the columns
+      tall = draw.(150, 600)
+      expect(lines.(tall).select { |ly| ly[:h] == 1 }).not_to be_empty # one column: a line between the stats
+      expect(tall.select { |ly| ly[:kind] != :region }).to all(satisfy { |ly| ly[:x] >= 0 && ly[:x] + ly[:w] <= 150 })
+      tree = board_page
+      expect(suite::COMBAT_SWITCHES.keys.map { |k| menu_item(tree, k.tr('-', '_')).props[:checked] }).to eq([true, true])
+      suite.combat_set('combat-lines', false)
+      expect(suite.combat_state[:lines]).to be(false)
     end
 
     it 'refuses a choice it does not know' do

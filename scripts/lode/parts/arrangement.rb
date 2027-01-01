@@ -281,7 +281,8 @@ module Lode
                  now = combat_now || {}
                  show = COMBAT_SHOWS.include?(now[:show]) ? now[:show] : 'both'
                  order = COMBAT_ORDERS.include?(now[:order]) ? now[:order] : 'together'
-                 { show: show, order: order,
+                 { show: show, order: order, on: COMBAT_SWITCHES.keys.to_h { |k| [k, now[k.delete_prefix('combat-').to_sym] == true] },
+                   flips: COMBAT_SWITCHES.keys.to_h { |k| [k, @style_procs[[id, :cflip, k, now[k.delete_prefix('combat-').to_sym] == true]] ||= proc { @style_queue << [:dialog, :combat_set, k, now[k.delete_prefix('combat-').to_sym] != true] }] },
                    shows: COMBAT_SHOWS.to_h { |k| [k, @style_procs[[id, :cshow, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-show', k] }] },
                    orders: COMBAT_ORDERS.to_h { |k| [k, @style_procs[[id, :corder, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-order', k] }] } }
                end
@@ -490,6 +491,10 @@ module Lode
             COMBAT_ORDERS.each do |k|
               button(key: "corder_#{k}", label: COMBAT_ORDER_NAMES[k], indicator: :radio, checked: combat[:order] == k,
                      disabled: combat[:show] != 'both', on: { activate: combat[:orders][k] })
+            end
+            divider(key: 'd_cflip')
+            COMBAT_SWITCHES.each do |k, text|
+              button(key: k.tr('-', '_'), label: text, indicator: :check, checked: combat[:on][k], on: { activate: combat[:flips][k] })
             end
           end
           if fill

@@ -207,9 +207,19 @@ module Lode
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
+      yes_no.('creature-brief', 'Only the counts and your bounty while BATTLE is showing (the list is back when you hide BATTLE)'),
+      *CREATURE_SHOWS.map { |what, key| yes_no.(key, what == 'bounty' ? 'Your bounty, and the button for its next step' : CREATURE_SHOW_NAMES[what]) },
       yes_no.('creature-hp-current', 'HP: current (150), when the game reports it'),
       yes_no.('creature-hp-max', 'HP: maximum (300; with current, 150/300)'),
       yes_no.('creature-hp-percent', 'HP: percent (50%)'),
+      yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health under the bar', BATTLE_HP_SHOWS),
+      yes_no.('battle-dead', 'The dead stay, faded, until they are gone from the room'),
+      yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
+      yes_no.('battle-room', 'Everyone else in the room along the top too (your group has gold names)'),
+      yes_no.('battle-bars', 'Your own bars along the bottom'),
+      *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
+      { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
+      yes_no.('battle-hazards', "The room's hazards too, at the right end"),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
       yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
@@ -250,7 +260,7 @@ module Lode
     restyle = 'Its font and colors: right-click it in the window, then Text style...'
     [
       { name: 'Frontend', about: 'How the whole LODE window looks and behaves.',
-        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'),
+        fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'), f.('simple-page'),
                  f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
@@ -281,26 +291,39 @@ module Lode
       { name: 'Command line', about: 'Where you type, and the keys that send commands.',
         fields: [f.('macros-on', 'Macro keys on (F-keys, number pad...)'), f.('tab-target', 'Tab targets the next creature'),
                  f.('macro-set', 'Macro set in use (Alt+0 to Alt+9 switch sets)')],
-        more: [['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
+        more: [['Playing without a mouse', [f.('access-key', 'Keyboard cursor key: steps through every button and row')], kb_about],
+               ['Number pad', [f.('macros-numlock', 'Number pad macros work with NumLock on (off: NumLock types numbers)')]],
                ['Saga scripts', [f.('script-lich', 'Saga scripts may send Lich commands, like ;go2 bank')],
                 'Off, a script that sends one stops there. Those commands can install and run anything on this computer, so turn it on only if you trust every script you have. ' \
                 'On or off, a line that begins with one of your own Lich aliases still runs that alias.']],
         note: 'What each key sends: MACROS in the toolbar.' },
       { name: 'Bars', about: 'Health, mana, stamina, spirit, stance, encumbrance and mind.',
-        fields: [f.('display-fxp', 'Show field experience numbers in the mind bar'), f.('display-resources', 'Show your profession\'s resource bars'),
-                 f.('display-bonuses', 'Show the Lumnis, Fash\'lo\'nae, RPA and 50% scroll chips')],
-        more: [['Experience', [f.('display-loudxp', 'Say each experience pulse in the story')]]], note: restyle },
+        fields: [f.('display-fxp', 'Show field experience numbers in the mind bar')],
+        more: [['Bars to show', BAR_SHOWS.values.map { |key, name| f.(key, name) }, 'The bars that are left fill the space. Your bars in BATTLE have switches of their own.'],
+               ['Experience', [f.('display-loudxp', 'Say each experience pulse in the story')]]], note: restyle },
       { name: 'Doll', about: 'The figure that shows your wounds and scars.',
         fields: [f.('doll', 'Doll picture (right-click the doll to change it too)')],
         more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})").merge(placeholder: OS_KIND == :windows ? 'e.g. C:\Pictures\my doll.png' : 'e.g. ~/Pictures/my doll.png')]]] },
       { name: 'Creatures', about: 'The creatures in the room with you.',
-        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
+        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-brief'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
                  f.('creatures-bottom')],
-        more: [['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
+        more: [['Over the list', CREATURE_SHOWS.values.map { |key| f.(key) }, 'These count with and without BATTLE. Down to the counts and your bounty, each has a line of its own, so the part can be narrow.'],
+               ['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
+      { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
+        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-hazards'), f.('battle-group'), f.('battle-room')],
+        more: [['Your bars', [f.('battle-bars'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')], 'What is ticked in BARS does not count here. They are drawn smaller than this where the creatures would have too little room: make BATTLE taller for larger ones.']],
+        creature_art: true,
+        note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
+              "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \
+              "Your group and the others: the game does not tell anyone's health but yours, so it shows for your own characters, each in LODE on this computer.\n#{restyle}" },
       { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
         note: "#{restyle}\nSpell preps the spam filter learned by itself: *lode filter preps lists them, *lode filter preps clear 3 (or all) shows them again." },
+      { name: 'Hazards', about: 'Clouds, webs, voids and the like in the room.',
+        fields: [f.('story-hazards', 'Show them behind the story, bottom right'), f.('story-hazard-names', 'Their names on the pictures there'),
+                 f.('story-hazard-size', 'Picture size there (pixels)'),
+                 f.('story-hazard-strength', 'How solid the pictures there are (1 to 100 percent; lower is fainter and easier to read over)')], note: restyle },
       { name: 'Treasure', about: 'What is on the ground around you.', fields: [f.('treasure-names', 'Names')], note: restyle },
       { name: 'Gemstones', about: 'Your gemstone searches this week, from killtracker.', fields: [f.('gem-icons', 'Icon size (pixels)')], note: restyle },
       { name: 'Buffs and debuffs', about: 'Your spells and effects, with the time each has left.',
@@ -561,7 +584,7 @@ module Lode
     return nil unless d
 
     dr = d[:draft]
-    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort, :stab, :skey).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
+    v = d.slice(:kind, :rev, :ed, :tkey, :tab, :sel, :target, :note, :error, :focus_ed, :naming, :sort, :stab, :skey, :pn, :into).merge(title: DIALOG_TITLES[d[:kind]], palette: palette_style)
     v[:prompt] = d[:prompt].merge(item: dialog_prompt_item) if d[:prompt]
     case d[:kind]
     when 'highlights'

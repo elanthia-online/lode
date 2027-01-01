@@ -251,7 +251,7 @@ module Lode
       l << { kind: :rectangle, mode: :fill, x: x, y: y + 4, w: 1, h: quick_row - 8, color: sep } if i.positive? && x > 2
       label(l, x + 1, y, sw - 1, quick_row, text, VALUE, align: :center, size: QUICK_SIZE)
       _, _, _, tip = quick_entry(key)
-      l << { kind: :region, key: "ql_#{key}", x1: x, y1: y, x2: x + sw, y2: y + quick_row, label: tip, activates: true }
+      l << { kind: :region, key: "ql_#{key}", x1: x, y1: y, x2: x + sw, y2: y + quick_row, label: spoken_tip(text, tip), activates: true }
     end
   end
 
@@ -286,12 +286,13 @@ module Lode
     b.instance_exec do
       plain = Lode.respond_to?(:macro_keys?) && Lode.macro_keys?
       older, newer = plain ? %w[Up Down] : %w[Ctrl+Up Ctrl+Down]
-      hint = pr[:ask] ? "The macro asks: #{pr[:ask]} - type it, Enter (Esc: cancel)"[0, 200] : "Type a command (#{older} / #{newer}: earlier ones)"
+      hint = pr[:ask] ? "The macro asks: #{pr[:ask]} - type it, Enter (Esc: cancel)"[0, 200] : "Type a command (#{older} / #{newer}: earlier ones#{"; #{Lode.kb_key_name}: every button by keyboard" if plain && Lode.kb_key_name})"
       box = text_input(key: "cmd_#{rev}", value: pr[:text].to_s, placeholder: hint,
-                       change_mode: :input, has_frame: false, font_family: FONT, font_size: fs, font_unit: :px, width: tw,
+                       a11y_label: 'Command line', change_mode: :input, has_frame: false, font_family: FONT, font_size: fs, font_unit: :px, width: tw,
                        placement: { x: left, y: top },
                        on: { change: proc { |ev| Lode.prompt_typed(ev.payload[:value]) },
-                             submit: proc { events << [:prompt, :submit, Lode.prompt_text.dup] } })
+                             submit: proc { events << [:prompt, :submit, Lode.prompt_text.dup] },
+                             **(m[:kb] ? { focus: proc { events << [:kb, :leave] } } : {}) })
       bx = left + tw + 2
       by = (py + ((h * scale) - bh) / 2.0).round
       by = by.clamp(0, [bottom - bh, 0].max) if bottom
@@ -378,6 +379,8 @@ module Lode
     shown[:always_on_top] = true if m[:on_top]
     ui.presentation(**shown) unless shown.empty?
     apply_icon_sizes(m)
+    return with_look(m) { render_simple(ui, m, src, events) } if m[:simple]
+
     scale, cw, ch, = fit(m)
     handler = { region_activate: proc { |ev| events << [:region, ev.payload[:region].to_s] } }
     with_look(m) { render_l6(ui, m, src, events, handler, scale, cw, ch) }

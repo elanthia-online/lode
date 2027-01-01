@@ -79,7 +79,7 @@ module Lode
     styles.delete(id)
     settings['styles'] = styles.empty? ? nil : styles
     hot_key_drop(*hot_keys.values.select { |r| hot_bar_of(r) == id }) if HOT_BARS.include?(id)
-    PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v, v) }
+    PART_SWITCHES.fetch(id, {}).each { |k, v| settings[k] = { 'true' => true, 'false' => false }.fetch(v) { v.match?(/\A\d+\z/) ? v.to_i : v } }
     @looks_wanted = true if id == 'doll' # its looks are back on: draw them, as the menu's switch does
     # Text style open: its draft forgets the part too, so Okay keeps the reset.
     if @dialog && @dialog[:kind] == 'style'
@@ -240,11 +240,21 @@ module Lode
   # The Roundtime part's gauges while it shows, on the board or in a module
   # of your own (nil otherwise, so a hidden part never redraws the page).
   def self.rt_state(l6)
-    return nil unless rt_shown?(l6)
+    return nil unless part_read?(l6, 'rt')
 
     s = settings
-    { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
-      hard: rt_gauge(:hard, XMLData.roundtime_end), cast: rt_gauge(:cast, XMLData.cast_roundtime_end) }
+    rt = { style: s['rt-style'].to_s, layout: s['rt-layout'].to_s, cast_on: s['rt-cast'].to_s != 'false',
+           hard: rt_gauge(:hard, XMLData.roundtime_end), cast: rt_gauge(:cast, XMLData.cast_roundtime_end) }
+    # The simple page has the seconds as text, which no browser clock counts: it is drawn again as they go.
+    rt[:left] = %i[hard cast].map { |kind| rt_left(rt[kind]) } if simple?
+    rt
+  end
+
+  # The whole seconds a gauge has left just now.
+  def self.rt_left(gauge)
+    return gauge[:secs].to_i unless gauge[:clock]
+
+    ((gauge[:end_ms] / 1000.0) - Time.now.to_f).ceil.clamp(0, gauge[:total])
   end
 
   def self.rt_shown?(l6) = part_shown?(l6, 'rt')
@@ -253,6 +263,13 @@ module Lode
   def self.part_shown?(l6, part)
     rects = (l6 || {})[:rects] || {}
     rects.key?(part) || ((l6 || {})[:panels] || {}).any? { |id, pn| rects.key?(id) && Array(pn[:parts]).include?(part) }
+  end
+
+  # Whether what is on a part is needed: it shows, or it is open on the simple
+  # page, which lists the parts behind another tab too. Only for what a part
+  # says: what LODE does because a part shows goes by part_shown?.
+  def self.part_read?(l6, part)
+    part_shown?(l6, part) || (simple? && simple_open.include?(part) && simple_ids(l6 || {}).include?(part))
   end
 
   # One gauge: the seconds left (as checkrt and checkcastrt count them),
@@ -306,6 +323,70 @@ module Lode
     return unless CREATURE_HP_SHOWS.include?(which)
 
     settings["creature-hp-#{which}"] = on ? true : false
+    save_settings
+  end
+
+  # What BARS shows, each on or off: [its setting, its name].
+  BAR_SHOWS = { 'health' => ['bar-health', 'Health'], 'mana' => ['bar-mana', 'Mana'], 'stamina' => ['bar-stamina', 'Stamina'], 'spirit' => ['bar-spirit', 'Spirit'],
+                'stance' => ['bar-stance', 'Stance'], 'burden' => ['bar-burden', 'Encumbrance'], 'mind' => ['bar-mind', 'Mind'],
+                'weekly' => ['bar-weekly', "Your profession's resource, this week"], 'total' => ['bar-total', "Your profession's resource, in all"],
+                'lum' => ['bar-lum', 'LUM: Gift of Lumnis'], 'fash' => ['bar-fash', "FASH: Fash'lo'nae's Tutelage"], 'rpa' => ['bar-rpa', 'RPA'],
+                'scroll' => ['bar-scroll', '50%: experience scroll'] }.freeze
+  # Your bars in BATTLE, each on or off there: BARS' first seven.
+  BATTLE_BAR_SHOWS = BAR_SHOWS.first(7).to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
+
+  # The two switches 1.0.0 had for several at once. ;lode --display-bonuses=off
+  # and a settings file from then still turn off all of theirs.
+  BAR_GROUPS = { 'display-resources' => %w[bar-weekly bar-total], 'display-bonuses' => %w[bar-lum bar-fash bar-rpa bar-scroll] }.freeze
+
+  def self.split_bar_groups(all)
+    BAR_GROUPS.each do |group, keys|
+      next unless all[group] == false
+
+      keys.each { |key| all[key] = false }
+      all[group] = true
+    end
+    all
+  end
+
+  # The same for a file being read, on or off: its groups become the switches
+  # they stand for, where the file does not have those itself.
+  def self.bar_groups_read(data)
+    BAR_GROUPS.each_with_object(data.dup) do |(group, keys), all|
+      next unless [true, false].include?(all[group])
+
+      keys.each { |key| all[key] = all[group] unless all.key?(key) }
+      all[group] = true
+    end
+  end
+
+  def self.bar_group_on?(group) = BAR_GROUPS.fetch(group).any? { |key| settings[key] != false }
+
+  def self.bars_off = BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
+
+  def self.bar_show_set(what, on)
+    return unless BAR_SHOWS.key?(what)
+
+    settings[BAR_SHOWS[what][0]] = on ? true : false
+    save_settings
+  end
+
+  # What CREATURES says over its list, each on or off: by its count's icon, or the bounty.
+  CREATURE_SHOWS = { 'claw.creature' => 'creature-show-count', 'hazard.hazard' => 'creature-show-hazards', 'skull.dead' => 'creature-show-dead',
+                     'bounty' => 'creature-show-bounty' }.freeze
+  CREATURE_SHOW_NAMES = { 'claw.creature' => 'Creature count', 'hazard.hazard' => 'Hazard count', 'skull.dead' => 'Dead count', 'bounty' => 'Bounty' }.freeze
+
+  def self.creature_shows = CREATURE_SHOWS.transform_values { |key| settings[key] != false }
+
+  def self.creature_show_set(what, on)
+    return unless CREATURE_SHOWS.key?(what)
+
+    settings[CREATURE_SHOWS[what]] = on ? true : false
+    save_settings
+  end
+
+  def self.creature_brief_set(on)
+    settings['creature-brief'] = on ? true : false
     save_settings
   end
 

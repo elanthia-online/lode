@@ -49,9 +49,19 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   so it can be the only window. Closing it then logs the character out.
 - `*lode help` lists the commands typed in the game window: timers, story
   filters, the screen reader, inventory search and more.
+- Without a mouse: Alt+K steps through every button and row by keyboard. While
+  it is on, Alt and the letter shown on a module goes straight there. `*lode
+  simple` shows everything as text and plain buttons in one column.
 - The toolbar shows statuses and hotbars as TEXT or ART, in FULL COLOR or
   GRAYSCALE. The pictures are in `scripts/lode/pictures/`; your own doll and
   all the grayscale pictures are made from LODE's own files on first run.
+- The creature pictures for BATTLE are a download of their own: GET PICTURES in
+  its heading. Your own go in Lich's `data/lode/creatures/`, named as the
+  creature (`cave_troll.png`).
+- For BATTLE's group row, each LODE keeps its character's health in a small file
+  on this computer (`data/<game>/lode_group/`) while someone else is in the room,
+  and deletes it when it stops. Your other characters here read it; nothing is
+  sent anywhere.
 
 ## Disclaimer
 

@@ -179,7 +179,7 @@ module Lode
     return d[id] if d[id]
 
     @board_spots ||= {}
-    want = { 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
+    want = { 'battle' => BATTLE_START, 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
              'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START }.fetch(id, [400, L6_STREAM_H])
     d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
@@ -336,7 +336,7 @@ module Lode
     l6_panel_slots(id, m, w, h).flat_map do |p, x, y, sw, sh|
       next [] if sw < 8 || sh < 8
 
-      part = with_font(l6_part_font(p, sw, sh)) do
+      part = with_font(l6_part_font(p, sw, sh, m)) do
         bare && !L6_NATURAL.key?(p) && !%w[bars quick].include?(p) ? l6_bare_layers(p, m, src, sw, sh) : l6_part_layers(p, m, src, sw, sh)
       end
       part = l6_pane(p, part, sw, sh, lists[p].to_i) if L6_PANES.include?(p) && !still
@@ -358,25 +358,42 @@ module Lode
   # Larger text stops growing in a part where its box would hold less.
   L6_ROOMY = [80, TITLE_H + ROW + 2].freeze
   L6_ROOMY_PARTS = {
-    'creatures' => [150, 72], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
+    'creatures' => [150, 72], 'battle' => [160, 110], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
     'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'bigshot' => [110, 60],
     'calendar' => [150, 90],
     'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
   }.freeze
-  def self.l6_part_font(id, w, h)
+  # m: the page's model, for CREATURES without its list.
+  def self.l6_part_font(id, w, h, m = nil)
     return font_scale if font_scale <= 1
+    return l6_brief_font(m, w, h) if id == 'creatures' && creatures_brief?(m)
 
     rw, rh = L6_ROOMY_PARTS[id] || L6_ROOMY
     k = [font_scale, [w / rw.to_f, h / rh.to_f].min.clamp(1.0, FONT_RANGE.last)].min.floor(2)
-    id == 'creatures' ? l6_creatures_font(k, h) : k
+    id == 'creatures' ? l6_creatures_font(k, h, (m || {}).dig(:suite, :creatures)) : k
   end
 
   # The creatures' text, at most k: two rows (or as many as at 100%) always
   # stay under the target's, else there would be nothing to scroll.
-  def self.l6_creatures_font(k, h)
-    under = ->(f) { with_font(f) { l6_creature_rows(h) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
+  def self.l6_creatures_font(k, h, c = nil)
+    bare = c && c.dig(:shows, 'bounty') == false
+    under = ->(f) { with_font(f) { l6_creature_rows(h, bare ? creatures_extra(c, 0) : 0) - (target_row_h.to_f / cr_h(L3_WIDE[:creature_h])).ceil } }
     want = [under.(1.0), 2].min
     ([k] + FONT_STEPS.reverse.select { |f| f > 1 && f < k }).find { |f| under.(f) >= want } || 1.0
+  end
+
+  # CREATURES down to its counts, onslaught and bounty: chosen, and BATTLE is
+  # there to show the creatures.
+  def self.creatures_brief?(m) = m && m[:battle] && m.dig(:suite, :creatures, :brief) ? true : false
+
+  # Its text then: the largest up to the size asked that keeps every count and the bounty's button inside.
+  def self.l6_brief_font(m, w, h)
+    was = Thread.current[:lode_chip]
+    Thread.current[:lode_chip] = true # it is drawn with the larger chips
+    c = m.dig(:suite, :creatures) || {}
+    ([font_scale] + FONT_STEPS.reverse.select { |f| f > 1 && f < font_scale }).find { |f| with_font(f) { creature_lines(c, w, h)[:fits] } } || 1.0
+  ensure
+    Thread.current[:lode_chip] = was
   end
 
   def self.l6_creature_rows(h, extra = 0) = [(h - 2 - creatures_top(0, extra)) / cr_h(L3_WIDE[:creature_h]), 1].max
@@ -450,6 +467,7 @@ module Lode
       @timer_bar_steps = nil
     when 'bonuses' then combat_layers(l, src, s[:combat], w, h)
     when 'rt' then rt_layers(l, src, m[:rt], w, h)
+    when 'battle' then battle_layers(l, src, m[:battle], w, h, m)
     when 'bigshot' then bigshot_layers(l, src, m[:bigshot], w, h)
     when 'calendar' then calendar_layers(l, src, m[:calendar], w, h)
     when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
@@ -457,14 +475,17 @@ module Lode
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
     when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
-      rows = [(h - title_px - 1) / row_px, 1].max
-      n = cols.(((s[:creatures] || {})[:hazards] || []).size, rows)
-      hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i)
+      s = { creatures: { hazards: hazard_test_arts.map { |art| hazard_test_name(art) } } } if m.dig(:hazard_corner, :test)
+      count = ((s[:creatures] || {})[:hazards] || []).size
+      row_h = src[:pics] ? hazard_row_h(count, h - title_px - 1, [w / wide_px(L6_COL), 1].max) : row_px
+      rows = [(h - title_px - 1) / row_h, 1].max
+      n = cols.(count, rows)
+      hazards_layers(l, src, s, 0, rows, w: w, cols: n, col_w: w / n, scroll: lists['hazards'].to_i, row_h: row_h)
     when 'creatures'
       # As players: a column for every L6_COL pixels (wider for larger text), filled as its fill order says.
-      rows = l6_creature_rows(h, cr_info_extra((s[:creatures] || {})[:lines], w))
+      rows = l6_creature_rows(h, creatures_extra(s[:creatures], w))
       n = [w / wide_px(L6_COL), 1].max
-      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows), w: w, cols: n, scroll: lists['creatures'].to_i,
+      creatures_layers(l, src, s, 0, L3_WIDE.merge(col_w: w / n, creatures: rows, brief: creatures_brief?(m), h: h), w: w, cols: n, scroll: lists['creatures'].to_i,
                                                                                    across: !fill_down?('creatures'))
     when 'treasure'
       rows = [(h - title_px - 1) / row_px, 1].max
@@ -533,11 +554,15 @@ module Lode
     [1, 2, 3, 6].find { |c| (6 + c - 1) / c <= rows && across.include?(c) } || across.max || 1
   end
 
-  # How many bars there are, the bonus chips counting as one more (two with
-  # split: LUM and FASH over RPA and 50%, each row of them larger).
-  def self.l6_bar_count(m, split = false)
-    n = vital_bar_rows(m)[0].size
-    n <= 9 ? n + (split ? 2 : 1) : n
+  BARS_NONE = 'Every bar is off'
+  BARS_NONE_TIP = 'Right-click BARS, or SETTINGS, Bars, to turn them on'
+
+  # What BARS has to place: how many lead (HEALTH to ENC), whether MIND is
+  # there, how many are last (the resources), and how many chips.
+  def self.l6_bar_shape(m, rows = vital_bar_rows(m)[0])
+    lead = rows.count { |kind, key| kind == :pill && key != :mind }
+    mind = rows.count { |_, key| key == :mind }
+    { lead: lead, mind: mind, rest: rows.size - lead - mind, chips: (m[:bonuses] || []).size }
   end
 
   # The bars' rows and size in a part w by h: of every row count, the one
@@ -545,14 +570,13 @@ module Lode
   # the bonus chips in two rows (split) when that draws the bars no smaller.
   # @return [Array(Float, Integer, Boolean)] zoom (within L6_ZOOM_RANGE), rows, split
   def self.l6_bars_fit(m, w, h)
-    nbars = vital_bar_rows(m)[0].size
-    best = nil
-    [true, false].each do |split|
-      n = l6_bar_count(m, split)
-      next if split && n == nbars # no chips
-
+    shape = l6_bar_shape(m)
+    nbars = shape.values_at(:lead, :mind, :rest).sum
+    best = [1.0, 1, false] if nbars.zero? && shape[:chips].zero?
+    (shape[:chips] > 2 ? [true, false] : [false]).each do |split|
+      n = nbars + (split ? 2 : [shape[:chips], 1].min)
       n.downto(1) do |per|
-        c = l6_bar_slots(nbars, n > nbars, per, split: split)[1]
+        c = l6_bar_slots(shape, per, split: split)[1]
         z = [w.to_f / (c * L6_BAR_CELL[0]), h.to_f / (per * L6_BAR_CELL[1])].min
         best = [z, per, split] if best.nil? || z > best[0] + 1e-6
       end
@@ -563,10 +587,10 @@ module Lode
   # Where each bar goes with per rows: down each column, then the next.
   # HEALTH, MANA, STAMINA, SPIRIT, STANCE and ENC first; MIND with the bonus
   # chips (LUM, FASH, RPA, 50%) under it; WEEKLY over the resource total,
-  # always last. Neither pair is split across columns. On one row MIND,
+  # always last. Those that are off leave no gap. Neither pair is split across columns. On one row MIND,
   # WEEKLY and the total end it, the chips just before MIND.
   # @return [Array(Hash, Integer)] { bar index or :chips => [column, row] }, columns
-  def self.l6_bar_slots(nbars, chips, per, split: false)
+  def self.l6_bar_slots(shape, per, split: false)
     slots = {}
     col = row = 0
     place = lambda do |item|
@@ -584,11 +608,9 @@ module Lode
       end
       items.each(&place)
     end
-    lead = (0...[nbars, 6].min).to_a
-    mind = nbars > 6 ? [6] : []
-    rest = (7...nbars).to_a
+    lead, mind, rest = (0...shape.values_at(:lead, :mind, :rest).sum).to_a.then { |all| [all.shift(shape[:lead]), all.shift(shape[:mind]), all] }
     lead.each(&place)
-    chip_rows = chips ? (split ? %i[chips chips2] : [:chips]) : []
+    chip_rows = %i[chips chips2].first(split ? 2 : [shape[:chips], 1].min)
     if per == 1
       chip_rows.each(&place)
       (mind + rest).each(&place)
@@ -602,8 +624,14 @@ module Lode
   # The bars in per rows, placed by l6_bar_slots (the chips in two rows with split).
   def self.l6_bars(l, src, m, per, split = false)
     rows, k = vital_bar_rows(m, src)
-    chips = rows.size <= 9
-    slots, = l6_bar_slots(rows.size, chips, per, split: split)
+    shape = l6_bar_shape(m, rows)
+    chips = shape[:chips].positive?
+    if rows.empty? && !chips
+      label(l, 4, 2, L3_BAR_W, row_px, clip_w(BARS_NONE, L3_BAR_W, BODY_SIZE), CAPTION, size: BODY_SIZE)
+      return l << { kind: :region, key: 'bars_none', x1: 4, y1: 2, x2: 4 + L3_BAR_W, y2: 2 + row_px, label: "#{BARS_NONE}. #{BARS_NONE_TIP}" }
+    end
+
+    slots, = l6_bar_slots(shape, per, split: split)
     at = ->(item) { c, r = slots[item]; [2 + L6_BAR_CELL[0] * c, 2 + L6_BAR_CELL[1] * r] }
     with_font(k) do
       rows.each_with_index do |(kind, grad, name, frac, value, tip), i|
@@ -620,7 +648,7 @@ module Lode
 
     if split
       # Two a row: LUM and FASH, then RPA and 50%.
-      %i[chips chips2].zip((m[:bonuses] || []).each_slice(2).to_a) do |slot, two|
+      %i[chips chips2].zip(m[:bonuses].each_slice(2).to_a) do |slot, two|
         next unless two
 
         x, y = at.(slot)

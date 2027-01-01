@@ -120,6 +120,16 @@ module Lode
     return doll_looks_set(args[0]) if action == :doll_looks
     return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
+    return creature_brief_set(args[0]) if action == :creature_brief
+    return bar_show_set(args[0].to_s, args[1]) if action == :bar_show
+    return creature_show_set(args[0].to_s, args[1]) if action == :creature_show
+    return hazard_both_set(args[0]) if action == :hazard_both
+    return hazard_test_set(args[0]) if action == :hazard_test
+    return hazard_names_set(args[0]) if action == :hazard_names
+    return battle_set(args[0].to_s, args[1]) if action == :battle_set
+    return battle_bars_step(args[0]) if action == :battle_bars_step
+    return battle_test_set(args[0]) if action == :battle_test
+    return CreatureArt.start if action == :creature_art
     return creature_hp_set(args[0].to_s, args[1]) if action == :creature_hp
     return fill_set(args[0], args[1]) if action == :fill_set
     return bottom_set(args[0], args[1]) if action == :bottom_set
@@ -168,6 +178,9 @@ module Lode
       d[:naming] = false
       d[:prompt] = nil
       d[:ed] += 1
+    when :into # picked from the keyboard: the list scrolls to it
+      dialog_handle([:dialog, :select, args[0]])
+      d[:into] = d[:into].to_i + 1
     when :add
       return if d[:kind] == 'highlights' && d[:tab].to_i.zero?
 

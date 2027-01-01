@@ -19,6 +19,8 @@ module LodeFiles
     parts/people
     parts/effects
     parts/page
+    parts/hazard_corner
+    parts/battle
     parts/vitals
     parts/bar_look
     parts/timers
@@ -41,10 +43,13 @@ module LodeFiles
     parts/render
     dialogs/box
     dialogs/pages
+    parts/access
     parts/map
     parts/map_window
     parts/tabs
     parts/story
+    parts/simple
+    parts/simple_menus
     feeds/messaging
     feeds/creature_rows
     feeds/creatures
@@ -58,8 +63,12 @@ module LodeFiles
     feeds/timer_view
     feeds/map
     feeds/map_exits
+    feeds/map_words
     feeds/char_manager
     feeds/combat_stats
+    feeds/battle
+    feeds/group
+    feeds/creature_art
     feeds/calendar_engine
     feeds/calendar
     session/frontend
@@ -94,6 +103,7 @@ module LodeFiles
     story/source
     sound/sounds
     input/prompt
+    state/access
     import/saga
     import/saga_layout
     import/saga_look

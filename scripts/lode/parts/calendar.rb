@@ -11,7 +11,7 @@ module Lode
   # something it shows changed, or the minute did (its clock line).
   def self.calendar_state(l6)
     @cal_part_on = part_on_board?(l6, 'calendar')
-    return nil unless part_shown?(l6, 'calendar')
+    return nil unless part_read?(l6, 'calendar')
 
     cal_load!
     key = [@cal_rev, Time.now.to_i / 60, @cal_arrived, cal_enabled, cal_grouped?, cal_order, Date.today, (story_rules rescue nil).object_id]
@@ -269,7 +269,7 @@ module Lode
       when :gap then y += rh / 3
       when :day
         label(l, 4, y, w - 8, rh, ln[:text], GOLD, size: BODY_SIZE, strong: true)
-        l << { kind: :region, key: "cal_d_#{ln[:date]}_n#{n}", x1: 4, y1: y, x2: w - 4, y2: y + rh, label: 'Show this day', activates: true }
+        l << { kind: :region, key: "cal_d_#{ln[:date]}_n#{n}", x1: 4, y1: y, x2: w - 4, y2: y + rh, label: spoken_tip(ln[:text], 'Show this day'), activates: true }
         y += rh
       when :section
         label(l, 4, y, w - 8 - mark_w, rh, clip_w(ln[:text], w - 12 - mark_w, BODY_SIZE, strong: true), VALUE, size: BODY_SIZE, strong: true)
@@ -482,12 +482,12 @@ module Lode
         fields = []
         go = proc { |ev| events << [:calendar, :add, *fields.map { |f| ev.submission[f.cid].to_s }] }
         stack(key: 'cal_box_row1', orientation: :horizontal, gap: 4) do
-          fields << text_input(key: "cal_box_d#{s[:rev]}", value: '', max_length: 12, width: 90, placeholder: 'date', on: { submit: go })
-          fields << text_input(key: "cal_box_t#{s[:rev]}", value: '', max_length: 20, width: 100, placeholder: 'time', on: { submit: go })
-          fields << text_input(key: "cal_box_n#{s[:rev]}", value: '', max_length: 80, width: 240, placeholder: 'title', on: { submit: go })
+          fields << text_input(key: "cal_box_d#{s[:rev]}", a11y_label: 'Date', value: '', max_length: 12, width: 90, placeholder: 'date', on: { submit: go })
+          fields << text_input(key: "cal_box_t#{s[:rev]}", a11y_label: 'Time', value: '', max_length: 20, width: 100, placeholder: 'time', on: { submit: go })
+          fields << text_input(key: "cal_box_n#{s[:rev]}", a11y_label: 'Title', value: '', max_length: 80, width: 240, placeholder: 'title', on: { submit: go })
         end
         stack(key: 'cal_box_row2', orientation: :horizontal, gap: 4) do
-          fields << text_input(key: "cal_box_w#{s[:rev]}", value: '', max_length: 80, width: 200, placeholder: 'where (Lich 1438)', on: { submit: go })
+          fields << text_input(key: "cal_box_w#{s[:rev]}", a11y_label: 'Where', value: '', max_length: 80, width: 200, placeholder: 'where (Lich 1438)', on: { submit: go })
           fields << select(key: "cal_box_r#{s[:rev]}", options: Lode::CAL_REPEAT_OPTIONS, value: 'once')
           fields.first(4).each { |f| submit(f, fields) }
           button(key: 'cal_box_add', label: 'Add', variant: :primary, submit: fields, on: { activate: go })

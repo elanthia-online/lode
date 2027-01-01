@@ -31,14 +31,14 @@ module Lode
 
   # SETTINGS opened at one tab (or turned to it, when it is open).
   # The SETTINGS tab each part's right-click menu opens (Settings: ...).
-  # Room, compass, hands and hazards have nothing of their own: Frontend
+  # Room, compass and hands have nothing of their own: Frontend
   # has what they share (titles, dividers, outlines, the wheel).
   PART_SETTINGS = {
     'gems' => 'Gemstones', 'room' => 'Frontend', 'compass' => 'Frontend', 'players' => 'Players',
     'speech' => 'Communication', 'thoughts' => 'Communication', 'announcements' => 'Communication',
     'doll' => 'Doll', 'bars' => 'Bars', 'buffs' => 'Buffs and debuffs', 'debuffs' => 'Buffs and debuffs',
-    'hands' => 'Frontend', 'timers' => 'Timers', 'bonuses' => 'AS/CS/DS/TD', 'rt' => 'Roundtime', 'hazards' => 'Frontend',
-    'creatures' => 'Creatures', 'treasure' => 'Treasure', 'bigshot' => 'Bigshot', 'calendar' => 'Calendar',
+    'hands' => 'Frontend', 'timers' => 'Timers', 'bonuses' => 'AS/CS/DS/TD', 'rt' => 'Roundtime', 'hazards' => 'Hazards',
+    'creatures' => 'Creatures', 'battle' => 'Battle', 'treasure' => 'Treasure', 'bigshot' => 'Bigshot', 'calendar' => 'Calendar',
     'inventory' => 'Inventory', 'hotbar' => 'Hotbars', 'hotmagic' => 'Hotbars', 'hotfav' => 'Hotbars',
     'story' => 'Story', 'prompt' => 'Command line', 'quick' => 'Quick links', 'map' => 'Map'
   }.freeze

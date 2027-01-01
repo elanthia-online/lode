@@ -101,9 +101,9 @@ module Lode
         stack(key: 'ql_box_row', orientation: :horizontal, gap: 4) do
           tb = cb = nil
           go = proc { |ev| events << [:quick, :add, ev.submission[tb.cid].to_s, ev.submission[cb.cid].to_s] }
-          tb = text_input(key: "ql_box_t#{s[:rev]}", value: '', max_length: Lode::QUICK_OWN_TEXT, width: 110, placeholder: 'name',
+          tb = text_input(key: "ql_box_t#{s[:rev]}", a11y_label: 'Name of the link', value: '', max_length: Lode::QUICK_OWN_TEXT, width: 110, placeholder: 'name',
                           on: { submit: go })
-          cb = text_input(key: "ql_box_c#{s[:rev]}", value: '', max_length: Lode::QUICK_OWN_COMMAND, width: 170,
+          cb = text_input(key: "ql_box_c#{s[:rev]}", a11y_label: 'Command it sends', value: '', max_length: Lode::QUICK_OWN_COMMAND, width: 170,
                           placeholder: 'command', on: { submit: go })
           submit(tb, [tb, cb])
           submit(cb, [tb, cb])

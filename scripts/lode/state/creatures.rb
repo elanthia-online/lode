@@ -99,10 +99,13 @@ module Lode
         badges: [], hp: nil, target: false,
         dead: true }
     end
-    lines, action = bounty_lines(cw)
+    shows = creature_shows
+    counts = counts.select { |spec,| shows.fetch(spec, true) }
+    lines, action = shows['bounty'] ? bounty_lines(cw) : [[], nil]
     { counts: counts, list: list.select { |c| c[:id] =~ /\A\d+\z/ }, lines: lines, action: action,
       hazards: hazards.map { |h| h.name.to_s },
       names: settings['creature-names'] == 'noun' ? 'noun' : 'full', target_row: settings['target-row'] != false,
+      brief: settings['creature-brief'] == true, shows: shows,
       hp_show: CREATURE_HP_SHOWS.select { |k| settings["creature-hp-#{k}"] == true } }
   end
 
@@ -121,6 +124,19 @@ module Lode
     return "#{h}h #{m}m" if h.positive?
 
     m.positive? ? "#{m}m #{s}s" : "#{s}s"
+  end
+
+  ESSENCE_MOST = 5 # the most shadow essence a sorcerer holds
+
+  # How much shadow essence you hold, by Lich's count; nil for all but sorcerers.
+  def self.shadow_essence = (Resources.shadow_essence.to_i.clamp(0, ESSENCE_MOST) if Stats.prof.to_s == 'Sorcerer')
+
+  # It among your effects: the count where the others have a time, the ring filling with it, gold when full.
+  def self.shadow_essence_effect(held)
+    full = held >= ESSENCE_MOST
+    spec = full ? 'sparkle.stun' : 'sparkle.sorcerer'
+    { name: 'Shadow Essence', icon: spec, color: spec.split('.').last.to_sym, lich: 'shadow_essence', ring: Icons::RING_STEPS * held / ESSENCE_MOST,
+      time: "#{held}/#{ESSENCE_MOST}", tip: "Shadow Essence: #{held} of #{ESSENCE_MOST}#{', full' if full}" }
   end
 
   # Your effects, minus the ones turned off in eeffectsbar_sagapanel's saved
@@ -170,6 +186,8 @@ module Lode
     add.('Prone', 'down.posture', nil) if checkprone
     add.('Sitting', 'chair.posture', nil) if checksitting
     add.('Hidden', 'unseen.hidden', nil) if checkhidden
+    essence = safely('shadow essence', nil) { shadow_essence } if settings['display-shadow-essence']
+    out << shadow_essence_effect(essence) if essence.to_i.positive? && tracked.('Shadow Essence')
     Effects::Debuffs.to_h.each do |name, expires|
       next unless name.is_a?(String)
 

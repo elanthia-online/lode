@@ -9,7 +9,8 @@ module Lode
     DIR = File.expand_path('../pictures', __dir__)
     GRAY = 'gray1' # in data/lode; the next number after a change to gray_png
     # A folder's grayscale: where in data/lode, and what makes it.
-    GRAYS = { 'hotbar' => [GRAY, :gray_png], 'status' => ['gray_status1', :white_png], 'bars' => ['gray_bars1', :plain_gray_png] }.freeze
+    GRAYS = { 'hotbar' => [GRAY, :gray_png], 'status' => ['gray_status1', :white_png], 'bars' => ['gray_bars1', :plain_gray_png],
+              'hazards' => ['gray_hazards1', :gray_png] }.freeze
     GRAY_LIST = 'made.txt'
 
     # Forgotten when LODE is loaded again: an update can bring other pictures.

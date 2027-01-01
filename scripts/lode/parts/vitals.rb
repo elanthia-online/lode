@@ -194,7 +194,7 @@ module Lode
     cx = no_titles? ? 4 : [50, (8 + text_w(title, CAP_SIZE, strong: true)).ceil].max
     if cx + chip_width('NOUN') <= w - 4
       chip(l, src, cx, y0, chip_width('NOUN'), noun ? 'NOUN' : 'NAME', noun, key: 'tw_names',
-                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only')
+                                                                             tip: noun ? 'Showing nouns only; click for full names' : 'Showing full names; click for nouns only', state: '')
     end
     list = list.map { |it| it[:noun] ? it.merge(name: it[:noun], full: it[:name]) : it } if noun
     item_rows(l, src, list, y0 + title_px, rows, 'get', 'No treasure here', w: w, cols: cols, scroll: scroll, scroll_id: 'treasure')
@@ -218,12 +218,16 @@ module Lode
             else
               [:pill, :mind, 'MIND', m[:mind_value].to_f / 100, "#{m[:mind_value].to_i}%", "Mind: #{m[:mind_text]}"]
             end
+    off = m[:bars_off] || []
+    rows.reject! { |r| off.include?(r[1]) }
     if m[:resources]
       weekly, total = m[:resources]
       type = m[:resource_type].to_s.strip.upcase
-      rows << [:slim, :mana, 'WEEKLY', weekly.to_f / 50_000, "#{k(weekly)}/50k", "Resource this week: #{commas(weekly)}/50,000"]
-      rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
-               "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
+      rows << [:slim, :mana, 'WEEKLY', weekly.to_f / 50_000, "#{k(weekly)}/50k", "Resource this week: #{commas(weekly)}/50,000"] unless off.include?(:weekly)
+      unless off.include?(:total)
+        rows << [:slim, :mana, type.empty? ? 'TOTAL' : type[0, 9], total.to_f / 200_000, "#{k(total)}/200k",
+                 "#{type.empty? ? 'Resource' : m[:resource_type]} total: #{commas(total)}/200,000"]
+      end
     end
     if src && bar_art?(src)
       rows.each { |r| r[5] ||= "#{r[2].capitalize}: #{r[4]}" } # the art shows no names
@@ -418,6 +422,6 @@ module Lode
 
     text = "NEWER #{back}"
     cw = chip_width(text)
-    chip(l, src, w - 10 - cw, y0, cw, text, true, key: "feed_newest_#{kind}", tip: 'Back to the newest lines')
+    chip(l, src, w - 10 - cw, y0, cw, text, true, key: "feed_newest_#{kind}", tip: 'Back to the newest lines', state: '')
   end
 end

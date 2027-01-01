@@ -165,7 +165,7 @@ module Lode
       'debuff' => %w[
         301 302 306 309 311 312 316 317 320 335 409 410 412 413 415 417 435 501 502 504 505 510 512 514 516 518 519
         525 530 603 607 609 610 611 615 616 619 630 635 701 702 703 705 706 708 709 710 711 713 715 717 718 719 720
-        901 903 904 906 907 908 909 910 912 914 915 917 950 1001 1002 1005 1008 1012 1015 1016 1025 1030 1201 1203
+        730 901 903 904 906 907 908 909 910 912 914 915 917 950 1001 1002 1005 1008 1012 1015 1016 1025 1030 1201 1203
         1206 1207 1210 1211 1218 1219 1225 1602 1603 1614 1615 1630 ambush c_bearhug c_berserk c_bullrush
         c_coupdegrace c_cpress c_cutthroat c_dirtkick c_disarm c_dislodge c_divert c_eviscerate c_exsanguinate
         c_eyepoke c_feint c_footstomp c_garrote c_gkick c_hamstring c_haymaker c_headbutt c_kneebash c_leapattack
@@ -177,8 +177,8 @@ module Lode
         w_volley w_wblade w_whirlwind waylay y_bellow y_cry y_growl
       ],
       'stun'   => %w[
-        304 305 314 315 325 330 340 402 403 404 405 407 408 416 418 420 511 517 604 612 614 617 704 707 714 725 730
-        735 740 916 918 920 925 930 1004 1006 1011 1013 1017 1020 1040 1205 1212 1217 1235 1604 1613 1620 1625
+        304 305 314 315 325 330 340 402 403 404 405 407 408 416 418 420 511 517 550 604 612 614 617 704 707 714 725
+        735 740 750 916 918 920 925 930 1004 1006 1011 1013 1017 1020 1040 1205 1212 1217 1235 1604 1613 1620 1625
         f_dispelmagic f_escapeartist hide
       ],
       'spell'  => %w[
@@ -191,7 +191,7 @@ module Lode
         s_mind s_resolve s_riposte s_tortoise y_holler y_shout y_yowlp
       ],
       'alien'  => %w[
-        308 318 350 1111 1112 1113 1114 1607 1635 1640
+        308 318 350 1111 1112 1113 1114 1140 1607 1635 1640
       ]
     }.flat_map { |use, ids| ids.map { |id| [id, use] } }.to_h.freeze
 

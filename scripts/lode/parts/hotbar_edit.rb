@@ -6,7 +6,7 @@ module Lode
   # key. A button not in the order yet (a spell just learned) sits after the
   # one it usually follows. Spells move within their own heading.
   HOT_LISTS = { 'hotbar' => { order: 'hot-order', hidden: 'hot-hidden', favorites: 'hot-favorites' }, 'hotmagic' => { order: 'hot-magic-order', hidden: 'hot-magic-hidden', favorites: 'hot-magic-favorites' } }.freeze
-  HOT_REGIONS = %w[hot_kill hot_stance_1 hot_stance_2 hot_skin hot_loot hot_room].freeze
+  HOT_REGIONS = %w[hot_kill hot_sacrifice hot_stance_1 hot_stance_2 hot_skin hot_loot hot_room].freeze
   HOT_EMPTY = 'Every button is removed. Right-click here to bring them back'.freeze
   HOT_MOVE_WAIT = 20 # seconds "click the place" waits
 
@@ -270,7 +270,7 @@ module Lode
       label(l, tx, cy, tw, hot_cap_h, b[:end_ms] ? ' ' : b[:time], hot_time_color(b[:cooling], light), align: named ? :end : :center, size: CAP_SIZE, strong: true)
       l.last[:countdown] = { end: b[:end_ms], format: 'compact' } if b[:end_ms]
     end
-    l << { kind: :region, key: b[:key], x1: x, y1: y, x2: x + w, y2: y + h, label: clip(b[:tip], 120), activates: true }
+    l << { kind: :region, key: b[:key], x1: x, y1: y, x2: x + w, y2: y + h, label: clip(hot_spoken(b[:cap] || b[:top], b[:tip]), 120), activates: true }
   end
 
   def self.hotbar_layers(l, src, st, w)
@@ -324,12 +324,21 @@ module Lode
     rows.each { |row| row[0][2] = w if row.size == 1 }
   end
 
+  # A sorcerer's SACRIFICE: takes shadow essence from your target. Dimmed with no target, or when you can hold no more.
+  def self.hot_sacrifice_button(target, essence)
+    full = essence >= ESSENCE_MOST
+    held = "essence #{essence}/#{ESSENCE_MOST}"
+    { key: 'hot_sacrifice', top: 'SACRIFICE', under: full ? "full #{essence}/#{ESSENCE_MOST}" : held, kind: :attack, art: :ghost, drawn: 'sacrifice.debuff', dim: target.nil? || full,
+      tip: "#{target ? "Sacrifice #{target}" : 'Sacrifice your target'}: shadow essence #{essence} of #{ESSENCE_MOST}#{', you can hold no more' if full}" }
+  end
+
   # The hotbar's usual row and the buttons you added, as they come.
   def self.hot_usual_row(st)
     corpse = st[:corpse]
     body = corpse || 'nothing dead here'
     buttons = [{ key: 'hot_kill', top: 'KILL', under: st[:target] || 'no target', kind: :attack, art: :claws, drawn: 'kill.debuff', dim: st[:target].nil?,
                  tip: st[:target] ? "Attack #{st[:target]}: kill" : 'Attack your target: kill' }]
+    buttons << hot_sacrifice_button(st[:target], st[:essence]) if st[:essence]
     Array(st[:stances]).each_with_index do |s, i|
       now = s == st[:stance]
       buttons << { key: "hot_stance_#{i + 1}", top: s.upcase, cap: HOT_STANCE_CAPS[s], under: now ? 'your stance' : 'stance', kind: :ward, art: HOT_STANCE_ART[s], drawn: HOT_STANCE_DRAWN[s], lit: now,
@@ -354,7 +363,7 @@ module Lode
   HOT_FAV_EMPTY = 'No favorites yet. Right-click a button on the Hotbar or Magic hotbar: Add to favorites'.freeze
   def self.hotfav_state(l6)
     @hot_fav_on = part_on_board?(l6, 'hotfav')
-    return nil unless part_shown?(l6, 'hotfav')
+    return nil unless part_read?(l6, 'hotfav')
 
     hot_moves_known unless hot_list('hotbar', :favorites).empty?
     circles = HOT_CIRCLES[Stats.prof.to_s]

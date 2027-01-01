@@ -52,7 +52,7 @@ module LodeMap
       @map = @fake_room = @followed_count = @active_tag = @active_location = @dialog = nil
       @center = @center_sig = @center_point = @note_target = @menu_full = @geom = nil
       @fix_mode = @fix_click = @diag = @menu_open = @temp_unfollow = nil
-      @exit_map = @exit_view = @exit_words = nil
+      @exit_map = @exit_view = @exit_words = @ways = nil
       @menu_rev = @dialog_rev = @center_rev = 0
       @images = {}
       @rooms = {}
@@ -515,6 +515,24 @@ module LodeMap
       @center && now < @center[2] ? [*@center[0], @center[1]] : nil
     end
 
+    # A step by the keyboard: dx, dy of -1, 0 or 1.
+    def pan(dx, dy)
+      to = Lode.map_step(dx, dy) or return
+      @center = [to, @center_rev += 1, now + CENTER_HOLD]
+      @center_waiting = false
+    end
+
+    # An arrow, or Home.
+    def key(code) = code == 'Home' ? center_on_room : pan(*Lode::KB_MAP[code])
+
+    # The view back on your room (or the one found), on its own map when another was picked.
+    def center_on_room
+      room = marker_room
+      c = coords(room) or return
+      change_map(room.image) if room.respond_to?(:image)
+      @center_point = [(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0]
+    end
+
     # --- the menu ----------------------------------------------------------------
     def menu_state(room)
       s = settings
@@ -720,6 +738,7 @@ module LodeMap
       case kind
       when :surface then surface(a[0] || {})
       when :zoom then zoom(a[0] == 'in' ? 1.1 : 0.9)
+      when :key then key(a[0])
       when :menu
         menu_action(*a)
         @menu_open = false

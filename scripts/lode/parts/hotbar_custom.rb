@@ -6,7 +6,7 @@ module Lode
   # command, a ;script or a macro as the Macros tab writes them) or back to
   # its usual self. Kept by button, per bar; a field left empty stays as usual.
   HOT_OWN = { 'hotbar' => 'hot-own', 'hotmagic' => 'hot-magic-own' }.freeze
-  HOT_OWN_RX = { 'hotbar' => /\Ahot_(?:kill|stance_[12]|skin|loot|room|n\d{1,2}|hide|ambush|waylay|p[csafwy]_\w{2,24})\z/, 'hotmagic' => /\Ahot_(?:s_\d{3,4}|m\d{1,2})\z/ }.freeze
+  HOT_OWN_RX = { 'hotbar' => /\Ahot_(?:kill|sacrifice|stance_[12]|skin|loot|room|n\d{1,2}|hide|ambush|waylay|p[csafwy]_\w{2,24})\z/, 'hotmagic' => /\Ahot_(?:s_\d{3,4}|m\d{1,2})\z/ }.freeze
   HOT_OWN_TEXT = 24
   HOT_OWN_COMMAND = 500
 
@@ -143,11 +143,12 @@ module Lode
   def self.hot_usual(region)
     case region
     when 'hot_kill' then %w[KILL kill]
+    when 'hot_sacrifice' then ['SACRIFICE', 'sacrifice (your target)']
     when /\Ahot_stance_([12])\z/ then [hot_stance($1.to_i).upcase, "stance #{hot_stance($1.to_i)}"]
     when 'hot_skin' then ['SKIN', 'skin (the creature you killed)']
     when 'hot_loot' then ['LOOT', 'loot (the creature you killed)']
     when 'hot_room' then ['LOOT ROOM', 'loot room']
-    when /\Ahot_s_(\d+)\z/ then [$1, "incant #{$1}"]
+    when /\Ahot_s_(\d+)\z/ then [$1, hot_spell_sends($1)]
     when *HOT_SNEAKS.keys then [HOT_SNEAKS[region], hot_move_command(region, nil)]
     when HOT_MOVE_RX then [hot_technique(region)&.dig(:name) || $2, safely('technique', nil) { hot_move_command(region, nil) }.to_s]
     when HOT_NEW_RX then ['New button', 'a command is needed']
@@ -172,17 +173,22 @@ module Lode
 
   # A right-click on a bar: region, the button under it, or nil for the bar's own menu.
   def self.hot_menu_open(part, region, x, y)
-    bar = hot_bar_of(region)
     @hot_menu_rev = @hot_menu_rev.to_i + 1
-    @hot_menu = { rev: @hot_menu_rev, part: part.to_s, pos: [x.to_i.clamp(0, 65_536), y.to_i.clamp(0, 65_536)],
-                  removed: hot_removed(hot_bars_in(part)), bars: hot_bars_in(part), shows: hot_shows(hot_bars_in(part)) }
-    return unless bar
+    @hot_menu = { rev: @hot_menu_rev, **hot_menu_of(part, region, x, y) }
+  end
+
+  # What that menu shows, as things are now.
+  def self.hot_menu_of(part, region, x, y)
+    bar = hot_bar_of(region)
+    menu = { part: part.to_s, pos: [x.to_i.clamp(0, 65_536), y.to_i.clamp(0, 65_536)],
+             removed: hot_removed(hot_bars_in(part)), bars: hot_bars_in(part), shows: hot_shows(hot_bars_in(part)) }
+    return menu unless bar
 
     stance = region[/\Ahot_stance_([12])\z/, 1]&.to_i
     own = hot_own(bar)[region]
-    @hot_menu.merge!(region: region, name: (own && (own[:text] || (own[:command] if hot_new?(region)))) || hot_usual(region)[0], own: own ? true : false,
-                     new: hot_new?(region), bar: hot_at(region), favorite: hot_list(bar, :favorites).include?(region), hotkey: hot_key_names[region],
-                     stance: stance, now: stance && hot_stance(stance), **hot_ends_of(hot_at(region), region))
+    menu.merge(region: region, name: (own && (own[:text] || (own[:command] if hot_new?(region)))) || hot_usual(region)[0], own: own ? true : false,
+               new: hot_new?(region), bar: hot_at(region), favorite: hot_list(bar, :favorites).include?(region), hotkey: hot_key_names[region],
+               stance: stance, now: stance && hot_stance(stance), **hot_ends_of(hot_at(region), region))
   end
 
   # From the bars' menus and the customize box: [:quick, :hot_..., ...].
@@ -297,7 +303,7 @@ module Lode
           nb = cb = nil
           go = proc { |ev| events << [:quick, :hot_save, s[:hot], *[nb, cb].map { |c| ev.submission[c.cid].to_s }, icon] }
           stack(key: 'hot_box_row', orientation: :horizontal, gap: 6) do
-            nb = text_input(key: "hot_box_n#{s[:rev]}", value: own[:text].to_s, max_length: Lode::HOT_OWN_TEXT, width: 200,
+            nb = text_input(key: "hot_box_n#{s[:rev]}", a11y_label: 'Name of the button', value: own[:text].to_s, max_length: Lode::HOT_OWN_TEXT, width: 200,
                             placeholder: "name (#{name})", on: { submit: go })
             pic = Lode.hot_pic(icon)
             if pic && src[:prefix]
@@ -309,7 +315,7 @@ module Lode
             button(key: 'hot_box_unpick', label: 'Usual', disabled: icon.empty?, tooltip: 'Its usual picture',
                    on: { activate: proc { events << [:quick, :hot_pic, ''] } })
           end
-          cb = text_input(key: "hot_box_c#{s[:rev]}", value: own[:command].to_s, max_length: Lode::HOT_OWN_COMMAND, width: 420,
+          cb = text_input(key: "hot_box_c#{s[:rev]}", a11y_label: 'What the button does', value: own[:command].to_s, max_length: Lode::HOT_OWN_COMMAND, width: 420,
                           placeholder: "what it does (#{sends})", on: { submit: go })
           submit(nb, [nb, cb])
           submit(cb, [nb, cb])
@@ -376,13 +382,16 @@ module Lode
 
     case region
     when 'hot_kill' then do_client(+'kill')
+    when 'hot_sacrifice'
+      target = hot_targets[0]
+      target ? do_client(+"sacrifice ##{target.id}") : msg('You have no target to sacrifice.')
     when /\Ahot_stance_([12])\z/ then do_client(+"stance #{hot_stance(Regexp.last_match(1).to_i)}")
     when 'hot_room' then do_client(+'loot room')
     when 'hot_skin', 'hot_loot'
       corpse = hot_targets[1]
       what = region.delete_prefix('hot_')
       corpse ? do_client(+"#{what} ##{corpse.id}") : msg("Nothing dead here to #{what}.")
-    when /\Ahot_s_(\d+)\z/ then do_client(+"incant #{Regexp.last_match(1)}")
+    when /\Ahot_s_(\d+)\z/ then hot_spell_press(Regexp.last_match(1))
     when *HOT_SNEAKS.keys, HOT_MOVE_RX then hot_move_send(region)
     end
   end

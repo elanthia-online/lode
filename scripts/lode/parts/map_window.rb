@@ -35,7 +35,7 @@ module Lode
 
     if macro_keys? && (@map_page_keys_at.nil? || l6_now - @map_page_keys_at >= MAP_KEYS_EVERY)
       @map_page_keys_at = l6_now
-      @map_page_keys = macro_keymap
+      @map_page_keys = map_keymap(macro_keymap)
     end
     m.slice(:background, :font, :icons, :icon_color)
      .merge(map: mv, scale: (@l6_geometry || [m[:scale] || 1.0])[0].to_f, size: @map_page_size || MAP_WINDOW,
@@ -55,7 +55,13 @@ module Lode
     props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(DATA_DIR, 'lode', AppIcon::FILE))
     on = { close: proc { events << [:map_win, :closed, token] },
            configure: proc { |ev| events << [:map_win, :configure, token, ev.payload] } }
-    on[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
+    if macro_keys?
+      on[:keymap] = proc do |ev|
+        code = ev.payload[:code].to_s
+        state = ev.payload[:state].to_i
+        events << (Lode.map_key?(code, state) ? [:map, :key, code] : [:keymap, code, state])
+      end
+    end
     @map_page = Lich::API.webui_page(owner: owner, id: 'lode_map', title: "#{Char.name} - LODE Map", props: props, on: on) do |ui|
       Lode.map_page_draw(ui, events) # Lich runs this block on its builder: no instance variables of ours here
     end
@@ -67,6 +73,13 @@ module Lode
     LodeMap.detach(false)
     Lich.log "lode: map window: #{e.class}: #{e.message}" rescue nil
     msg 'Could not open a window for the map, so it is back in this one. The reason is in the Lich log.'
+  end
+
+  # Shift and an arrow move the map in its own window, Shift+Home goes back to your room, unless a macro has the key.
+  def self.map_key?(code, state) = state == 1 && (KB_MAP.key?(code) || code == 'Home') && !macro_has?([code, state])
+
+  def self.map_keymap(keys)
+    keys + (KB_MAP.keys + ['Home']).select { |code| map_key?(code, 1) }.map { |code| { code: code, state: 1 } }
   end
 
   # Redraws it. A view Lich refuses leaves the last one up, said once.
@@ -124,7 +137,7 @@ module Lode
   # The map moved to another page: its box there has viewers of its own.
   def self.map_viewers_forget
     @map_viewers_lock.synchronize { @map_viewers.clear }
-    @map_requested = @map_user_scroll = nil
+    @map_requested = @map_user_scroll = @map_at = @map_box = nil
   end
 
   def self.map_page_render(ui, v, src, events)

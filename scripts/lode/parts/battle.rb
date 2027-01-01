@@ -1,0 +1,520 @@
+# The creatures of the room, side by side and facing you.
+
+module Lode
+  # --- the Battle part (L6) ------------------------------------------------------
+  # Every creature in a place of its own, standing on one floor line: its
+  # statuses over its head, the damage it takes on its body, its health as a bar
+  # and in numbers under it. A click targets it, or loots a dead one. The
+  # pictures are pictures of its kind (BattleArt); a kind without one has the creature sign.
+  BATTLE_START = [480, 180].freeze # its size when first shown with no story to go under
+  BATTLE_H = 200 # under the story: its height, but no more than BATTLE_SHARE of the story's
+  BATTLE_SHARE = 0.4
+  BATTLE_STORY_MIN = 120 # the least that has to stay of the story
+  BATTLE_SLOT = 64 # the narrowest a creature's place gets, before the rest are a number
+  BATTLE_SLOT_TEXT = 110 # the same, in text only
+  BATTLE_BAR = 6
+  BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
+  BATTLE_GROUP_BAR = 4
+  BATTLE_BARS_SIZE = [75, 300].freeze # percent of their own size
+  BATTLE_BARS_STEP = 25 # from the right-click menu
+  BATTLE_BARS_LEAST = 0.6 # as small as they get where there is no room
+  BATTLE_KEEP = 32 # and the picture height they leave the creatures
+  BATTLE_HAZARDS = 0.4 # the most of the width hazards take from the creatures
+  BATTLE_HAZARD_GROW = 0.75 # their size, of the tallest creature's
+  BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
+  BATTLE_UP = %w[flying hovering airborne].freeze # these are drawn off the floor
+  BATTLE_INK = rgb(255, 226, 120) # the damage
+  BATTLE_LAYER_ROOM = 8 # layers of the part kept for its background, its edge and the count of those left off
+
+  # A hit's number: how long it is up, how far it rises (of the picture), its steps.
+  BATTLE_HIT_MS = 1800
+  BATTLE_HIT_RISE = 0.3
+  BATTLE_HIT_STEPS = 10
+  # A creature struck turns red this long, and not again within the second, so nothing flashes fast.
+  BATTLE_FLASH_MS = 160
+  BATTLE_FLASH_REST = 1000
+
+  # The creatures' pictures: data/lode/creatures/<kind>.png, by the kind's name in Lich.
+  module BattleArt
+    FOLDER = 'creatures'
+
+    LOOK_SECONDS = 5 # between two looks for a set another LODE downloaded
+
+    @all = nil # looked for again when LODE is loaded again
+
+    def self.forget = @all = nil
+
+    def self.slug(name) = name.to_s.downcase.gsub(/[^a-z0-9]+/, '_').gsub(/\A_|_\z/, '')
+
+    # { slug => [file name, width, height] }
+    def self.all
+      if @all.nil? || Time.now.to_i - @looked >= LOOK_SECONDS
+        @looked = Time.now.to_i
+        note = File.join(DATA_DIR, 'lode', FOLDER, CreatureArt::NOTE)
+        set = File.file?(note) ? File.mtime(note) : nil
+        @all = nil unless set == @set
+        @set = set
+      end
+      @all ||= Dir.glob(File.join(DATA_DIR, 'lode', FOLDER, '*.png')).each_with_object({}) do |path, found|
+        head = File.binread(path, 24).to_s
+        next unless head.bytesize == 24 && head.byteslice(1, 3) == 'PNG'
+
+        w, h = head.unpack('x16NN')
+        found[slug(File.basename(path, '.png'))] = [File.basename(path), w, h].freeze if w.positive? && h.positive?
+      end.freeze
+    end
+
+    # A creature's: its kind's, or the longest name its own ends with (a boss has words before its kind's).
+    def self.find(*names)
+      names.compact.map { |n| slug(n) }.each do |s|
+        return s if all.key?(s)
+
+        near = all.keys.select { |k| s.end_with?("_#{k}") }.max_by(&:size)
+        return near if near
+      end
+      nil
+    end
+
+    def self.url(src, art) = "#{src[:prefix]}#{FOLDER}/#{all[art][0]}"
+  end
+
+  # How large a kind is drawn, 1 the largest: a halfling near a gigas looks
+  # small, but never so small that it cannot be read.
+  def self.battle_grow(feet, max_hp)
+    return max_hp.to_i >= 2000 ? 1.0 : 0.8 unless feet.to_f.positive?
+
+    ((feet / 30.0)**0.25).clamp(0.6, 1.0).round(2)
+  end
+
+  # The places: [how many are drawn, a place's width, the first one's x].
+  def self.battle_places(count, w, tall, least)
+    fit = [(w - 8) / least, 1].max
+    shown = [count, fit].min
+    wide = [(w - 8) / [shown, 1].max, [(tall * 1.5).round, wide_px(BATTLE_SLOT_TEXT)].max].min
+    [shown, wide, (w - (wide * shown)) / 2]
+  end
+
+  # A creature's name in width pixels: it loses its first words, never the last, which says what it is.
+  def self.battle_name(name, width)
+    words = name.to_s.split
+    words.shift while words.size > 1 && text_w(words.join(' '), BODY_SIZE) > width
+    clip_w(words.join(' '), width, BODY_SIZE)
+  end
+
+  def self.battle_hp(hp, show)
+    hp_text(hp, { 'percent' => %w[percent], 'both' => %w[current max percent] }.fetch(show, %w[current max]))
+  end
+
+  # m: the page's model, for your own bars.
+  def self.battle_layers(l, src, bt, w, h, m = {})
+    bt ||= {}
+    section(l, 0, 'BATTLE', w: w)
+    battle_get(l, src, bt[:art], w)
+    list = bt[:list] || []
+    h -= in_window('battle') { battle_bars(l, src, m, bt, w, h) } if bt[:bars]
+    top = title_px
+    top += in_window('battle') { battle_group_row(l, src, bt, w, h, top) }
+    hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
+    return in_window('battle') { battle_hazard_test(l, src, w, h, top) } if bt[:hazards] && bt[:hazard_test]
+
+    label(l, 4, top, w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty?
+    return if list.empty? && hazards.empty?
+
+    in_window('battle') do
+      words = text_mode?
+      px = list_px(:battle)
+      under = battle_under_h(bt)
+      floor = [h - under, top + 16].max # a part too low for it all shows the top of it
+      tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
+      # The hazards take the right end; the creatures stay in the middle as long as they keep clear of them.
+      room = [w, 16].max - battle_hazards(l, src, hazards, bt, { w: w, top: top, floor: floor, tall: tall, h: h }, alone: list.empty?)
+      return if list.empty?
+
+      least = words ? BATTLE_SLOT_TEXT : BATTLE_SLOT
+      spare = bt[:whole] ? Float::INFINITY : LAYER_LIMIT - BATTLE_LAYER_ROOM - l.size
+      shown, wide, = battle_places(list.size, room, tall, least)
+      line = []
+      loop do
+        x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
+        line = list.first(shown).each_with_index.map { |cr, i| battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }) }
+        break if line.sum { |one| one[:layers].size } <= spare
+
+        sum = 0
+        shown = [line.take_while { |one| (sum += one[:layers].size) <= spare }.size, shown - 1].min
+        _, wide, = battle_places(shown, room, tall, least)
+      end
+      battle_effects(l, line, bt[:hits] || {}, top, spare - line.sum { |one| one[:layers].size })
+      more = list.size - shown
+      mw = [wide_px(60), room].min
+      label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+    end
+  end
+
+  # In the heading while there are no pictures: the button that downloads them, and how far it is.
+  def self.battle_get(l, src, art, w)
+    return unless art && (art[:none] || art[:busy]) && !in_window('battle') { text_mode? }
+
+    text = art[:busy] ? "PICTURES #{art[:busy]}" : 'GET PICTURES'
+    cw = chip_width(text)
+    return if w - cw - 4 < text_w('BATTLE', CAP_SIZE, strong: true) + 12
+
+    chip(l, src, w - cw - 4, 0, cw, text, art[:busy] ? true : false, key: art[:busy] ? nil : 'battle_art',
+                                                                     tip: art[:busy] ? 'Downloading the creature pictures' : art[:said] || "Download the creature pictures from LODE's page on GitHub", state: '')
+  end
+
+  # Your own bars along the bottom, under everything else: the BARS part's, at
+  # the size chosen for them alone, on as many rows as the width asks for, and
+  # smaller where the creatures over them would have too little room.
+  # @return [Integer] the height they take
+  def self.battle_bars(l, src, m, bt, w, h)
+    rows, k = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]), src)
+    return 0 if rows.empty?
+
+    cw, ch = L6_BAR_CELL
+    most = h - title_px - battle_under_h(bt) - (bt[:group].to_a.empty? ? 0 : battle_member_h + 2) - (list_px(:battle) + 3) - 2
+    # The creatures' room can shrink further, but only for the smallest bars there are.
+    zoom = (bt[:bars] / 100.0).step(BATTLE_BARS_LEAST, -0.05).find { |z| battle_bars_h(rows.size, z, w) <= most - BATTLE_KEEP }
+    zoom ||= BATTLE_BARS_LEAST if battle_bars_h(rows.size, BATTLE_BARS_LEAST, w) <= most - 16
+    return 0 unless zoom
+
+    lines = (battle_bars_h(rows.size, zoom, w) / (ch * zoom)).round
+    per = (rows.size.to_f / lines).ceil
+    x0 = (w - (per * cw * zoom)) / 2
+    y0 = h - (lines * ch * zoom)
+    with_font(k) do
+      rows.each_with_index do |(_, grad, name, frac, value, tip), i|
+        one = []
+        if bar_art?(src) then bar_art(one, src, 2, 0, frac, *bar_look(grad, name, m), value)
+        else pill(one, src, 2, 1, L3_BAR_W, frac, grad, name, value)
+        end
+        x = x0 + (cw * zoom * (i % per))
+        y = y0 + (ch * zoom * (i / per))
+        l.concat(zoomed(one, zoom, x, y))
+        l << { kind: :region, key: "mine_#{i}", x1: x.round, y1: y.round, x2: (x + (cw * zoom)).round, y2: (y + (ch * zoom)).round, label: tip || "#{name.capitalize}: #{value}" }
+      end
+    end
+    (h - y0).ceil + 2
+  end
+
+  # How high count bars are at zoom, on as many rows as w needs.
+  def self.battle_bars_h(count, zoom, w)
+    per = ((w - 4) / (L6_BAR_CELL[0] * zoom)).floor
+    per.positive? ? (count.to_f / per).ceil * L6_BAR_CELL[1] * zoom : Float::INFINITY
+  end
+
+  # The heights under a creature's floor line, and of one of the players along the top.
+  def self.battle_under_h(bt) = BATTLE_BAR + (row_px * (bt[:names] == false ? 1 : 2)) + 6
+  def self.battle_member_h = [row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max + BATTLE_GROUP_BAR + 5
+
+  # Layers drawn at 0, 0, zoom times as large at x, y. Each edge is rounded for
+  # itself, so what touched still does.
+  def self.zoomed(layers, zoom, x, y)
+    layers.map do |ly|
+      x1, y1, x2, y2 = [x + (ly[:x] * zoom), y + (ly[:y] * zoom), x + ((ly[:x] + ly[:w]) * zoom), y + ((ly[:y] + ly[:h]) * zoom)]
+      next ly.merge(x: x1.round(2), y: y1.round(2), w: (x2 - x1).round(2), h: (y2 - y1).round(2)) if ly[:kind] == :rectangle
+
+      at = { x: [x1.round, 0].max, y: [y1.round, 0].max }
+      at.merge!(w: [x2.round - at[:x], 1].max, h: [y2.round - at[:y], 1].max)
+      at[:font_size] = (ly[:font_size] * zoom).round(2).clamp(*LABEL_PX) if ly[:font_size]
+      ly.merge(at)
+    end
+  end
+
+  # Your group along the top, or everyone, in the middle: each one's status, name and health
+  # over a thin bar. Two rows of them where the creatures keep enough room.
+  # @return [Integer] the height they take
+  def self.battle_group_row(l, src, bt, w, h, top)
+    all = bt[:group].to_a
+    return 0 if all.empty? || w < 40
+
+    size = text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)
+    line = [row_px, size].max
+    tall = battle_member_h
+    cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
+    rows = [(all.size.to_f / cols).ceil, cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1].min
+    wide = [(w - 8) / cols, wide_px(BATTLE_GROUP_CELL[1])].min
+    x0 = (w - (wide * cols)) / 2
+    shown = all.size > rows * cols ? (rows * cols) - 1 : all.size
+    all.first(shown).each_with_index do |pc, i|
+      battle_member(l, src, pc, bt, { x: x0 + (wide * (i % cols)), y: top + (tall * (i / cols)), w: wide - 10, line: line, size: size, n: i })
+    end
+    if shown < all.size
+      label(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", CAPTION, size: BODY_SIZE)
+      x = x0 + (wide * (shown % cols))
+      y = top + (tall * (shown / cols))
+      l << { kind: :region, key: 'grp_more', x1: x, y1: y, x2: x + wide - 10, y2: y + line, label: clip("+#{all.size - shown} more: #{all.drop(shown).map { |pc| pc[:name] }.join(', ')}", 200) }
+    end
+    (tall * rows) + 2
+  end
+
+  def self.battle_member(l, src, pc, bt, at)
+    x, y, w = at.values_at(:x, :y, :w)
+    ty = y + ((at[:line] - row_px) / 2)
+    says = pc[:away] ? 'away' : battle_hp(pc[:hp], bt[:health])
+    status = pc[:status].to_s
+    nx = x
+    if pc[:badge] && at[:size].positive?
+      icon(l, src, pc[:badge], x, y + ((at[:line] - at[:size]) / 2), at[:size], lich: pc[:lich])
+      nx += at[:size] + 3
+    end
+    sw = says ? text_w(says, BODY_SIZE).ceil + 2 : 0
+    sw = 0 if x + w - nx - sw - 4 < 40 # no room beside the name: its bar and tip still say it
+    room = [x + w - nx - (sw.zero? ? 0 : sw + 4), 8].max
+    name = clip_w(pc[:name], room, BODY_SIZE)
+    label(l, nx, ty, room, row_px, name, pc[:away] ? CAPTION : (bt.dig(:people, :room) && pc[:group] ? GOLD : VALUE), size: BODY_SIZE, strong: true)
+    left = room - text_w(name, BODY_SIZE, strong: true).ceil - 5
+    worded = text_mode? && !status.empty? && left >= 16
+    label(l, nx + room - left, ty, left, row_px, clip_w(status, left, BODY_SIZE), status_text, size: BODY_SIZE) if worded
+    label(l, x + w - sw, ty, sw, row_px, says, pc[:away] ? CAPTION : VALUE, align: :end, size: BODY_SIZE) if sw.positive?
+    if pc[:hp]
+      frac = pc[:hp][0].to_f / pc[:hp][1]
+      by = y + at[:line] + 1
+      l << { kind: :rectangle, mode: :fill, x: x, y: by, w: w, h: BATTLE_GROUP_BAR, color: track }
+      l << { kind: :rectangle, mode: :fill, x: x, y: by, w: (w * frac).round(1), h: BATTLE_GROUP_BAR, color: hp_color(frac) } if frac.positive?
+    end
+    # It begins as the words on it do, so a screen reader says them once.
+    tip = [pc[:name], (status if worded), (says if sw.positive?)].compact.join(' ')
+    more = [(status unless worded || status.empty?), ("#{pc[:hp].join('/')} health" if pc[:hp] && !(sw.positive? && says.include?(pc[:hp].join('/')))), ('not in the room' if pc[:away]),
+            ('in your group' unless pc[:group] == false)].compact
+    tip += " - #{more.join(', ')}" unless more.empty?
+    l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + at[:line] + BATTLE_GROUP_BAR + 1, label: clip(tip, 200) }
+  end
+
+  # The room's hazards at the right end, on the creatures' floor line, the first
+  # one outermost: a picture with its name under it, x2 for two of a kind.
+  # alone: there are no creatures to leave room for.
+  # @return [Integer] how much of the width they take
+  def self.battle_hazards(l, src, names, bt, at, alone: false)
+    return 0 if names.empty? || (!alone && at[:w] < 48) # the creatures come first
+
+    most = [alone ? at[:w] - 8 : (at[:w] * BATTLE_HAZARDS).floor, 16].max
+    least = text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT
+    shown = names.first([HAZARD_CORNER_MOST, [most / least, 1].max].min)
+    size = (at[:tall] * BATTLE_HAZARD_GROW).round
+    wide = [most / shown.size, [size + 8, wide_px(BATTLE_SLOT_TEXT)].max].min
+    size = [size, wide - 4].min
+    shown.each_with_index { |(name, count), i| battle_hazard(l, src, name, count, bt, at, at[:w] - 4 - (wide * (i + 1)), wide, size) }
+    more = names.drop(shown.size).sum(&:last)
+    taken = [(wide * shown.size) + 4, at[:w]].min
+    label(l, at[:w] - taken, at[:top], taken - 4, row_px, clip_w("+#{more} more #{more == 1 ? 'hazard' : 'hazards'}", taken - 4, BODY_SIZE), CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+    taken
+  end
+
+  def self.battle_hazard(l, src, name, count, bt, at, x, wide, size)
+    x = [x, 0].max
+    l << { kind: :image, x: x + ((wide - size) / 2), y: [at[:floor] - size, at[:top]].max, w: size, h: size, **hazard_corner_image(src, hazard_arts(name)) } if src[:pics] && !text_mode?
+    full = "#{name[0].to_s.upcase}#{name[1..]}#{" x#{count}" if count > 1}"
+    named = bt[:names] != false || text_mode?
+    says = if named
+             lines = wrap_words(full, wide - 6, BODY_SIZE)
+             lines.size > (bt[:names] == false ? 1 : 2) ? [hazard_plate_name(name, count, wide)] : lines
+           else
+             count > 1 ? ["x#{count}"] : []
+           end
+    says.each_with_index { |t, i| label(l, x, at[:floor] + BATTLE_BAR + 5 + (row_px * i), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE) }
+    l << { kind: :region, key: "tip_haz_#{x}", x1: x, y1: at[:top], x2: x + wide, y2: at[:h], label: clip("#{full} (hazard)", 200) }
+  end
+
+  # HAZARDS' test, here: every picture there is, by name, in the creatures' place until it is over.
+  def self.battle_hazard_test(l, src, w, h, top)
+    names = hazard_test_arts.map { |art| hazard_test_name(art) }
+    places = src[:pics] && !text_mode? ? hazard_test_places({ size: HAZARD_CORNER_SIZE.last }, w, h - top) : []
+    if places.empty?
+      wrap_words(names.join(', '), [w - 8, 8].max, BODY_SIZE).first([(h - top) / row_px, 1].max)
+                                                             .each_with_index { |t, i| label(l, 4, top + (row_px * i), w - 8, row_px, t, VALUE, size: BODY_SIZE) }
+      return
+    end
+    wide = places.size > 1 ? [places[1][1] - places[0][1], places[0][3]].max : places[0][3] # a name has the gap beside its picture too
+    places.each_with_index do |(art, x, y, size), i|
+      l << { kind: :image, x: x, y: y + top, w: size, h: size, **hazard_corner_image(src, [art]) }
+      hazard_plate(l, names[i], [x - ((wide - size) / 2), 0].max, y + top + size - row_px, wide)
+      l << { kind: :region, key: "tip_haz_#{i}", x1: x, y1: y + top, x2: x + size, y2: y + top + size, label: "#{names[i]} (hazard)" }
+    end
+  end
+
+  # One creature, in its place at, without the damage.
+  # @return [Hash] its layers, the region last; where its picture is (box), and after which layer (pic)
+  def self.battle_creature(src, cr, bt, at)
+    l = []
+    mid = at[:x] + (at[:w] / 2)
+    box, pic = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
+    battle_under(l, cr, bt, at)
+    tip = "#{cr[:dead] ? 'loot' : 'target'} #{cr[:full] || cr[:name]}"
+    tip = "your target: #{cr[:full] || cr[:name]}" if cr[:target] && !cr[:dead]
+    says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
+    tip += " - #{says}" unless says.empty?
+    tip += " - #{cr[:hp][0]}/#{cr[:hp][1]} health" if cr[:hp] && !cr[:dead]
+    key = bt[:test] ? "battle_#{cr[:id]}" : "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}"
+    l << { kind: :region, key: key, x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip(tip, 200), activates: !bt[:test] }
+    { id: cr[:id], hp: cr[:hp], layers: l, box: box, pic: pic }
+  end
+
+  # The creatures onto the part, each with its damage: the red over its
+  # picture, the numbers over all of it but the region.
+  def self.battle_effects(l, line, hits, top, spare)
+    plan = battle_plan(line.to_h { |one| [one[:id], (hits[one[:id]] || []).last(8)] }, line.select { |one| one[:pic] }.map { |one| one[:id] }, spare)
+    line.each do |one|
+      *layers, region = one[:layers]
+      reds = (plan[:reds][one[:id]] || []).map do |ms|
+        layers[one[:pic]].slice(:x, :y, :w, :h, :src).merge(kind: :image, opacity: 0.8, tint: rgb(255, 70, 60), shown_from: ms, shown_until: ms + BATTLE_FLASH_MS)
+      end
+      layers.insert(one[:pic] + 1, *reds) if reds.any?
+      l.concat(layers)
+      battle_hits(l, plan[:hits][one[:id]] || [], one[:box], top, plan, one[:hp])
+      l << region
+    end
+  end
+
+  # How much of the damage is drawn: a part holds only so many layers, and the
+  # creatures come first. With many hits up at once the numbers rise in fewer
+  # steps, then have one shadow, not two; then only the newest are drawn.
+  # hits: by creature; pictured: those that can turn red; spare: the layers there are.
+  # @return [Hash] steps and shadows of each number, the hits and the reds to draw, by creature
+  def self.battle_plan(hits, pictured, spare)
+    count = hits.sum { |_, each| each.size }
+    reds = pictured.flat_map { |id| battle_flashes(hits[id] || []).map { |ms| [id, ms] } }.sort_by { |_, ms| -ms }
+    reds = reds.first(spare) if reds.size > spare
+    left = spare - reds.size
+    reds = reds.group_by(&:first).transform_values { |each| each.map(&:last).sort }
+    most = battle_steps(count)
+    looks = [most, 4, 1].uniq.select { |steps| steps <= most }.map { |steps| [steps, 2] } << [1, 1]
+    steps, shadows = looks.find { |n, dark| count * n * (1 + dark) <= left } || [1, 1]
+    if count * steps * (1 + shadows) > left
+      hits = hits.values.flatten(1).sort_by { |hit| [hit[:at], hit[:n]] }.last(left / 2).group_by { |hit| hit[:id] }
+    end
+    { steps: steps, shadows: shadows, hits: hits, reds: reds }
+  end
+
+  # Its picture on the floor, its shadow, and its statuses over its head.
+  # @return [Array(Array, Integer)] where the picture is, and which layer (nil with none)
+  def self.battle_picture(l, src, cr, at, mid)
+    art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
+    _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
+    up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
+    ph = at[:tall] * (art ? cr[:grow] || 1.0 : 0.45) * (up ? 0.88 : 1.0)
+    pw = ph * iw / ih
+    room = at[:w] - 4
+    ph, pw = ph * room / pw, room if pw > room
+    ph = [ph.round, 8].max
+    pw = [pw.round, 8].max
+    x = mid - (pw / 2)
+    y = [at[:floor] - ph - (up ? (at[:tall] * 0.12).round : 0), at[:top]].max
+    if src[:dot]
+      sh = [(pw * 0.13).round, 6].max
+      l << { kind: :image, src: src[:dot], x: mid - (pw * 0.42).round, y: at[:floor] - (sh / 2), w: (pw * 0.84).round, h: sh, tint: rgb(0, 0, 0),
+             opacity: cr[:dead] ? 0.25 : 0.55 }
+      if cr[:target] && !cr[:dead]
+        l << { kind: :marker, shape: :ring, x: [mid - (pw * 0.46).round, 0].max, y: at[:floor] - (sh / 2) - 1, w: (pw * 0.92).round, h: sh + 2, line_width: 2,
+               color: mono? ? MONO_INK : GOLD }
+      end
+    end
+    pic = art ? { src: BattleArt.url(src, art) } : (StatusArt.image(src, 'creature') if src[:pics])
+    l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? 0.3 : 1.0, **pic } if pic
+    layer = l.size - 1 if pic
+    battle_badges(l, src, cr, at, mid, y)
+    [[x, y, pw, ph], layer]
+  end
+
+  # Its statuses, in the middle over its head: as large as chosen while they
+  # fit, on as many lines as there is room for.
+  def self.battle_badges(l, src, cr, at, mid, head)
+    all = cr[:dead] ? ['skull.dead'] : cr[:badges] || []
+    return if all.empty?
+
+    room_h = head - at[:top] - 1
+    size, per, _, keep = creature_badge_fit(all.size, at[:px], at[:w] - 4, room_h)
+    size = size.clamp(1, [room_h, 1].max)
+    places = keep < all.size ? keep + 1 : keep # the last one says how many are left off
+    return if per.zero? || places.zero?
+
+    lines = (places + per - 1) / per
+    liches = cr[:badge_lich] || []
+    places.times do |j|
+      row = j / per
+      across = row < lines - 1 ? per : places - (per * (lines - 1))
+      x = mid - (((size + 1) * across) / 2) + ((size + 1) * (j % per))
+      y = [head - 2 - ((size + 1) * (lines - row)), at[:top]].max
+      if j < keep then icon(l, src, all[j], x, y, size, lich: liches[j])
+      else label(l, x, y + ((size - row_px) / 2.0).floor.clamp(0, 99), size + 10, row_px - 1, "+#{all.size - keep}", status_text, size: BODY_SIZE, strong: true)
+      end
+    end
+  end
+
+  # Text only: its statuses in words, the last line just over its health.
+  def self.battle_words(l, cr, at)
+    says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
+    lines = says.empty? ? [] : wrap_words(says, at[:w] - 8, BODY_SIZE).first([(at[:floor] - at[:top]) / row_px, 0].max)
+    y = at[:floor] - (row_px * lines.size) - 2
+    lines.each_with_index { |t, i| label(l, at[:x] + 2, y + (row_px * i), at[:w] - 4, row_px, t, status_text, align: :center, size: BODY_SIZE) }
+    high = (at[:floor] - at[:top]).clamp(16, 70) # the damage rises just over them
+    [[at[:x] + 4, at[:floor] - high, at[:w] - 8, high], nil]
+  end
+
+  # Its health as a bar, the numbers under it, and its name.
+  def self.battle_under(l, cr, bt, at)
+    y = at[:floor] + 4
+    bw = [at[:w] - 12, 150].min
+    x = at[:x] + ((at[:w] - bw) / 2)
+    frac = cr[:hp] && cr[:hp][1].to_i.positive? ? (cr[:hp][0].to_f / cr[:hp][1]).clamp(0.0, 1.0) : nil
+    if frac && !cr[:dead]
+      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: bw, h: BATTLE_BAR, color: track }
+      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: (bw * frac).round(1), h: BATTLE_BAR, color: hp_color(frac) } if frac.positive?
+    end
+    says = cr[:dead] ? 'dead' : battle_hp(cr[:hp], bt[:health])
+    ty = y + BATTLE_BAR + 1
+    label(l, at[:x], ty, at[:w], row_px, clip_w(says, at[:w] - 2, BODY_SIZE), cr[:dead] ? CAPTION : VALUE, align: :center, size: BODY_SIZE) if says
+    return if bt[:names] == false
+
+    label(l, at[:x], ty + row_px, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:dead] ? CAPTION : (cr[:target] ? GOLD : VALUE), align: :center,
+          size: BODY_SIZE, strong: cr[:target] == true)
+  end
+
+  # How many steps a number rises in, at most: fewer with many up at once.
+  def self.battle_steps(count)
+    return 1 unless rt_clock?
+
+    count > 12 ? 1 : (count > 5 ? 4 : BATTLE_HIT_STEPS)
+  end
+
+  # When a creature turns red (battle_red?).
+  def self.battle_flashes(hits) = rt_clock? ? hits.filter_map { |hit| hit[:at] if hit[:red] } : []
+
+  # The damage, on its body: each number rises and is gone, by the browser's
+  # clock, so the page is not drawn again for it. A larger share of its health
+  # is a larger number; several at once stand beside each other. plan: battle_plan.
+  def self.battle_hits(l, hits, box, top, plan, health)
+    x, y, w, h = box
+    steps = plan[:steps]
+    hits.each do |hit|
+      text = hit[:amount].to_s
+      share = health && health[1].to_i.positive? ? hit[:amount] * 4.0 / health[1] : hit[:amount] / 150.0
+      size = (15 + (15 * share.clamp(0.0, 1.0))).clamp(10, [h * 0.45, 10].max).round
+      tw = text_w(text, size, strong: true).ceil + 4
+      th = (size * font_scale * 1.2).ceil
+      side = [0, 0.26, -0.26][hit[:n] % 3]
+      cx = [x + (w / 2) + (w * side).round - (tw / 2), 0].max
+      from = y + (h * 0.42).round
+      steps.times do |k|
+        done = steps == 1 ? 0.5 : k / (steps - 1.0)
+        cy = [from - (h * BATTLE_HIT_RISE * (1 - ((1 - done)**2))).round, top].max
+        solid = steps > 4 && k >= steps - 2 ? [0.7, 0.35][k - steps + 2] : 1.0
+        clock = battle_clock(hit[:at], k, steps)
+        [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, BATTLE_INK.merge(a: solid)]].last(1 + plan[:shadows]).each do |dx, dy, color|
+          label(l, [cx + dx, 0].max, cy + dy, tw, th, text, color, align: :center, size: size, strong: true)
+          l.last.merge!(clock)
+        end
+      end
+    end
+  end
+
+  # The step's times: quick ones at first, the last whole one stays to be read, then two short ones as it fades.
+  def self.battle_clock(at, step, steps)
+    return {} unless rt_clock?
+    return { shown_from: at, shown_until: at + BATTLE_HIT_MS } if steps == 1
+
+    ends = if steps > 4 then Array.new(steps - 3) { |i| 60 * (i + 1) } + [BATTLE_HIT_MS - 240, BATTLE_HIT_MS - 120, BATTLE_HIT_MS]
+           else Array.new(steps - 1) { |i| 90 * (i + 1) } + [BATTLE_HIT_MS]
+           end
+    { shown_from: at + (step.zero? ? 0 : ends[step - 1]), shown_until: at + ends[step] }
+  end
+end

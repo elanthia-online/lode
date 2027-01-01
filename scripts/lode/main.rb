@@ -17,10 +17,11 @@ module Lode
     mind = XMLData.mind_text.to_s
     mind += " (#{Experience.fxp_current}/#{Experience.fxp_max})" if s['display-fxp']
     l6 = l6_view
+    suite = suite_state
     {
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
-      bonuses: s['display-bonuses'] ? exp_bonuses : nil,
+      bonuses: exp_bonuses&.reject { |key,| bars_off.include?(key) }, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
               atp: s['display-atp'], tp: s['display-tp'], percentcap: s['display-percentcap'] },
       today: UserVars.uberbar_xp_per_day.to_i, per_hour: @exp[:per_hour], pulse: @exp[:last_pulse] + @asc[:pulse],
@@ -34,10 +35,12 @@ module Lode
       stance_value: XMLData.stance_value.to_i, stance_text: XMLData.stance_text.to_s,
       enc_value: XMLData.encumbrance_value.to_i, enc_text: XMLData.encumbrance_text.to_s,
       percentcap: s['display-percentcap'] ? (Experience.txp.to_f / 7_572_500 * 100).round(2) : nil,
-      resources: s['display-resources'] && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
+      resources: bar_group_on?('display-resources') && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
       essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
-      wounds: wounds, font: s['font-scale'].to_f, suite: suite_state, reader: reader_state,
-      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, fill: fill_view(s), fill_bottom: bottom_view(s), dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], look: @look, gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil), profession: (Stats.prof.to_s rescue nil),
+      wounds: wounds, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
+      map_words: simple? && simple_open.include?('map') ? safely('map in words', nil) { LodeMap.words } : nil,
+      hazard_corner: hazard_corner_state, creature_art: CreatureArt.view,
+      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, battle: safely('battle', nil) { battle_state(l6, suite[:creatures], suite[:players]) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, fill: fill_view(s), fill_bottom: bottom_view(s), dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], look: @look, gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil), profession: (Stats.prof.to_s rescue nil),
       fxp: ([Experience.fxp_current.to_i, Experience.fxp_max.to_i] rescue nil)
     }
   end
@@ -186,6 +189,7 @@ module Lode
           redraw(page)
           next
         end
+        kb_touch if KB_AFTER.include?(ev[0]) # what had the focus may be gone: back to the keyboard cursor
         if ev[0] == :story_link
           story_link(ev[1])
           next
@@ -203,13 +207,26 @@ module Lode
             if @dialog && board?(settings['design'])
               (@dialog[:prompt] ? dialog_handle([:dialog, :prompt_cancel]) : dialog_close) if ev[1] == 'Escape'
             else
-              macro_pressed(ev[1], ev[2])
+              kb_key(ev[1], ev[2]) || macro_pressed(ev[1], ev[2])
             end
           when :macro_menu then macro_menu_open(ev[1], ev[2])
           when :macro_line then prompt_set(ev[1], ev[2])
           else macro_menu_event(*ev)
           end
           break if @end_session
+
+          self.model = snapshot
+          redraw(page)
+          next
+        end
+        if ev[0] == :simple
+          safely('simple page', nil) { simple_handle(ev) }
+          self.model = snapshot
+          redraw(page)
+          next
+        end
+        if ev[0] == :kb
+          next unless kb_handle(ev)
 
           self.model = snapshot
           redraw(page)
@@ -258,6 +275,13 @@ module Lode
 
           # The dialog too: FIND opens one, and a busy story would keep it waiting for the next full redraw.
           self.model = model.merge(inventory: safely('inventory', nil) { inventory_state(model[:l6]) }, dialog: dialog_view)
+          redraw(page)
+          next
+        end
+        if ev[0] == :battle
+          # Health and the damage at once: a fight does not wait for the next full look.
+          suite = (model[:suite] || {}).merge(creatures: safely('creatures', {}) { creatures_state })
+          self.model = model.merge(suite: suite, battle: safely('battle', nil) { battle_state(model[:l6], suite[:creatures], suite[:players]) })
           redraw(page)
           next
         end
@@ -338,6 +362,8 @@ module Lode
       filters_tick
       timers_tick
       combat_tick
+      safely('battle', nil) { battle_tick(events) }
+      safely('group', nil) { group_tick }
       story_menu_tick
       safely('calendar', nil) { calendar_tick }
       fresh = snapshot
@@ -355,6 +381,8 @@ module Lode
     @friends_due = nil
     LodeCharManager.stop rescue nil
     LodeCombatStats.stop rescue nil
+    battle_stop rescue nil
+    group_stop rescue nil
     voice_shutdown rescue nil
     map_page_close rescue nil
     LodeMap.stop rescue nil

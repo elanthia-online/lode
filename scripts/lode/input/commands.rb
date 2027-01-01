@@ -69,6 +69,8 @@ module Lode
       command_queue << [:messaging, text]
     elsif (rm = text.match(READ_CMD))
       reader_command(rm[1])
+    elsif text.match?(SIMPLE_CMD)
+      lode_event([:region, 'design_simple'])
     elsif (im = text.match(INV_CMD))
       lode_event([:dialog, :inv_open, im[1]])
     elsif (gm = text.match(GONE_CMD))
@@ -96,11 +98,12 @@ module Lode
     respond '  *lode filter spam [on|off]                   the spam filter (no word: switch it)'
     respond '  *lode filter animals [on|off]                the animal filter'
     respond '  *lode filter flares [all|3p|off]             the flare filter (no word: next mode)'
-    respond '  *lode filter combat [all|numbers|damage|off] the combat filter (no word: next mode)'
+    respond '  *lode filter combat [all|you|numbers|damage|off] the combat filter (no word: next mode)'
     respond '  *lode filter preps [clear <number>|clear all] the spell preps the spam filter learned'
     respond '  *lode roster <profession|all>                look up players\' professions'
     respond '  *lode messaging test|anntest|help            try the story markers'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'
+    respond '  *lode simple                                 the simple page: text and plain buttons in one column (again: back)'
     respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
     respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'
     respond '  *lode disarms                                the rooms you were disarmed or lost an item in'

@@ -36,6 +36,11 @@ module Lode
         s['doll'] = 'auto' unless %w[custom figure robed].include?(s['doll'].to_s)
         s['defaults-rev'] = 6
       end
+      # 1.2.0: shadow essence shows among the buffs; until now its switch did nothing, and was off.
+      if s['defaults-rev'].to_i < 7
+        s['display-shadow-essence'] = true
+        s['defaults-rev'] = 7
+      end
       # 1.45.0: the old designs L1 to L5 are gone; Custom 1 takes their place.
       s['design'] = 'l6' if %w[l1 l2 l3 l4 l5].include?(s['design'].to_s)
       s['icons'] = status_mode(s['icons']) || 'icons' # emoji and line art are gone
@@ -44,6 +49,7 @@ module Lode
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
       DEFAULT_SETTINGS.each { |k, v| s[k] = v if s[k].nil? }
+      split_bar_groups(s)
       # 100% became Fira Code at 12 in v1.15.0 (older sizes were for smaller text).
       s['font-scale'] = 1.0 unless s['text-base'] == 'fira-12'
       s['text-base'] = 'fira-12'
@@ -51,7 +57,7 @@ module Lode
     end
   end
 
-  def self.save_settings = (CharSettings[:settings] = settings.dup)
+  def self.save_settings = (CharSettings[:settings] = split_bar_groups(settings).dup)
 
   def self.debug(text) = (echo(text) if settings['display-debug'])
 
@@ -67,8 +73,9 @@ module Lode
         new_value = true if value.nil?
         raise "--#{name} takes on or off" if new_value.nil?
 
-        msg "#{name} changing from #{settings[name]} to #{new_value}"
-        settings[name] = new_value
+        keys = BAR_GROUPS.fetch(name, [name])
+        msg "#{name} changing from #{keys.any? { |k| settings[k] }} to #{new_value}"
+        keys.each { |k| settings[k] = new_value }
       when 'silent-check-interval'
         msg "#{name} changing from #{settings[name]} to #{value.to_i}"
         settings[name] = [value.to_i, 10].max
@@ -157,6 +164,23 @@ module Lode
       when 'story-prompt'
         settings['story-prompt'] = BOOLEAN.fetch(value.to_s.downcase, false)
         msg "the story #{settings['story-prompt'] ? 'now shows' : 'no longer shows'} the game's > prompt"
+      when 'story-hazards'
+        want = value.to_s.downcase
+        raise "--story-hazards takes #{HAZARD_CORNER_MODES.keys.join(', ')}" unless HAZARD_CORNER_MODES.key?(want)
+
+        settings['story-hazards'] = want
+        msg "the room's hazards behind the story: #{HAZARD_CORNER_MODES[want].downcase.sub('hazards', 'HAZARDS')}"
+      when 'story-hazard-names'
+        settings['story-hazard-names'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "the hazard pictures in the story #{settings['story-hazard-names'] ? 'now have' : 'no longer have'} their names"
+      when 'story-hazard-size', 'story-hazard-strength'
+        size = name == 'story-hazard-size'
+        range = size ? HAZARD_CORNER_SIZE : HAZARD_CORNER_STRENGTH
+        want = value.to_s[/\A\s*(\d+)\s*(?:px|%)?\s*\z/, 1]&.to_i
+        raise "--#{name} takes #{size ? 'pixels' : 'a percent'}, #{range.join(' to ')}" unless want&.between?(*range)
+
+        settings[name] = want
+        msg "the hazard pictures in the story are now #{want}#{size ? ' pixels' : '% strong'}"
       when 'story-times'
         settings['story-times'] = BOOLEAN.fetch(value.to_s.downcase, false)
         msg "the story #{settings['story-times'] ? 'now shows' : 'no longer shows'} the time of each line (the story window only)"
@@ -307,6 +331,9 @@ module Lode
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
     respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
+    respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while no module shows them, always, never"
+    respond '  --story-hazard-size=60-400, --story-hazard-strength=1-100   their pixels, and how solid (percent)'
+    respond '  --story-hazard-names=on|off          each one\'s name on its picture there'
     respond '  --story-prompt=on|off                the game\'s > prompt (R> in roundtime) in the story, as Saga shows it'
     respond '  --links=on|off                       story links: click to send, an object for its verbs (or Alt+L while it runs)'
     respond '  --triggers=on|off                    run the triggers (TRIGGERS in the toolbar sets them)'
@@ -332,7 +359,7 @@ module Lode
 
   # The setup window's Show and Window fields (the Settings dialog's too).
   def self.setup_main_fields
-    fields = DISPLAY_HELP.map { |k, v| { key: k, type: :checkbox, label: v, group: 'Show' } }
+    fields = DISPLAY_HELP.except(*BAR_GROUPS.keys).merge(BAR_SHOWS.values.to_h).map { |k, v| { key: k, type: :checkbox, label: v, group: 'Show' } }
     fields << { key: 'silent-check-interval', type: :number_input, label: 'Seconds between quiet checks',
                 min: 10, max: 3600, group: 'Window' }
     fields << { key: 'scale', type: :number_input, label: 'Size (1 = 400 pixels wide)', min: 0.5, max: 4, step: 0.05,
@@ -343,6 +370,7 @@ module Lode
               layout_pick_list.map { |k, n| { value: k, label: "#{n}: a layout of your own" } } +
               BOARDS.map { |key, name, kind, *| { value: key, label: "#{name}: #{kind}" } }
     fields << { key: 'design', type: :select, label: 'Layout', group: 'Window', options: designs }
+    fields << { key: 'simple-page', type: :checkbox, label: 'Simple page: one column of text and plain buttons', group: 'Window', tooltip: SIMPLE_TIP }
     fields << { key: 'saga-import-now', type: :checkbox, group: 'Window',
                 label: 'On save, import Saga highlights, sounds, triggers, text presets and custom streams (saga-settings.json in the Lich folder)' }
     fields << { key: 'icons', type: :select, label: 'Statuses in every window (a right-click on a window sets its own)', group: 'Window',
@@ -364,6 +392,12 @@ module Lode
     fields << { key: 'story-native', type: :checkbox, label: 'The story as a scrolling window when Lich has it (select, find, click links)', group: 'Window' }
     fields << { key: 'feed-pictures', type: :checkbox, label: 'Speech, thoughts and announcements with their pictures (no select, find or links there)', group: 'Window' }
     fields << { key: 'story-times', type: :checkbox, label: 'Show the time of each line in the story window', group: 'Window' }
+    fields << { key: 'story-hazards', type: :select, label: "The room's hazards behind the story's bottom right corner", group: 'Window',
+                options: HAZARD_CORNER_MODES.map { |k, text| { value: k, label: text } } }
+    fields << { key: 'story-hazard-names', type: :checkbox, label: "Each hazard's name on its picture in the story", group: 'Window' }
+    fields << { key: 'story-hazard-size', type: :number_input, label: 'Hazard picture size in the story (pixels)', min: HAZARD_CORNER_SIZE[0], max: HAZARD_CORNER_SIZE[1], group: 'Window' }
+    fields << { key: 'story-hazard-strength', type: :number_input, label: 'How solid the hazard pictures in the story are (percent)', min: HAZARD_CORNER_STRENGTH[0],
+                max: HAZARD_CORNER_STRENGTH[1], group: 'Window' }
     fields << { key: 'story-prompt', type: :checkbox, label: "Show the game's > prompt in the story (R> in roundtime), as Saga does",
                 group: 'Window' }
     fields << { key: 'creature-names', type: :select, label: 'Creature names', group: 'Window',
@@ -430,6 +464,8 @@ module Lode
       { key: 'macros-on', type: :checkbox, label: 'Macros on (the command line\'s keyboard button switches them too)', group: g },
       { key: 'macros-numlock', type: :checkbox, label: 'Numpad macros work with NumLock on (else NumLock on types the digits, as in Saga)', group: g },
       { key: 'tab-target', type: :checkbox, label: 'Tab in the command line targets the next creature (TARGET NEXT, as in Wrayth and Saga)', group: g },
+      { key: 'access-key', type: :select, label: 'Keyboard cursor: this key steps through every button and row', group: g,
+        options: KB_KEY_CHOICES.map { |k| { value: k, label: k.empty? ? 'No key (off)' : k } }, tooltip: KB_KEY_ABOUT },
       { key: 'script-lich', type: :checkbox, label: 'Saga scripts may send Lich commands (;go2 bank): those can run anything on this computer', group: g },
       { key: 'macro-set', type: :select, label: 'Set in use (Alt+0 to Alt+9 while it runs)', group: g,
         options: names.first(40).map { |n| { value: n, label: n } } }

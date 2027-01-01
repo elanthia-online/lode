@@ -44,7 +44,19 @@ module Lode
   COOLDOWN_ICONS = { 'Next Bounty' => 'compass.cooldown', 'Next Group Bounty' => 'compass.cooldown' }.freeze
   WALL_OF_THORNS = /\AWall of Thorns Poison \d+\z/.freeze
 
-  HAZARD_RX = /\b(acidic cloud of mist|glimmering boltstone apparatus|pale hovering runestone|cloud|unearthly silvery blue globe|spiraling ghostly rift|sandstorm|vine|black metal bomb|black void|windy vortex|web|whirlwind)\b/i.freeze
+  HAZARD_RX = /\b(acidic cloud of mist|glimmering boltstone apparatus|pale hovering runestone|cloud|unearthly silvery blue globe|spiraling ghostly rift|sandstorm|vine|black metal bomb|black void|windy vortex|web|whirlwind|frigid cyclone|swirling sanguine orb|eerie crimson mist|fiery tempest|chaotic spatial anomaly)\b/i.freeze
+  # A hazard's picture (pictures/status), by its name, the first that matches.
+  # One whose picture is not made yet has the next that matches; none, the warning sign.
+  HAZARD_ART = [
+    [/acidic|acid mist/, 'hazard_acid_mist'], [/crimson mist/, 'hazard_crimson_mist'],
+    # A fire cloud begins as an ominous cloud; Call Lightning (125) is a churning, then a dark cloud: the lightning bolt.
+    [/(?:fire|ominous) cloud|cloud of (?:fire|flame)/, 'hazard_fire_cloud'], [/green cloud/, 'hazard_acid_mist'],
+    [/gas cloud|cloud of gas/, 'hazard_gas_cloud'], [/cloud/, 'hazard_cloud'], [/\bweb\b/, 'hazard_web'],
+    [/\bvine\b/, 'hazard_vine'], [/sandstorm/, 'hazard_sandstorm'], [/cyclone/, 'hazard_cyclone'], [/vortex|whirlwind/, 'hazard_vortex'],
+    [/tempest/, 'hazard_tempest'], [/\bvoid\b/, 'hazard_void'], [/\brift\b/, 'hazard_rift'], [/anomaly/, 'hazard_anomaly'],
+    [/\bglobe\b/, 'hazard_globe'], [/\borb\b/, 'hazard_orb'], [/runestone/, 'hazard_runestone'], [/apparatus/, 'hazard_apparatus'],
+    [/\bbomb\b/, 'hazard_bomb']
+  ].freeze
   DIR_NAMES = { 'north' => 'n', 'northeast' => 'ne', 'east' => 'e', 'southeast' => 'se', 'south' => 's',
                 'southwest' => 'sw', 'west' => 'w', 'northwest' => 'nw', 'up' => 'up', 'down' => 'down',
                 'out' => 'out' }.freeze
@@ -117,7 +129,7 @@ module Lode
     reserve = GameObj.reserve
     rows = [['RIGHT', item.(GameObj.right_hand), nil], ['LEFT', item.(GameObj.left_hand), nil], ['PREP', prep, nil]]
     3.times do |i|
-      rows << ["R#{i + 1}", reserve && item.(reserve[i]), reserve ? nil : 'Reserve: the game has not sent it yet']
+      rows << ["R#{i + 1}", reserve && item.(reserve[i]), reserve ? nil : "R#{i + 1}, a reserve slot: the game has not sent it yet"]
     end
     rows
   end

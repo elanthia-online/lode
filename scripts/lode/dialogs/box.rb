@@ -118,12 +118,70 @@ module Lode
 
   # Under the toolbar while a dialog or a menu is open: the board dimmed for
   # a dialog, clear for a menu; a click on it closes either, nothing kept.
-  def self.l6_backdrop(b, m, scale, cw, ch, handler)
+  # For the mouse alone (Esc closes a dialog), so it is no stop for Tab. The
+  # toolbar is inert under a dialog, and a click on it lands here: its
+  # buttons are here too, each where it is drawn, and still work.
+  def self.l6_backdrop(b, m, scale, cw, ch, events, bar, bar_at, bar_zoom)
     dim = m[:dialog] ? [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: cw, h: ch, color: rgb(6, 8, 12, 0.55) }] : []
     tip = QUIET_TIP # no tip over the whole board: a click anywhere off it closes it, as everywhere
-    b.composite(key: 'l6_off', placement: { x: 0, y: 0 }, width: cw, height: [ch, 1].max, scale: scale, on: handler,
-                layers: dim + [{ kind: :region, key: m[:dialog] ? 'dlg_off' : 'menu_off', x1: 0, y1: 0, x2: cw, y2: ch, label: tip,
-                                 activates: true }])
+    layers = dim + [{ kind: :region, key: m[:dialog] ? 'dlg_off' : 'menu_off', x1: 0, y1: 0, x2: cw, y2: ch, label: tip }]
+    if m[:dialog]
+      x = bar_at[:x] / scale
+      y = bar_at[:y] / scale
+      bar.each do |ly|
+        next unless ly[:kind] == :region && ly[:key] != 'menu_off'
+
+        layers << { kind: :region, key: ly[:key], x1: (x + ly[:x1] * bar_zoom).round, y1: (y + ly[:y1] * bar_zoom).round,
+                    x2: (x + ly[:x2] * bar_zoom).round, y2: (y + ly[:y2] * bar_zoom).round, label: ly[:label] }
+      end
+    end
+    layers = trim(layers)
+    b.composite(key: 'l6_off', placement: { x: 0, y: 0 }, width: cw, height: [ch, 1].max, scale: scale, layers: layers,
+                surface_events: true, on: { surface_activate: surface_proc(layers) { |key| events << [:region, key] } })
+  end
+
+  # A drawing's clicks for the mouse alone: its regions are no buttons, so
+  # Tab does not stop at every row or color of it. (A real control beside it
+  # does the same from the keyboard.)
+  def self.mouse_layers(layers) = layers.map { |ly| ly[:kind] == :region ? ly.except(:activates) : ly }
+
+  # The handler of such a drawing: go gets the key of the region clicked.
+  def self.surface_proc(layers, &go)
+    proc do |ev|
+      at = ev.payload
+      key = at[:region] || region_at(layers, at[:x].to_i, at[:y].to_i)
+      go.call(key.to_s) if key && at[:button].to_s == 'primary'
+    end
+  end
+
+  # The region drawn last at x, y, nil for none.
+  def self.region_at(layers, x, y)
+    hit = layers.reverse_each.find { |ly| ly[:kind] == :region && x >= ly[:x1] && x < ly[:x2] && y >= ly[:y1] && y < ly[:y2] }
+    hit && hit[:key]
+  end
+
+  # Where the focus goes as a dialog opens, and as a question over it closes:
+  # the first control that is not its title's X. Only then; a redraw or a
+  # change in the dialog leaves the focus where you put it.
+  FOCUS_TYPES = %i[text_input textarea number_input select button toggle checkbox radio slider].freeze
+
+  def self.first_control(draft)
+    draft.children.each do |c|
+      next if c.cid.end_with?('columns:dlg_head') || c.props[:hidden] || c.props[:disabled]
+      return c.cid if FOCUS_TYPES.include?(c.type)
+
+      found = first_control(c)
+      return found if found
+    end
+    nil
+  end
+
+  # The focus facility moves the focus when this changes.
+  def self.dialog_focus_rev(d)
+    # (A question over it, and FIND's box, which starts empty again: with each.)
+    return 1_500_000_000 + d[:rev].to_i * 1000 + d[:ed].to_i if d[:prompt] || d[:kind] == 'inventory'
+
+    1_900_000_000 + (d[:rev].to_i % 2_000_000) * 100 + d[:pn].to_i % 100
   end
 
   # The open dialog over the board, which is dimmed behind it (the toolbar
@@ -147,14 +205,16 @@ module Lode
     size = dialog_pointer(events, :dlg_size)
     head = dialog_head_layers(d[:title], width - 18 - 36)
     grip = dialog_grip_layers
+    box = nil
     b.instance_exec do
-      group(key: "dlg_#{d[:kind]}_#{d[:rev]}", placement: { x: px, y: py }, width: width, padding: 8, border_width: 1, radius: 4,
-            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
+      box = group(key: "dlg_#{d[:kind]}_#{d[:rev]}", placement: { x: px, y: py }, width: width, padding: 8, border_width: 1, radius: 4,
+                  a11y_role: 'dialog', a11y_label: d[:title].to_s,
+                  border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         columns(key: 'dlg_head', count: 2, weights: [1, 0], row_align: :center) do
           overlay(slot: '0', key: 'dlg_move', pointer_events: true, pointer_tracking: true, on: move) do
             composite(key: 'dlg_head_c', width: width - 18 - 36, height: Lode::DIALOG_HEAD_H, scale: 1, layers: head)
           end
-          button(slot: '1', key: 'dlg_x', label: 'X', tooltip: 'Close without saving (as Cancel)', on: { activate: cancel })
+          button(slot: '1', key: 'dlg_x', label: 'X', tooltip: 'Close without saving (as Cancel, or Esc)', a11y_label: 'X, close without saving', on: { activate: cancel })
         end
         case d[:kind]
         when 'highlights' then Lode.dialog_highlights(self, events, d, out)
@@ -194,7 +254,7 @@ module Lode
     end
     # (Below a table's header: WebUI keeps that header over anything placed later.)
     dialog_prompt(b, events, d, out, px + 40, py - 6 + { 'highlights' => 96, 'training' => 270 }.fetch(d[:kind], 150), width - 80) if d[:prompt]
-    out[:focus]
+    d[:prompt] ? out[:focus] : (out[:focus] || first_control(box))
   end
 
   # A switch whose change is kept in the draft at once (name: its draft key).
@@ -236,7 +296,7 @@ module Lode
   # with :i (the index to pick), :text, :color, :background, :bold, :italic, :underline.
   def self.dialog_list(b, events, d, items, name, w, h, arrow: false)
     h = dialog_area(h)
-    region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
+    pick = proc { |ev| events << [:dialog, :into, ev.payload[:value].to_i] if ev.payload[:value].to_s.match?(/\A\d+\z/) }
     rows = [items.size * DIALOG_ROW_H + 4, h].max
     chunks = items.each_slice(120).to_a
     chunks = [[]] if chunks.empty?
@@ -244,7 +304,7 @@ module Lode
     w -= 20 # the scrollbar's room
     b.group(key: "dlg_lb_#{name}", width: box, padding: 0, border_width: 1, radius: 0, border_color: Lode::PANEL_EDGE,
             background: Lode.rgb(0, 0, 0)) do
-      scroll(key: "dlg_ls_#{name}_#{d[:rev]}_#{d[:tkey]}", height: h) do
+      scroll(key: "dlg_ls_#{name}_#{d[:rev]}_#{d[:tkey]}", height: h, **Lode.dialog_list_at(d, items, h)) do
         chunks.each_with_index do |chunk, ci|
           last = ci == chunks.size - 1
           ch = last ? rows - ci * 120 * DIALOG_ROW_H : chunk.size * DIALOG_ROW_H
@@ -271,13 +331,36 @@ module Lode
                    font_family: Lode::FONT, foreground: fg, emphasis: it[:bold] ? :strong : :normal,
                    font_style: it[:italic] ? :italic : :normal }
             l << { kind: :rectangle, mode: :fill, x: 22, y: y + 14, w: tw - 4, h: 1, color: fg } if it[:underline]
-            l << { kind: :region, key: "row_#{it[:i]}", x1: 0, y1: y, x2: w, y2: y + DIALOG_ROW_H, label: text[0, 80].then { |s| s.empty? ? 'row' : s },
-                   activates: true }
+            l << { kind: :region, key: "row_#{it[:i]}", x1: 0, y1: y, x2: w, y2: y + DIALOG_ROW_H, label: text[0, 80].then { |s| s.empty? ? 'row' : s } }
           end
-          composite(key: "dlg_lc_#{name}_#{ci}", width: w, height: ch, scale: 1, layers: l, on: { region_activate: region })
+          composite(key: "dlg_lc_#{name}_#{ci}", width: w, height: ch, scale: 1, layers: l, surface_events: true,
+                    on: { surface_activate: Lode.surface_proc(l) { |key| events << [:dialog, :region, key] } })
         end
       end
     end
+    return if items.empty?
+
+    # The same list for the keyboard and a screen reader: arrows, or the first letters.
+    b.component(:select, key: "dlg_lp_#{name}_#{d[:rev]}_#{d[:tkey]}", label: 'Picked', width: box, options: dialog_list_options(items, d[:sel]),
+                         value: d[:sel].is_a?(Integer) ? d[:sel].to_s : '', tooltip: 'Picks one in the list: type its first letters, or use the arrow keys',
+                         on: { change: pick })
+  end
+
+  LIST_PICK_MAX = 500 # a select's most options: those around the one picked
+
+  def self.dialog_list_options(items, sel)
+    at = items.index { |it| it[:i] == sel } || 0
+    from = (at - LIST_PICK_MAX / 2).clamp(0, [items.size - LIST_PICK_MAX, 0].max)
+    list = items[from, LIST_PICK_MAX].map { |it| { value: it[:i].to_s, label: it[:text].to_s.strip.empty? ? '(blank)' : it[:text].to_s[0, 120] } }
+    sel.is_a?(Integer) ? list : [{ value: '', label: 'None yet' }] + list
+  end
+
+  # The picked row brought into view, once for each pick.
+  def self.dialog_list_at(d, items, h)
+    at = d[:sel].is_a?(Integer) && items.index { |it| it[:i] == d[:sel] }
+    return {} unless at && d[:into].to_i.positive?
+
+    { scroll_position: [(at * DIALOG_ROW_H) - ((h - DIALOG_ROW_H) / 2), 0].max, scroll_revision: d[:into] }
   end
 
   # Wrayth's text and background squares (the background behind, lower
@@ -418,7 +501,8 @@ module Lode
     target = d[:target] == 'background' ? 'background' : 'color'
     # The field shows it whole: a see-through one is #rrggbbaa. The palette frames its #rrggbb.
     current = (target == 'color' ? fg : bg).to_s.downcase
-    region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] unless disabled }
+    region = proc { |key| events << [:dialog, :region, key] unless disabled }
+    pick_target = proc { |ev| events << [:dialog, :target, ev.payload[:value].to_s] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
     # A whole colour pasted or typed takes at once; a part of one waits. So does
     # a see-through one with only its last two digits taken off: new ones may
@@ -428,18 +512,25 @@ module Lode
       part = current.size == 9 && v.downcase.delete_prefix('#') == current[1, 6]
       events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) && !part
     end
-    swatch = dialog_swatch_layers(fg, bg, target)
-    palette = dialog_palette_layers(current[0, 7], presets, style: d[:palette])
+    swatch = mouse_layers(dialog_swatch_layers(fg, bg, target))
+    palette = mouse_layers(dialog_palette_layers(current[0, 7], presets, style: d[:palette]))
     pw, ph = palette_size(d[:palette])
     b.instance_exec do
       stack(key: 'dlg_colors', orientation: :horizontal, gap: 8) do
-        composite(key: 'dlg_swatch', width: 92, height: 76, scale: 1, layers: swatch, on: { region_activate: region })
-        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
-                  on: { region_activate: region })
-        hex = text_input(key: "dlg_hex_#{d[:rev]}_#{d[:ed]}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb',
-                         max_length: 9, width: 86, disabled: disabled, align: :end, tooltip: 'Or type or paste a colour: #rrggbb, or #rrggbbaa for a see-through one (aa: 00 clear, ff solid)',
-                         change_mode: :input, on: { submit: hex_go, change: hex_typed })
-        submit(hex, [hex])
+        composite(key: 'dlg_swatch', width: 92, height: 76, scale: 1, layers: swatch, surface_events: true,
+                  on: { surface_activate: Lode.surface_proc(swatch, &region) })
+        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette, surface_events: true,
+                  on: { surface_activate: Lode.surface_proc(palette, &region) })
+        # (The words of its label are the squares' own: text and background.)
+        stack(key: 'dlg_hexes', gap: 6, align: :end) do
+          component(:select, key: "dlg_tgt_#{d[:rev]}_#{d[:tab]}", value: target, width: 104, disabled: disabled, a11y_label: 'Color of',
+                             options: [{ value: 'color', label: 'Text' }, { value: 'background', label: 'Background' }],
+                             tooltip: 'Which one the next color is for (or click its square)', on: { change: pick_target })
+          hex = text_input(key: "dlg_hex_#{d[:rev]}_#{d[:ed]}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb',
+                           max_length: 9, width: 104, disabled: disabled, a11y_label: 'Color as #rrggbb', tooltip: 'Or type or paste a colour: #rrggbb, or #rrggbbaa for a see-through one (aa: 00 clear, ff solid)',
+                           change_mode: :input, on: { submit: hex_go, change: hex_typed })
+          submit(hex, [hex])
+        end
       end
     end
   end

@@ -46,7 +46,7 @@ module Lode
 
   # The part's state while it shows (nil otherwise, so a hidden part costs nothing).
   def self.bigshot_state(l6)
-    return nil unless part_shown?(l6, 'bigshot')
+    return nil unless part_read?(l6, 'bigshot')
 
     hunt, setup = bigshot_scripts
     @bigshot_shown = bigshot_profiles

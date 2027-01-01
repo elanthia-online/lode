@@ -103,6 +103,7 @@
     *lode messaging help        - messaging markers
     *lode roster <profession|all> - refresh player professions
     *lode read [on|off|screen|voice|both|stop|test|help] - read text aloud
+    *lode simple                - the simple page: text and plain buttons
     *lode stop                  - STOP every active spell you do not track
     *lode track|untrack|macros|run ... - timers (*lode help lists them)
 
@@ -110,9 +111,60 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.1.0
+  Version: 1.2.0
 
   Recently changed:
+    v1.2.0 (2026-12-31)
+      - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
+        and the arrows step through every button and row, Enter presses, the Menu
+        key or Shift+F10 opens the right-click menu, Esc goes back to the command
+        line. It moves, sizes and hides parts in CUSTOMIZE LAYOUT too. SETTINGS,
+        Command line has its key; a macro you have on that key wins.
+      - feat: while that cursor is on, Alt and a letter goes straight to a module (Alt+C
+        Creatures, Alt+S Story, Alt+M Map). Each module shows its letter. Shift and an
+        arrow moves the map, Shift+Home brings it back to your room.
+      - feat: the simple page (Layout menu, SETTINGS or *lode simple) shows the same
+        parts as text and plain buttons in one column, for screen readers and very
+        large text; the browser's zoom works on it. It has the map in words (your room
+        and where each way out leads) and the right-click menus as buttons.
+      - feat: buttons say what they are and whether they are on to a screen reader (and
+        in the mouse's tips), and a dialog takes the focus, keeps it, and gives it back.
+      - feat: BATTLE, a module of its own: the creatures in the room as pictures, side by side
+        under the story. Their statuses are over their heads, the damage you do rises off
+        them, and their health is a bar with the numbers under it. Click one to target it, a
+        dead one to loot it. CUSTOMIZE LAYOUT, HIDDEN, Battle shows it; right-click it for its
+        choices and a test. It turns on Lich's combat tracking, for the damage, and
+        hiding BATTLE leaves that on. While it shows, CREATURES can keep to its counts and your
+        bounty (right-click CREATURES), and it can show the room's hazards at its right end
+        (right-click BATTLE).
+      - feat: for sorcerers, shadow essence shows among the buffs (2/5, gold when full) and the hotbar has
+        a SACRIFICE button. The Magic hotbar has Time Stop (550), Summon Horde (750) and Solace
+        (1140), and the new names and pictures of 707, 725 and 730.
+      - feat: each bar of BARS can be turned off, and each of LUM, FASH, RPA and 50%: right-click it, or
+        SETTINGS, Bars. What is left fills the space.
+      - feat: down to its counts and bounty, CREATURES has each on a line of its own, so it can be narrow.
+        The creature, hazard and dead counts and the bounty can each be turned off (right-click it, or
+        SETTINGS, Creatures).
+      - feat: the creature pictures are a download of their own: GET PICTURES in BATTLE, its
+        right-click menu, or SETTINGS, Battle. A creature without one has the claw sign.
+      - feat: BATTLE can show your own health, mana, stamina, spirit, stance, encumbrance and mind along
+        the bottom, each on or off, at a size of their own (right-click BATTLE, or SETTINGS, Battle).
+      - feat: BATTLE can show your group along the top, or everyone in the room, each with their status. The game tells
+        nobody else's health, so that shows for your own characters, in LODE on the same computer: while
+        someone else is in the room, each LODE keeps its character's health in a small file there
+        (data/<game>/lode_group/<name>.json), BATTLE or not, and deletes it when it stops. With either
+        choice on and BATTLE showing, LODE quietly sends GROUP when Lich does not know who is in your
+        group, at most once a minute.
+      - feat: COMBAT YOU, a new mode of the COMBAT filter: like ALL it hides the fight, but a creature's
+        attack on you shows, with its rolls, its damage and all it does to you.
+      - fix: the SPAM filter and COMBAT ALL could hide that you died. No filter does now.
+      - feat: HAZARDS shows a picture beside each hazard's name, in color or grayscale, and
+        catches five more kinds: cyclones, orbs, crimson mists, tempests and anomalies.
+      - feat: with the HAZARDS module hidden, the room's hazards show large and faded behind
+        the story's bottom right corner, by name, x2 for two of a kind. Right-click HAZARDS
+        to have both, to hide the names, or to see every one as a test. SETTINGS, Hazards
+        has their size and how solid they are, from 1 to 100 percent.
+
     v1.1.0 (2026-12-23)
       - feat: creature health as numbers beside the health bar: current, maximum and
         percent, any or all, from the CREATURES menu or SETTINGS. Off until chosen.

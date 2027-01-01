@@ -467,6 +467,98 @@ module LodeFilters
     plain_line.match?(INBOUND_ATTACK_TEXT)
   end
 
+  # The Hinterwilds' storms, as they come and as they hurt: no creature's, and they end a creature's attack on you.
+  # (Lich knows the other cold lines as the environment's.)
+  WEATHER_STARTS = ["Gusting winds fling", "Howling wind blows", "Bitter polar winds whip", "Stormwinds whip", "The fury of the storm assails",
+                    "A brief lull in the cutting wind", "Terrible cold rips at your", "You shiver uncontrollably as the cold",
+                    "An illusion of warmth blossoms in your flesh", "The freezing cold winds shriek"].freeze
+  WEATHER = /\A#{Regexp.union(WEATHER_STARTS)}\b/.freeze
+  # The creature you knocked off its feet, falling past you (when it lands on you, the line goes on "In a vain attempt, you leap ...").
+  TOPPLES_PAST_YOU = /\btopples toward you!\s+You leap to the side and avoid\b/.freeze
+  # A creature's link: the game puts creatures in bold, and your own gear and other things not.
+  CREATURE_LINK = /<pushBold\/>(?:[A-Za-z]+ )?<a exist="\d/.freeze
+  CREATURE_FIRST = /\A\s*#{CREATURE_LINK.source}/.freeze
+  # What is done to you without a word before it.
+  STRUCK = /\AYou are struck!/.freeze
+
+  # For the YOU mode: whose attack a line starts.
+  # @return [Boolean, nil] true for a creature's on you, false for any other, nil when the line starts none
+  def creature_attack_on_you(line, plain_line, family, result)
+    return false if family.nil? && plain_line.match?(WEATHER)
+
+    at_you = inbound_attack_text?(plain_line) && family != :crit && !plain_line.match?(TOPPLES_PAST_YOU)
+    return true if family.nil? && plain_line.match?(STRUCK)
+    case family
+    when :attack
+      found = result.is_a?(Hash) ? result : {}
+      # Lich can miss that it is you ("tries to bite into you!"): then it names no other creature.
+      at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.match?(CREATURE_LINK) && happens_to_you?(line, plain_line))
+      return false unless at_you
+
+      by = found[:attacker]
+      return true if by && by[:id].to_i.positive?
+      return false if by && (by[:id].to_i.negative? || %w[self environment].include?(by[:name]))
+    when :outcome
+      return true if plain_line.match?(YOU_DEFEND)
+      return nil unless at_you
+    when :sequence, :assault
+      return plain_line.match?(/\bbeneath you\b/i)
+    else
+      return nil unless at_you
+    end
+    # No name to go by: a hidden creature's attack names nobody, a player's has their link.
+    !line.match?(/<a exist="-/)
+  end
+
+  # Something a creature or a spell does to you ("Flames erupt to consume you!"), by no player.
+  def happens_to_you?(line, plain_line)
+    return false if plain_line.match?(/\AYou\b/) || line.match?(/<a exist="-|<preset/)
+
+    line.include?('<a exist="') ? plain_line.match?(/\byou\b/i) : plain_line.match?(/\byou!\z/i)
+  end
+
+  # "you" as the one it is done to: "strikes you in a blinding flash", "engulf you!", and not "as you turn", "you feel".
+  DONE_TO_YOU = /\b[a-z]+ (?<!\bas |\band |\bbut |\bif |\bwhen |\bwhile |\bthat |\bthen |\bso |\bor |\buntil )you(?:[!.,;]|\z| (?:in|with|to|into|from|off|back|down|across|aside|away|for|on|at|by|like|through|over|under)\b)/.freeze
+
+  # After a roll nobody claimed: a line that says it struck you ("Searing lightning strikes you in a blinding flash ...").
+  # It names nobody else, and no sentence of it starts with "You", which is you acting.
+  def done_to_you?(line, plain_line)
+    return false if line.include?('<a exist="') || line.include?("<preset") || plain_line.match?(/(?:\A|[.!?]\s+)You\b/)
+
+    plain_line.match?(DONE_TO_YOU)
+  end
+
+  # A line that starts with a creature and says what it did to you ("A troll throws its arms around you!"):
+  # this alone may start an attack on you inside a block that is hidden.
+  def creature_does_to_you?(line, plain_line)
+    line.match?(CREATURE_FIRST) && plain_line.match?(DONE_TO_YOU)
+  end
+
+  # A flare in asterisks is gear striking: yours at the creature ("** A spike on your shield jabs into the troll! **"),
+  # unless it only names you, which is the creature's at you ("** The club flares and burns you! **").
+  # One that names no creature may be your cloak flaring before the blow: that counts only once the attack is over.
+  # The lines of armor and shields taking a blow have no asterisks.
+  def flare_strikes_back?(line, plain_line, attack_over)
+    return false unless plain_line.lstrip.start_with?("**") && (attack_over || line.match?(CREATURE_LINK))
+
+    !(plain_line.match?(/\byou\b/i) && !plain_line.match?(/\byour\b/i))
+  end
+
+  # A line about a creature and not about you ("your" may be in it: "... seeps out of your lips toward a troll").
+  def creature_alone?(line, plain_line)
+    line.match?(CREATURE_LINK) && !plain_line.match?(/\byou\b/i)
+  end
+
+  # You against a blow, whatever words it came in.
+  YOU_DEFEND = /\byou (?:barely |just |gracefully |skillfully |easily )?(?:manage to )?(?:block|parry|evade|dodge|interpose|avoid|outmaneuver)\b/i.freeze
+
+  # An attack on you that is over without damage: you defended, or it missed.
+  ATTACK_OVER = Regexp.union(YOU_DEFEND, /\A\s*(?:A clean miss\.|Warded off!)/).freeze
+
+  # Your own death and the time left: no filter hides them, nor what comes with them.
+  # (The SPAM filter takes a line that ends in "..." for a spell prep.)
+  OWN_DEATH = /\A(?:It seems you have died\b|\.\.\.departing in \d+ )/.freeze
+
   # Lich's combat definitions, built once. If they can't be built (an older
   # or half-loaded Lich), say so once and try again every 30 seconds rather
   # than leave the Combat Filter silently doing nothing for the session.
@@ -515,15 +607,20 @@ module LodeFilters
     link[2].match?(COMBAT_PRONOUNS) ? link[1] : link[2]
   end
 
-  # Four-state Combat Filter, cycled in this order by *lode filter combat:
+  # The Combat Filter, cycled in this order by *lode filter combat:
   #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
   #               resolution rolls and damage numbers.
+  #   "you"     - "all", but a creature's attack on you shows, with its rolls,
+  #               its damage and all it does to you. Nobody else's does.
   #   "numbers" - keeps attack/resolution lines and every damage line as-is
   #               (uncondensed); drops only the combat flavor in between.
   #   "damage"  - same as "numbers", but damage lines are rolled into one
   #               "N points of damage total (M hits)!" line per round.
   #   "off"     - no filtering or condensing at all.
-  COMBAT_FILTER_MODES = %w[all numbers damage off].freeze
+  COMBAT_FILTER_MODES = %w[all you numbers damage off].freeze
+
+  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on you).
+  def hides_combat?(mode) = %w[all you].include?(mode)
 
   # Reads the persisted mode, migrating the old boolean "filter_combat_math"
   # setting (true -> "numbers", false/missing -> "off") for anyone upgrading

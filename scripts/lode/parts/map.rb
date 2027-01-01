@@ -168,6 +168,7 @@ module Lode
       end
     end
     want = @map_requested
+    @map_at = [payload[:position_x].to_i, payload[:position].to_i]
     at = [payload[:position_x].to_i, payload[:position].to_i]
     return if want && (at[0] - want[0]).abs <= 3 && (at[1] - want[1]).abs <= 3
 
@@ -175,6 +176,20 @@ module Lode
   end
 
   def self.map_user_scroll_at = @map_user_scroll
+
+  # Where a step of the keyboard takes the middle of the map's box, a third of
+  # the box each: [x, y] of the canvas, or nil before the box was drawn.
+  def self.map_step(dx, dy)
+    bw, bh, cw, ch = @map_box
+    return nil unless bw
+
+    x, y = @map_at || @map_requested || [0, 0]
+    x = (x + (dx * bw / 3.0)).round.clamp(0, [cw - bw, 0].max)
+    y = (y + (dy * bh / 3.0)).round.clamp(0, [ch - bh, 0].max)
+    @map_at = [x, y]
+    @map_user_scroll = Process.clock_gettime(Process::CLOCK_MONOTONIC) # Keep Centered waits, as after a drag
+    [x + (bw / 2.0), y + (bh / 2.0)]
+  end
 
   @map_viewers = {}
   @map_viewers_lock = Mutex.new
@@ -213,13 +228,14 @@ module Lode
     py = ((top + y + title_px) * scale).round
     if mv[:src]
       cw, ch = mv[:canvas]
+      @map_box = [bw, bh, cw, ch].freeze
       box = { key: 'l6map', placement: { x: px, y: py }, width: bw, height: bh, scrollbars: !mv[:hide_scrollbars],
               on: { scrolled: pr[:scrolled] } }
       if (c = mv[:center])
         sx = (c[0] - bw / 2.0).round.clamp(0, [cw - bw, 0].max)
         sy = (c[1] - bh / 2.0).round.clamp(0, [ch - bh, 0].max)
         box.merge!(scroll_position: sy, scroll_position_x: sx, scroll_revision: c[2], scroll_revision_x: c[2])
-        @map_requested = [sx, sy]
+        @map_requested = @map_at = [sx, sy]
         @map_push_req = [sy, sx, c[2]].freeze
       end
       canvas = { key: 'l6map_canvas', width: cw, height: ch, scale: 1.0, clip_layers: true, layers: map_layers(mv),
@@ -269,7 +285,7 @@ module Lode
           stack(key: 'find_row', orientation: :horizontal, gap: 4) do
             q = nil
             go = proc { |ev| events << [:map, :find, ev.submission[q.cid].to_s] }
-            q = text_input(key: "find_q#{d[:rev]}", value: d[:text].to_s, placeholder: '1234, u7120025 or town square',
+            q = text_input(key: "find_q#{d[:rev]}", a11y_label: 'Find a room', value: d[:text].to_s, placeholder: '1234, u7120025 or town square',
                            max_length: 200, width: [width - 170, 80].max, on: { submit: go })
             submit(q, [q])
             button(key: 'find_go', label: 'Find', variant: :primary, submit: [q], on: { activate: go })
@@ -278,7 +294,7 @@ module Lode
           end
         else
           text(key: 'note_title', content: "Note for room #{d[:room]}#{d[:title] ? " - #{d[:title]}" : ''}")
-          t = textarea(key: "note_t#{d[:rev]}", value: d[:text].to_s, rows: 4, max_length: 4000)
+          t = textarea(key: "note_t#{d[:rev]}", a11y_label: 'Note for this room', value: d[:text].to_s, rows: 4, max_length: 4000)
           cid = t.cid
           stack(key: 'note_row', orientation: :horizontal, gap: 4) do
             button(key: 'note_save', label: 'Save', variant: :primary, submit: [t],

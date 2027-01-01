@@ -239,7 +239,7 @@ module Lode
     out[:no_ok] = true
     out[:cancel] = 'Close'
     b.columns(key: 'dlg_iv_head', count: 2, weights: [1, 0], row_align: :center) do
-      q = text_input(slot: '0', key: "dlg_iv_q_#{k}", value: v[:query].to_s, max_length: 100, search: true, change_mode: :input,
+      q = text_input(slot: '0', key: "dlg_iv_q_#{k}", a11y_label: 'Search your things', value: v[:query].to_s, max_length: 100, search: true, change_mode: :input,
                      placeholder: 'Search: a name, a word from its description, or a kind such as gem or weapon',
                      on: { change: proc { |ev| events << [:dialog, :inv, :query, ev.payload[:value].to_s] } })
       out[:focus] = q.cid
@@ -372,6 +372,17 @@ module Lode
         component(:select, key: "dlg_tr_filter_#{k}", value: t[:filter].to_s, tooltip: 'Which abilities the list shows',
                            options: TRAINING_FILTERS.map { |v, l| { value: v, label: l } },
                            on: { change: proc { |ev| events << [:dialog, :tr, :filter, ev.payload[:value].to_s] } })
+        unless t[:rows].empty?
+          # The list below for the keyboard and a screen reader: the ability picked has its goal under the list.
+          component(:select, key: "dlg_tr_row_#{k}", value: d[:sel].is_a?(Integer) ? d[:sel].to_s : '', a11y_label: 'Ability picked', width: 210,
+                             tooltip: 'Picks an ability in the list: type its first letters, or use the arrow keys',
+                             options: Lode.training_options(t[:rows], d[:sel]),
+                             on: { change: proc { |ev| events << [:dialog, :select, ev.payload[:value].to_i] unless ev.payload[:value].to_s.empty? } })
+          # Each column both ways round: a list sends nothing when the entry it shows is chosen again.
+          component(:select, key: "dlg_tr_sort_#{k}", value: Array(t[:sort]).join(':'), a11y_label: 'Sort by', width: 120,
+                             tooltip: 'What the list is sorted by, and which way round', options: Lode.training_sorts,
+                             on: { change: proc { |ev| events << [:dialog, :tr, :sort, *ev.payload[:value].to_s.split(':')] unless ev.payload[:value].to_s.empty? } })
+        end
       end
       button(slot: '1', key: 'dlg_tr_clear', label: 'Clear plan', disabled: t[:planned] ? false : true,
              confirm: 'Set every goal on this tab back to the ranks you have?', on: { activate: fire.(:clear) })
@@ -393,7 +404,7 @@ module Lode
           can = !s[:fixed] && !fixed
           goal = proc { |ev| events << [:dialog, :tr, :goal, d[:sel], ev.payload[:value]] unless ev.payload[:value].to_s.strip.empty? }
           text(key: 'dlg_tr_goal_l', content: 'Goal', tone: :neutral)
-          text_input(key: "dlg_tr_goal_#{d[:sel]}_#{d[:ed]}_#{k}", value: s[:goal].to_s, max_length: 2, width: 56, disabled: !can,
+          text_input(key: "dlg_tr_goal_#{d[:sel]}_#{d[:ed]}_#{k}", a11y_label: 'Ranks you want', value: s[:goal].to_s, max_length: 2, width: 56, disabled: !can,
                      tooltip: 'Type the ranks you want', on: { change: goal })
           button(key: 'dlg_tr_max', label: 'Max', disabled: !can || s[:goal] >= s[:max], tooltip: 'All its ranks', on: { activate: fire.(:max) })
           button(key: 'dlg_tr_asnow', label: 'As now', disabled: !can || s[:goal] == s[:ranks], tooltip: 'Leave it as it is',
@@ -425,13 +436,27 @@ module Lode
     end
   end
 
+  def self.training_options(rows, sel)
+    list = rows.first(LIST_PICK_MAX).map { |r| { value: r[:i].to_s, label: "#{r[:name]}: #{r[:ranks]}, goal #{r[:goal]}"[0, 120] } }
+    list.any? { |o| o[:value] == sel.to_s } ? list : [{ value: '', label: 'Pick an ability' }] + list
+  end
+
   TRAINING_ROW_H = 30
   TRAINING_LIST_TRIM = 44 # what the tab's edges and the scroll bar take
   TRAINING_CHUNK = 20 # rows to a drawing (WebUI takes 512 layers in one)
   TRAINING_STEPS = { 'sub10' => -10, 'sub1' => -1, 'add1' => 1, 'add10' => 10 }.freeze
   TRAINING_HEADS = { 'name' => 'Ability', 'ranks' => 'Ranks', 'goal' => 'Goal', 'cost' => 'Cost', 'total' => 'Total', 'type' => 'Type',
                      'group' => 'Group' }.freeze
+  TRAINING_NUMBERS = %w[ranks goal cost total].freeze
   TRAINING_TIPS = { 'cost' => 'What the next rank after the goal costs. ', 'total' => 'What every rank up to the goal costs, the ones you have too. ' }.freeze
+
+  # The Sort by list: every column, the one way and the other.
+  def self.training_sorts
+    [{ value: '', label: 'Sort by...' }] + TRAINING_HEADS.flat_map do |col, name|
+      ways = TRAINING_NUMBERS.include?(col) ? %w[low-high high-low] : %w[A-Z Z-A]
+      %w[asc desc].zip(ways).map { |dir, way| { value: "#{col}:#{dir}", label: "#{name} #{way}" } }
+    end
+  end
 
   # Where each column of the Training list starts and how wide it is. In a
   # narrow window Group and Type go, then part of the name, the tens and Total.
@@ -453,21 +478,22 @@ module Lode
     fixed = t[:fixed_system]
     room = [@dialog_at[2] - 18 - TRAINING_LIST_TRIM, 240].max
     cols = training_columns(t[:rows], room, fixed)
-    head = proc { |ev| events << [:dialog, :tr, :sort, ev.payload[:region].to_s.delete_prefix('sort_')] }
-    act = proc do |ev|
-      what, row = ev.payload[:region].to_s.split('_', 2)
+    head = proc { |region| events << [:dialog, :tr, :sort, region.delete_prefix('sort_')] }
+    act = proc do |region|
+      what, row = region.split('_', 2)
       n = TRAINING_STEPS[what]
       events << (n ? [:dialog, :tr, :add, row.to_i, n] : [:dialog, :select, row.to_i])
     end
+    heads = mouse_layers(training_head_layers(cols, room, t[:sort]))
     b.stack(key: 'dlg_tr_list', gap: 0) do
       composite(key: "dlg_tr_heads_#{d[:tab]}", width: room, height: TRAINING_ROW_H, scale: 1,
-                layers: Lode.training_head_layers(cols, room, t[:sort]), on: { region_activate: head })
+                layers: heads, surface_events: true, on: { surface_activate: Lode.surface_proc(heads, &head) })
       scroll(key: "dlg_tr_ts_#{d[:tab]}_#{key}", height: Lode.dialog_area(DIALOG_LIST_H + 60)) do
         stack(key: 'dlg_tr_rows', gap: 0) do
           t[:rows].each_slice(TRAINING_CHUNK).with_index do |rows, i|
-            composite(key: "dlg_tr_rows_#{i}", width: room, height: rows.size * TRAINING_ROW_H, scale: 1,
-                      layers: rows.each_with_index.flat_map { |r, n| Lode.training_row_layers(r, n * TRAINING_ROW_H, cols, room, fixed) },
-                      on: { region_activate: act })
+            l = Lode.mouse_layers(rows.each_with_index.flat_map { |r, n| Lode.training_row_layers(r, n * TRAINING_ROW_H, cols, room, fixed) })
+            composite(key: "dlg_tr_rows_#{i}", width: room, height: rows.size * TRAINING_ROW_H, scale: 1, layers: l,
+                      surface_events: true, on: { surface_activate: Lode.surface_proc(l, &act) })
           end
         end
       end
@@ -738,10 +764,10 @@ module Lode
     error = d[:error]
     b.instance_exec do
       group(key: "dlg_p_#{pr[:kind]}_#{k}", placement: { x: x, y: y }, width: width, padding: 8, border_width: 1, radius: 4,
-            border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
+            a11y_role: 'dialog', a11y_label: title, border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do
         columns(key: 'dlg_p_head', count: 2, weights: [1, 0], row_align: :center) do
           text(slot: '0', key: 'dlg_p_title', content: title, emphasis: :strong)
-          button(slot: '1', key: 'dlg_p_x', label: 'X', tooltip: 'Cancel', on: { activate: cancel })
+          button(slot: '1', key: 'dlg_p_x', label: 'X', tooltip: 'Cancel', a11y_label: 'X, cancel', on: { activate: cancel })
         end
         inputs = []
         go = nil
@@ -750,7 +776,7 @@ module Lode
             text(key: 'dlg_p_ask', content: ask) if ask
             case pr[:kind]
             when 'text', 'sound', 'set_name', 'plan_name'
-              t = text_input(key: "dlg_p_t_#{k}", value: (pr[:kind] == 'sound' ? item[:sound] : item[:text]).to_s, max_length: 500,
+              t = text_input(key: "dlg_p_t_#{k}", a11y_label: title, value: (pr[:kind] == 'sound' ? item[:sound] : item[:text]).to_s, max_length: 500,
                              placeholder: { 'sound' => SOUND_EXAMPLE, 'set_name' => 'Hunting', 'plan_name' => 'Level 100' }.fetch(pr[:kind], ''),
                              on: { submit: proc { |ev| go.call(ev) } })
               inputs << t
@@ -928,11 +954,11 @@ module Lode
     bar = HOT_PARTS.include?(d[:part])
     target = d[:target] == 'bg' || d[:target] == 'link' || (d[:target] == 'tile' && bar) || (d[:target] == 'clothes' && d[:part] == 'doll') ? d[:target] : 'color'
     current = st[target].to_s.downcase
-    region = proc { |ev| events << [:dialog, :region, ev.payload[:region].to_s] }
+    region = proc { |key| events << [:dialog, :region, key] }
     hex_go = proc { |ev| events << [:dialog, :pick, ev.submission.values.first.to_s] }
     # A whole colour pasted or typed takes at once; a part of one waits.
     hex_typed = proc { |ev| v = ev.payload[:value].to_s.strip; events << [:dialog, :pick, v] if v.match?(HEX_WHOLE) }
-    palette = dialog_palette_layers(current, false, usual: true, style: d[:palette])
+    palette = mouse_layers(dialog_palette_layers(current, false, usual: true, style: d[:palette]))
     pw, ph = palette_size(d[:palette])
     preview = style_preview_layers(d, out[:w] - 2)
     parts = (d[:parts] || []).map { |id, name| { value: id, label: name } }
@@ -976,26 +1002,26 @@ module Lode
       end
       stack(key: 'dlg_sty_tgt', orientation: :horizontal, gap: 6) do
         text(key: 'dlg_sty_tgt_t', content: 'Color of', tone: :neutral)
-        button(key: 'dlg_sty_tc', label: 'Text', variant: target == 'color' ? :primary : :default,
+        button(key: 'dlg_sty_tc', label: 'Text', a11y_label: "Text#{target == 'color' ? ', picked' : ''}", variant: target == 'color' ? :primary : :default,
                tooltip: 'Pick the color of its plain text (titles a little dimmer)', on: { activate: fire.(:target, 'color') })
-        button(key: 'dlg_sty_tl', label: 'Links', variant: target == 'link' ? :primary : :default,
+        button(key: 'dlg_sty_tl', label: 'Links', a11y_label: "Links#{target == 'link' ? ', picked' : ''}", variant: target == 'link' ? :primary : :default,
                tooltip: 'Pick the color of the words you can click', on: { activate: fire.(:target, 'link') })
-        button(key: 'dlg_sty_tb', label: 'Background', variant: target == 'bg' ? :primary : :default,
+        button(key: 'dlg_sty_tb', label: 'Background', a11y_label: "Background#{target == 'bg' ? ', picked' : ''}", variant: target == 'bg' ? :primary : :default,
                tooltip: 'What is behind the whole panel (usual: the window\'s background)', on: { activate: fire.(:target, 'bg') })
         if bar
-          button(key: 'dlg_sty_tt', label: 'Buttons', variant: target == 'tile' ? :primary : :default,
+          button(key: 'dlg_sty_tt', label: 'Buttons', a11y_label: "Buttons#{target == 'tile' ? ', picked' : ''}", variant: target == 'tile' ? :primary : :default,
                  tooltip: 'What is behind its icons (usual: the panel\'s background)', on: { activate: fire.(:target, 'tile') })
         end
         if d[:part] == 'doll'
-          button(key: 'dlg_sty_tw', label: 'Clothes', variant: target == 'clothes' ? :primary : :default,
+          button(key: 'dlg_sty_tw', label: 'Clothes', a11y_label: "Clothes#{target == 'clothes' ? ', picked' : ''}", variant: target == 'clothes' ? :primary : :default,
                  tooltip: 'The clothes of the race dolls (usual: white)', on: { activate: fire.(:target, 'clothes') })
         end
       end
       stack(key: 'dlg_sty_colors', orientation: :horizontal, gap: 8) do
-        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette,
-                  on: { region_activate: region })
+        composite(key: 'dlg_palette', width: pw, height: ph, scale: 1, layers: palette, surface_events: true,
+                  on: { surface_activate: Lode.surface_proc(palette, &region) })
         hex = text_input(key: "dlg_hex_#{k}_#{target}_#{current.delete('#')}", value: current, placeholder: '#rrggbb', max_length: 9,
-                         width: 86, align: :end, tooltip: 'Or type or paste a color: #rrggbb',
+                         width: 86, align: :end, a11y_label: 'Color as #rrggbb', tooltip: 'Or type or paste a color: #rrggbb',
                          change_mode: :input, on: { submit: hex_go, change: hex_typed })
         submit(hex, [hex])
       end
@@ -1046,6 +1072,21 @@ module Lode
              on: { activate: proc { events << [:dialog, :alert_browse, kind] } })
     end
     sel
+  end
+
+  # The creature pictures: how many there are, and the button for more. Not a setting, so nothing for Okay to keep.
+  def self.dialog_creature_art(ui, events)
+    art = CreatureArt.view
+    have = art[:none] ? 'You have none yet, so every creature has the claw sign.' : "You have #{art[:count]}."
+    ui.divider(key: 'dlg_creature_art_d')
+    ui.text(key: 'dlg_creature_art_h', content: 'Creature pictures', emphasis: :strong)
+    ui.text(key: 'dlg_creature_art_m', content: "From LODE's page on GitHub, and only when you ask. A picture you made yourself (data/lode/creatures) is left alone.\n" \
+                                                       'They are AI-generated under human creative direction: unofficial interpretations, not official GemStone IV artwork.', tone: :neutral)
+    ui.stack(key: 'dlg_creature_art', orientation: :horizontal, gap: 8) do
+      button(key: 'dlg_creature_art_get', label: art[:busy] ? "Downloading: #{art[:busy]}" : (art[:none] ? 'Download the pictures' : 'Look for new ones'), disabled: art[:busy] ? true : false,
+             on: { activate: proc { events << [:dialog, :creature_art] } })
+      text(key: 'dlg_creature_art_said', content: art[:busy] ? '' : art[:said] || have, tone: :neutral)
+    end
   end
 
   # SETTINGS: a tab down the left for the whole window and for each part
@@ -1105,6 +1146,7 @@ module Lode
                   text(key: "dlg_sm_#{slug}_#{j}", content: about, tone: :neutral) if about
                   list.each { |f| field.(self, f) }
                 end
+                Lode.dialog_creature_art(self, events) if s[:creature_art]
                 text(key: "dlg_sn_#{slug}", content: s[:note], tone: :neutral) if s[:note]
               end
             end

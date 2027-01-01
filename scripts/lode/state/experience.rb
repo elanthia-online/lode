@@ -270,9 +270,9 @@ module Lode
 
   def self.periodic_checks
     s = settings
-    check_experience if s['display-fxp'] || s['display-atp'] || s['display-tp'] || s['display-percentcap'] || s['display-bonuses']
-    check_lumnis if s['display-bonuses'] && lumnis_due?
-    if s['display-resources'] || s['display-favor'] || s['display-shadow-essence']
+    check_experience if s['display-fxp'] || s['display-atp'] || s['display-tp'] || s['display-percentcap'] || bar_group_on?('display-bonuses')
+    check_lumnis if s['bar-lum'] != false && lumnis_due?
+    if bar_group_on?('display-resources') || s['display-favor'] || (s['display-shadow-essence'] && Stats.prof.to_s == 'Sorcerer')
       Lich::Util.quiet_command_xml('resource', %r{<output class="mono"/>}, /<prompt time=/)
     end
     @resources_known = resources_known?

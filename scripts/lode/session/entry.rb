@@ -138,6 +138,9 @@ module Lode
     'hot-stance-1'           => 'offensive',
     'hot-stance-2'           => 'defensive',
     'hot-captions'           => true,
+    'hot-title'              => true, # each bar's own title: HOTBAR, MAGIC, FAVORITES
+    'hot-magic-title'        => true,
+    'hot-fav-title'          => true,
     'hot-magic-captions'     => true,
     'hot-magic-times'        => false,
     'hot-fav-captions'       => true,
@@ -171,6 +174,8 @@ module Lode
     'quick-finditems'        => false,
     'combat-show'            => 'both',
     'combat-order'           => 'together',
+    'combat-head'            => true,  # AS/CS/DS/TD: REFRESH and how old the reading is
+    'combat-stance'          => true,  # AS/CS/DS/TD: the stance the numbers are for
     'combat-short'           => false, # AS/CS/DS/TD: shorthand names even where the long ones fit
     'combat-lines'           => false, # AS/CS/DS/TD: a line between each stat
     'timers-hide'            => '', # the kinds the Timers part leaves out, by TIMER_SECTIONS' names

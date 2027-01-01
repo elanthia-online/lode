@@ -317,7 +317,7 @@ RSpec.describe 'lode.lic' do
       expect(said.(plain)).to include('Physical AS (Blunt)')
       expect(said.(plain)).not_to include('pAS')
       expect(lines.(plain)).to be_empty
-      expect(suite.combat_state.values_at(:short, :lines)).to eq([false, false])
+      expect(suite.combat_state[:switches]).to eq('combat-head' => true, 'combat-stance' => true, 'combat-short' => false, 'combat-lines' => false)
 
       suite.combat_set('combat-short', true)
       short = draw.(1600, 110)
@@ -334,9 +334,66 @@ RSpec.describe 'lode.lic' do
       expect(lines.(tall).select { |ly| ly[:h] == 1 }).not_to be_empty # one column: a line between the stats
       expect(tall.select { |ly| ly[:kind] != :region }).to all(satisfy { |ly| ly[:x] >= 0 && ly[:x] + ly[:w] <= 150 })
       tree = board_page
-      expect(suite::COMBAT_SWITCHES.keys.map { |k| menu_item(tree, k.tr('-', '_')).props[:checked] }).to eq([true, true])
+      expect(suite::COMBAT_SWITCHES.keys.map { |k| menu_item(tree, k.tr('-', '_')).props[:checked] }).to eq([true, true, true, true])
       suite.combat_set('combat-lines', false)
-      expect(suite.combat_state[:lines]).to be(false)
+      expect(suite.combat_state[:switches]['combat-lines']).to be(false)
+    end
+
+    it 'leaves out REFRESH with the age of the reading, and the stance line, each by a switch that starts on' do
+      draw = lambda do
+        l = []
+        suite.combat_layers(l, spec.art, suite.combat_state, 400, 300)
+        l
+      end
+      said = ->(l) { l.select { |ly| ly[:kind] == :label }.map { |ly| ly[:text] } }
+      first = ->(l) { l.select { |ly| ly[:kind] == :label && ly[:text] == 'Physical AS (Blunt)' }.map { |ly| ly[:y] }.min }
+      all = draw.()
+      expect(said.(all)).to include('REFRESH', 'Offensive: AS 100% / DS 0%')
+      suite.combat_set('combat-stance', :flip)
+      bare = draw.()
+      expect(said.(bare)).to include('REFRESH')
+      expect(said.(bare)).not_to include('Offensive: AS 100% / DS 0%')
+      expect(bare.map { |ly| ly[:key] }).not_to include('tip_cs_stance')
+      expect(first.(bare)).to eq(first.(all) - suite.row_px) # the stats move up into its line
+      suite.combat_set('combat-head', false)
+      none = draw.()
+      expect(said.(none)).not_to include('REFRESH')
+      expect(none.map { |ly| ly[:key] }).not_to include('combat_refresh')
+      expect(first.(none)).to eq(2)
+      expect(suite.combat_state[:switches].values_at('combat-head', 'combat-stance')).to eq([false, false])
+      suite.combat_set('combat-stance', :flip)
+      expect(said.(draw.())).to include('Offensive: AS 100% / DS 0%')
+    end
+
+    it 'gives each hotbar a switch for its own title, on at first, which a button being moved still shows' do
+      spells = [{ num: 401, name: 'Elemental Defense I', kind: :ward, on: false, time: nil, cost: 1, type: 'defense' }]
+      draw = lambda do |bar, look, more = {}|
+        l = []
+        st = { look: look }.merge(more)
+        case bar
+        when 'hotfav' then suite.hotfav_layers(l, spec.art, st.merge(buttons: spells.map { |s| suite.hot_spell_button(s) }), 300)
+        when 'hotmagic' then suite.hotmagic_layers(l, spec.art, st.merge(groups: [{ id: '4', title: 'MINOR ELEMENTAL', spells: spells }]), 300)
+        else suite.hotbar_layers(l, spec.art, st.merge(stances: %w[offensive defensive]), 300)
+        end
+        l
+      end
+      top = ->(l) { l.select { |ly| ly[:kind] == :region && ly[:activates] }.map { |ly| ly[:y1] }.min }
+      suite::HOT_TITLES.each do |bar, title|
+        expect(suite::HOT_LOOKS[bar]).to include(:title)
+        expect(suite::DEFAULT_SETTINGS[suite::HOT_LOOKS[bar][:title]]).to be(true)
+        on = draw.(bar, { title: true, captions: true })
+        off = draw.(bar, { title: false, captions: true })
+        expect(on.map { |ly| ly[:text] }).to include(title), bar
+        expect(off.map { |ly| ly[:text] }).not_to include(title), bar
+        expect(top.(on) - top.(off)).to eq(suite.title_px), bar # the buttons take its room
+        moving = draw.(bar, { title: false, captions: true }, moving: { name: 'Kill', region: 'hot_kill' })
+        expect(moving.map { |ly| ly[:text] }).to include('CLICK WHERE KILL GOES'), bar
+      end
+      suite.settings['hot-fav-title'] = true
+      suite.hot_look_flip('hotfav', 'title')
+      expect(suite.hot_look('hotfav')[:title]).to be(false)
+    ensure
+      suite.settings['hot-fav-title'] = true
     end
 
     it 'refuses a choice it does not know' do

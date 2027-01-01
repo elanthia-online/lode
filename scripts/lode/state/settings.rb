@@ -257,8 +257,8 @@ module Lode
         settings['combat-show'] = want
         msg "AS/CS/DS/TD shows: #{COMBAT_SHOW_NAMES[want].downcase}"
       when *COMBAT_SWITCHES.keys
-        settings[name] = BOOLEAN.fetch(value.to_s.downcase, false)
-        msg "AS/CS/DS/TD: #{COMBAT_SWITCHES[name].downcase} #{settings[name] ? 'on' : 'off'}"
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, COMBAT_USUAL[name] == true)
+        msg "AS/CS/DS/TD: #{COMBAT_SWITCHES[name]} #{settings[name] ? 'on' : 'off'}"
       when 'combat-order'
         want = value.to_s.downcase
         raise "--combat-order takes #{COMBAT_ORDERS.join(', ')}" unless COMBAT_ORDERS.include?(want)
@@ -318,6 +318,8 @@ module Lode
     respond '  --effect-icons=<2-72>                buff and debuff icon size in pixels (a window can have its own)'
     respond '  --combat-show=both|average|current   AS/CS/DS/TD: averages from combat rolls, COMBAT\'s current, or both (both)'
     respond '  --combat-order=together|grouped      AS/CS/DS/TD with both: each stat\'s two together, or all averages then all current'
+    respond '  --combat-head=on|off                 AS/CS/DS/TD: REFRESH and how old the reading is (on)'
+    respond '  --combat-stance=on|off               AS/CS/DS/TD: the stance line over the numbers (on)'
     respond '  --combat-short=on|off                AS/CS/DS/TD: shorthand names always, and more stats in a row (off)'
     respond '  --combat-lines=on|off                AS/CS/DS/TD: a line between each stat (off)'
     respond '  --creature-icons=<2-72>              creature status icon size in pixels'

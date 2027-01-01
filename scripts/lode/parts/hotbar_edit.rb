@@ -275,8 +275,7 @@ module Lode
 
   def self.hotbar_layers(l, src, st, w)
     st ||= {}
-    section(l, 0, hot_title('HOTBAR', st), w: w)
-    top = no_titles? ? 2 : title_px + 2
+    top = hot_top(l, 'hotbar', st, w)
     buttons = hotbar_buttons(st)
     moves = Array(st[:moves])
     return label(l, 4, top, w - 8, row_px, clip_w(HOT_EMPTY, w - 8, BODY_SIZE), CAPTION, size: BODY_SIZE) if buttons.empty? && moves.empty?
@@ -389,8 +388,7 @@ module Lode
 
   def self.hotfav_layers(l, src, st, w)
     st ||= {}
-    section(l, 0, hot_title('FAVORITES', st), w: w)
-    y = no_titles? ? 2 : title_px + 2
+    y = hot_top(l, 'hotfav', st, w)
     return label(l, 4, y, w - 8, row_px, clip_w((st[:none] || HOT_FAV_EMPTY).to_s, w - 8, BODY_SIZE), CAPTION, size: BODY_SIZE) unless st[:buttons]
 
     own = st[:own] || {}
@@ -406,8 +404,7 @@ module Lode
 
   def self.hotmagic_layers(l, src, st, w)
     st ||= {}
-    section(l, 0, hot_title('MAGIC', st), w: w)
-    y = no_titles? ? 2 : title_px + 2
+    y = hot_top(l, 'hotmagic', st, w)
     return label(l, 4, y, w - 8, row_px, clip_w(st[:none].to_s, w - 8, BODY_SIZE), CAPTION, size: BODY_SIZE) unless st[:groups]
 
     st[:groups].each do |g|

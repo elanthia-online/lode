@@ -108,14 +108,14 @@ module Lode
                                   **%w[health mana stamina spirit stance burden mind lum fash rpa scroll rt].to_h { |k| ["battle-bar-#{k}", 'true'] } },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true', 'doll-hurt-only' => 'false', 'doll-bleed' => 'true', 'doll-click' => 'auto' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
-                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together', 'combat-short' => false, 'combat-lines' => false }, 'timers' => { 'timers-hide' => '' },
+                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together', 'combat-head' => true, 'combat-stance' => true, 'combat-short' => false, 'combat-lines' => false }, 'timers' => { 'timers-hide' => '' },
                     'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
-                                  'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true' },
+                                  'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true', 'hot-title' => 'true' },
                     'hotmagic' => { 'hot-magic-own' => '', 'hot-magic-order' => '', 'hot-magic-hidden' => '',
-                                    'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true',
+                                    'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true', 'hot-magic-title' => 'true',
                                     'hot-magic-times' => 'false', 'hot-magic-hide-running' => 'false' },
                     'hotfav' => { 'hot-favorites' => '', 'hot-magic-favorites' => '', 'hot-favorites-order' => '',
-                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false' } }
+                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false', 'hot-fav-title' => 'true' } }
                   .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.

@@ -4,12 +4,23 @@ module Lode
   # --- what a hotbar shows ------------------------------------------------------
   # From the bar's right-click menu, Show. A bar's own switches; the names
   # and times are for its pictures, text mode always looks the same.
-  HOT_LOOKS = { 'hotbar'   => { captions: 'hot-captions' }, 'hotfav' => { captions: 'hot-fav-captions', times: 'hot-fav-times' },
-                'hotmagic' => { captions: 'hot-magic-captions', times: 'hot-magic-times', running: 'hot-magic-hide-running' } }.freeze
-  HOT_LOOK_NAMES = { 'hotbar'   => { captions: 'Names under the icons' },
-                     'hotfav'   => { captions: 'Names under the icons', times: 'Every time left (not only the last 10 minutes)' },
-                     'hotmagic' => { captions: 'Numbers under the icons', times: 'Every time left (not only the last 10 minutes)',
+  HOT_LOOKS = { 'hotbar'   => { title: 'hot-title', captions: 'hot-captions' },
+                'hotfav'   => { title: 'hot-fav-title', captions: 'hot-fav-captions', times: 'hot-fav-times' },
+                'hotmagic' => { title: 'hot-magic-title', captions: 'hot-magic-captions', times: 'hot-magic-times', running: 'hot-magic-hide-running' } }.freeze
+  HOT_LOOK_NAMES = { 'hotbar'   => { title: 'Its title (HOTBAR)', captions: 'Names under the icons' },
+                     'hotfav'   => { title: 'Its title (FAVORITES)', captions: 'Names under the icons', times: 'Every time left (not only the last 10 minutes)' },
+                     'hotmagic' => { title: 'Its title (MAGIC)', captions: 'Numbers under the icons', times: 'Every time left (not only the last 10 minutes)',
                                      running: 'Hide buffs while they run' } }.freeze
+  HOT_TITLES = { 'hotbar' => 'HOTBAR', 'hotfav' => 'FAVORITES', 'hotmagic' => 'MAGIC' }.freeze
+
+  # A bar's title and where its buttons start: no title with the bar's own
+  # switch off (or every part's), except while a button is being moved, when
+  # the title says where to click.
+  def self.hot_top(l, bar, st, w)
+    shown = (st[:look] || {})[:title] != false || st[:moving]
+    section(l, 0, hot_title(HOT_TITLES.fetch(bar), st), w: w) if shown
+    shown && !no_titles? ? title_px + 2 : 2
+  end
   # What a spell is for, by its icon's color.
   HOT_USES = { 'debuff' => 'Attacks', 'stun' => 'Utility', 'spell' => 'Buffs', 'alien' => 'Healing' }.freeze
   HOT_SOON = 600 # seconds left from when a running spell shows its time, and is back on a bar that hides those running

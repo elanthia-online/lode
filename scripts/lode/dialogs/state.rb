@@ -472,7 +472,7 @@ module Lode
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
     when 'combat-show' then combat_show
     when 'combat-order' then combat_order
-    when *COMBAT_SWITCHES.keys then settings[key] == true
+    when *COMBAT_SWITCHES.keys then combat_switch?(key)
     when *FILL_PARTS.keys.map { |id| "#{id}-fill" } then fill_setting(key.delete_suffix('-fill'), settings[key])
     when *L6_OPTION_KEYS then l6_option_on?(key)
     when /\Acal-show-(\w+)\z/ then cal_on?(Regexp.last_match(1))

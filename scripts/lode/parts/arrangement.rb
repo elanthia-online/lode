@@ -281,8 +281,8 @@ module Lode
                  now = combat_now || {}
                  show = COMBAT_SHOWS.include?(now[:show]) ? now[:show] : 'both'
                  order = COMBAT_ORDERS.include?(now[:order]) ? now[:order] : 'together'
-                 { show: show, order: order, on: COMBAT_SWITCHES.keys.to_h { |k| [k, now[k.delete_prefix('combat-').to_sym] == true] },
-                   flips: COMBAT_SWITCHES.keys.to_h { |k| [k, @style_procs[[id, :cflip, k, now[k.delete_prefix('combat-').to_sym] == true]] ||= proc { @style_queue << [:dialog, :combat_set, k, now[k.delete_prefix('combat-').to_sym] != true] }] },
+                 { show: show, order: order, on: COMBAT_SWITCHES.keys.to_h { |k| [k, (now[:switches] || {})[k] == true] },
+                   flips: COMBAT_SWITCHES.keys.to_h { |k| [k, @style_procs[[id, :cflip, k]] ||= proc { @style_queue << [:dialog, :combat_set, k, :flip] }] },
                    shows: COMBAT_SHOWS.to_h { |k| [k, @style_procs[[id, :cshow, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-show', k] }] },
                    orders: COMBAT_ORDERS.to_h { |k| [k, @style_procs[[id, :corder, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-order', k] }] } }
                end

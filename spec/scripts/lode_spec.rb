@@ -981,6 +981,39 @@ RSpec.describe 'lode.lic' do
         click('add10_0')
         expect(names.call).to eq(order)
       end
+
+      it 'sorts either way round from the Sort by list, which is how the keyboard does it' do
+        names = -> { suite.dialog_view[:tr][:rows].map { |r| r[:name] } }
+        list = nil
+        draw = lambda do |value = nil|
+          q = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+          tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, q, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+          list = tb.build.each.find { |c| c.cid.include?('select:dlg_tr_sort_') }
+          next unless value
+
+          tb.bindings.find { |(cid, event), _| cid == list.cid && event.to_s == 'change' }.last.call(Struct.new(:payload).new({ value: value }))
+          suite.dialog_handle(q.pop) until q.empty?
+        end
+        pick = ->(value) { draw.call(value); draw.call }
+        draw.call
+        expect(list.props[:value]).to eq('')
+        expect(list.props[:options].map { |o| o[:value] }).to eq([''] + suite::TRAINING_HEADS.keys.flat_map { |c| ["#{c}:asc", "#{c}:desc"] })
+        expect(list.props[:options].map { |o| o[:label] }).to include('Ability A-Z', 'Ability Z-A', 'Ranks low-high', 'Ranks high-low')
+        pick.('name:desc')
+        expect(names.call.first).to eq('Transcend Destiny')
+        expect(list.props[:value]).to eq('name:desc') # the entry shown is the order the list is in
+        pick.('name:desc')
+        expect(names.call.first).to eq('Transcend Destiny') # the same entry again: the same order
+        pick.('name:asc')
+        expect(names.call.first).to eq('Agility')
+        pick.('ranks:desc')
+        expect(names.call.first).to eq('Transcend Destiny')
+        click('sort_ranks') # the mouse on the column's name still turns it round
+        draw.call
+        expect(list.props[:value]).to eq('ranks:asc')
+        expect(names.call.last).to eq('Transcend Destiny')
+      end
     end
 
     it 'takes a colour pasted into the colour box without Enter' do
@@ -7970,6 +8003,18 @@ RSpec.describe 'lode.lic' do
         end
       end
 
+      it 'keeps Tab, the arrows and Esc when its key is set to none while it is on' do
+        page
+        key('KeyK', 8)
+        settings['access-key'] = ''
+        expect(suite.kb_key_set).to be_nil
+        expect(suite.kb_keymap([])).to include({ code: 'Escape', state: 0, in_text: true }, { code: 'Tab', state: 0, in_text: true }, { code: 'ArrowDown', state: 0, in_text: false })
+        key('Escape')
+        expect(suite.kb_state).to be_nil
+        macros = [{ code: 'F1', state: 0 }]
+        expect(suite.kb_keymap(macros)).to eq(macros) # off, and no key to turn it on: the macros alone
+      end
+
       it 'says the time left on a row as the cursor comes, and not every second after' do
         layers = [{ kind: :region, key: 'tmc_1', label: 'Haste: cast it', activates: true, x1: 0, y1: 0, x2: 90, y2: 10 }, { kind: :label, text: '12:34', x: 60, y: 0, w: 30, h: 10 }]
         stop = suite.kb_regions('timers', layers, { x: 0, y: 0 }, 1.0).first
@@ -8116,6 +8161,20 @@ RSpec.describe 'lode.lic' do
         allow(LodeMap).to receive(:marker_room).and_return(double(image_coords: [10, 20, 30, 40]))
         suite.kb_key('Home', 1)
         expect(LodeMap.instance_variable_get(:@center_point)).to eq([20, 30])
+      end
+
+      it 'goes back to the map your room is on with Shift+Home, when you had picked another' do
+        was = LodeMap.map
+        allow(LodeMap).to receive(:marker_room).and_return(double(image: 'town.png', image_coords: [10, 20, 30, 40]))
+        LodeMap.instance_variable_set(:@map, 'town.png')
+        LodeMap.handle([:map, :menu, :map, 'wilds.png'])
+        expect(LodeMap.map).to eq('wilds.png')
+        suite.kb_key('Home', 1)
+        expect(LodeMap.map).to eq('town.png')
+        expect(LodeMap.instance_variable_get(:@center_point)).to eq([20, 30]) # the room's spot on its own map
+      ensure
+        LodeMap.instance_variable_set(:@map, was)
+        LodeMap.instance_variable_set(:@center_wanted, false)
       end
 
       it 'has the same keys in the map\'s own window, unless a macro has them' do
@@ -8310,6 +8369,17 @@ RSpec.describe 'lode.lic' do
         page(simple: true, simple_open: ['map'], map_words: { room: 5, title: 'X', ways: [], dialog: { kind: :find, rev: 3 } })
         expect(facility(:focus)).to match(/find_q3/)
         expect(of_type('text_input').map(&:cid).grep(/cmd_/)).not_to be_empty
+      end
+
+      it 'leaves Up and Down to the map\'s note and Find boxes while one is open' do
+        allow(suite).to receive(:macro_keys?).and_return(true)
+        arrows = -> { facility(:keymap).map { |k| k[:code] } & %w[ArrowUp ArrowDown] }
+        page(simple: true, simple_open: ['map'], map_words: { room: 5, title: 'X', ways: [] })
+        expect(arrows.call).to eq(%w[ArrowUp ArrowDown]) # the command line's: they recall what was typed
+        %i[note find].each do |kind|
+          page(simple: true, simple_open: ['map'], map_words: { room: 5, title: 'X', ways: [], dialog: { kind: kind, rev: 3 } })
+          expect(arrows.call).to eq([]), kind.to_s
+        end
       end
 
       it 'has a module\'s right-click menu as buttons, without what only the drawing needs' do
@@ -9064,6 +9134,28 @@ RSpec.describe 'lode.lic' do
         allow(suite::Art).to receive(:place).and_call_original
         art.run
         expect(suite::BattleArt.all['warg']).to eq(['warg.png', 51, 21])
+      end
+
+      it 'does not take the pictures of a download that stopped part-way for your own' do
+        sets = %w[one two three].to_h { |n| [n, { 'a.png' => png(1, 1, n), 'b.png' => png(2, 2, n), 'c.png' => png(3, 3, n), 'mine.png' => png(4, 4, n) }] }
+        mine = png(9, 9, 'mine')
+        FileUtils.mkdir_p(here)
+        File.binwrite(File.join(here, 'mine.png'), mine)
+        stop_at_b = -> { allow(suite::Art).to receive(:place).and_wrap_original { |place, path, data| place.call(path, data) unless path.end_with?('b.png') } }
+        expect(art.take(pack(sets['one']), 'sha1')).to eq(all: 4, new: 3, kept: 1)
+        stop_at_b.call # as Windows does while the page reads it
+        expect { art.take(pack(sets['two']), 'sha2') }.to raise_error('b.png is in use; try again')
+        allow(suite::Art).to receive(:place).and_call_original
+        expect(art.note[0]).to eq('sha1') # not noted as here: it is asked for again
+        expect(art.take(pack(sets['three']), 'sha3')).to eq(all: 4, new: 3, kept: 1)
+        expect(%w[a b c mine].map { |n| File.binread(File.join(here, "#{n}.png")) }).to eq([*sets['three'].values.first(3), mine])
+        # the first download of all, stopped the same way
+        FileUtils.rm_rf(here)
+        stop_at_b.call
+        expect { art.take(pack(sets['one']), 'sha1') }.to raise_error(Errno::ENOENT) # no b.png to read back
+        allow(suite::Art).to receive(:place).and_call_original
+        expect(art.note[0]).to eq('')
+        expect(art.take(pack(sets['two']), 'sha2')).to eq(all: 4, new: 4, kept: 0)
       end
 
       it 'writes nothing when anything in the file is not a creature picture' do

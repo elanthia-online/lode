@@ -109,7 +109,7 @@ module Lode
     if macro_keys?
       keys = if m[:dialog] then [{ code: 'Escape', state: 0, in_text: true }]
              elsif over && m[:quick_box] then m[:quick_box][:key_for] && hot_key_capture
-             else macro_keymap(recall: true).reject { |k| k[:code] == 'Tab' }
+             else macro_keymap(recall: !over).reject { |k| k[:code] == 'Tab' } # Up and Down stay with the map's note or Find box
              end
       ui.facility(:keymap, keys) if keys
       caret = (m[:prompt] || {})[:caret]

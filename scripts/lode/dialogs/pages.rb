@@ -378,10 +378,10 @@ module Lode
                              tooltip: 'Picks an ability in the list: type its first letters, or use the arrow keys',
                              options: Lode.training_options(t[:rows], d[:sel]),
                              on: { change: proc { |ev| events << [:dialog, :select, ev.payload[:value].to_i] unless ev.payload[:value].to_s.empty? } })
-          component(:select, key: "dlg_tr_sort_#{k}", value: (t[:sort] || ['']).first.to_s, a11y_label: 'Sort by', width: 120,
-                             tooltip: 'What the list is sorted by (the same again: the other way round)',
-                             options: [{ value: '', label: 'Sort by...' }] + TRAINING_HEADS.map { |v, l| { value: v, label: l } },
-                             on: { change: proc { |ev| events << [:dialog, :tr, :sort, ev.payload[:value].to_s] unless ev.payload[:value].to_s.empty? } })
+          # Each column both ways round: a list sends nothing when the entry it shows is chosen again.
+          component(:select, key: "dlg_tr_sort_#{k}", value: Array(t[:sort]).join(':'), a11y_label: 'Sort by', width: 120,
+                             tooltip: 'What the list is sorted by, and which way round', options: Lode.training_sorts,
+                             on: { change: proc { |ev| events << [:dialog, :tr, :sort, *ev.payload[:value].to_s.split(':')] unless ev.payload[:value].to_s.empty? } })
         end
       end
       button(slot: '1', key: 'dlg_tr_clear', label: 'Clear plan', disabled: t[:planned] ? false : true,
@@ -447,7 +447,16 @@ module Lode
   TRAINING_STEPS = { 'sub10' => -10, 'sub1' => -1, 'add1' => 1, 'add10' => 10 }.freeze
   TRAINING_HEADS = { 'name' => 'Ability', 'ranks' => 'Ranks', 'goal' => 'Goal', 'cost' => 'Cost', 'total' => 'Total', 'type' => 'Type',
                      'group' => 'Group' }.freeze
+  TRAINING_NUMBERS = %w[ranks goal cost total].freeze
   TRAINING_TIPS = { 'cost' => 'What the next rank after the goal costs. ', 'total' => 'What every rank up to the goal costs, the ones you have too. ' }.freeze
+
+  # The Sort by list: every column, the one way and the other.
+  def self.training_sorts
+    [{ value: '', label: 'Sort by...' }] + TRAINING_HEADS.flat_map do |col, name|
+      ways = TRAINING_NUMBERS.include?(col) ? %w[low-high high-low] : %w[A-Z Z-A]
+      %w[asc desc].zip(ways).map { |dir, way| { value: "#{col}:#{dir}", label: "#{name} #{way}" } }
+    end
+  end
 
   # Where each column of the Training list starts and how wide it is. In a
   # narrow window Group and Type go, then part of the name, the tens and Total.

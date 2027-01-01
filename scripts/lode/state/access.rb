@@ -91,9 +91,9 @@ module Lode
     return [{ code: 'Escape', state: 0, in_text: true }] if @l6_arrange && @l6_size
 
     key = kb_key_set
-    return map unless key
+    return map unless key || @kb # its key set to none while it is on: Esc still turns it off
 
-    mine = [{ code: key[0], state: key[1], in_text: true }]
+    mine = key ? [{ code: key[0], state: key[1], in_text: true }] : []
     if @kb
       mine += KB_KEYS.keys.map { |code, state| { code: code, state: state, in_text: %w[Tab Escape].include?(code) } }
       mine += KB_SCROLL.keys.map { |code, state| { code: code, state: state } } if kb_scrolls(kb_now)

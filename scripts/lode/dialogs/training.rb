@@ -498,7 +498,7 @@ module Lode
         d[:sel] = args[0].to_i # so Max and the goal box are about it
         set.(r, (goals[r['mn']] || r['ranks']).to_i + args[1].to_i)
       end
-    when :sort then training_sort(args[0].to_s)
+    when :sort then training_sort(args[0].to_s, args[1])
     when :max then set.(row, row['max']) if row
     when :as_now then set.(row, row['ranks']) if row
     when :clear
@@ -532,17 +532,17 @@ module Lode
   end
 
   # A column's name clicked: the rows in its order (again: the other way
-  # round). The order is taken once, so a row whose goal or cost then
-  # changes does not move from under the mouse.
-  def self.training_sort(col)
+  # round). The Sort by list says which way. The order is taken once, so a
+  # row whose goal or cost then changes does not move from under the mouse.
+  def self.training_sort(col, way = nil)
     d = @dialog
     return unless %w[name ranks goal cost total type group].include?(col)
 
     was, dir = d[:tsort]
-    dir = was == col && dir == :asc ? :desc : :asc
+    dir = way ? (way.to_s == 'desc' ? :desc : :asc) : (was == col && dir == :asc ? :desc : :asc)
     d[:tsort] = nil
     all = Array(training_view(d.merge(draft: d[:draft].merge('filter' => 'all')))[:rows])
-    sorted = all.sort_by { |r| [%w[ranks goal cost total].include?(col) ? r[col.to_sym].to_i : 0, r[col.to_sym].to_s.downcase, r[:name].downcase] }
+    sorted = all.sort_by { |r| [TRAINING_NUMBERS.include?(col) ? r[col.to_sym].to_i : 0, r[col.to_sym].to_s.downcase, r[:name].downcase] }
     sorted.reverse! if dir == :desc
     d[:tsort] = [col, dir, sorted.map { |r| r[:i] }]
   end

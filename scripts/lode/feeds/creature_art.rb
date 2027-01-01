@@ -112,27 +112,38 @@ module Lode
     def self.take(bytes, sha)
       about = nil
       pics = unpack(bytes) { |text| about = text }
-      before = note[1]
+      was, before = note
       FileUtils.mkdir_p(folder)
       fresh = kept = 0
+      here_now = {} # the pictures that are the new set's already
       sums = pics.to_h do |name, png|
         path = File.join(folder, name)
         sum = check(png)
         here = File.file?(path) ? check(File.binread(path)) : nil
         if here && here != sum && here != before[name] then kept += 1
-        elsif here != sum
-          Art.place(path, png)
-          # Windows can refuse while the page reads it; noted as done, it would pass for your own from then on.
-          raise "#{name} is in use; try again" unless check(File.binread(path)) == sum
+        else
+          if here != sum
+            Art.place(path, png)
+            # Windows can refuse while the page reads it; noted as done, it would pass for your own from then on.
+            raise "#{name} is in use; try again" unless check(File.binread(path)) == sum
 
-          fresh += 1
+            fresh += 1
+          end
+          here_now[name] = sum
         end
         [name, sum]
       end
       Art.place(File.join(folder, ABOUT), about) if about
-      Art.place(File.join(folder, NOTE), "#{sha}\n#{sums.map { |name, sum| "#{name} #{sum}\n" }.join}")
+      Art.place(File.join(folder, NOTE), noted(sha, sums))
+      here_now = nil
       { all: pics.size, new: fresh, kept: kept }
+    ensure
+      # Stopped part-way: the pictures already replaced are noted under the set that was here. The next try then
+      # downloads again, and a later set does not take them for your own.
+      (Art.place(File.join(folder, NOTE), noted(was, before.merge(here_now))) rescue nil) if here_now && !here_now.empty?
     end
+
+    def self.noted(sha, sums) = "#{sha}\n#{sums.map { |name, sum| "#{name} #{sum}\n" }.join}"
 
     # @yieldparam about [String] the notice, when the file has one
     # @return [Hash] { file name => picture }; raises at anything else that is not a plain picture

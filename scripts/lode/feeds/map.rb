@@ -525,9 +525,11 @@ module LodeMap
     # An arrow, or Home.
     def key(code) = code == 'Home' ? center_on_room : pan(*Lode::KB_MAP[code])
 
-    # The view back on your room (or the one found).
+    # The view back on your room (or the one found), on its own map when another was picked.
     def center_on_room
-      c = coords(marker_room) or return
+      room = marker_room
+      c = coords(room) or return
+      change_map(room.image) if room.respond_to?(:image)
       @center_point = [(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0]
     end
 

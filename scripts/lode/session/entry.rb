@@ -109,6 +109,7 @@ module Lode
     'battle-doll-buffs'      => true, # your buffs at its right
     'battle-doll-hurt-only'  => true,
     'battle-doll-hits'       => true, # the damage you take, over it
+    'battle-doll-status'     => true, # your statuses in a row of their own over it
     'battle-doll-ring'       => true, # your roundtime as a ring under its feet
     'battle-doll-actions'    => '3', # ACT_LINES: how many of your last actions are listed under it
     'battle-map'             => false, # the map behind the creatures

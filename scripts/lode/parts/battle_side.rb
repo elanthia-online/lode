@@ -31,7 +31,11 @@ module Lode
   BATTLE_SIDE_W = 116 # the least the column is wide: a bar with its words in it
   # The doll here has no strip over its head (on DOLL, NERVES stands in one): NERVES is beside the figure, as BACK is.
   BATTLE_DOLL_BOX = [94, 170].freeze # (L6_NATURAL's doll, less L6_DOLL_DY)
-  BATTLE_STATUSES = %i[dead posture hidden].freeze # your statuses: the first of the debuffs' column; the rest are debuffs, or buffs
+  # Your statuses: in a row of their own over the doll, which keeps its room whether or not you have one, or
+  # else the first of the debuffs' column. The rest are debuffs, or buffs.
+  BATTLE_STATUSES = %i[dead posture hidden].freeze
+  BATTLE_STATUS = 22 # a status over a doll of its own size...
+  BATTLE_STATUS_PX = [16, 40].freeze # ...and the least and the most it gets as the doll does
   BATTLE_FX = 20 # an effect's picture beside a doll of its own size...
   BATTLE_FX_PX = [14, 48].freeze # ...and the least and the most it gets as the doll does
   # Their columns. Each side of the doll has room for as many as the other, so the doll stands in
@@ -39,8 +43,8 @@ module Lode
   BATTLE_FX_COLS = { debuffs: 1, buffs: 1 }.freeze
   BATTLE_FX_ROWS = 4 # the most lines of buffs, text only
   BATTLE_SIDE_BAR = 15 # one of your bars there, with the gap under it
-  BATTLE_RING = [0.84, 0.28].freeze # the ring on the ground: that much of the doll's width, and that much of its own width high
-  BATTLE_RING_UP = 0.85 # how much of its height is behind the feet; the rest is out in front of them
+  BATTLE_RING = [0.92, 0.28].freeze # the ring on the ground: that much of the doll's width, and that much of its own width high
+  BATTLE_RING_UP = 0.62 # how much of its height is behind the feet; the rest is out in front of them
   BATTLE_RING_IN = 0.62 # the cast roundtime's ring inside it
   BATTLE_RING_DONE_MS = 450 # it lights up whole for that long as a roundtime ends
   BATTLE_ACT_FADE = [1.0, 0.8, 0.64, 0.52, 0.42].freeze # the older, the fainter
@@ -49,6 +53,7 @@ module Lode
 
   # A line of effects, text only.
   def self.battle_fx_row = row_px
+  def self.battle_status_px(zoom) = (BATTLE_STATUS * zoom).round.clamp(*BATTLE_STATUS_PX)
 
   def self.battle_fx_px(zoom) = (BATTLE_FX * zoom).round.clamp(*BATTLE_FX_PX)
 
@@ -123,13 +128,16 @@ module Lode
     bad = want[:debuffs] ? true : false
     buffs = want[:buffs] ? true : false
     said = fit[:acts].to_i
-    [[bad, buffs, fit[:under], said], [bad, buffs, fit[:under], 0], [bad, buffs, 0, said], [bad, buffs, 0, 0], [false, buffs, 0, 0], [false, false, 0, 0]].uniq.each do |over, good, low, acts|
+    row = want[:status] ? true : false
+    [[row, bad, buffs, fit[:under], said], [row, bad, buffs, fit[:under], 0], [row, bad, buffs, 0, said], [row, bad, buffs, 0, 0],
+     [false, false, buffs, 0, 0], [false, false, false, 0, 0]].uniq.each do |top, over, good, low, acts|
+      head = ->(z) { top ? battle_status_px(z) + 4 : 0 }
       each = [over ? BATTLE_FX_COLS[:debuffs] : 0, good ? BATTLE_FX_COLS[:buffs] : 0].max
       # Beside the doll, each side: its effects' columns, and never less than the picture's own margin.
       beside = ->(z) { [each * (battle_fx_px(z) + 6), (fit[:over].to_i * z).ceil].max }
       feet = ->(z) { (fit[:ring] ? battle_ring_box(z)[2] : 0) + acts }
       fits = lambda do |z|
-        (own_h * z).ceil + feet.(z) + low <= fit[:room] && (own_w * z).ceil + 4 + (beside.(z) * 2) <= fit[:most]
+        head.(z) + (own_h * z).ceil + feet.(z) + low <= fit[:room] && (own_w * z).ceil + 4 + (beside.(z) * 2) <= fit[:most]
       end
       next unless fits.(BATTLE_DOLL_LEAST)
 
@@ -139,7 +147,7 @@ module Lode
       need = (own_w * zoom).ceil + 4 + (beside.(zoom) * 2)
       wide = [need, wide_px(BATTLE_SIDE_W), low.zero? ? 0 : fit[:grid_w]].max
       cols = each + ((wide - need) / (cell * 2))
-      return { w: wide, zoom: zoom, low: low, fx: battle_fx_px(zoom), per: battle_fx_per(zoom),
+      return { w: wide, zoom: zoom, low: low, status: top ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: battle_fx_per(zoom),
                dcols: over ? cols : 0, bcols: good ? cols : 0, debuffs: 0, buffs: 0, acts: acts }
     end
     nil
@@ -198,11 +206,16 @@ module Lode
   def self.battle_side_pictures(l, src, m, side, x)
     over, rest = (m.dig(:suite, :effects) || []).partition { |fx| BATTLE_STATUSES.include?(fx[:color]) }
     bad, good = rest.partition { |fx| fx[:color] == :debuff }
-    bad = over + bad
     cell = side[:fx] + 6
     own_w = (BATTLE_DOLL_BOX[0] * side[:zoom]).ceil
     dx = x + ((side[:w] - own_w) / 2)
     y = title_px
+    if side[:status].to_i.positive?
+      battle_statuses(l, src, over, { x: x + 2, y: y + 1, w: side[:w] - 4, mid: dx + (own_w / 2), size: side[:status] })
+      y += side[:status] + 4
+    else
+      bad = over + bad
+    end
     pitch = (BATTLE_DOLL_BOX[1] * side[:zoom]) / side[:per].to_f
     dcols = (bad.size.to_f / side[:per]).ceil.clamp(1, [side[:dcols], 1].max)
     battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: dcols, per: side[:per], size: side[:fx], step: -cell, pitch: pitch }) if side[:dcols].positive?
@@ -480,6 +493,26 @@ module Lode
 
     l.last[:countdown] = { end: g[:end_ms] }
     l[mark..].each { |ly| ly[:shown_until] = g[:end_ms] }
+  end
+
+  # Your statuses over the doll, as a creature's are over its head: in the
+  # middle over it, as far as the column has the room. Those there is no place
+  # for are a number, with their names in its tip.
+  def self.battle_statuses(l, src, list, at)
+    return if list.empty?
+
+    size = at[:size]
+    fit = [(at[:w] + 3) / (size + 3), 1].max
+    shown = list.size > fit ? fit - 1 : list.size
+    rest = list.drop(shown)
+    span = ((shown + (rest.empty? ? 0 : 1)) * (size + 3)) - 3
+    x0 = (at[:mid] - (span / 2)).clamp(at[:x], [at[:x] + at[:w] - span, at[:x]].max)
+    list.first(shown).each_with_index do |fx, i|
+      x = x0 + ((size + 3) * i)
+      icon(l, src, fx[:icon], x, at[:y], size, lich: fx[:lich], name: fx[:name])
+      l << { kind: :region, key: "bfs_#{i}", x1: x, y1: at[:y], x2: x + size, y2: at[:y] + size, label: fx[:tip] }
+    end
+    battle_fx_more(l, rest, 'bfs', x0 + ((size + 3) * shown), at[:y], size) unless rest.empty?
   end
 
   # Effects beside the doll: at[:cols] columns of at[:per], filled a row at a

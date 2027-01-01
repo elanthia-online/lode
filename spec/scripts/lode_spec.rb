@@ -11904,11 +11904,35 @@ RSpec.describe 'lode.lic' do
         expect(stage([foe('1')], doll: doll('left', bars: true), h: 420).count { |ly| ly[:key].to_s.start_with?('mine_') }).to eq(0) # the bars are off
       end
 
+      it 'keeps a row over the doll for your statuses where that is asked, whether or not you have one' do
+        plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', more) }, me, 700, h, src) } }
+        expect(plan.(500, status: true)).to include(zoom: 1.0, status: suite::BATTLE_STATUS)
+        expect(plan.(500, status: true, size: 300)[:status]).to eq(suite::BATTLE_STATUS_PX[1])
+        with = stage([foe('1')], doll: doll('left', status: true), h: 500)
+        without = stage([foe('1')], doll: doll('left'), h: 500)
+        expect(figure(with)[:y] - figure(without)[:y]).to eq(suite::BATTLE_STATUS + 4)
+        over = rings(with, 'bfs')
+        expect(over).not_to be_empty
+        expect(over.map { |ly| ly[:y2] }.max).to be <= figure(with)[:y]
+        expect(rings(with, 'bfd').size).to eq(rings(without, 'bfd').size - over.size) # (off, they head the debuffs)
+        expect(rings(without, 'bfs')).to be_empty
+        calm = suite.l6_part_layers('battle', me.merge(suite: me[:suite].merge(effects: []), battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', doll: doll('left', status: true) }), src, 700, 500)
+        expect(figure(calm)[:y]).to eq(figure(with)[:y]) # the room is kept: nothing moves as a status comes and goes
+        # Too low for the size asked, the doll is smaller and the row stays; it goes only with the debuffs.
+        low = plan.(150, status: true)
+        expect(low[:zoom]).to be < 1.0
+        expect(low[:status]).to be_positive
+        expect(suite::DEFAULT_SETTINGS['battle-doll-status']).to be(true)
+        expect(suite::PART_SWITCHES['battle']).to include('battle-doll-status' => 'true')
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('battle-doll-status')
+        expect(suite::BATTLE_KEYS).to include('battle-doll-status')
+      end
+
       it 'makes the doll smaller in a low part, then lets the bars go, then the statuses and debuffs, and the doll last' do
         plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h, src) } }
         tall = plan.(500)
         expect(tall).to include(zoom: 1.0, fx: suite::BATTLE_FX, dcols: 1, bcols: 1, per: 7) # one column at each side
-        expect(tall).not_to have_key(:status) # no row over the doll: the statuses head the debuffs' column
+        expect(tall[:status]).to eq(0) # no row over the doll unless it is asked: the statuses head the debuffs' column
         expect(tall[:bars].size).to eq(7)
         less = plan.(270)
         expect(less[:zoom]).to be_between(0.5, 0.95)
@@ -12327,7 +12351,8 @@ RSpec.describe 'lode.lic' do
           expect(tracks.map { |ly| ly[:tint] }).to eq([suite::RT_TINT[:hard], suite::RT_TINT[:cast]])
           expect(tracks.map { |ly| l.index(ly) }.max).to be < l.index(body) # under the doll, not over its feet
           outer, inner = tracks
-          expect([outer[:w], outer[:h]]).to eq([79, 22]) # most of the doll's width, flat on the ground
+          expect([outer[:w], outer[:h]]).to eq([86, 24]) # nearly the doll's width, flat on the ground
+          expect(outer[:y] + outer[:h] - (body[:y] + body[:h])).to be_between(8, 12) # well out in front of the feet
           expect(inner[:w]).to be < outer[:w]
           expect(inner[:x]).to be > outer[:x]
           expect(outer[:x] + (outer[:w] / 2.0)).to be_within(1).of(body[:x] + (body[:w] / 2.0)) # in the middle under it
@@ -12697,7 +12722,7 @@ RSpec.describe 'lode.lic' do
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll-buffs', false])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'doll'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
-        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100, ring: true, acts: 3)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100, ring: true, acts: 3, status: true)
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'middle'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-face', 'up'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', true])
@@ -12728,7 +12753,7 @@ RSpec.describe 'lode.lic' do
         suite.settings.merge!('battle-doll' => 'right', 'battle-doll-hurt-only' => false, 'battle-bars-place' => 'doll')
         expect(press.('battle-doll-right')[0]).to be(true)
         expect(press.('battle-doll-hurt-only')).to eq([false, false, 'Eyes, BACK and NERVES only where you are hurt', ['battle-doll-hurt-only', true]])
-        expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your statuses and debuffs at its left', ['battle-doll-debuffs', false]])
+        expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your debuffs at its left', ['battle-doll-debuffs', false]])
         expect(press.('battle-doll-hits')).to eq([true, false, 'The damage you take, as numbers over it', ['battle-doll-hits', false]])
         expect(press.('battle-bars-doll')).to eq([true, false, 'Under your doll (plain bars)', %w[battle-bars-place doll]])
         suite.settings['battle-bars'] = false

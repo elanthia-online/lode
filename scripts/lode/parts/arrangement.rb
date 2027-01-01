@@ -241,7 +241,7 @@ module Lode
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
-                  doll: [['battle-doll-debuffs', 'Your statuses and debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
+                  doll: [['battle-doll-status', 'Your statuses in a row of their own over it'], ['battle-doll-debuffs', 'Your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it'],
                          ['battle-doll-ring', 'Your roundtime as a ring under its feet']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] }.push(['doll-bleed', 'The wounds that bleed or are bandaged, marked (on DOLL too)', settings['doll-bleed'] != false, flip.('doll-bleed', settings['doll-bleed'] != false, :doll_set)]),
                   click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',

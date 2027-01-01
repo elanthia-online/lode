@@ -668,6 +668,8 @@ module LodeFilters
   # mace's mana drain spilling into you), so one flare isn't counted twice.
   FLARE_FOLLOW_ON = /overflows into you!/.freeze
 
+  # Your roundtime, as an action's last lines say it.
+  COMBAT_ROUNDTIME = /\A\s*(?:Roundtime: \d+ sec\.|Roundtime changed to \d+ seconds?\.|Cast Roundtime \d+ Seconds?\.)\s*\z/.freeze
   COMBAT_ROLL_LINE = /\A\s*(?:AS: [+-]?\d+ vs DS:|UAF: [+-]?\d+ vs UDF:|CS: [+-]?\d+ - TD:|\[(?:SMR|SSR|Roll) result:|\d+d100: -?\d+ \+ Modifiers:)/.freeze
 
   # Extra combat-adjacent noise hidden only in Combat ALL mode -- the stance

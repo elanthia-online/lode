@@ -57,6 +57,7 @@ end
 def LodeFilters.downstream_proc
   @pw_skip_next_line = false
   @pw_combat_block_active = false
+  @pw_block_died = false
   # DMG mode totals since the last prompt, per attacker: name => [damage, hits, flares]
   @pw_damage_totals = {}
   @pw_damage_actor = nil
@@ -91,6 +92,7 @@ def LodeFilters.downstream_proc
 
     if LodeFilters.prompt_line?(line)
       @pw_combat_block_active = false
+      @pw_block_died = false
       @pw_inbound_attack_active = false
       @pw_named_you = false
       @pw_inbound_resolved = false
@@ -302,6 +304,13 @@ def LodeFilters.downstream_proc
       # combat-block drop below instead of passing through or being buffered.
       @pw_combat_block_active = true if family == :attack || family == :damage || family == :resolution
 
+      # The death let the rest of the block through, and with it the roundtime of the attack
+      # that killed: that was hidden with the attack, and stays hidden.
+      if @pw_block_died && !@pw_combat_block_active && plain_line.match?(LodeFilters::COMBAT_ROUNDTIME)
+        LodeFilters.debug_filter("COMBAT BLOCK (roundtime after a death)", line)
+        next nil
+      end
+
       if @pw_combat_block_active
         if LodeFilters.combat_death_line?(line)
           # A death ends the block, as the mode descriptions above say it
@@ -309,6 +318,7 @@ def LodeFilters.downstream_proc
           # next prompt: arrivals, the dying creature's own flavor line, dodge
           # messages (80 such lines in one 30,000-line hunt).
           @pw_combat_block_active = false
+          @pw_block_died = true
 
           if LodeFilters.filter_spam
             death_noun = LodeFilters.extract_noun_from_line(line)

@@ -3618,6 +3618,21 @@ RSpec.describe 'lode.lic' do
         expect(said.map(&:strip)).to eq(['TROLL DIES {?}'])
       end
 
+      it 'keeps your roundtime hidden when the creature died of your attack: a death ends the block, not what it hid' do
+        dies = "#{troll} collapses to the ground, dead."
+        rt = ['Roundtime: 4 sec.', 'Roundtime changed to 1 second.']
+        %w[all you].each do |mode|
+          expect(left(mode, swing, rt)).to eq([]), mode # (as it always was, without a death)
+          expect(left(mode, swing, dies, rt, spam: true)).to eq([]), mode
+          expect(left(mode, swing, dies, rt)).to eq([dies]), mode # without the banner the death line itself shows
+          expect(left(mode, swing, dies, 'Cast Roundtime 3 Seconds.', spam: true)).to eq([]), mode
+          arrives = 'A cave troll lumbers in.'
+          expect(left(mode, swing, dies, arrives, rt, spam: true)).to eq([arrives]), mode # what a death lets through still shows
+          expect(left(mode, swing, dies, prompt, rt, spam: true)).to eq([prompt, *rt]), mode # each prompt starts over
+        end
+        expect(left('off', swing, dies, rt)).to eq([*swing, dies, *rt])
+      end
+
       it 'never hides your own death, or the time you have, in any mode' do
         filters::COMBAT_FILTER_MODES.product([true, false]).each do |mode, spam|
           shown = left(mode, club, 'The deep blue glow leaves you.', death, spam: spam)

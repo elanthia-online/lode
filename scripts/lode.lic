@@ -172,6 +172,8 @@
         The same button looks for newer ones. Untick "Use the redrawn maps" there, or
         ;lode --regional-maps=off, for the usual maps. LODE does not change the saved map database; if
         you save or upload it yourself, switch the redrawn maps off first.
+      - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
+        hidden with the rest of the attack now.
     v1.2.0 (2026-12-31)
       - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
         and the arrows step through every button and row, Enter presses, the Menu

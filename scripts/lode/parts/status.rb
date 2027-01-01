@@ -105,7 +105,7 @@ module Lode
                                   'battle-doll-buffs' => 'true', 'battle-doll-hurt-only' => 'true', 'battle-doll-hits' => 'true', 'battle-doll-ring' => 'true', 'battle-doll-actions' => '3',
                                   'battle-map' => 'false', 'battle-map-opacity' => '30', 'battle-map-clicks' => 'creatures', 'battle-map-plates' => 'true',
                                   'battle-fixed-fit' => 'true', 'battle-group-hurt' => 'true', 'battle-group-align' => 'center',
-                                  **%w[health mana stamina spirit stance burden mind lum fash rpa scroll].to_h { |k| ["battle-bar-#{k}", 'true'] } },
+                                  **%w[health mana stamina spirit stance burden mind lum fash rpa scroll rt].to_h { |k| ["battle-bar-#{k}", 'true'] } },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true', 'doll-hurt-only' => 'false', 'doll-bleed' => 'true', 'doll-click' => 'auto' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
                     'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },

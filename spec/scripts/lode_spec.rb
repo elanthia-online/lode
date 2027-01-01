@@ -13941,7 +13941,7 @@ RSpec.describe 'lode.lic' do
       end
 
       describe 'as a setting' do
-        let(:keys) { %w[battle-doll battle-bars battle-bars-place rt-cast battle-bar-lum battle-bar-fash bar-lum bar-fash] }
+        let(:keys) { %w[battle-doll battle-bars battle-bars-place rt-cast battle-bar-lum battle-bar-fash bar-lum bar-fash battle-bar-rt] }
 
         around do |example|
           was = keys.to_h { |k| [k, suite.settings[k]] }
@@ -13974,6 +13974,39 @@ RSpec.describe 'lode.lic' do
           expect(suite.settings.values_at('battle-bar-lum', 'battle-bar-fash')).to eq([true, true])
           suite.settings.merge!('battle-doll' => 'left', 'battle-bars' => true, 'battle-bars-place' => 'doll')
           expect(suite.battle_state(shown, { list: [] })).not_to have_key(:chips) # plain bars have none
+        end
+
+        it 'leaves the two roundtime bars out by a switch of their own, which is in its menu, in SETTINGS and goes back with the part' do
+          allow(suite).to receive(:battle_rt).and_return({ hard: { secs: 0 }, cast: { secs: 0 } })
+          suite.settings.merge!('battle-doll' => 'left', 'battle-bars' => true, 'battle-bars-place' => 'compact', 'battle-bar-rt' => true)
+          state = suite.battle_state(shown, { list: [] })
+          expect(state[:rt].keys).to eq(%i[hard cast])
+          with = suite.battle_compact_grid({}, state)
+          expect(with.flatten).to include(:hard, :cast)
+          expect(suite::DEFAULT_SETTINGS['battle-bar-rt']).to be(true)
+          expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('battle-bar-rt')
+          press = lambda do
+            events = Queue.new
+            tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+            suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+            btn = tb.build.each.find { |c| c.props[:key] == 'battle-bar-rt' }
+            tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+            [btn.props[:checked], btn.props[:label], events.pop(true)]
+          end
+          on, label, event = press.call
+          expect([on, label]).to eq([true, 'Roundtime and cast roundtime (with the compact bars)'])
+          expect(event.last(2)).to eq(['battle-bar-rt', false])
+          suite.dialog_handle(event)
+          expect(suite.settings['battle-bar-rt']).to be(false)
+          expect(press.call.first).to be(false)
+          state = suite.battle_state(shown, { list: [] })
+          expect(state).not_to have_key(:rt)
+          without = suite.battle_compact_grid({}, state)
+          expect(without.flatten).not_to include(:hard, :cast)
+          expect(without.sum(&:size)).to eq(with.sum(&:size) - 1) # one row fewer: the bars under the doll take less of it
+          expect(state[:ring]).to eq(hard: { secs: 0 }, cast: { secs: 0 }) # the ring is its own switch
+          suite.part_reset('battle')
+          expect(suite.settings['battle-bar-rt']).to be(true)
         end
 
         it 'is one of the places of your bars, and reads the roundtimes only while it is the one' do

@@ -334,6 +334,8 @@ module Lode
                 'scroll' => ['bar-scroll', '50%: experience scroll'] }.freeze
   # Your bars and bonus chips in BATTLE, each on or off there, whatever the BARS part shows: all but the resource's two.
   BATTLE_BAR_SHOWS = BAR_SHOWS.except('weekly', 'total').to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
+  # The two roundtime bars among the compact ones: a switch of their own, as the ring under the doll shows the same.
+  BATTLE_BAR_RT = ['battle-bar-rt', 'Roundtime and cast roundtime (with the compact bars)'].freeze
 
   # The two switches 1.0.0 had for several at once. ;lode --display-bonuses=off
   # and a settings file from then still turn off all of theirs.

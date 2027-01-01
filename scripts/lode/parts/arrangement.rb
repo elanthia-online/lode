@@ -223,7 +223,8 @@ module Lode
                 flip = lambda do |key, on, action|
                   @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
-                { own: BATTLE_BAR_SHOWS.map { |k, (key, text)| [key, text, !(now[:bars_off] || []).include?(k.to_sym)] }.map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
+                { own: BATTLE_BAR_SHOWS.map { |k, (key, text)| [key, text, !(now[:bars_off] || []).include?(k.to_sym)] }.push([*BATTLE_BAR_RT, settings[BATTLE_BAR_RT[0]] != false])
+                                       .map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
                   bars: now[:bars], flip_bars: flip.('battle-bars', !now[:bars].nil?, :battle_set), steps: [1, -1].to_h { |way| [way, @style_procs[[id, :bars, way]] ||= proc { @style_queue << [:dialog, :battle_bars_step, way] }] },
                   health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },

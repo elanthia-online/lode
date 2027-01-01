@@ -238,6 +238,7 @@ module Lode
       yes_no.('battle-group-hurt', "Your group's injuries in words under each one, and all their statuses"), pick.('battle-group-align', 'They stand', BATTLE_GROUP_ALIGNS),
       yes_no.('battle-bars', 'Your own bars'),
       *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
+      yes_no.(BATTLE_BAR_RT[0], 'Roundtime and cast roundtime among the compact bars (the ring under the doll shows them too)'),
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
       yes_no.('battle-hazards', "The room's hazards too, small, before the creatures"),
       yes_no.('battle-map', 'The map behind the creatures'),
@@ -359,7 +360,7 @@ module Lode
                 'LODE reads them from the game\'s own lines while they show and sends nothing. The lines keep their room under the doll, so it is drawn smaller in a part with no room to spare: fewer lines, or None, give it back. ' \
                 "The pictures are drawn facing right, so the doll is at the right unless you move it. With the doll at the left, or the creatures facing left, LODE draws each picture again the other way round, " \
                 "once, into data/lode/#{BattleArt::LEFT} (as large again as the pictures: the choice says how large before you make it, and the menu asks). That folder can be deleted while nothing faces left."],
-               ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
+               ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.(BATTLE_BAR_RT[0]), f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \
                 'Under your doll they are plain bars with the numbers inside, and the size does not count.'],
                ['The map behind the creatures', [f.('battle-map'), f.('battle-map-opacity'), f.('battle-map-clicks'), f.('battle-map-plates')],

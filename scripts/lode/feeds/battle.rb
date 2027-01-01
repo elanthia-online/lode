@@ -313,7 +313,7 @@ module Lode
                       bars: %w[doll compact].include?(settings['battle-bars-place']), compact: settings['battle-bars-place'] == 'compact',
                       hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
       if look[:bars] && look[:doll][:compact] && !simple?
-        look[:rt] = battle_rt
+        look[:rt] = battle_rt unless settings[BATTLE_BAR_RT[0]] == false
         # The bonus chips are BATTLE's own here: each on or off apart from the BARS part's.
         look[:chips] = (exp_bonuses || []).reject { |key,| look[:bars_off].include?(key) }
       end
@@ -449,7 +449,7 @@ module Lode
   end
 
   def self.battle_set(key, value)
-    return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }
+    return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key } || key == BATTLE_BAR_RT[0]
     return if BATTLE_PICKS.key?(key) && !BATTLE_PICKS[key].key?(value)
 
     settings[key] = value

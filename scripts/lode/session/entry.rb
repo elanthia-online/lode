@@ -126,6 +126,7 @@ module Lode
     'battle-bar-fash'        => true,
     'battle-bar-rpa'         => true,
     'battle-bar-scroll'      => true,
+    'battle-bar-rt'          => true, # the two roundtime bars among the compact ones
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,

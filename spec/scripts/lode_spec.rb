@@ -4585,6 +4585,25 @@ RSpec.describe 'lode.lic' do
       expect { draw(view.merge(dialog: { kind: :find, rev: 3 })) }.not_to raise_error
     end
 
+    it "shows the room's unique number in its heading after Lich's, by a switch in its menu that starts off" do
+      head = lambda do |mv|
+        l = []
+        suite.map_header_layers(l, spec.art.merge(prefix: '/data/', pics: '/pics/'), mv, 600)
+        l.find { |ly| ly[:kind] == :label && ly[:text].to_s.start_with?('MAP') }[:text]
+      end
+      expect(map::DEFAULTS['show_uid']).to be(false)
+      expect(head.(view)).to eq('MAP  Town  #7')
+      expect(head.(view.merge(uid: 'u7120', show_uid: true))).to eq('MAP  Town  #7  u7120')
+      expect(head.(view.merge(uid: 'u7120', show_uid: true, fix: true))).to eq('MAP  Town  #7  u7120  FIX MODE')
+      expect(map.heading_uid(double(uid: [7120, 7121]))).to eq('u7120')
+      expect(map.heading_uid(double(uid: []))).to be_nil
+      expect(map.heading_uid(nil)).to be_nil
+      map.menu_action(:show_uid)
+      expect(suite.settings['map']['show_uid']).to be(true)
+      map.menu_action(:show_uid)
+      expect(suite.settings['map']['show_uid']).to be(false)
+    end
+
     it 'switches by its button and its menu, and has an on-top choice of its own' do
       map.click('map_detach')
       expect(map.detached?).to be(false)

@@ -11,7 +11,8 @@ module LodeMap
   DEFAULTS = {
     'follow' => true, 'keep_centered' => true, 'expanded_canvas' => true, 'dark_mode' => false, 'opacity' => 1.0,
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
-    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room'
+    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room',
+    'show_uid' => false # the room's unique number in the heading, after Lich's
   }.freeze
   # ;map's settings names, for the first run.
   IMPORT = {
@@ -391,7 +392,7 @@ module LodeMap
       room = marker_room
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
-               room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
+               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
       img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
@@ -569,6 +570,14 @@ module LodeMap
       @center_point = [(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0]
     end
 
+    # The game's own number of a room (a room met from several sides has more: the first).
+    def heading_uid(room)
+      uid = Array(room&.uid).first
+      uid && "u#{uid.to_s.sub(/\Au/i, '')}"
+    rescue StandardError
+      nil
+    end
+
     # --- the menu ----------------------------------------------------------------
     def menu_state(room)
       s = settings
@@ -595,6 +604,7 @@ module LodeMap
       when :expanded then flip.('expanded_canvas'); request_center
       when :dark then flip.('dark_mode')
       when :scrollbars then flip.('hide_scrollbars')
+      when :show_uid then flip.('show_uid')
       when :dynamic then flip.('dynamic_indicator_size')
       when :global_scale then flip.('global_scale_enabled'); request_center
       when :scale then set_scale(arg)

@@ -90,7 +90,7 @@ module Lode
     tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
     tool.(mv[:detached] ? 'ATTACH' : 'DETACH', false, 'map_detach',
           mv[:detached] ? 'Put the map back in the LODE window' : 'Open the map in a window of its own')
-    title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
+    title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:uid], mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
     tw = [x - 8, 1].max
     label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
     hairline(l, 4, title_px - 2, w - 8)
@@ -388,6 +388,7 @@ module Lode
         check.('dark', 'Dark Mode', mn[:dark], :dark)
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
+        check.('show_uid', "The room's unique number (u...) in the heading", mv[:show_uid], :show_uid)
         check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
         check.('detached', 'In its own window', mv[:detached], :detached)
         check.('on_top', mv[:detached] ? 'Keep the map window on top' : 'Keep window on top', mn[:on_top], :on_top)

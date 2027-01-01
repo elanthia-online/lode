@@ -94,6 +94,14 @@ module Lode
     [shown, wide, (w - (wide * shown)) / 2]
   end
 
+  # Those drawn when there are more than places: the first that came, but a
+  # phylactery is never the one left out, since it is the one with a deadline.
+  def self.battle_drawn(list, shown)
+    return list.first(shown) unless list.drop(shown).any? { |cr| cr[:relic] }
+
+    list.each_with_index.sort_by { |cr, i| [cr[:relic] ? 0 : 1, i] }.first(shown).sort_by(&:last).map(&:first)
+  end
+
   # A creature's name in width pixels: it loses its first words, never the last, which says what it is.
   def self.battle_name(name, width)
     words = name.to_s.split
@@ -136,7 +144,7 @@ module Lode
       line = []
       loop do
         x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
-        line = list.first(shown).each_with_index.map { |cr, i| battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }) }
+        line = battle_drawn(list, shown).each_with_index.map { |cr, i| battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px }) }
         break if line.sum { |one| one[:layers].size } <= spare
 
         sum = 0
@@ -341,7 +349,11 @@ module Lode
     battle_under(l, cr, bt, at)
     tip = "#{cr[:dead] ? 'loot' : 'target'} #{cr[:full] || cr[:name]}"
     tip = "your target: #{cr[:full] || cr[:name]}" if cr[:target] && !cr[:dead]
-    tip = "#{cr[:full]}: smash it before the lich rises again" if cr[:relic]
+    if cr[:relic]
+      # (the simple page reads the seconds from under it already)
+      left = ", in #{cr[:rises]} #{cr[:rises] == 1 ? 'second' : 'seconds'}" if cr[:rises] && !bt[:whole]
+      tip = "#{cr[:full]}: smash it before the lich rises again#{left}"
+    end
     says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
     tip += " - #{says}" unless says.empty?
     tip += " - #{cr[:hp][0]}/#{cr[:hp][1]} health" if cr[:hp] && !cr[:dead]
@@ -468,13 +480,18 @@ module Lode
       l << { kind: :rectangle, mode: :fill, x: x, y: y, w: (bw * frac).round(1), h: BATTLE_BAR, color: hp_color(frac) } if frac.positive?
     end
     says = cr[:dead] ? 'dead' : battle_hp(cr[:hp], bt[:health])
-    says = "rises in #{cr[:rises]}s" if cr[:rises]
+    says = battle_rises(cr[:rises], at[:w] - 2) if cr[:rises]
     ty = y + BATTLE_BAR + 1
     label(l, at[:x], ty, at[:w], row_px, clip_w(says, at[:w] - 2, BODY_SIZE), cr[:dead] ? CAPTION : (cr[:rises].to_i.between?(1, 10) ? GOLD : VALUE), align: :center, size: BODY_SIZE) if says
     return if bt[:names] == false
 
     label(l, at[:x], ty + row_px, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:dead] ? CAPTION : (cr[:target] ? GOLD : VALUE), align: :center,
           size: BODY_SIZE, strong: cr[:target] == true)
+  end
+
+  # The seconds until a lich rises, in the most words its place has room for: the number is never what is cut off.
+  def self.battle_rises(secs, width)
+    ["rises in #{secs}s", "in #{secs}s"].find { |says| text_w(says, BODY_SIZE) <= width } || "#{secs}s"
   end
 
   # How many steps a number rises in, at most: fewer with many up at once.

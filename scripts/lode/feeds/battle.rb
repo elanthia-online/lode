@@ -13,10 +13,9 @@ module Lode
   # Hears Lich's combat tracker while the part shows, and only then. The
   # tracker is one switch for every script, so it is turned on and never off.
   def self.battle_tick(events)
+    relic_tick(events, part_read?(model && model[:l6], 'battle'))
     shown = part_shown?(model && model[:l6], 'battle')
     return if shown == (@battle_heard == true)
-
-    shown ? relic_start(events) : relic_stop
     return @battle_heard = shown unless defined?(Lich::Gemstone::Combat::Tracker)
 
     tracker = Lich::Gemstone::Combat::Tracker
@@ -81,58 +80,121 @@ module Lode
   # so the blows are counted: each tells how hard it was, and the last that the
   # barrier is gone.
   RELIC_HEARS = 'lode_phylactery'.freeze
-  RELIC_ID = /<a exist="(\d+)" noun="phylactery">/
+  RELIC_FIRST = 100 # its place among Lich's hooks: ahead of the filters, which hide a lich's fall with the rest of the fight
+  RELIC_NAME = 'gnarled bone phylactery'.freeze # a lich's own; players carry others with the same noun
+  RELIC_ID = /<a exist="(\d+)" noun="phylactery">[^<]*#{RELIC_NAME}<\/a>/
+  RELIC_LICH = /<a exist="(\d+)" noun="lich">/
+  # A lich that lost an arm falls without grasping at it: the line names only the lich.
+  RELIC_FALLS = %r{eyes as (?:<pushBold/>)?<a exist="(\d+)" noun="lich">[^<]*</a>(?:<popBold/>)? collapses to the}
   RELIC_ART = 'gnarled_bone_phylactery'.freeze # and _2, _3 and _4 as it breaks
   RELIC_SAYS = ['whole', 'barrier cracked', 'barrier nearly gone', 'breaking'].freeze
   RELIC_LAST_MS = 1500 # how long the broken one stays up: the game takes it away at once
   RELIC_RISES_MS = 30_500 # from the lich's fall until it rises: 30.5 to 30.8 seconds in the logs
+  RELIC_LATE_MS = 3000 # how far a fall and its phylactery's coming to the ground may be apart
   RELIC_MOST = 20
 
-  def self.relic_start(events)
-    DownstreamHook.add(RELIC_HEARS, proc { |text|
-      relic_hear(text, events) rescue nil # an error here must not cost a line of the game
-      text
-    }) rescue nil
+  # Listens while BATTLE is read: while it shows, and while it is open on the
+  # simple page behind another tab. (The combat tracker above goes by shown alone.)
+  def self.relic_tick(events, read)
+    return if read == (@relic_heard == true)
+
+    read ? relic_start(events) : relic_stop
   end
 
-  def self.relic_stop = (DownstreamHook.remove(RELIC_HEARS) rescue nil)
+  # Only listens: every line goes on as it came, whatever happens in here.
+  def self.relic_start(events)
+    @relic_heard = true
+    hook = proc do |text|
+      relic_hear(text, events) rescue nil # an error here must not cost a line of the game
+      text
+    end
+    DownstreamHook.add(RELIC_HEARS, hook, priority: RELIC_FIRST, persist: false)
+  rescue StandardError
+    nil
+  end
+
+  def self.relic_stop
+    @relic_heard = nil
+    DownstreamHook.remove(RELIC_HEARS) rescue nil
+  end
 
   def self.relic_hear(text, events)
-    return unless text.to_s.include?('noun="phylactery"')
+    text = text.to_s
+    return unless text.include?('noun="phylactery"') || (text.include?('collapses to the') && text.include?('noun="lich"'))
 
     text.each_line do |line|
-      struck = line.include?('barrier appears around the object') # crimson, or crystal blue from a frostborne lich
-      gone = struck ? line.include?('then fades away entirely') : line.include?('begins to crack, then crumbles')
-      back = line.include?('shudders and moves seemingly of its own volition')
-      fell = line.include?('grasps at the') && line.include?('and collapses to the')
-      next unless (struck || gone || back || fell) && (id = line[RELIC_ID, 1])
+      id = line[RELIC_ID, 1]
+      struck = id && line.include?('barrier appears around the object') # crimson, or crystal blue from a frostborne lich
+      gone = id && (struck ? line.include?('then fades away entirely') : line.include?('begins to crack, then crumbles'))
+      back = id && line.include?('shudders and moves seemingly of its own volition')
+      fell = id && line.include?('grasps at the') && line.include?('and collapses to the')
+      worn = line[RELIC_LICH, 1] if back || fell || (id && line.include?('steps forth')) # these lines name the lich that wears it
+      bare = id ? nil : line[RELIC_FALLS, 1]
+      next unless struck || gone || back || fell || worn || bare
 
-      battle_lock.synchronize do
-        # The lich rises with it: the same one is whole when it falls again.
-        @relics ||= {}
-        @relics.delete(id) if back || fell
-        next if back
-
-        seen = @relics[id] ||= { blows: 0, room: relic_room }
-        seen[:fell] = battle_now if fell
-        seen[:blows] += 1 if struck
-        seen[:broke] ||= battle_now if gone
-        @relics.shift while @relics.size > RELIC_MOST
-      end
+      battle_lock.synchronize { relic_note(id, worn, bare, struck: struck, gone: gone, back: back, fell: fell) }
       events << [:battle]
     end
+  end
+
+  # What a line said of one, under the lock. worn: the lich that wears it; bare:
+  # a lich that fell without a word of its phylactery.
+  def self.relic_note(id, worn, bare, struck:, gone:, back:, fell:)
+    @relics ||= {}
+    pairs = (@relic_of ||= {})
+    pairs[worn] = id if worn
+    pairs.shift while pairs.size > RELIC_MOST
+    if bare
+      fell = true
+      id = pairs[bare]
+      unless id # nothing said which one it wore: it is the one that comes to the ground now (relic_late)
+        falls = (@relic_falls ||= [])
+        falls << { at: battle_now, room: relic_room }
+        falls.shift while falls.size > RELIC_MOST
+      end
+    end
+    return unless id && (struck || gone || back || fell)
+
+    # The lich rises with it: the same one is whole when it falls again.
+    @relics.delete(id) if back || fell
+    return if back
+
+    seen = @relics[id] ||= { blows: 0, room: relic_room, at: battle_now }
+    seen[:fell] = battle_now if fell
+    seen[:blows] += 1 if struck
+    seen[:broke] ||= battle_now if gone
+    @relics.shift while @relics.size > RELIC_MOST
   end
 
   def self.relic_room = (XMLData.room_count rescue nil)
 
   # Those in the room, and one just broken for a moment after.
   def self.relics_now
-    here = ((GameObj.loot rescue nil) || []).select { |item| item.noun.to_s == 'phylactery' }.to_h { |item| [item.id.to_s, item.name.to_s] }
+    here = ((GameObj.loot rescue nil) || []).select { |item| item.noun.to_s == 'phylactery' && item.name.to_s.end_with?(RELIC_NAME) }
+                                            .to_h { |item| [item.id.to_s, item.name.to_s] }
     now = battle_now
+    room = relic_room
     battle_lock.synchronize do
       seen = @relics ||= {}
-      just = seen.select { |_, one| one[:broke] && one[:room] == relic_room && now < one[:broke] + RELIC_LAST_MS }.keys
-      here.keys.reject { |id| seen.dig(id, :broke) }.union(just).map { |id| relic_entry(id, here[id] || 'gnarled bone phylactery', seen[id]) }
+      # Left behind in another room, its lich has risen by now, or someone broke it: what was counted is over.
+      seen.delete_if { |_, one| one[:room] != room && now > (one[:fell] || one[:at] || now) + RELIC_RISES_MS }
+      relic_late(seen, here.keys, now, room)
+      just = seen.select { |_, one| one[:broke] && one[:room] == room && now < one[:broke] + RELIC_LAST_MS }.keys
+      here.keys.reject { |id| seen.dig(id, :broke) }.union(just).map { |id| relic_entry(id, here[id] || RELIC_NAME, seen[id]) }
+    end
+  end
+
+  # A fall that named no phylactery belongs to the one that came to the ground
+  # with it: one nothing is known of yet, first seen about when the lich fell.
+  def self.relic_late(seen, here, now, room)
+    met = (@relic_met ||= {})
+    met.keep_if { |id, _| here.include?(id) }
+    here.each { |id| met[id] ||= now }
+    falls = (@relic_falls ||= [])
+    falls.reject! { |fall| fall[:room] != room || now > fall[:at] + RELIC_LATE_MS }
+    falls.reject! do |fall|
+      id = here.select { |one| seen[one].nil? && met[one] >= fall[:at] - RELIC_LATE_MS }.max_by { |one| met[one] }
+      id && (seen[id] = { blows: 0, room: room, at: fall[:at], fell: fall[:at] })
     end
   end
 

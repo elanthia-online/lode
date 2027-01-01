@@ -117,7 +117,8 @@
     v1.3.0 (2026-12-31)
       - feat: BATTLE shows the phylactery a lich leaves behind. Its picture cracks as you
         strike it, and under it are the seconds until the lich rises, in gold for the last ten.
-        GET PICTURES in BATTLE brings the new pictures.
+        It keeps its place however full the room is. GET PICTURES in BATTLE brings the
+        new pictures.
       - change: in BATTLE a wooden doll is half as tall as its fetish master, and a treekin sapling
         three quarters as tall as its druid. A kobold is smaller than a big ugly kobold.
     v1.2.0 (2026-12-31)

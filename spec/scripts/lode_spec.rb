@@ -8449,6 +8449,7 @@ RSpec.describe 'lode.lic' do
     let(:arts) { ['', '_2', '_3', '_4'].to_h { |e| ["#{base}#{e}", ["#{base}#{e}.png", 198, 196]] } }
     let(:events) { [] }
     let(:link) { '<a exist="77" noun="phylactery">gnarled bone phylactery</a>' }
+    let(:relic_state) { %i[@relics @relic_of @relic_falls @relic_met] }
     let(:loot) { [Struct.new(:id, :noun, :name).new('77', 'phylactery', 'ancient gnarled bone phylactery')] }
     let(:blow) { "As you strike at the #{link} with your <a exist=\"5\" noun=\"mace\">somnis spiked mace</a>, a crimson barrier appears around the object to absorb the blow.  The barrier appears to falter moderately" }
 
@@ -8458,10 +8459,10 @@ RSpec.describe 'lode.lic' do
       allow(suite).to receive(:relic_room).and_return(4)
       allow(suite).to receive(:battle_now) { @now }
       @now = 1_000
-      suite.instance_variable_set(:@relics, nil)
+      relic_state.each { |name| suite.instance_variable_set(name, nil) }
     end
 
-    after { suite.instance_variable_set(:@relics, nil) }
+    after { relic_state.each { |name| suite.instance_variable_set(name, nil) } }
 
     def stage = suite.relics_now.map { |one| one[:art] }
 
@@ -8568,6 +8569,258 @@ RSpec.describe 'lode.lic' do
       expect(layers.filter_map { |ly| ly[:src] }).to include("/data/creatures/#{base}_2.png")
       region = layers.find { |ly| ly[:kind] == :region && ly[:key] == 'battle_77' }
       expect(region).to include(label: 'ancient gnarled bone phylactery: smash it before the lich rises again - barrier cracked', activates: false)
+    end
+
+    it 'remembers no more than twenty, and its broken pictures are not creatures of the test' do
+      25.times { |i| suite.relic_hear(blow.sub('exist="77"', "exist=\"#{100 + i}\""), events) }
+      expect(suite.instance_variable_get(:@relics).keys).to eq((105..124).map(&:to_s))
+      expect(suite.battle_test_arts).to eq([base])
+    end
+
+    it 'is not taken for a phylactery a player put down' do
+      loot << Struct.new(:id, :noun, :name).new('90', 'phylactery', 'rune-inscribed phylactery')
+      suite.relic_hear('As you strike at the <a exist="90" noun="phylactery">rune-inscribed phylactery</a> with your mace, a crimson barrier appears around the object to absorb the blow.', events)
+      expect([suite.relics_now.map { |one| one[:id] }, stage, events]).to eq([['77'], [base], []])
+    end
+
+    it 'forgets the blows of one left in another room once its lich has risen, and keeps them on a step out and back' do
+      fall = "Flames flare within the infernal lich's eyes as he grasps at the #{link} hanging around his neck and collapses to the ground."
+      suite.relic_hear(fall, events)
+      2.times { suite.relic_hear(blow, events) }
+      gone = loot.dup
+      loot.clear
+      allow(suite).to receive(:relic_room).and_return(5)
+      @now += 10_000
+      expect(stage).to eq([])
+      loot.replace(gone)
+      allow(suite).to receive(:relic_room).and_return(6)
+      expect(suite.relics_now.map { |one| one.values_at(:art, :rises) }).to eq([["#{base}_3", 21]])
+      # Away while the lich rises: it is another fight when the same phylactery lies there again.
+      loot.clear
+      allow(suite).to receive(:relic_room).and_return(7)
+      @now = 1_000 + 30_501
+      expect(stage).to eq([])
+      loot.replace(gone)
+      allow(suite).to receive(:relic_room).and_return(8)
+      expect(suite.relics_now.map { |one| one.values_at(:art, :rises) }).to eq([[base, nil]])
+    end
+
+    describe 'of a lich that fell without grasping at it' do
+      let(:his) { '<pushBold/><a exist="7" noun="lich">his</a><popBold/>' }
+      let(:bare) { "A sheen of ice forms a glossy rime over each of the <pushBold/><a exist=\"7\" noun=\"lich\">frostborne lich's</a><popBold/> eyes as <pushBold/><a exist=\"7\" noun=\"lich\">he</a><popBold/> collapses to the floor." }
+      let(:mine) { loot.first }
+
+      def counts = suite.relics_now.map { |one| one.values_at(:id, :art, :rises) }
+
+      it 'counts down when the lich was seen arriving with it, and again when it rose with it' do
+        own = mine
+        loot.clear
+        suite.relic_hear("<pushBold/>A <a exist=\"7\" noun=\"lich\">frostborne lich</a><popBold/> steps forth, an <a exist=\"77\" noun=\"phylactery\">ancient gnarled bone phylactery</a> hanging around #{his} neck.", events)
+        expect(counts).to eq([])
+        suite.relic_hear(bare, events)
+        @now += 4_000 # known to be this lich's: it need not come to the ground at once
+        loot << own
+        expect(counts).to eq([['77', base, 27]])
+        suite.relic_hear(blow, events)
+        suite.relic_hear("An #{link} shudders and moves seemingly of its own volition toward the chest of <pushBold/>a <a exist=\"7\" noun=\"lich\">frostborne lich</a><popBold/>.", events)
+        @now += 60_000
+        suite.relic_hear(bare.sub('floor', 'ground'), events)
+        expect(counts).to eq([['77', base, 31]])
+      end
+
+      it 'counts down for the one that comes to the ground with the fall when nothing said whose it was, not for one that lay there' do
+        own = mine
+        loot.replace([Struct.new(:id, :noun, :name).new('60', 'phylactery', 'ancient gnarled bone phylactery')])
+        expect(counts).to eq([['60', base, nil]])
+        @now += 10_000
+        suite.relic_hear(bare, events)
+        expect(events).to eq([[:battle]])
+        @now += 200
+        expect(counts).to eq([['60', base, nil]])
+        @now += 200
+        loot << own
+        expect(counts).to eq([['60', base, nil], ['77', base, 31]])
+        @now += 5_000
+        expect(counts).to eq([['60', base, nil], ['77', base, 26]])
+      end
+
+      it 'counts down when the room listed it just before the line of the fall' do
+        expect(counts).to eq([['77', base, nil]])
+        @now += 300
+        suite.relic_hear(bare, events)
+        expect(counts).to eq([['77', base, 31]])
+      end
+
+      it 'gives the fall up when no phylactery comes, and hears nothing in the death of anything else' do
+        own = mine
+        loot.clear
+        suite.relic_hear(bare, events)
+        @now += 3_001
+        loot << own
+        expect(counts).to eq([['77', base, nil]])
+        events.clear
+        suite.relic_hear('The light fades from the <pushBold/><a exist="9" noun="troll">cave troll\'s</a><popBold/> eyes as <pushBold/><a exist="9" noun="troll">he</a><popBold/> collapses to the floor.', events)
+        suite.relic_hear('<pushBold/>A <a exist="7" noun="lich">frostborne lich</a><popBold/> collapses to the floor, stunned.', events)
+        expect([counts, events]).to eq([[['77', base, nil]], []])
+      end
+    end
+
+    describe 'where there is little room' do
+      let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
+      let(:fall) { "Flames flare within the infernal lich's eyes as he grasps at the #{link} hanging around his neck and collapses to the ground." }
+
+      def foe(id) = { id: id, name: 'infernal lich', full: 'infernal lich', noun: 'lich', art: nil, grow: 1.0, statuses: [], badges: [], badge_lich: [], hp: [200, 238], target: false, dead: false }
+      def drawn(others, wide) = suite.l6_part_layers('battle', { battle: { list: Array.new(others) { |i| foe("c#{i}") } + suite.relics_now, hits: {}, names: true, health: 'numbers' } }, src, wide, 200)
+      def said(layers) = layers.filter_map { |ly| ly[:text] if ly[:kind] == :label && ly[:text].to_s.match?(/\d+s\z/) }
+
+      it 'keeps the seconds whole in the narrowest place, and has them in the tip' do
+        suite.relic_hear(fall, events)
+        seen = [[1_000, 31], [21_500, 10], [30_500, 1]].map do |now, secs|
+          @now = now
+          [0, 5, 6, 8].map { |others| said(drawn(others, 600)) }.tap { |texts| expect(texts.flatten).to all(end_with("#{secs}s")) }
+        end
+        expect(seen.first).to eq([['rises in 31s'], ['rises in 31s'], ['in 31s'], ['in 31s']])
+        expect(seen.flatten.grep(/\.\./)).to eq([])
+        @now = 21_500
+        tip = drawn(8, 600).find { |ly| ly[:kind] == :region && ly[:key] == 'battle_77' }[:label]
+        expect(tip).to eq('ancient gnarled bone phylactery: smash it before the lich rises again, in 10 seconds - whole')
+        expect(suite.with_font(1.5) { [5, 8].map { |others| said(drawn(others, 600)) } }).to eq([['in 10s'], ['10s']])
+        expect(suite.battle_rises(31, 10)).to eq('31s')
+        read = suite.simple_read('battle', spec.fresh_model(battle: { list: suite.relics_now, hits: {}, names: true, health: 'numbers' }), src)
+        expect(read.map(&:last).join.scan(/\d+ ?s/)).to eq(['10s']) # said once there
+      end
+
+      it 'is never the one left out when there are more creatures than places' do
+        suite.relic_hear(fall, events)
+        [[600, 9], [400, 6]].each do |wide, places|
+          layers = drawn(12, wide)
+          keys = layers.filter_map { |ly| ly[:key].to_s if ly[:kind] == :region && ly[:key].to_s.match?(/\A(tgt_c|battle_)/) }
+          expect(keys).to eq(Array.new(places - 1) { |i| "tgt_c#{i}" } + ['battle_77'])
+          expect(layers.filter_map { |ly| ly[:text] }).to include("+#{13 - places} more")
+          expect(said(layers).size).to eq(1)
+        end
+        list = %w[a b c d].map { |id| { id: id } } + [{ id: 'p', relic: true }, { id: 'e' }, { id: 'q', relic: true }]
+        expect([2, 3, 5, 7].map { |shown| suite.battle_drawn(list, shown).map { |cr| cr[:id] }.join }).to eq(%w[pq apq abcpq abcdpeq])
+      end
+    end
+
+    describe 'heard through Lich\'s hooks' do
+      # Lich's own registry and dispatch, read from the checkout into a module of this example.
+      let(:hooks) do
+        space = Module.new
+        %w[hook_registry script_death downstreamhook].each do |file|
+          space.module_eval(read_lich5_source("lib/common/#{file}.rb").gsub(/^require_relative .*\n/, ''), "lich-5/lib/common/#{file}.rb")
+        end
+        space::Lich::Common::DownstreamHook
+      end
+      let(:filters) { ::LodeFilters }
+      let(:shown) { { l6: { rects: { 'battle' => [0, 0, 600, 200] } } } }
+      let(:hidden) { { l6: { rects: { 'room' => [0, 0, 300, 200] } } } }
+      let(:lich) { '<pushBold/>a <a exist="7" noun="lich">infernal lich</a><popBold/>' }
+      let(:fall) { "Flames flare within the <pushBold/><a exist=\"7\" noun=\"lich\">infernal lich's</a><popBold/> eyes as <pushBold/><a exist=\"7\" noun=\"lich\">he</a><popBold/> grasps at the #{link} hanging around <pushBold/><a exist=\"7\" noun=\"lich\">his</a><popBold/> neck and collapses to the ground." }
+      let(:fight) { ["You swing a mace at #{lich}!", '  AS: +853 vs DS: +654 with AvD: +36 + d100 roll: +12 = +247', '   ... and hit for 102 points of damage!', fall, 'Roundtime: 5 sec.', '<prompt time="1798062238">&gt;</prompt>'] }
+      # What Lich's combat definitions say of these lines (as in the COMBAT filter's examples).
+      let(:families) do
+        [[:resolution, ->(line) { line =~ /\A\s+AS: / }], [:damage, ->(line) { (n = line[/(\d+) points? of damage/, 1]) && { damage: n.to_i } }],
+         [:attack, ->(line) { { name: :attack, target: { id: 7 } } if line.start_with?('You swing') }]]
+      end
+      let(:kept) { %i[@own_filters @filters_failed @relic_heard @battle_heard] }
+
+      around do |example|
+        was = %i[filter_spam combat_filter_mode flare_filter_mode flare_patterns].to_h { |name| [name, filters.public_send(name)] }
+        saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
+        model = suite.model
+        kept.each { |name| suite.instance_variable_set(name, nil) }
+        example.run
+      ensure
+        was.each { |name, value| filters.public_send("#{name}=", value) }
+        saved.each { |name, value| suite.instance_variable_set(name, value) }
+        suite.model = model
+      end
+
+      before do
+        stub_const('Script', double(current: nil))
+        stub_const('DownstreamHook', hooks)
+        stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Tester' } })
+        hide_const('Lich::Gemstone::Combat::Tracker') if defined?(Lich::Gemstone::Combat::Tracker)
+        allow(filters).to receive(:load_settings!)
+        allow(filters).to receive(:combat_families).and_return(families)
+        allow(filters).to receive(:respond)
+        filters.flare_patterns = []
+        filters.flare_filter_mode = 'off'
+        filters.filter_spam = false
+        suite.model = shown
+      end
+
+      # LODE's start, and then BATTLE coming up: the order the two hooks are added in.
+      def start(mode, battle: true)
+        hooks.list.each { |name| hooks.remove(name) }
+        %i[@own_filters @relic_heard @relics].each { |name| suite.instance_variable_set(name, nil) }
+        filters.combat_filter_mode = mode
+        suite.filters_tick
+        suite.battle_tick(events) if battle
+      end
+
+      def sent(lines) = lines.map { |line| hooks.run("#{line}\r\n") }
+
+      it 'hears the lich fall whatever COMBAT hides, and changes nothing of what goes to the page' do
+        seen = %w[off all you numbers damage].to_h do |mode|
+          start(mode, battle: false)
+          alone = sent(fight)
+          start(mode)
+          expect(hooks.list).to eq([suite::FILTER_HOOK, suite::RELIC_HEARS]) # added in this order, run in the other
+          with = sent(fight)
+          [mode, [with == alone, with.join.include?('collapses to the'), suite.relics_now.map { |one| one[:rises] }]]
+        end
+        expect(seen).to eq('off' => [true, true, [31]], 'all' => [true, false, [31]], 'you' => [true, false, [31]], 'numbers' => [true, false, [31]], 'damage' => [true, false, [31]])
+      end
+
+      it 'is added ahead of the filters and to end with the script, and is taken away with BATTLE and at the stop' do
+        start('all')
+        expect(hooks.send(:ordered_hook_names)).to eq([suite::RELIC_HEARS, suite::FILTER_HOOK])
+        expect(hooks._hook_persist[suite::RELIC_HEARS]).to be(false)
+        suite.model = hidden
+        suite.battle_tick(events)
+        expect(hooks.list).to eq([suite::FILTER_HOOK])
+        suite.model = shown
+        suite.battle_tick(events)
+        expect(hooks.send(:ordered_hook_names)).to eq([suite::RELIC_HEARS, suite::FILTER_HOOK])
+        suite.battle_tick(events) # nothing new: not added a second time
+        expect(hooks.list).to eq([suite::FILTER_HOOK, suite::RELIC_HEARS])
+        suite.battle_stop
+        expect(hooks.list).to eq([suite::FILTER_HOOK])
+      end
+
+      it 'hands every line on as it came, also when reading one fails' do
+        start('off')
+        lines = [fall, "You also see an #{link}.", 'Nothing of it.', '']
+        expect(lines.map { |line| hooks.run(line) }).to eq(lines)
+        expect(events).to eq([[:battle]])
+        allow(suite).to receive(:relic_hear).and_raise(StandardError, 'no')
+        expect(lines.map { |line| hooks.run(line) }).to eq(lines)
+        expect(hooks.list).to include(suite::RELIC_HEARS) # Lich takes a hook away when it raises
+      end
+
+      it 'listens while BATTLE is only read on the simple page, behind another tab, and no longer than that' do
+        tabbed = { l6: { rects: { 'room' => [0, 0, 300, 200] }, tabs: [{ ids: %w[room battle], on: 'room' }] } }
+        was = suite.settings.slice('simple-page', 'simple-open')
+        start('off', battle: false)
+        suite.model = tabbed
+        suite.battle_tick(events)
+        expect(hooks.list).not_to include(suite::RELIC_HEARS)
+        suite.settings.merge!('simple-page' => true, 'simple-open' => %w[battle])
+        expect([suite.part_shown?(tabbed[:l6], 'battle'), suite.part_read?(tabbed[:l6], 'battle')]).to eq([false, true])
+        suite.battle_tick(events)
+        expect(hooks.list).to include(suite::RELIC_HEARS)
+        expect(suite.instance_variable_get(:@battle_heard)).not_to be(true) # the combat tracker still goes by shown alone
+        sent([fall, blow])
+        expect(suite.battle_state(tabbed[:l6], { list: [] })[:list].map { |one| one.values_at(:statuses, :rises) }).to eq([[['barrier cracked'], 31]])
+        suite.settings['simple-open'] = []
+        suite.battle_tick(events)
+        expect(hooks.list).not_to include(suite::RELIC_HEARS)
+      ensure
+        %w[simple-page simple-open].each { |key| was.key?(key) ? suite.settings[key] = was[key] : suite.settings.delete(key) }
+      end
     end
   end
 

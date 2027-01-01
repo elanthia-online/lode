@@ -24,6 +24,10 @@ module Lode
   BATTLE_HAZARD_MOST = 128 # and the largest they get, so a tall part is not all cloud
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_FACES = { 'right' => 'Creatures face right', 'left' => 'Creatures face left' }.freeze
+  BATTLE_FORMATIONS = { 'dynamic' => 'Dynamic: the creatures are sized to fill the part', 'fixed' => 'Fixed: one size, and each keeps its place' }.freeze
+  # The fixed formation's numbers: [setting, least and most, the menu's step, the usual one].
+  BATTLE_FIXED = { 'size' => ['battle-fixed-size', [48, 240], 16, 96], 'space' => ['battle-fixed-space', [40, 150], 10, 100], 'rows' => ['battle-fixed-rows', [1, 4], 1, 1] }.freeze
+  BATTLE_FIXED_LEAST = 24 # as small as its creatures get where the rows asked for do not fit
   BATTLE_UP = %w[flying hovering airborne].freeze # these are drawn off the floor
   BATTLE_INK = rgb(255, 226, 120) # the damage
   BATTLE_LAYER_ROOM = 8 # layers of the part kept for its background, its edge and the count of those left off
@@ -191,7 +195,7 @@ module Lode
       battle_fallen(l, src, fallen, bt, w - battle_get(l, src, bt[:art], w))
       side = battle_side_plan(bt, m, w, h)
       # Your bars: under the doll when that is asked and there is room, else along the bottom.
-      if bt[:bars] && !(side && side[:bars])
+      if bt[:bars] && !(side && (side[:bars] || side[:grid]))
         h -= battle_bars(l, src, m, bt, w, h)
         side = battle_side_plan(bt.merge(doll: bt[:doll]&.merge(bars: false)), m, w, h)
       end
@@ -218,6 +222,9 @@ module Lode
     words = text_mode?
     px = list_px(:battle)
     under = battle_under_h(bt)
+    @battle_fixed_drawn = nil unless bt[:whole]
+    return battle_fixed(l, src, bt, list, hazards, at.merge(top: top, px: px, under: under)) if bt[:fixed] && !bt[:whole]
+
     floor = [h - under, top + 16].max # a part too low for it all shows the top of it
     tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
     # The hazards take the right end; the creatures stay in the middle as long as they keep clear of them.
@@ -243,6 +250,77 @@ module Lode
     more = list.size - shown
     mw = [wide_px(60), room].min
     label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+  end
+
+  # --- the fixed formation -------------------------------------------------------
+  # Every creature one size, whatever their number, each in the place it took
+  # (its slot, from battle_slots) until it is gone: the first place is the one
+  # nearest you, on the side they face, and the rest go out from there in
+  # columns of as many rows as are asked. Places closer together than the
+  # creatures are wide overlap, the nearer one in front. Nothing moves or
+  # changes size as creatures come and go; only the part's own size counts.
+  def self.battle_fixed(l, src, bt, list, hazards, at)
+    w, h, top, px, under = at.values_at(:w, :h, :top, :px, :under)
+    want = bt[:fixed]
+    over = text_mode? ? 0 : px + 3 # a row of statuses over each head
+    rows = want[:rows]
+    # Too low for the rows asked at half the size asked, it has fewer rows: the size counts for more.
+    rows -= 1 while rows > 1 && ((h - top) / rows) - over - under < [want[:size] / 2, BATTLE_FIXED_LEAST].max
+    # The size asked, less where the rows do not fit the height; as text, two lines of statuses.
+    size = [text_mode? ? row_px * 2 : want[:size], ((h - top) / rows) - over - under].min.clamp(16, BATTLE_FIXED['size'][1][1])
+    @battle_fixed_drawn = size
+    step = [(size * want[:space] / 100.0).round, text_mode? ? wide_px(BATTLE_SLOT_TEXT) : 12].max
+    floor = [h - under, top + 16].max
+    left = bt[:face] == 'left'
+    # The hazards stand at the far end, so the creatures are the ones next to you.
+    far = []
+    taken = battle_hazards(far, src, hazards, bt, { w: w, top: [floor - size - over, top].max, floor: floor, tall: size, h: h }, alone: list.empty?)
+    l.concat(left || list.empty? ? far : shift(far, taken - [w, 16].max, 0))
+    return if list.empty?
+
+    from, room = left ? [0, [w, 16].max - taken] : [taken, [w, 16].max]
+    ends = [size, step].max # the first one's picture starts at the edge, however close they stand
+    cols = [((room - from - 8 - ends) / step) + 1, 1].max
+    spots, left_off = battle_fixed_spots(list, cols * rows)
+    spare = LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size
+    line = []
+    spots.each_with_index do |cr, slot|
+      next unless cr
+
+      col, row = slot.divmod(rows)
+      mid = left ? from + 4 + (ends / 2) + (step * col) : room - 4 - (ends / 2) - (step * col)
+      low = floor - ((over + size + under) * row)
+      one = battle_creature(src, cr, bt, { x: [mid - (step / 2), 0].max, w: step, wide: size, top: [low - size - over, top].max, floor: low, tall: size, h: low + under, px: px, left: left })
+      spare -= one[:layers].size
+      next left_off += 1 if spare.negative? # the page holds no more: the nearest are the ones drawn
+
+      line << one
+    end
+    battle_effects(l, line.reverse, bt[:hits] || {}, top, [spare, 0].max) # the farthest first, so the nearer stand in front
+    return unless left_off.positive?
+
+    mw = [wide_px(60), room - from].min
+    label(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, "+#{left_off} more", CAPTION, align: left ? :end : :start, size: BODY_SIZE)
+  end
+
+  # Who stands where in capacity places: each in its slot, and those whose slot
+  # is past the last place, or taken, in the free ones. A phylactery is never
+  # the one left out: it takes the farthest place from one that is not.
+  # @return [Array(Array, Integer)] the creature of each place (nil: free), and how many have none
+  def self.battle_fixed_spots(list, capacity)
+    spots = Array.new(capacity)
+    late = []
+    list.each_with_index do |cr, i|
+      slot = cr[:slot] || i
+      slot < capacity && spots[slot].nil? ? spots[slot] = cr : late << cr
+    end
+    late.sort_by! { |cr| cr[:relic] ? 0 : 1 }
+    spots.each_index { |i| spots[i] ||= late.shift if late.any? }
+    late.select { |cr| cr[:relic] }.each do |relic|
+      far = spots.rindex { |cr| !cr[:relic] } or break
+      spots[far] = relic
+    end
+    [spots, list.size - spots.compact.size]
   end
 
   # A creature's noun: what the heading counts the dead by.
@@ -530,19 +608,20 @@ module Lode
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
     _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
     up = (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
-    room = at[:w] - 4
+    room = (at[:wide] || at[:w]) - 4 # (in the fixed formation a place can be narrower than its picture)
     ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
     pw = ph * iw / ih
     ph, pw = ph * room / pw, room if pw > room
     ph = [ph.round, 8].max
     pw = [pw.round, 8].max
-    x = mid - (pw / 2)
+    x = [mid - (pw / 2), 0].max
     y = [at[:floor] - ph - (up ? (at[:tall] * 0.12).round : 0), at[:top]].max
     if src[:dot]
       sh = [(pw * 0.13).round, 6].max
-      l << { kind: :image, src: src[:dot], x: mid - (pw * 0.42).round, y: at[:floor] - (sh / 2), w: (pw * 0.84).round, h: sh, tint: rgb(0, 0, 0), opacity: 0.55 }
+      sy = at[:floor] + [sh / 2, 2].min - sh # under a large picture it lies on the floor line, clear of the health bar
+      l << { kind: :image, src: src[:dot], x: [mid - (pw * 0.42).round, 0].max, y: [sy, 0].max, w: (pw * 0.84).round, h: sh, tint: rgb(0, 0, 0), opacity: 0.55 }
       if cr[:target]
-        l << { kind: :marker, shape: :ring, x: [mid - (pw * 0.46).round, 0].max, y: at[:floor] - (sh / 2) - 1, w: (pw * 0.92).round, h: sh + 2, line_width: 2,
+        l << { kind: :marker, shape: :ring, x: [mid - (pw * 0.46).round, 0].max, y: [sy - 1, 0].max, w: (pw * 0.92).round, h: sh + 2, line_width: 2,
                color: mono? ? MONO_INK : GOLD }
       end
     end
@@ -610,12 +689,12 @@ module Lode
   end
 
   # A health bar w wide with says in its middle: dark on the fill, light past
-  # it. Numbers too long for it are smaller, then the percent alone.
+  # it. Numbers too long for it are smaller, then the percent alone, then nothing.
   def self.battle_health(l, x, y, w, frac, says)
     high = battle_bar_h
     need = text_w(says, BODY_SIZE)
     size = need > w - 4 ? [(BODY_SIZE * (w - 4) / need).round(2), 9 / font_scale].max : BODY_SIZE
-    says = says.split.last.to_s if text_w(says, size) > w - 2 # (412/603 68% in a narrow place)
+    says = "#{(frac * 100).round}%" if text_w(says, size) > w - 2 # a narrow place: the percent says it shorter
     says = '' if text_w(says, size) > w - 2 # no room for that either: the bar alone
     cw = text_w('0', size)
     tx = x + ((w - (cw * says.length)) / 2.0)

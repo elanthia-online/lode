@@ -92,6 +92,10 @@ module Lode
     'battle-bars-size'       => 100, # percent, BATTLE_BARS_SIZE
     'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES
     'battle-face'            => 'right', # BATTLE_FACES; with your doll there, they face it
+    'battle-formation'       => 'dynamic', # BATTLE_FORMATIONS
+    'battle-fixed-size'      => 96, # pixels; these three: BATTLE_FIXED
+    'battle-fixed-space'     => 100, # percent of the size between two of them; under 100 they overlap
+    'battle-fixed-rows'      => 1,
     'battle-doll'            => 'off', # BATTLE_DOLL_SIDES
     'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
     'battle-doll-debuffs'    => true, # your statuses and debuffs over it

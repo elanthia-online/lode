@@ -229,6 +229,8 @@ module Lode
                            names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
                   end,
                   doll_size: battle_doll_size, doll_drawn: battle_doll_drawn,
+                  fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
+                  fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
                   doll: [['battle-doll-debuffs', 'Your statuses and debuffs over it'], ['battle-doll-buffs', 'Your buffs under it'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
@@ -344,6 +346,24 @@ module Lode
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
             face, faces = fight[:picks]['battle-face']
             side, sides = fight[:picks]['battle-doll']
+            form, forms = fight[:picks]['battle-formation']
+            group(key: 'battle-form-menu', menu: :submenu, label: 'Creature formation') do
+              BATTLE_FORMATIONS.each { |k, text| button(key: "battle-form-#{k}", label: text, indicator: :radio, checked: form == k, on: { activate: forms[k] }) }
+              divider(key: 'battle-form-d1')
+              loose = form != 'fixed'
+              size, space, rows = fight[:fixed].values_at('size', 'space', 'rows')
+              seen = loose ? nil : fight[:fixed_drawn]
+              tight = seen ? seen < size : false
+              least = ->(what) { BATTLE_FIXED[what][1][0] }
+              most = ->(what) { BATTLE_FIXED[what][1][1] }
+              button(key: 'battle-form-size-up', label: tight ? "Larger creatures (now #{seen} px: BATTLE has no room for more)" : "Larger creatures (now #{size} px)",
+                     disabled: loose || tight || size >= most.('size'), on: { activate: fight[:fixed_steps][['size', 1]] })
+              button(key: 'battle-form-size-down', label: 'Smaller creatures', disabled: loose || [size, seen || size].min <= least.('size'), on: { activate: fight[:fixed_steps][['size', -1]] })
+              button(key: 'battle-form-space-up', label: "Farther apart (now #{space}% of their size)", disabled: loose || space >= most.('space'), on: { activate: fight[:fixed_steps][['space', 1]] })
+              button(key: 'battle-form-space-down', label: 'Closer together (under 100% they overlap)', disabled: loose || space <= least.('space'), on: { activate: fight[:fixed_steps][['space', -1]] })
+              button(key: 'battle-form-rows-up', label: "More rows (now #{rows})", disabled: loose || rows >= most.('rows'), on: { activate: fight[:fixed_steps][['rows', 1]] })
+              button(key: 'battle-form-rows-down', label: 'Fewer rows', disabled: loose || rows <= least.('rows'), on: { activate: fight[:fixed_steps][['rows', -1]] })
+            end
             group(key: 'battle-face-menu', menu: :submenu, label: side == 'off' ? 'The creatures face' : 'The creatures face (your doll, while it shows)') do
               BATTLE_FACES.each { |k, text| button(key: "battle-face-#{k}", label: text, indicator: :radio, checked: face == k, on: { activate: faces[k] }) }
             end
@@ -365,7 +385,7 @@ module Lode
               place, places = fight[:picks]['battle-bars-place']
               button(key: 'battle-bars', label: 'Show them', indicator: :check, checked: !size.nil?, on: { activate: fight[:flip_bars] })
               BATTLE_BARS_PLACES.each do |k, text|
-                button(key: "battle-bars-#{k}", label: text, indicator: :radio, checked: place == k, disabled: size.nil? || (k == 'doll' && side == 'off'), on: { activate: places[k] })
+                button(key: "battle-bars-#{k}", label: text, indicator: :radio, checked: place == k, disabled: size.nil? || (k != 'bottom' && side == 'off'), on: { activate: places[k] })
               end
               divider(key: 'battle-bars-d1')
               fight[:own].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: size.nil?, on: { activate: go }) }

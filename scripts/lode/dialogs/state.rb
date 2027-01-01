@@ -214,6 +214,10 @@ module Lode
       yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health in the bar', BATTLE_HP_SHOWS),
       yes_no.('battle-dead', 'Count the dead in the heading, by noun (they take no place; click one to loot it)'),
+      pick.('battle-formation', 'Formation', BATTLE_FORMATIONS),
+      { key: 'battle-fixed-size', type: :number_input, label: 'Fixed: size of a creature (pixels)', min: BATTLE_FIXED['size'][1][0], max: BATTLE_FIXED['size'][1][1], step: 4 },
+      { key: 'battle-fixed-space', type: :number_input, label: 'Fixed: from one to the next (percent of the size; under 100 they overlap, the nearer in front)', min: BATTLE_FIXED['space'][1][0], max: BATTLE_FIXED['space'][1][1], step: 5 },
+      { key: 'battle-fixed-rows', type: :number_input, label: 'Fixed: rows', min: BATTLE_FIXED['rows'][1][0], max: BATTLE_FIXED['rows'][1][1], step: 1 },
       pick.('battle-face', 'The creatures face', BATTLE_FACES), pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES),
       { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
       yes_no.('battle-doll-debuffs', 'Your statuses and debuffs over the doll'), yes_no.('battle-doll-buffs', 'Your buffs under the doll'),
@@ -319,7 +323,11 @@ module Lode
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
         fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards'), f.('battle-group'), f.('battle-room')],
-        more: [['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
+        more: [['Formation', [f.('battle-formation'), f.('battle-fixed-size'), f.('battle-fixed-space'), f.('battle-fixed-rows')],
+                'Dynamic sizes the creatures to fill the part, so they grow and shrink as others come and go. ' \
+                'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
+                'the next ones go out from there, in columns when there is more than one row. They are drawn smaller than their size only where the rows do not fit the height.'],
+               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
                 'Your injury doll at one side, from the heading down, with your statuses and debuffs over it and your buffs under it. The creatures face it. ' \
                 'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it the buffs go first, then your bars, then the debuffs: ' \
                 'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL.'],

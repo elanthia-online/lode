@@ -260,9 +260,12 @@ module Lode
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
+    look[:fixed] = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] } if settings['battle-formation'] == 'fixed'
     if BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off'
       look[:doll] = { side: settings['battle-doll'], debuffs: settings['battle-doll-debuffs'] != false, buffs: settings['battle-doll-buffs'] != false,
-                      bars: settings['battle-bars-place'] == 'doll', hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
+                      bars: %w[doll compact].include?(settings['battle-bars-place']), compact: settings['battle-bars-place'] == 'compact',
+                      hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
+      look[:rt] = battle_rt if look[:bars] && look[:doll][:compact] && !simple?
     end
     # The pictures the other way round are made here, the first time they are wanted; the page follows as they come.
     if look[:face] == 'left' || look.dig(:doll, :side) == 'left'
@@ -278,11 +281,35 @@ module Lode
     list = list.reject { |cr| cr[:dead] } unless look[:dead]
     noun = (creatures || {})[:names] == 'noun'
     list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
+    list = look[:fixed] ? battle_slots(list) : list.tap { @battle_slots = nil }
     look.merge(list: list, hits: battle_hits_now)
   end
 
+  # The roundtimes for the compact bars, as the ROUNDTIME part reads them: cast too unless that part has it off.
+  def self.battle_rt
+    rt = { hard: rt_gauge(:hard, XMLData.roundtime_end) }
+    rt[:cast] = rt_gauge(:cast, XMLData.cast_roundtime_end) unless settings['rt-cast'].to_s == 'false'
+    rt
+  end
+
+  # The fixed formation's places: each living creature keeps the one it took, the first
+  # free one counted from you, until it dies or goes. (Another room has other creatures.)
+  def self.battle_slots(list)
+    living = list.reject { |cr| cr[:dead] }.map { |cr| cr[:id] }
+    held = (@battle_slots || {}).slice(*living)
+    living.each do |id|
+      next if held.key?(id)
+
+      slot = 0
+      slot += 1 while held.value?(slot)
+      held[id] = slot
+    end
+    @battle_slots = held
+    list.map { |cr| held.key?(cr[:id]) ? cr.merge(slot: held[cr[:id]]) : cr }
+  end
+
   # What the right-click menu sets: the switches, and those with a list of their own.
-  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES }.freeze
+  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES }.freeze
   BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only] + BATTLE_PICKS.keys).freeze
 
   def self.battle_set(key, value)
@@ -300,6 +327,26 @@ module Lode
     step = BATTLE_BARS_STEP
     now = battle_bars_size
     settings['battle-bars-size'] = (way.positive? ? (now / step + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_BARS_SIZE)
+    save_settings
+  end
+
+  # One of the fixed formation's numbers (BATTLE_FIXED): its size, its spacing, its rows.
+  def self.battle_fixed_get(what)
+    key, range, _, usual = BATTLE_FIXED.fetch(what.to_s)
+    (settings[key] || usual).to_i.clamp(*range)
+  end
+
+  # The size its creatures were last drawn at: less than asked where the rows do not fit. nil: not drawn.
+  def self.battle_fixed_drawn = @battle_fixed_drawn
+
+  # The right-click menu's steps. A smaller size starts from the one that is seen.
+  def self.battle_fixed_step(what, way)
+    key, range, step, = BATTLE_FIXED[what.to_s]
+    return unless key
+
+    now = battle_fixed_get(what)
+    now = [now, battle_fixed_drawn].min if what.to_s == 'size' && way.negative? && battle_fixed_drawn
+    settings[key] = (way.positive? ? ((now / step) + 1) * step : ((now - 1) / step) * step).clamp(*range)
     save_settings
   end
 

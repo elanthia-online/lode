@@ -668,7 +668,7 @@ module Lode
           when /\Acs_/ then [title + 2, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
           when 'speech', 'thoughts', 'announcements', 'hazards', 'treasure' then [title + 1, row_px]
           when 'room' then [title, row_px]
-          when 'players' then [title + 2, pc_row]
+          when 'players' then [(no_head?('players') ? 0 : title) + 2, pc_row]
           when 'buffs', 'debuffs' then [title, text_window?(id) ? row_px : fx_row(id)]
           when 'creatures' then [2 + creatures_top(0, m.dig(:suite, :creatures, :shows, 'bounty') == false ? creatures_extra(m[:suite][:creatures], 0) : 0), cr_h(L3_WIDE[:creature_h])]
           when 'hands' then [2, row_px]

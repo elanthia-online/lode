@@ -6219,6 +6219,41 @@ RSpec.describe 'lode.lic' do
   describe 'the onslaught and bounty lines' do
     let(:long) { [['Next Onslaught - 6:54 from now, in the Vaalor area', :gold, nil], ['Report to Guard', :plain, nil]] }
 
+    it 'lets CREATURES and PLAYERS do without their heading, each by a switch that starts on, and gives the rows its room' do
+      m = spec.busy_model
+      draw = lambda do |id, off|
+        model = m.merge(l6: (m[:l6] || {}).merge(headless: off))
+        suite.apply_icon_sizes(model)
+        suite.l6_part_layers(id, model, spec.art, 400, 300)
+      end
+      said = ->(l) { l.select { |ly| ly[:kind] == :label }.map { |ly| ly[:text].to_s } }
+      expect(suite::HEAD_PARTS.values.map { |key| suite::DEFAULT_SETTINGS[key] }).to eq([true, true])
+      with = draw.('players', [])
+      bare = draw.('players', ['players'])
+      expect(said.(with).grep(/\APLAYERS/)).not_to be_empty
+      expect(said.(bare).grep(/\APLAYERS/)).to be_empty
+      where = ->(l) { l.select { |ly| ly[:kind] == :label && !ly[:text].to_s.start_with?("PLAYERS") }.map { |ly| ly[:y] }.min }
+      expect(where.(with) - where.(bare)).to eq(suite.title_px)
+      expect(draw.('creatures', ['players'])).to eq(draw.('creatures', [])) # each its own
+      with = draw.('creatures', [])
+      bare = draw.('creatures', ['creatures'])
+      expect(said.(with)).to include('CREATURES')
+      expect(with.map { |ly| ly[:key] }).to include('cw_names')
+      expect(said.(bare)).not_to include('CREATURES')
+      expect(bare.map { |ly| ly[:key] }).not_to include('cw_names')
+      expect(bare.map { |ly| ly[:key] }.grep(/\Atip_count_/)).to be_empty
+      rows = ->(l) { l.select { |ly| ly[:kind] == :region && !ly[:key].to_s.match?(/\A(?:cw_names|tip_count_)/) }.map { |ly| ly[:y1] }.min }
+      suite.apply_icon_sizes(m)
+      expect(rows.(with) - rows.(bare)).to eq(suite.cr_head_h)
+      suite.part_head_set('players', false)
+      expect([suite.headless_view, suite.l6_view[:headless]]).to eq([['players'], ['players']])
+      suite.part_head_set('hands', false) # not a part with the switch
+      expect(suite.headless_view).to eq(['players'])
+    ensure
+      suite.settings['players-head'] = true
+      suite.apply_icon_sizes(spec.busy_model)
+    end
+
     it 'wrap in a narrow part, never past its edge, and push the list down' do
       suite.apply_icon_sizes(spec.busy_model)
       info = suite.cr_info(long, 140)

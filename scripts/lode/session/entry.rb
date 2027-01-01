@@ -63,6 +63,8 @@ module Lode
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,
+    'creatures-head'         => true, # CREATURES' heading: its title, NAME / NOUN and the counts
+    'players-head'           => true, # PLAYERS' heading: its title and how many
     'creature-pictures'      => true, # each creature's own picture in CREATURES, where it has one
     'creature-hp-current'    => false,
     'creature-hp-max'        => false,

@@ -425,7 +425,7 @@ module Lode
     when 'room' then l6_room(l, s, w, h)
     when 'compass' then l6_compass(l, src, s)
     when 'players'
-      players_layers(l, src, s, 0, [(h - title_px - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
+      players_layers(l, src, s, 0, [(h - (no_head?('players') ? 0 : title_px) - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
                                                                      scroll: lists['players'].to_i)
     when 'speech', 'thoughts', 'announcements'
       kind, _top, _h, title, none = l4_feed_boxes.find { |k, *| k.to_s == id }

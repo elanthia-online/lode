@@ -277,6 +277,9 @@ module Lode
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
         list_tops[id] = 0
         msg "#{L6_NAMES[id] || id} #{settings[name] ? 'starts from the bottom and fills upward' : 'starts from the top'}"
+      when *HEAD_PARTS.values
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "#{L6_NAMES[HEAD_PARTS.key(name)]} #{settings[name] ? 'shows' : 'no longer shows'} its heading"
       when 'target-row'
         settings['target-row'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['target-row'] ? "your target is on a row of its own at the #{settings['creatures-bottom'] == true ? 'bottom' : 'top'} of CREATURES" : 'your target is listed with the rest')
@@ -332,6 +335,8 @@ module Lode
     respond '                                       and timers-fill (auto, across or down; auto: columns down, tiles across)'
     respond '  --creatures-bottom=on|off            start from the bottom and fill upward; also players-bottom,'
     respond '                                       buffs-bottom, debuffs-bottom (off)'
+    respond '  --creatures-head=on|off              CREATURES\' heading: its title, NAME / NOUN and the counts (on)'
+    respond '  --players-head=on|off                PLAYERS\' heading: its title and how many (on)'
     respond '  --target-row=on|off                  your target on a row of its own in CREATURES, at the top (at the bottom with --creatures-bottom) (on)'
     respond '  --doll-file=<path>                   your own doll image (empty: scripts/customuberbarwebuidoll.png)'
     respond '  --creature-names=full|noun           full creature names or nouns only (or click NAME/NOUN)'

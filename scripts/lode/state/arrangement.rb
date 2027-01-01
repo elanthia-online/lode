@@ -319,7 +319,7 @@ module Lode
       panels: own_panels.to_h { |p| [p['id'], { parts: Array(p['parts']), across: p['across'] == true }] },
       menu: @l6_menu && @l6_arrange && !hidden.empty? ? true : false, dlg_menu: @dlg_menu ? true : false,
       options: @l6_options && @l6_arrange ? l6_options_state : nil, size: size,
-      titles: l6_option_on?('part-titles'), dividers: l6_option_on?('part-dividers'), outlines: l6_option_on?('part-outlines'),
+      headless: headless_view, titles: l6_option_on?('part-titles'), dividers: l6_option_on?('part-dividers'), outlines: l6_option_on?('part-outlines'),
       drag: d && { id: d[:id], kind: d[:kind], now: d[:now] }, frozen: @l6_arrange || d ? @l6_frozen : nil }
   end
 

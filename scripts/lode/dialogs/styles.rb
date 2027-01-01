@@ -393,6 +393,13 @@ module Lode
   end
 
   # The creatures' right-click menu: each creature's own picture, or the sign every creature has.
+  # A part's heading, from its right-click menu.
+  def self.part_head_set(id, on)
+    key = HEAD_PARTS[id.to_s] or return
+    settings[key] = on ? true : false
+    save_settings
+  end
+
   def self.creature_pictures_set(on)
     settings['creature-pictures'] = on ? true : false
     save_settings

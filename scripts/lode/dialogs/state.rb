@@ -207,6 +207,7 @@ module Lode
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
       *COMBAT_SWITCHES.map { |k, text| yes_no.(k, text) },
+      *HEAD_PARTS.map { |id, key| yes_no.(key, HEAD_NAMES[id]) },
       yes_no.('target-row', 'Show your target on its own row (at the top, or at the bottom when the list starts from the bottom)'),
       yes_no.('creature-pictures', 'Each creature\'s own picture in the list and the target row, where it has one (the pictures of BATTLE; a dead one is faded)'),
       yes_no.('creature-brief', 'Only the counts and your bounty while BATTLE is showing (the list is back when you hide BATTLE)'),
@@ -333,7 +334,7 @@ module Lode
         fields: [f.('doll', 'Doll picture (right-click the doll to change it too)'), f.('doll-hurt-only'), f.('doll-bleed'), f.('doll-click')],
         more: [['Your own picture', [f.('doll-file', "Full path to a .png (empty: scripts/#{DOLL_FILE})").merge(placeholder: OS_KIND == :windows ? 'e.g. C:\Pictures\my doll.png' : 'e.g. ~/Pictures/my doll.png')]]] },
       { name: 'Creatures', about: 'The creatures in the room with you.',
-        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-pictures'), f.('creature-brief'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
+        fields: [f.('creature-names', 'Names'), f.('target-row'), f.('creature-pictures'), f.('creature-brief'), f.('creatures-head'), f.('creature-icons', 'Icon size (pixels)'), f.('creatures-fill'),
                  f.('creatures-bottom')],
         more: [['Over the list', CREATURE_SHOWS.values.map { |key| f.(key) }, 'These count with and without BATTLE. Down to the counts and your bounty, each has a line of its own, so the part can be narrow.'],
                ['Health beside each creature', [f.('creature-hp-current'), f.('creature-hp-max'), f.('creature-hp-percent')],
@@ -376,7 +377,7 @@ module Lode
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
               "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \
               "Your group and the others: the game does not tell anyone's health but yours, so it shows for your own characters, each in LODE on this computer.\n#{restyle}" },
-      { name: 'Players', about: 'The other people in the room.', fields: [f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
+      { name: 'Players', about: 'The other people in the room.', fields: [f.('players-head'), f.('player-icons', 'Icon size (pixels)'), f.('players-fill'), f.('players-bottom')],
         note: "#{restyle}\nSpell preps the spam filter learned by itself: *lode filter preps lists them, *lode filter preps clear 3 (or all) shows them again." },
       { name: 'Hazards', about: 'Clouds, webs, voids and the like in the room.',
         fields: [f.('story-hazards', 'Show them behind the story, bottom right'), f.('story-hazard-names', 'Their names on the pictures there'),

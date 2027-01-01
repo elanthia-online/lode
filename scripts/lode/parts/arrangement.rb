@@ -201,6 +201,11 @@ module Lode
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
+      # Its heading, on or off.
+      heading = if HEAD_PARTS.key?(id)
+                  shown = settings[HEAD_PARTS[id]] != false
+                  { on: shown, flip: @style_procs[[id, :head, shown]] ||= proc { @style_queue << [:dialog, :part_head, id, !shown] } }
+                end
       # BARS: each of them on or off.
       gauges = if id == 'bars'
                  BAR_SHOWS.map do |k, (key, text); on|
@@ -337,6 +342,10 @@ module Lode
             button(key: 'st_up', label: "Larger icons (now #{status[:px]} px)", disabled: status[:max], on: { activate: status[:up] })
             button(key: 'st_down', label: 'Smaller icons', disabled: status[:min], on: { activate: status[:down] })
             button(key: 'st_size', label: 'Icon size (2-72)...', on: { activate: open })
+          end
+          if heading
+            divider(key: 'd_head')
+            button(key: 'part_head', label: HEAD_NAMES[id], indicator: :check, checked: heading[:on], on: { activate: heading[:flip] })
           end
           if hero
             divider(key: 'd_hero')

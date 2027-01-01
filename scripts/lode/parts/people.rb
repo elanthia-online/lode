@@ -3,8 +3,9 @@
 module Lode
   def self.players_layers(l, src, s, y0, rows, w: SUITE_W, cols: 2, row_h: nil, filters: true, scroll: nil)
     p = s[:players] || {}
-    section(l, y0, "PLAYERS #{p[:count]}", w: w)
-    chips, dim = filters ? filter_chips(s) : [[], false]
+    th = no_head?('players') ? 0 : title_px # its heading, unless its switch is off: the rows have that room
+    section(l, y0, "PLAYERS #{p[:count]}", w: w) if th.positive?
+    chips, dim = filters && th.positive? ? filter_chips(s) : [[], false]
     widths = chips.map { |c| chip_width(c[1]) }
     # Larger text can crowd the chips into the title; then they keep their size.
     room = w - 8 - (8 + text_w("PLAYERS #{p[:count]}", CAP_SIZE, strong: true))
@@ -22,11 +23,11 @@ module Lode
     dy = ((row_h - px - 1) / 2.0).floor # icons centred in taller rows
     list = p[:list] || []
     placed, first, total = grid_place(list, cols, rows, fill_down?('players'), scroll_id: 'players', scroll: scroll)
-    list_bar_for('players', l, w - 3, y0 + title_px, rows * row_h, first, rows, total) if scroll
+    list_bar_for('players', l, w - 3, y0 + th, rows * row_h, first, rows, total) if scroll
     in_window('players') do
       placed.each do |pc, at, c, r|
         x = 4 + cw * c
-        y = y0 + title_px + row_h * view_row('players', r, rows)
+        y = y0 + th + row_h * view_row('players', r, rows)
         if text_mode?
           # Text only: the name, then the status in its own color.
           name = clip_w(pc[:name], cw - 4, BODY_SIZE)
@@ -55,10 +56,10 @@ module Lode
       end
     end
     if list.size > cells && !scroll
-      label(l, 4 + cw * (cols - 1), y0 + title_px + row_h * view_row('players', rows - 1, rows), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
+      label(l, 4 + cw * (cols - 1), y0 + th + row_h * view_row('players', rows - 1, rows), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
             size: BODY_SIZE)
     end
-    label(l, 4, y0 + title_px, w - 8, row_px, 'Nobody else here', CAPTION, size: BODY_SIZE) if list.empty?
+    label(l, 4, y0 + th, w - 8, row_px, 'Nobody else here', CAPTION, size: BODY_SIZE) if list.empty?
   end
 
   # The target's own row, over the rest of CREATURES, the whole part wide:
@@ -354,7 +355,7 @@ module Lode
     most = text_window?(:creatures) ? 0 : list_px(:creatures)
     return { per: 1, px: most, fits: true } if counts.empty?
 
-    room = h - title_px - creature_bounty_h(c, w)
+    room = h - (no_head?('creatures') ? 0 : title_px) - creature_bounty_h(c, w)
     wide = ->(px) { in_window('creatures') { counts.map { |spec, n, _| creature_count_w(spec, n, text_mode? ? 1 : 2, px) }.max } }
     fit = ->(px) { (1..counts.size).find { |per| (w - 8) / per >= wide.(px) && cr_count_h(px) * (counts.size / per.to_f).ceil <= room } }
     per = fit.(most)
@@ -414,9 +415,10 @@ module Lode
   def self.creatures_layers(l, src, s, y0, opts, w: SUITE_W, cols: 1, scroll: nil, across: false)
     c = s[:creatures] || {}
     per, px = creature_lines(c, w, opts[:h].to_i).values_at(:per, :px) if opts[:brief]
-    head = per ? title_px : cr_head_h
+    bare = no_head?('creatures') # its switch: no title, NAME / NOUN or counts in a heading, the rows have that room
+    head = per && !bare ? title_px : cr_head_h
     noun = c[:names] == 'noun'
-    with_font(in_window('creatures') { creatures_head_font(per ? [] : c[:counts] || [], w) }) do
+    bare || with_font(in_window('creatures') { creatures_head_font(per ? [] : c[:counts] || [], w) }) do
       section(l, y0, 'CREATURES', w: w, h: head)
       cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
       ty = y0 + (head - title_px) / 2 # the title's line in the heading

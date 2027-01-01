@@ -95,8 +95,9 @@ module Lode
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
   PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-pictures' => 'true', 'creature-hp-current' => 'false',
-                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
+                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false', 'creatures-head' => 'true',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
+                    'players' => { 'players-head' => 'true' },
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'count', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',
@@ -172,7 +173,16 @@ module Lode
 
   def self.icon_sizes = @icon_sizes || (@icon_sizes_default ||= status_windows({}))
 
+  # The parts that can do without their heading, each by a switch of its own.
+  HEAD_PARTS = { 'creatures' => 'creatures-head', 'players' => 'players-head' }.freeze
+  HEAD_NAMES = { 'creatures' => 'Its heading (CREATURES, NAME / NOUN and the counts)', 'players' => 'Its heading (PLAYERS and how many)' }.freeze
+
+  # The parts with their heading off, for the model; and as the render half reads it.
+  def self.headless_view(s = settings) = HEAD_PARTS.select { |_, key| s[key] == false }.keys
+  def self.no_head?(id) = Array(@headless).include?(id.to_s)
+
   def self.apply_icon_sizes(m)
+    @headless = (m[:l6] || {})[:headless]
     @fill = m[:fill]
     @fill_bottom = m[:fill_bottom]
     @icon_sizes = status_windows(m)
@@ -230,9 +240,15 @@ module Lode
   def self.l4_player_h = [L4_PLAYER_H, pc_row].max
 
   def self.players_h(rows) = title_px + 2 + pc_row * rows
+
   # The creatures heading: the title, or the counts' icons when they are
   # taller (text only: the title).
-  def self.cr_head_h = text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
+  def self.cr_head_h
+    return 0 if no_head?('creatures')
+
+    text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
+  end
+
   # The heading, two lines, the bounty button row, the rows.
   # extra: the onslaught and bounty lines' wrapped lines (cr_info_extra).
   def self.creatures_top(y0, extra = 0) = y0 + cr_head_h + 2 * cr_line_h + extra + chip_h + 3 # under the bounty's chip

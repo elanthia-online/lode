@@ -9138,9 +9138,12 @@ RSpec.describe 'lode.lic' do
       expect(suite.acts_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })).to be(false) # no doll to show them under
       suite.settings['battle-doll'] = 'right'
       before = suite.acts_now
+      suite.acts_hear("You swing a mace at a troll!\r\n", events)
+      suite.acts_hear("  AS: +832 vs DS: +300 with AvD: +1 + d100 roll: +5 = +538\r\n", events)
       (suite::ACTS_BLOCK + 5).times { suite.acts_hear("A line of a block that does not end.\r\n", events) }
       hear('Roundtime: 9 sec.')
       expect(suite.acts_now.first[:secs]).to eq(9) # (the lines after the cut are a block of their own)
+      expect(suite.acts_now.first[:kind]).to eq('hard') # the swing before the cut is not this roundtime's
       expect(suite.acts_now.drop(1)).to eq(before.first(2))
     end
 
@@ -10473,6 +10476,8 @@ RSpec.describe 'lode.lic' do
           expect(suite.battle_transfer_cmd('gx_Ally_leftFoot', bt)).to be_nil
           expect(suite.battle_transfer_cmd('gx_Other_rightArm', bt)).to be_nil # nobody shown
           expect(suite.battle_transfer_cmd('gx_Ally_rightArm', bt.merge(transfer: nil))).to be_nil
+          healed = { transfer: true, group: [group[0].merge(hurt: { 'rightArm' => [0, 0] })] }
+          expect(suite.battle_transfer_cmd('gx_Ally_rightArm', healed)).to be_nil # listed, with no wound or scar left
           expect(suite.battle_transfer_cmd('gx_Ally_rightArm', { transfer: true, group: [group[0].merge(away: true)] })).to be_nil
           expect(suite.battle_transfer_cmd('gx_Ally_rightArm;kill', bt)).to be_nil
           away = drawn([foe('1')], group: [group[0].merge(away: true)], people: both, transfer: true)
@@ -10984,9 +10989,12 @@ RSpec.describe 'lode.lic' do
 
       it 'writes nothing when anything in the file is not one of its maps' do
         other = redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] })
+        sound = redrawn('x_redrawn', { '1' => [5, 5, 9, 9] })
+        elsewhere = sound.to_h { |name, data| [name.sub('rooms/', 'rooms/../'), data] } # a sound room file, named out of its folder
+        expect(elsewhere.keys).to include('rooms/../x_redrawn.json')
         [{ '../evil.png' => png }, { 'maps/../../evil_redrawn.png' => png }, { 'maps/wl-wehnimers.png' => png }, { 'maps/x_redrawn.png' => :link }, { 'maps/x_redrawn.png' => 'puts 1' * 20 },
          { 'maps/x_redrawn.png' => png }, { 'maps/x_redrawn.png' => png('', 20_000, 9) }, { 'rooms/x_redrawn.json' => '[1]' }, { 'rooms/x_redrawn.json' => '{' }, { 'x_redrawn.lic' => 'exit' },
-         { 'rooms/x_redrawn.json' => other['rooms/inn_redrawn.json'] }, other.merge('maps/inn_redrawn.png' => png('another')), other.merge('maps/inn_redrawn_plain.png' => png('another')),
+         { 'rooms/x_redrawn.json' => other['rooms/inn_redrawn.json'] }, elsewhere, other.merge('maps/inn_redrawn.png' => png('another')), other.merge('maps/inn_redrawn_plain.png' => png('another')),
          redrawn('bad_redrawn', { '1' => [1, 2, 3] }), redrawn('bad_redrawn', { '1; exit' => [1, 2, 3, 4] })].each do |bad|
           expect { pack.take(packed(redrawn('town_environs', {}).merge(bad)), 'a' * 64) }.to raise_error(RuntimeError), bad.keys.inspect
           expect(here).to be_empty, bad.keys.inspect

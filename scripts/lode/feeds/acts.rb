@@ -7,7 +7,7 @@
 #   CS - warg - 64      a spell that rolled CS
 #   Heal - Somebody     a wound cured, taken over or bandaged
 #   Buff - Somebody     a spell of defense or offense cast at a player, or at you
-#   (hourglass) 3s      anything else with roundtime; the blue one for a spell
+#   (hourglass) 3s      anything else with roundtime; the blue one for cast roundtime, and both where it gave both
 module Lode
   ACTS_HEARS = 'lode_actions'
   ACTS_FIRST = 100 # its place among Lich's hooks: ahead of the filter, which hides the fight
@@ -147,7 +147,10 @@ module Lode
     return nil unless act && (act[:hard] || act[:cast] || act[:free])
 
     secs = act[:hard] || act[:cast]
-    base = { secs: secs, tip: act[:you], soft: act[:hard].nil? && !act[:cast].nil? }
+    # Both at once (a belt that sets off three items: "Cast Roundtime 3 Seconds." thrice, which count once, and
+    # "Roundtime changed to 1 second."): the roundtime is secs, the cast roundtime beside it.
+    both = act[:hard] && act[:cast] ? { cast: act[:cast] } : {}
+    base = { secs: secs, tip: act[:you], soft: act[:hard].nil? && !act[:cast].nil? }.merge(both)
     if act[:roll] && secs
       kind = act[:roll] == 'flare' ? 'as' : act[:roll]
       noun = act[:foes].first&.last
@@ -163,7 +166,7 @@ module Lode
     return base.merge(kind: 'heal', who: act[:heal] == true ? 'you' : act[:heal]) if act[:heal]
     return base.merge(kind: 'buff', who: act[:who] || 'you') if act[:cast] && acts_spell_type(act[:spell]).to_s.match?(ACTS_BUFF)
 
-    base.merge(kind: act[:cast] ? 'cast' : 'hard', text: "#{secs}s")
+    base.merge(kind: act[:hard] ? 'hard' : 'cast', text: "#{secs}s")
   end
 
   # A spell's type as Lich's list has it ("defense", "attack", "utility"), looked up once a name.

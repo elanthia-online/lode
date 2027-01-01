@@ -292,9 +292,18 @@ module Lode
       if src[:pics] && !text_mode?
         pic = StatusArt.image(src, RT_ART[act[:kind].to_sym], ink: rt_tint(act[:kind].to_sym))
         l << { kind: :image, x: at[:x], y: at[:y], w: size, h: size, opacity: at[:faint], **pic }
-        return label(l, at[:x] + size + 4, at[:y], at[:w] - size - 4, at[:h], last, at[:ink], size: BODY_SIZE, strong: true)
+        label(l, at[:x] + size + 4, at[:y], at[:w] - size - 4, at[:h], last, at[:ink], size: BODY_SIZE, strong: true)
+        return unless act[:cast]
+
+        # It gave cast roundtime too: the blue hourglass and its seconds, after the red.
+        x = at[:x] + size + 4 + text_w(last, BODY_SIZE, strong: true).ceil + 8
+        also = StatusArt.image(src, RT_ART[:cast], ink: rt_tint(:cast))
+        l << { kind: :image, x: x, y: at[:y], w: size, h: size, opacity: at[:faint], **also }
+        return label(l, x + size + 4, at[:y], [at[:x] + at[:w] - x - size - 4, 1].max, at[:h], "#{act[:cast]}s", at[:ink], size: BODY_SIZE, strong: true)
       end
-      return label(l, at[:x], at[:y], at[:w], at[:h], "#{act[:kind] == 'cast' ? 'Cast' : 'RT'} - #{last}", at[:ink], size: BODY_SIZE)
+      words = "#{act[:kind] == 'cast' ? 'Cast' : 'RT'} - #{last}"
+      words += ", Cast - #{act[:cast]}s" if act[:cast]
+      return label(l, at[:x], at[:y], at[:w], at[:h], words, at[:ink], size: BODY_SIZE)
     end
     tail = last.empty? ? 0 : text_w(" - #{last}", BODY_SIZE, strong: true).ceil + 1
     head = [ACTS_NAMES[act[:kind]], act[:who]].compact.join(' - ')
@@ -309,6 +318,7 @@ module Lode
   # Its tip: the game's own line, and the roundtime it gave.
   def self.battle_act_tip(act)
     time = act[:secs] && "#{act[:secs]} #{act[:secs] == 1 ? 'second' : 'seconds'} of #{act[:soft] ? 'cast roundtime' : 'roundtime'}"
+    time += ", #{act[:cast]} #{act[:cast] == 1 ? 'second' : 'seconds'} of cast roundtime" if time && act[:cast]
     [act[:tip] || ACTS_NAMES[act[:kind]], time].compact.join(' - ')
   end
 

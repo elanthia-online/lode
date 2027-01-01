@@ -8915,6 +8915,17 @@ RSpec.describe 'lode.lic' do
       expect(suite.acts_now.map { |act| act[:n] }).to eq([3, 2, 1]) # the newest first
     end
 
+    it 'keeps both roundtimes of an action that gave both: the cast roundtime counts once, however often it is said' do
+      hear('Blood red mist erupts from your silver-runed belt and engulfs you!', 'You blend into invisibility among the surroundings.', 'Cast Roundtime 3 Seconds.',
+           'You suddenly start moving light-footedly.', 'Cast Roundtime 3 Seconds.', 'The flaming aura enshrouding you interferes with the magic.', 'Cast Roundtime 3 Seconds.',
+           'Roundtime: 9 sec.', 'Roundtime changed to 1 second.')
+      expect(last).to eq(['hard', nil, '1s', 1])
+      expect(suite.acts_now.first).to include(cast: 3, soft: false)
+      hear('You gesture.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cast', nil, '3s', 3])
+      expect(suite.acts_now.first).not_to have_key(:cast)
+    end
+
     it 'reads a maneuver by its SMR roll, and counts every creature it struck' do
       ooze = '<pushBold/>a <a exist="102" noun="ooze">sanguine ooze</a><popBold/>'
       hear('You extend your hands towards the ground, and the earth rises to ensnare your foes!', "Living earth erupts around #{warg}!", '[SMR result: 109 (Open d100: 34)]', '   ... 10 points of damage!',
@@ -12407,6 +12418,21 @@ RSpec.describe 'lode.lic' do
           expect(texts[1]).to include(emphasis: :strong, foreground: include(suite::BATTLE_INK.slice(:r, :g, :b))) # the damage, as over a creature
           expect(texts[1][:x]).to be > texts[0][:x]
           expect(texts.map { |ly| ly[:foreground].slice(:r, :g, :b) }.values_at(0, 2, 4).uniq.size).to eq(3) # each kind its own color
+        end
+
+        it 'shows both hourglasses for what gave roundtime and cast roundtime at once: the red with its seconds, then the blue with its own' do
+          list = [{ n: 9, kind: 'hard', text: '1s', secs: 1, cast: 3, soft: false, tip: 'You rub your belt.' }]
+          l = stage([foe('1')], doll: doll('right', acts: 1), acts: list, h: 420)
+          glass = l.select { |ly| ly[:kind] == :image && ly[:src].to_s =~ /(hard|cast)_rt/ }
+          expect(glass.map { |ly| ly[:src][/(hard|cast)_rt/] }).to eq(%w[hard_rt cast_rt])
+          expect(glass.map { |ly| ly[:y] }.uniq.size).to eq(1) # on one line
+          secs = l.select { |ly| ly[:kind] == :label && %w[1s 3s].include?(ly[:text]) }
+          expect(secs.map { |ly| ly[:text] }).to eq(%w[1s 3s])
+          expect(glass[1][:x]).to be >= secs[0][:x] + suite.text_w('1s', suite::BODY_SIZE, strong: true) # after the red one's seconds
+          expect(secs[1][:x]).to be > glass[1][:x]
+          expect(said(l).map { |ly| ly[:label] }).to eq(['You rub your belt. - 1 second of roundtime, 3 seconds of cast roundtime'])
+          allow(suite).to receive(:text_mode?).and_return(true)
+          expect(words(stage([foe('1')], doll: doll('right', acts: 1), acts: list, h: 420))).to include('RT - 1s, Cast - 3s')
         end
 
         it 'shows anything else that gave roundtime as its hourglass and the seconds, red, or blue for a spell' do

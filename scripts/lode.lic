@@ -172,6 +172,25 @@
         The same button looks for newer ones. Untick "Use the redrawn maps" there, or
         ;lode --regional-maps=off, for the usual maps. LODE does not change the saved map database; if
         you save or upload it yourself, switch the redrawn maps off first.
+      - feat: under the feet of BATTLE's doll, a ring shows your roundtime with your cast roundtime
+        inside it, and under that are the last things you did, newest first: the roll and its
+        target with the damage (AS - warg - 118), a cure, a spell cast at someone, or a short
+        name and its seconds (Hide - 4s). Right-click BATTLE, Your injury doll, turns each off and
+        picks how many lines. LODE only reads the game's lines for this and sends nothing.
+      - feat: an Empath can click a wound of one of the group along the top of BATTLE to take it
+        over: LODE sends TRANSFER with the name and the area. The tip says what a click sends.
+      - change: BATTLE's doll can be as large as BATTLE has room for, and your statuses have a row
+        of their own over it (a switch; off, they head the debuffs). The two roundtime bars
+        among the compact bars have a switch too, now that the ring shows the same.
+      - change: a dead creature left greyed where it stood shows the LOOT and SKIN pictures over
+        it: a click on SKIN skins it, a click anywhere else loots it.
+      - feat: MAP can light the rooms your compass moves lead to (right-click MAP, Compass), and
+        can show the room's unique number after Lich's in its heading, as u and the number.
+        Both are off at first. A room a go command leads to is lit itself, without a frame.
+      - change: the NOUN DIES line the spam filter prints for each death it hides has a switch:
+        SETTINGS, or ;lode --death-lines=off.
+      - fix: in a CREATURES part too low for the bounty's button under its words, the button
+        stands at the right of them.
       - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
         hidden with the rest of the attack now.
     v1.2.0 (2026-12-31)

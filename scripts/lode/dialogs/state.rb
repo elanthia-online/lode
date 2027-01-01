@@ -215,6 +215,7 @@ module Lode
       yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health in the bar', BATTLE_HP_SHOWS),
       yes_no.('battle-dead', 'Count the dead in the heading, by noun (they take no place; click one to loot it)'),
       pick.('battle-formation', 'Formation', BATTLE_FORMATIONS),
+      pick.('battle-justify', 'Dynamic: where the creatures stand', BATTLE_JUSTIFIES.transform_values { |text| text.sub(/\ADynamic: they stand /, '').capitalize }),
       yes_no.('battle-fixed-fit', 'Fixed: creatures as large as their rows have room for'),
       { key: 'battle-fixed-size', type: :number_input, label: 'Fixed: size of a creature when they are not (pixels)', min: BATTLE_FIXED['size'][1][0], max: BATTLE_FIXED['size'][1][1], step: 4 },
       { key: 'battle-fixed-space', type: :number_input, label: 'Fixed: from one to the next (percent of the size; under 100 they overlap, the nearer in front)', min: BATTLE_FIXED['space'][1][0], max: BATTLE_FIXED['space'][1][1], step: 5 },
@@ -334,8 +335,9 @@ module Lode
                 "Their place is kept while nobody is there. The game tells nobody's health or injuries but yours, so these show for your own characters, each in LODE on this computer: " \
                 'where one of your group is hurt is under their bar in words (R arm 2 is a rank 2 wound of the right arm), the wounds first and the worst first, ' \
                 'and the statuses only they can see (bleeding, poisoned) stand before their name with the ones the room shows.'],
-               ['Formation', [f.('battle-formation'), f.('battle-fixed-rows'), f.('battle-fixed-fit'), f.('battle-fixed-size'), f.('battle-fixed-space')],
-                'Dynamic sizes the creatures to fill the part, so they grow and shrink as others come and go. ' \
+               ['Formation', [f.('battle-formation'), f.('battle-justify'), f.('battle-fixed-rows'), f.('battle-fixed-fit'), f.('battle-fixed-size'), f.('battle-fixed-space')],
+                'Dynamic sizes the creatures to fill the part, so they grow and shrink as others come and go; ' \
+                'while they are too few to fill it they stand in the middle, at the left or at the right, as you choose. ' \
                 'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
                 'the next ones go out from there, in columns when there is more than one row. Filling their rows, a creature is as tall as a row has room for ' \
                 'and no wider than leaves four places side by side; with that off they have the size you give, and are drawn smaller only where the rows do not fit the height.'],

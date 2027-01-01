@@ -100,7 +100,7 @@ module Lode
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',
-                                  'battle-bars-place' => 'bottom', 'battle-face' => 'right', 'battle-formation' => 'dynamic', 'battle-fixed-size' => '96',
+                                  'battle-bars-place' => 'bottom', 'battle-face' => 'right', 'battle-formation' => 'dynamic', 'battle-justify' => 'center', 'battle-fixed-size' => '96',
                                   'battle-fixed-space' => '100', 'battle-fixed-rows' => '1', 'battle-doll' => 'right', 'battle-doll-size' => '100', 'battle-doll-debuffs' => 'true',
                                   'battle-doll-buffs' => 'true', 'battle-doll-hurt-only' => 'true', 'battle-doll-hits' => 'true',
                                   'battle-map' => 'false', 'battle-map-opacity' => '30', 'battle-map-clicks' => 'creatures', 'battle-map-plates' => 'true',

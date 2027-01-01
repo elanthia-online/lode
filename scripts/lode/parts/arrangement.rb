@@ -361,8 +361,11 @@ module Lode
             group(key: 'battle-form-menu', menu: :submenu, label: 'Creature formation') do
               composite(key: 'battle-form-pic', width: BATTLE_FORM_PIC[0], height: BATTLE_FORM_PIC[1], scale: 1, layers: fight[:form_pic])
               BATTLE_FORMATIONS.each { |k, text| button(key: "battle-form-#{k}", label: text, indicator: :radio, checked: form == k, on: { activate: forms[k] }) }
-              divider(key: 'battle-form-d1')
               loose = form != 'fixed'
+              divider(key: 'battle-form-d0')
+              stand, stands = fight[:picks]['battle-justify']
+              BATTLE_JUSTIFIES.each { |k, text| button(key: "battle-form-stand-#{k}", label: text, indicator: :radio, checked: stand == k, disabled: !loose, on: { activate: stands[k] }) }
+              divider(key: 'battle-form-d1')
               size, space, rows = fight[:fixed].values_at('size', 'space', 'rows')
               seen = loose ? nil : fight[:fixed_drawn]
               tight = seen ? seen < size : false

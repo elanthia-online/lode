@@ -299,6 +299,7 @@ module Lode
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
+    look[:justify] = settings['battle-justify'] if %w[left right].include?(settings['battle-justify']) && settings['battle-formation'] != 'fixed'
     if battle_map?(l6)
       look[:map] = { opacity: battle_map_opacity / 100.0, clicks: BATTLE_MAP_CLICKS.key?(settings['battle-map-clicks']) ? settings['battle-map-clicks'] : 'creatures',
                      plates: settings['battle-map-plates'] != false }
@@ -400,7 +401,7 @@ module Lode
   end
 
   # What the right-click menu sets: the switches, and those with a list of their own.
-  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
+  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
                    'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS }.freeze
   BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
                  BATTLE_PICKS.keys).freeze

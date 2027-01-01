@@ -12227,6 +12227,128 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'in the dynamic formation, where the creatures stand' do
+      let(:keys) { %w[battle-justify] }
+
+      around do |example|
+        was = suite.settings.slice('battle-justify', 'battle-formation')
+        example.run
+      ensure
+        suite.settings.merge!('battle-justify' => was['battle-justify'], 'battle-formation' => was['battle-formation'])
+      end
+
+      def spans(layers) = pictures(layers).map { |ly| [ly[:x], ly[:x] + ly[:w]] }
+
+      it 'is the middle unless the left or the right is asked, as far from its edge at either' do
+        middle = spans(drawn([foe('1'), foe('2')]))
+        left = spans(drawn([foe('1'), foe('2')], justify: 'left'))
+        right = spans(drawn([foe('1'), foe('2')], justify: 'right'))
+        expect(spans(drawn([foe('1'), foe('2')], justify: 'center'))).to eq(middle)
+        expect(middle[0][0] + middle[1][1]).to be_within(2).of(600) # the two of them about the middle
+        expect(left[0][0]).to be < middle[0][0] - 100
+        expect(right[1][1]).to be > middle[1][1] + 100
+        expect(left[0][0]).to eq(600 - right[1][1]) # as near the left edge as the right edge
+        expect(left.map { |a, b| b - a }).to eq(middle.map { |a, b| b - a }) # their size is the same
+        expect(left[1][0] - left[0][0]).to eq(middle[1][0] - middle[0][0]) # and how far apart
+        expect(left[0][0]).to be >= 0
+        expect(right[1][1]).to be <= 600
+      end
+
+      it 'keeps the order: the first that came at the left, wherever they stand' do
+        list = [foe('1'), foe('2', art: 'gigas_shield_maiden')]
+        %w[left center right].each do |side|
+          expect(pictures(drawn(list, justify: side)).map { |ly| ly[:src][/[a-z_-]+\.png/] }).to eq(%w[niveous_giant_warg.png gigas_shield-maiden.png]), side
+        end
+      end
+
+      it 'stands clear of the hazards, which are at your end' do
+        [%w[right right], %w[left left]].each do |face, side|
+          layers = drawn([foe('1')], hazards: %w[web], face: face, justify: side)
+          hazard = layers.find { |ly| ly[:kind] == :image && ly[:src].to_s.include?('web') }
+          one = spans(layers).first
+          expect(hazard).not_to be_nil
+          face == 'right' ? expect(one[1]).to(be <= hazard[:x]) : expect(one[0]).to(be >= hazard[:x] + hazard[:w])
+          free = spans(drawn([foe('1')], face: face, justify: side)).first
+          expect(face == 'right' ? free[1] - one[1] : one[0] - free[0]).to be > 10 # (moved over for them)
+        end
+      end
+
+      it 'changes nothing where they fill the part, and keeps a crowd inside it' do
+        crowd = Array.new(15) { |i| foe(i.to_s) }
+        all = %w[left center right].map { |side| spans(drawn(crowd, justify: side)) }
+        expect(all.map(&:size).uniq.size).to eq(1)
+        expect(all.flatten.min).to be >= 0
+        expect(all.flatten.max).to be <= 600
+        expect(all[0][0][0] - all[2][0][0]).to be_between(-(8 + crowd.size), 0) # (only what the places leave over)
+      end
+
+      it 'is read from its setting, for the dynamic formation alone' do
+        look = ->(value, form = 'dynamic') { suite.settings.merge!('battle-justify' => value, 'battle-formation' => form) && suite.battle_state(shown, { list: [] })[:justify] }
+        expect(look.('left')).to eq('left')
+        expect(look.('right')).to eq('right')
+        expect(look.('center')).to be_nil
+        expect(look.('up')).to be_nil
+        expect(look.(nil)).to be_nil
+        expect(look.('left', 'fixed')).to be_nil # the fixed formation has places of its own
+        expect(suite::DEFAULT_SETTINGS['battle-justify']).to eq('center')
+        suite.settings['battle-justify'] = 'center'
+        suite.dialog_handle([:dialog, :battle_set, 'battle-justify', 'right'])
+        expect(suite.settings['battle-justify']).to eq('right')
+        suite.dialog_handle([:dialog, :battle_set, 'battle-justify', 'top'])
+        expect(suite.settings['battle-justify']).to eq('right')
+      end
+
+      it 'is three choices in the formation menu, which wait while the formation is fixed' do
+        press = lambda do |key|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          inside = tree.each.find { |c| c.props[:key] == 'battle-form-menu' }.each.map { |c| c.props[:key] }
+          btn = tree.each.find { |c| c.props[:key] == key }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [inside.include?(key), btn.props[:indicator].to_s, btn.props[:checked], btn.props[:disabled] == true, btn.props[:label], (events.pop(true).last(2) unless events.empty?)]
+        end
+        suite.settings.merge!('battle-formation' => 'dynamic', 'battle-justify' => 'center')
+        expect(press.('battle-form-stand-left')).to eq([true, 'radio', false, false, 'Dynamic: they stand at the left', %w[battle-justify left]])
+        expect(press.('battle-form-stand-center')).to eq([true, 'radio', true, false, 'Dynamic: they stand in the middle', %w[battle-justify center]])
+        expect(press.('battle-form-stand-right')).to eq([true, 'radio', false, false, 'Dynamic: they stand at the right', %w[battle-justify right]])
+        suite.settings['battle-justify'] = 'right'
+        expect(press.('battle-form-stand-right')[2]).to be(true)
+        expect(press.('battle-form-stand-center')[2]).to be(false)
+        suite.settings['battle-justify'] = 'sideways' # a value LODE never wrote: the usual one is the one marked
+        expect(press.('battle-form-stand-center')[2]).to be(true)
+        suite.settings['battle-formation'] = 'fixed'
+        expect(%w[left center right].map { |k| press.("battle-form-stand-#{k}")[3] }).to all(be(true))
+      end
+
+      it 'is in the sketch of the menu: the three of them at the side chosen' do
+        xs = lambda do |side|
+          suite.settings.merge!('battle-formation' => 'dynamic', 'battle-justify' => side)
+          drawn([foe('1')])
+          suite.battle_form_preview(src).select { |ly| ly[:kind] == :image && (ly[:mask] || ly[:src]).to_s.include?('status/creature') }.map { |ly| ly[:x] }.sort
+        end
+        left, middle, right = %w[left center right].map { |side| xs.(side) }
+        expect([left, middle, right].map(&:size)).to eq([3, 3, 3])
+        expect(left[0]).to be < middle[0]
+        expect(middle[0]).to be < right[0]
+        expect(left[2]).to be < right[2]
+        expect(right[2] - right[0]).to be_within(1).of(left[2] - left[0]) # as close together
+      end
+
+      it 'is in SETTINGS on the page of BATTLE, goes back with the part, and is not offered on the simple page' do
+        fields = suite.dialog_settings_fields.to_h { |f| [f[:key], f] }
+        expect(fields['battle-justify'][:options].map { |o| o[:label] }).to eq(['At the left', 'In the middle', 'At the right'])
+        pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], Array(sec[:more]).to_h { |name, list, _| [name, list.map { |f| f[:key] }] }] }
+        expect(pages['Battle']['Formation']).to include('battle-justify')
+        suite.settings['battle-justify'] = 'left'
+        allow(suite).to receive(:msg)
+        suite.part_reset('battle')
+        expect(suite.settings['battle-justify']).to eq('center')
+        expect('battle-form-stand-left').to match(suite::SIMPLE_MENU_SKIP)
+      end
+    end
+
     describe 'with your bars compact under the doll' do
       let(:chips) { [[:lum, 'LUM x2', true, 'Gift of Lumnis: Active (x2)'], [:fash, 'FASH', false, 'Fash: none'], [:rpa, 'RPA', false, 'RPA: off'], [:scroll, '50%', false, '50% exp scroll: none']] }
       let(:me) { spec.busy_model.merge(bonuses: [], wounds: {}) } # (the BARS part has its chips off: BATTLE's are its own)

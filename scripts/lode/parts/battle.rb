@@ -32,6 +32,8 @@ module Lode
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_FACES = { 'right' => 'Creatures face right', 'left' => 'Creatures face left' }.freeze
   BATTLE_FORMATIONS = { 'dynamic' => 'Dynamic: the creatures are sized to fill the part', 'fixed' => 'Fixed: one size, and each keeps its place' }.freeze
+  # Where the creatures of the dynamic formation stand in the room they have, while they do not fill it.
+  BATTLE_JUSTIFIES = { 'left' => 'Dynamic: they stand at the left', 'center' => 'Dynamic: they stand in the middle', 'right' => 'Dynamic: they stand at the right' }.freeze
   # The fixed formation's numbers: [setting, least and most, the menu's step, the usual one].
   BATTLE_FIXED = { 'size' => ['battle-fixed-size', [48, 240], 16, 96], 'space' => ['battle-fixed-space', [40, 150], 10, 100], 'rows' => ['battle-fixed-rows', [1, 4], 1, 1] }.freeze
   BATTLE_FIXED_COLS = 4 # creatures that fill their rows are no wider than leaves this many places side by side
@@ -303,7 +305,8 @@ module Lode
     shown, wide, = battle_places(list.size, room - from, tall, least)
     line = []
     loop do
-      x0 = ((w - (wide * shown)) / 2).clamp(from, [room - (wide * shown), from].max)
+      last = [room - (wide * shown), from].max # (clear of the hazards, which stand at your end)
+      x0 = { 'left' => from, 'right' => last }.fetch(bt[:justify]) { ((w - (wide * shown)) / 2).clamp(from, last) }
       line = battle_drawn(list, shown).each_with_index.map do |cr, i|
         battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px, left: left })
       end
@@ -445,8 +448,11 @@ module Lode
   def self.battle_form_boxes(at, fw, fh)
     low = fh - at[:under]
     unless settings['battle-formation'] == 'fixed'
+      # Three of them, as close as a few stand, at the side chosen.
       size = [low - at[:px] - 3, (fw / 3) - 8].min.clamp(8, fw)
-      return (0..2).map { |i| [(fw * ((2 * i) + 1) / 6.0) - (size / 2), low - size, size, size] }
+      step = [size * 1.5, fw / 3.0].min
+      from = { 'left' => 0, 'right' => fw - (step * 3) }.fetch(settings['battle-justify']) { (fw - (step * 3)) / 2 }
+      return (0..2).map { |i| [from + (step * i) + ((step - size) / 2), low - size, size, size] }
     end
     want = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] }.merge(fit: settings['battle-fixed-fit'] != false)
     rows, size, step, over = battle_fixed_shape({ fixed: want, hazards: at[:hazards] }, at).values_at(:rows, :size, :step, :over)

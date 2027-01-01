@@ -95,6 +95,7 @@ module Lode
     'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES
     'battle-face'            => 'right', # BATTLE_FACES; with your doll there, they face it
     'battle-formation'       => 'dynamic', # BATTLE_FORMATIONS
+    'battle-justify'         => 'center', # BATTLE_JUSTIFIES: where the dynamic formation stands
     'battle-fixed-size'      => 96, # pixels; these three: BATTLE_FIXED
     'battle-fixed-space'     => 100, # percent of the size between two of them; under 100 they overlap
     'battle-fixed-rows'      => 1,

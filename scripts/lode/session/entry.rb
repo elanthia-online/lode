@@ -105,6 +105,10 @@ module Lode
     'battle-doll-buffs'      => true, # your buffs at its right
     'battle-doll-hurt-only'  => true,
     'battle-doll-hits'       => true, # the damage you take, over it
+    'battle-map'             => false, # the map behind the creatures
+    'battle-map-opacity'     => 30, # percent, BATTLE_MAP_OPACITY
+    'battle-map-clicks'      => 'creatures', # BATTLE_MAP_CLICKS
+    'battle-map-plates'      => true, # dark plates behind the words that stand on it
     'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
     'battle-bar-mana'        => true,
     'battle-bar-stamina'     => true,

@@ -2,7 +2,7 @@
 
 module Lode
   # Entries that only change how the full window is drawn, or need its board.
-  SIMPLE_MENU_SKIP = /\A(?:style|back|plain|st_|ink_|tile|target_row|cr_brief|battle-bars|battle-doll|battle-face|battle-form|rts_|rtl_|doll|fill_|haz_|tab_|bar\z)/
+  SIMPLE_MENU_SKIP = /\A(?:style|back|plain|st_|ink_|tile|target_row|cr_brief|battle-bars|battle-doll|battle-face|battle-form|battle-map|rts_|rtl_|doll|fill_|haz_|tab_|bar\z)/
 
   # Takes a right-click menu as it is built for the page, and keeps its
   # entries as a list: [:head, words] or [:pick, key, words, confirm, action].

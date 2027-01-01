@@ -228,6 +228,9 @@ module Lode
                     [key, [names.key?(settings[key]) ? settings[key] : (names.key?(DEFAULT_SETTINGS[key]) ? DEFAULT_SETTINGS[key] : names.keys.first),
                            names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
                   end,
+                  map: { on: settings['battle-map'] == true, flip: flip.('battle-map', settings['battle-map'] == true, :battle_set), opacity: battle_map_opacity,
+                         plates: settings['battle-map-plates'] != false, flip_plates: flip.('battle-map-plates', settings['battle-map-plates'] != false, :battle_set),
+                         steps: [1, -1].to_h { |way| [way, @style_procs[[id, :map, way]] ||= proc { @style_queue << [:dialog, :battle_map_step, way] }] } },
                   doll_size: battle_doll_size, doll_drawn: battle_doll_drawn, left_ask: battle_left_ask,
                   fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
@@ -410,6 +413,17 @@ module Lode
               divider(key: 'battle-bars-d2')
               button(key: 'battle-bars-up', label: size ? "Larger (now #{size}%)" : 'Larger', disabled: size.nil? || size >= BATTLE_BARS_SIZE[1], on: { activate: fight[:steps][1] })
               button(key: 'battle-bars-down', label: 'Smaller', disabled: size.nil? || size <= BATTLE_BARS_SIZE[0], on: { activate: fight[:steps][-1] })
+            end
+            group(key: 'battle-map-menu', menu: :submenu, label: 'The map behind the creatures') do
+              map = fight[:map]
+              aim, aims = fight[:picks]['battle-map-clicks']
+              button(key: 'battle-map', label: 'Show it', indicator: :check, checked: map[:on], on: { activate: map[:flip] })
+              divider(key: 'battle-map-d1')
+              BATTLE_MAP_CLICKS.each { |k, text| button(key: "battle-map-clicks-#{k}", label: text, indicator: :radio, checked: aim == k, disabled: !map[:on], on: { activate: aims[k] }) }
+              divider(key: 'battle-map-d2')
+              button(key: 'battle-map-up', label: "Stronger (now #{map[:opacity]}%)", disabled: !map[:on] || map[:opacity] >= BATTLE_MAP_OPACITY[1], on: { activate: map[:steps][1] })
+              button(key: 'battle-map-down', label: 'Fainter', disabled: !map[:on] || map[:opacity] <= BATTLE_MAP_OPACITY[0], on: { activate: map[:steps][-1] })
+              button(key: 'battle-map-plates', label: 'Dark plates behind the names and words on it', indicator: :check, checked: map[:plates], disabled: !map[:on], on: { activate: map[:flip_plates] })
             end
             divider(key: 'd_battle_art')
             busy = fight[:art][:busy]

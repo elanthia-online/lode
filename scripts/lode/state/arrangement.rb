@@ -684,6 +684,7 @@ module Lode
       # The open dialog's own chip closes it, as Cancel does.
       @dialog && @dialog[:kind] == Regexp.last_match(1) ? dialog_close : dialog_open(Regexp.last_match(1))
     when /\Amap_/ then LodeMap.click(region)
+    when /\Abmap_/ then battle_map_click(region)
     when /\Abgs_/ then bigshot_click(region)
     when /\Acal_/ then cal_click(region)
     when /\Ahot_/ then hot_click(region)

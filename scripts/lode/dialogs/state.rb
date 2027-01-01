@@ -234,6 +234,9 @@ module Lode
       *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
       yes_no.('battle-hazards', "The room's hazards too, small, before the creatures"),
+      yes_no.('battle-map', 'The map behind the creatures'),
+      { key: 'battle-map-opacity', type: :number_input, label: 'How strong it is drawn (percent; at 100 it is as on MAP)', min: BATTLE_MAP_OPACITY[0], max: BATTLE_MAP_OPACITY[1], step: BATTLE_MAP_STEP },
+      pick.('battle-map-clicks', 'Over it', BATTLE_MAP_CLICKS), yes_no.('battle-map-plates', 'Dark plates behind the names and words that stand on it'),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
       yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
@@ -345,7 +348,13 @@ module Lode
                 "once, into data/lode/#{BattleArt::LEFT} (as large again as the pictures: the choice says how large before you make it, and the menu asks). That folder can be deleted while nothing faces left."],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \
-                'Under your doll they are plain bars with the numbers inside, and the size does not count.']],
+                'Under your doll they are plain bars with the numbers inside, and the size does not count.'],
+               ['The map behind the creatures', [f.('battle-map'), f.('battle-map-opacity'), f.('battle-map-clicks'), f.('battle-map-plates')],
+                "The map of where you are, under the creatures' side of BATTLE and nowhere else of it: it fills that side whatever its size, with your room in the middle, " \
+                'and the creatures, their bars and every word are drawn over it. It is the MAP part\'s own map (its zoom, FOLLOW and menu are shared), and MAP need not show. ' \
+                'The strip along its top has MENU, FOLLOW, where clicks go, how strong it is drawn and the zoom. With clicks on the creatures it is a picture only; ' \
+                'with clicks on the map, a click walks you to that room and a hover says the way out, as on MAP, and the creatures take none (Ctrl+wheel zooms). ' \
+                'It does not move by dragging: it stays on your room. Not drawn while BATTLE is in a panel of your own.']],
         creature_art: true,
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
               "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \

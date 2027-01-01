@@ -299,6 +299,10 @@ module Lode
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
+    if battle_map?(l6)
+      look[:map] = { opacity: battle_map_opacity / 100.0, clicks: BATTLE_MAP_CLICKS.key?(settings['battle-map-clicks']) ? settings['battle-map-clicks'] : 'creatures',
+                     plates: settings['battle-map-plates'] != false }
+    end
     look[:fixed] = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] }.merge(fit: settings['battle-fixed-fit'] != false) if settings['battle-formation'] == 'fixed'
     look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
     if BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off'
@@ -397,8 +401,8 @@ module Lode
 
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
-                   'battle-group-align' => BATTLE_GROUP_ALIGNS }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt] +
+                   'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS }.freeze
+  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
                  BATTLE_PICKS.keys).freeze
 
   def self.battle_set(key, value)
@@ -410,6 +414,32 @@ module Lode
   end
 
   def self.battle_bars_size = (settings['battle-bars-size'] || 100).to_i.clamp(*BATTLE_BARS_SIZE)
+
+  # Whether the map is drawn behind the creatures: on, and BATTLE a part of the
+  # board itself (in a panel of your own nothing cuts the map off at its edge).
+  def self.battle_map?(l6) = settings['battle-map'] == true && !simple? && ((l6 || {})[:rects] || {}).key?('battle')
+
+  # How strong it is drawn, in percent.
+  def self.battle_map_opacity = (settings['battle-map-opacity'] || DEFAULT_SETTINGS['battle-map-opacity']).to_i.clamp(*BATTLE_MAP_OPACITY)
+
+  # The strip's and the menu's stronger and fainter, on whole steps.
+  def self.battle_map_step(way)
+    step = BATTLE_MAP_STEP
+    now = battle_map_opacity
+    settings['battle-map-opacity'] = (way.to_i.positive? ? ((now / step) + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_MAP_OPACITY)
+    save_settings
+  end
+
+  # The strip's own buttons (the map's are LodeMap's).
+  def self.battle_map_click(key)
+    case key
+    when 'bmap_off' then battle_set('battle-map', false)
+    when 'bmap_less' then battle_map_step(-1)
+    when 'bmap_more' then battle_map_step(1)
+    when 'bmap_clicks' then battle_set('battle-map-clicks', settings['battle-map-clicks'] == 'map' ? 'creatures' : 'map')
+    when 'bmap_menu' then LodeMap.click(key)
+    end
+  end
 
   # The right-click menu's larger and smaller, on whole steps.
   def self.battle_bars_step(way)

@@ -11411,6 +11411,480 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'with the map behind the creatures' do
+      let(:top) { suite.title_px }
+      let(:view) do
+        { src: '/data/mapcache/wild.png', title: 'Wild Lands', room: 77, file: 'wild.png', offset: [0, 0], size: [2000, 1500], canvas: [2000, 1500], zoom: 0.66, opacity: 1.0,
+          focus: [1000, 700], marker: [971, 671, 58, 58, 6], follow: true, menu_key: 'map_menu_0', tip: 'Wild Lands (wild.png) - room 77',
+          links: [[900, 650, 990, 690, 'Click for Town']],
+          exits: { size: 11, labels: [[1040, 690, 60, 14, 'go cave', 0]], dots: [[1020, 698, 0]], rooms: [[1100, 690, 20, 20, 0, nil]], tips: [[1090, 680, 1130, 720, 'out']] },
+          notes: [[800, 500, 20, 20, 'a note up here']], tags: [[990, 760, 20, 20], [100, 100, 20, 20]] }
+      end
+      let(:me) { spec.busy_model.then { |m| m.merge(wounds: { 'rightArm' => [2, 0] }) } }
+      let(:keys) { %w[battle-map battle-map-opacity battle-map-clicks battle-map-plates] }
+
+      around do |example|
+        was = keys.to_h { |k| [k, suite.settings[k]] }
+        example.run
+      ensure
+        suite.settings.merge!(was)
+        %i[@battle_field @battle_map_at].each { |v| suite.instance_variable_set(v, nil) }
+      end
+
+      before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
+
+      def stage(list = [foe('1')], w: 700, h: 300, map: {}, seen: view, **more)
+        look = { list: list, hits: {}, names: true, health: 'numbers', map: { opacity: 0.3, clicks: 'creatures', plates: true }.merge(map) }.merge(more)
+        suite.l6_part_layers('battle', me.merge(battle: look, battle_map: seen), src, w, h)
+      end
+
+      def sheet(layers) = layers.find { |ly| ly[:kind] == :image && ly[:src] == view[:src] }
+      def keyed(layers, start) = layers.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?(start) }
+
+      it 'lies under everything of the part, your room in the middle of their side, as strong as asked' do
+        l = stage([foe('1'), foe('2')])
+        expect(l.first).to include(kind: :image, src: view[:src], w: 2000, h: 1500, opacity: 0.3)
+        expect(l.first.values_at(:x, :y)).to eq([350 - 1000, top + ((300 - top) / 2) - 700])
+        expect(l.count { |ly| ly[:src] == view[:src] }).to eq(1)
+        expect(pictures(l).size).to eq(2)
+        expect(pictures(l).map { |ly| l.index(ly) }.min).to be > l.index { |ly| ly[:text] == 'BATTLE' }
+        expect(sheet(stage(map: { opacity: 1.0 }))[:opacity]).to eq(1.0)
+        expect(sheet(drawn([foe('1')]))).to be_nil # not asked for
+        expect(sheet(suite.l6_part_layers('battle', me.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', map: { opacity: 0.3, clicks: 'creatures' } }), src, 700, 300))).to be_nil # no map to draw
+        expect(stage(w: 100)).to eq(suite.l6_part_layers('battle', me.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers' }), src, 100, 300)) # no room for it
+      end
+
+      it 'fills their side whatever its size: the side never shows past an end of a map that is long enough, and a short one lies in the middle' do
+        fit = suite.method(:battle_map_fit)
+        expect(fit.(100, 600, 0, 2000, 1000)).to eq(100 + 300 - 1000)
+        expect(fit.(100, 600, 0, 2000, 10)).to eq(100) # your room near the start: the map starts with the side
+        expect(fit.(100, 600, 0, 2000, 1990)).to eq(100 + 600 - 2000) # near the end: it ends with it
+        expect(fit.(100, 600, 50, 2000, 1050)).to eq(100 + 300 - 1050) # (a map that lies from 50 on its canvas)
+        expect(fit.(100, 600, 0, 200, 150)).to eq(100 + 200) # shorter than the side: in its middle
+        [[700, 300], [1600, 520], [420, 180]].each do |w, h|
+          corner = sheet(stage(w: w, h: h, seen: view.merge(focus: [5, 5])))
+          expect(corner.values_at(:x, :y)).to eq([0, top]), "#{w}x#{h}"
+          far = sheet(stage(w: w, h: h, seen: view.merge(focus: [1995, 1495])))
+          expect([far[:x] + far[:w], far[:y] + far[:h]]).to eq([w, h]), "#{w}x#{h}"
+        end
+        small = sheet(stage(seen: view.merge(size: [200, 100], focus: [100, 50])))
+        expect(small.values_at(:x, :y)).to eq([250, top + ((300 - top - 100) / 2)])
+        wide = sheet(stage(seen: view.merge(offset: [50, 40], canvas: [2100, 1580], focus: [1050, 740]))) # (the map in the middle of a larger canvas, as MAP can have it)
+        expect(wide.values_at(:x, :y)).to eq(sheet(stage).values_at(:x, :y))
+      end
+
+      it 'is on the creatures\' side only: the heading, your doll\'s column and your bars have the part\'s background over it' do
+        Thread.current[:lode_back] = suite.rgb(40, 20, 60)
+        l = stage(doll: { side: 'left', debuffs: false, buffs: false, bars: false, hurt: true, size: 100 })
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        covers = l.select { |ly| ly[:kind] == :rectangle && ly[:mode] == :fill && ly[:color] == suite.rgb(40, 20, 60) }
+        side = l.find { |ly| ly[:key] == 'tgt_1' }
+        x0 = side[:x1] - (side[:x1] % 1) # the side starts where the doll's column ends
+        expect(line[:x]).to be < x0
+        expect(covers.map { |ly| ly.values_at(:x, :y, :w, :h) }).to include([0, 0, 700, top])
+        column = covers.find { |ly| ly[:x].zero? && ly[:y] == top }
+        expect(column[:w]).to be_between(line[:x], x0)
+        expect(column[:h]).to eq(300 - top)
+        expect(sheet(l)[:x] + 1000).to eq(column[:w] + ((700 - column[:w]) / 2)) # your room in the middle of what is left
+        expect(covers.map { |ly| l.index(ly) }.max).to be < l.index { |ly| ly[:text] == 'BATTLE' } # over the map, under all else
+        expect(covers.map { |ly| l.index(ly) }.min).to be > l.index(sheet(l))
+        right = stage(doll: { side: 'right', debuffs: false, buffs: false, bars: false, hurt: true, size: 100 })
+        over = right.select { |ly| ly[:kind] == :rectangle && ly[:mode] == :fill && ly[:color] == suite.rgb(40, 20, 60) }.find { |ly| ly[:y] == top }
+        expect(over[:x] + over[:w]).to eq(700)
+        expect(sheet(right)[:x] + 1000).to eq(over[:x] / 2)
+        low = stage(bars: 100, h: 400) # your bars along the bottom
+        foot = low.select { |ly| ly[:kind] == :rectangle && ly[:mode] == :fill && ly[:color] == suite.rgb(40, 20, 60) }.find { |ly| ly[:y] > top }
+        expect(foot[:y] + foot[:h]).to eq(400)
+        expect(foot.values_at(:x, :w)).to eq([0, 700])
+        expect(keyed(low, 'tgt_').map { |ly| ly[:y2] }.max).to be <= foot[:y]
+        small = stage(seen: view.merge(size: [200, 100], focus: [100, 50])) # a map that does not reach them: nothing to hide
+        expect(small.count { |ly| ly[:kind] == :rectangle && ly[:mode] == :fill && ly[:color] == suite.rgb(40, 20, 60) }).to eq(0)
+      ensure
+        Thread.current[:lode_back] = nil
+      end
+
+      it 'has the map\'s own marks with it, those that lie in the side: the ring as strong as ever, the rest fainter with the map' do
+        l = stage
+        dx, dy = sheet(l).values_at(:x, :y)
+        ring = l.find { |ly| ly[:kind] == :marker && ly[:shape] == :ring }
+        expect(ring).to include(x: 971 + dx, y: 671 + dy, w: 58, h: 58, color: suite::MAP_RING)
+        words = l.find { |ly| ly[:text] == 'go cave' }
+        fade = suite::BATTLE_MAP_MARK_LEAST + ((1 - suite::BATTLE_MAP_MARK_LEAST) * 0.3)
+        expect(words).to include(x: 1040 + dx, y: 690 + dy)
+        expect(words[:foreground][:a]).to be_within(0.002).of(fade)
+        plate = l[l.index(words) - 1]
+        expect(plate[:color][:a]).to be_within(0.002).of(suite::MAP_EXIT_BACK[:a] * fade)
+        crosses = l.select { |ly| ly[:kind] == :marker && ly[:shape] == :cross }
+        expect(crosses.map { |ly| ly.values_at(:x, :y) }).to eq([[990 + dx, 760 + dy]]) # the other is off the side
+        expect(l.none? { |ly| ly[:text] == suite::U8[0x2691] }).to be(true) # the note is over the strip: left out, not cut
+        expect([ring, words, plate, *crosses].map { |ly| l.index(ly) }.max).to be < l.index { |ly| ly[:text] == 'BATTLE' }
+        strong = stage(map: { opacity: 1.0 }).find { |ly| ly[:text] == 'go cave' }
+        expect(strong[:foreground][:a]).to eq(suite::MAP_EXIT_COLORS[0][:a])
+        many = stage(seen: view.merge(tags: Array.new(400) { |i| [900 + (i % 20), 700 + (i / 20), 4, 4] }))
+        expect(many.count { |ly| ly[:kind] == :marker && ly[:shape] == :cross }).to be < suite::BATTLE_MAP_MARKS
+        expect(many.count { |ly| ly[:kind] == :marker && ly[:shape] == :ring }).to eq(1) # the crosses make way, not the ring or the ways out
+        expect(many.count { |ly| ly[:text] == 'go cave' }).to eq(1)
+        expect(many.size).to be <= suite::LAYER_LIMIT
+        expect(l.select { |ly| %i[marker label].include?(ly[:kind]) || ly[:kind] == :region }.flat_map { |ly| ly.values_at(:x, :y, :x1, :y1).compact }.min).to be >= 0
+      end
+
+      it 'has a strip along its top: the map and your room, MENU, FOLLOW, where clicks go, how strong it is and its zoom' do
+        l = stage
+        said = words(l)
+        expect(said).to include("MAP  Wild Lands  #77", 'MENU', 'FOLLOW', 'CLICKS: CREATURES', 'OPACITY', '30%', 'ZOOM', '66%', 'x')
+        buttons = l.select { |ly| ly[:kind] == :region && ly[:activates] }.map { |ly| ly[:key] }
+        expect(buttons).to include('bmap_off', 'map_zoom_in', 'map_zoom_out', 'bmap_more', 'bmap_less', 'bmap_clicks', 'map_follow', 'bmap_menu')
+        strip = keyed(l, 'bmap_') + keyed(l, 'map_')
+        expect(strip).to all(satisfy { |ly| ly[:y1] >= top && ly[:y2] <= top * 2 && ly[:x1] >= 0 && ly[:x2] <= 700 })
+        order = %w[bmap_menu map_follow bmap_clicks bmap_less bmap_more map_zoom_out map_zoom_in bmap_off].map { |k| l.find { |ly| ly[:key] == k }[:x1] }
+        expect(order).to eq(order.sort)
+        expect(l.find { |ly| ly[:key] == 'tgt_1' }[:y1]).to eq(top * 2) # the creatures start under it
+        expect(l.find { |ly| ly[:key] == 'bmap_title' }[:label]).to eq('Wild Lands (wild.png) - room 77')
+        aimed = stage(map: { clicks: 'map' })
+        expect(words(aimed)).to include('CLICKS: MAP')
+        expect(aimed.find { |ly| ly[:key] == 'bmap_clicks' }.values_at(:x1, :x2)).to eq(l.find { |ly| ly[:key] == 'bmap_clicks' }.values_at(:x1, :x2)) # it does not move as it changes
+        tight = stage(w: 260)
+        expect(tight.select { |ly| ly[:kind] == :region }.map { |ly| ly[:x1] }.min).to be >= 0
+        expect(tight.select { |ly| ly[:kind] == :label }.map { |ly| ly[:x] }.min).to be >= 0
+        expect(keyed(tight, 'bmap_off').size).to eq(1)
+        expect(words(tight)).not_to include('MAP  Wild Lands  #77') # the name makes way first
+        (120..460).step(7) do |w|
+          narrow = stage(w: w)
+          strip = narrow.select { |ly| ly[:y].to_f.between?(top, (top * 2) - 1) || ly[:y1].to_f.between?(top, (top * 2) - 1) }
+          expect(strip.select { |ly| ly.key?(:w) }).to all(satisfy { |ly| ly[:w].positive? && ly[:x] >= 0 && ly[:x] + ly[:w] <= w }), "#{w} wide"
+          expect(strip.select { |ly| ly.key?(:x1) }).to all(satisfy { |ly| ly[:x1] >= 0 && ly[:x2] <= w && ly[:x2] > ly[:x1] }), "#{w} wide"
+          name = narrow.find { |ly| ly[:key] == 'bmap_title' }
+          expect(name[:x2] - name[:x1]).to be >= 24 if name
+        end
+        none = stage(seen: { note: 'No map for this room', follow: false, menu_key: 'map_menu_0', room: 77 })
+        expect(words(none)).to include('MAP  No map for this room  #77', 'MENU', 'FOLLOW', 'OPACITY')
+        expect(words(none)).not_to include('ZOOM')
+        expect(none.none? { |ly| ly[:kind] == :image && ly[:src].to_s.include?('mapcache') }).to be(true)
+        grouped = stage(group: [{ name: 'Someone', group: true, hp: [10, 20] }], people: { group: true, room: false, hurt: false, align: 'center' })
+        expect(grouped.find { |ly| ly[:key] == 'grp_0' }[:y1]).to eq(top * 2)
+        expect(grouped.find { |ly| ly[:key] == 'tgt_1' }[:y1]).to be > top * 2
+      end
+
+      it 'leaves clicks and hovers to the creatures, or gives them to the map: then a click is one on the map, and the creatures take none' do
+        l = stage(hazards: ['a roiling gas cloud'])
+        expect(keyed(l, 'tgt_').size).to eq(1)
+        expect(keyed(l, 'tip_haz_').size).to eq(1)
+        expect(keyed(l, 'map_link_') + keyed(l, 'map_exit_') + keyed(l, 'map_note_') + keyed(l, suite::BATTLE_MAP_AREA)).to be_empty
+        suite.battle_map_seen(l, view)
+        expect(suite.battle_map_point({ x: 350, y: 200, button: 'primary', modifiers: [] })).to be_nil
+        expect(suite.l6_part_layers('battle', me.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers' }), src, 700, 300).size).to be < l.size
+        group = { group: [{ name: 'Someone', group: true, hp: [10, 20] }], people: { group: true, room: false, hurt: false, align: 'center' } }
+        aimed = stage(hazards: ['a roiling gas cloud'], map: { clicks: 'map' }, **group)
+        expect(keyed(aimed, 'tgt_') + keyed(aimed, 'tip_haz_')).to be_empty
+        expect(keyed(aimed, 'grp_').size).to eq(1) # the players along the top are no part of the map's
+        field = suite.instance_variable_get(:@battle_field)[:top]
+        expect(field).to be > top * 2
+        dx, dy = sheet(aimed).values_at(:x, :y)
+        expect(keyed(aimed, 'map_link_').map { |ly| ly.values_at(:x1, :y1, :x2, :y2, :label) }).to eq([[900 + dx, [650 + dy, field].max, 990 + dx, 690 + dy, 'Click for Town']])
+        expect(keyed(aimed, 'map_exit_').map { |ly| ly[:label] }).to eq(['out'])
+        expect(suite.battle_map(src, { map: { opacity: 0.3, clicks: 'creatures' } }, view, [0, top, 700, 300 - top], [700, 300])[:tips]).to eq([])
+        expect(suite.battle_map(src, { map: { opacity: 0.3, clicks: 'map' } }, view, [0, top, 700, 300 - top], [700, 300])[:tips].size).to eq(2)
+        # One that lies half under the players starts where they end, and one wholly under them is left out.
+        ways = view.merge(exits: view[:exits].merge(tips: [[1000, field - dy - 10, 1040, field - dy + 20, 'up'], [1100, field - dy - 14, 1140, field - dy - 2, 'over']]))
+        under = keyed(stage(map: { clicks: 'map' }, seen: ways, **group), 'map_exit_')
+        expect(under.map { |ly| ly.values_at(:y1, :y2, :label) }).to eq([[field, field + 20, 'up']])
+        expect(keyed(aimed, 'map_note_')).to be_empty # over the strip
+        area = aimed.find { |ly| ly[:key] == suite::BATTLE_MAP_AREA }
+        expect(area).to include(x1: 0, y1: field, x2: 700, y2: 300)
+        expect(area).not_to have_key(:label)
+        expect(aimed.index(area)).to be > aimed.index { |ly| ly[:key] == 'grp_0' }
+        suite.battle_map_seen(aimed, view)
+        expect(suite.battle_map_point({ x: 350, y: top + ((300 - top) / 2), button: 'primary', modifiers: [:shift] })).to eq(x: 1000, y: 700, button: 'primary', modifiers: [:shift])
+        expect(suite.battle_map_point({ x: 360.4, y: 200, button: 'primary', modifiers: [] })).to include(x: 1010, y: 200 - dy)
+        expect(suite.battle_map_point({ x: 350, y: field - 1, button: 'primary', modifiers: [] })).to be_nil # on the strip or the players
+        expect(suite.battle_map_point({ x: 350, y: 200, button: 'secondary', modifiers: [] })).to be_nil # BATTLE's own menu
+        moved = suite.shift(aimed, 0, -10) # (a part drawn without its title row)
+        suite.battle_map_seen(moved, view)
+        expect(suite.battle_map_point({ x: 350, y: 190, button: 'primary', modifiers: [] })).to include(x: 1000, y: 200 - dy)
+        suite.battle_map_seen(aimed.reject { |ly| ly[:key] == suite::BATTLE_MAP_AREA }, view)
+        expect(suite.battle_map_point({ x: 350, y: 200, button: 'primary', modifiers: [] })).to be_nil
+        doll = stage(map: { clicks: 'map' }, doll: { side: 'left', debuffs: false, buffs: false, bars: false, hurt: true, size: 100 })
+        side = doll.find { |ly| ly[:key] == suite::BATTLE_MAP_AREA }
+        expect(side[:x1]).to be > 90
+        expect(doll.select { |ly| ly[:kind] == :region && ly[:x2] <= side[:x1] }).not_to be_empty # the doll keeps its own clicks
+      end
+
+      it 'puts a dark plate behind the names and words that stand on it, unless they are asked off' do
+        back = suite::BG.merge(a: suite::BATTLE_MAP_PLATE)
+        group = { group: [{ name: 'Someone', group: true, hp: [10, 20] }], people: { group: true, room: false, hurt: false, align: 'center' } }
+        l = stage([foe('1', target: true), foe('2', name: 'a much longer name of a warg')], hazards: ['a roiling gas cloud'], **group)
+        expect(Thread.current[:lode_plate]).to be_nil # (nothing drawn after BATTLE gets one)
+        plated = lambda do |text|
+          at = l.index { |ly| ly[:text] == text }
+          [l[at - 1], l[at]]
+        end
+        name = l.find { |ly| ly[:text] == 'niveous giant warg' }
+        plate, = plated.('niveous giant warg')
+        expect(plate).to include(kind: :rectangle, mode: :fill, color: back, y: name[:y], h: name[:h])
+        wide = suite.text_w('niveous giant warg', suite::BODY_SIZE, strong: true)
+        expect(plate[:w]).to be_between(wide, wide + 8)
+        expect(plate[:x] + (plate[:w] / 2.0)).to be_within(1).of(name[:x] + (name[:w] / 2.0))
+        expect(l.count { |ly| ly[:kind] == :rectangle && ly[:color] == back }).to be >= 5 # the strip, two names, the hazard, the player
+        member = l.find { |ly| ly[:text] == 'Someone' }
+        box = l.select { |ly| ly[:kind] == :rectangle && ly[:color] == back }.find { |ly| ly[:y] == l.find { |r| r[:key] == 'grp_0' }[:y1] }
+        expect(box[:x]).to be <= member[:x]
+        expect(box[:x] + box[:w]).to be >= l.find { |r| r[:key] == 'grp_0' }[:x2]
+        bare = stage([foe('1', target: true), foe('2')], map: { plates: false }, hazards: ['a roiling gas cloud'], **group)
+        expect(bare.count { |ly| ly[:kind] == :rectangle && ly[:color] == back }).to eq(1) # the strip has its own
+        expect(bare.size).to be < l.size
+        expect(drawn([foe('1')]).count { |ly| ly[:kind] == :rectangle && ly[:color][:a] == suite::BATTLE_MAP_PLATE }).to eq(0) # none without the map
+        none = stage([], dead: false)
+        expect(none[none.index { |ly| ly[:text] == 'No creatures' } - 1]).to include(kind: :rectangle, color: back)
+      end
+
+      describe 'as a setting' do
+        it 'starts off, at 30 percent, with clicks on the creatures and plates behind the words' do
+          expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq([false, 30, 'creatures', true])
+        end
+
+        it 'is read only while BATTLE is a part of the board itself, and not on the simple page' do
+          suite.settings.merge!('battle-map' => false, 'battle-map-opacity' => 30, 'battle-map-clicks' => 'creatures', 'battle-map-plates' => true)
+          expect(suite.battle_state(shown, { list: [] })).not_to have_key(:map)
+          expect(suite.battle_map?(shown)).to be(false)
+          suite.settings['battle-map'] = true
+          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.3, clicks: 'creatures', plates: true)
+          suite.settings.merge!('battle-map-opacity' => 70, 'battle-map-clicks' => 'map', 'battle-map-plates' => false)
+          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.7, clicks: 'map', plates: false)
+          suite.settings.merge!('battle-map-opacity' => 500, 'battle-map-clicks' => 'elsewhere')
+          expect(suite.battle_state(shown, { list: [] })[:map]).to include(opacity: 1.0, clicks: 'creatures')
+          suite.settings['battle-map-opacity'] = 1
+          expect(suite.battle_map_opacity).to eq(10)
+          panel = { rects: { 'cp_1' => [0, 0, 600, 200] }, panels: { 'cp_1' => { parts: %w[battle] } } }
+          expect(suite.battle_state(panel, { list: [] })).not_to be_nil
+          expect(suite.battle_state(panel, { list: [] })).not_to have_key(:map) # nothing cuts the map off at a part's edge there
+          expect(suite.battle_map?(nil)).to be(false)
+          suite.settings.delete('battle-map')
+          expect(suite.battle_map?(shown)).to be(false) # never asked for: off
+          suite.settings['battle-map'] = true
+          suite.dialog_handle([:dialog, :battle_set, 'battle-map-plates', true])
+          expect(suite.battle_state(shown, { list: [] })[:map][:plates]).to be(true)
+          suite.dialog_handle([:dialog, :battle_set, 'battle-map', false])
+          expect(suite.battle_map?(shown)).to be(false)
+          suite.settings['battle-map'] = true
+          allow(suite).to receive(:simple?).and_return(true)
+          expect(suite.battle_map?(shown)).to be(false)
+        end
+
+        it 'is stronger and fainter by whole steps, from the strip and the menu, and the strip turns it off and sends the clicks' do
+          suite.settings.merge!('battle-map' => true, 'battle-map-opacity' => 30, 'battle-map-clicks' => 'creatures')
+          suite.handle_region('bmap_more')
+          expect(suite.settings['battle-map-opacity']).to eq(40)
+          suite.settings['battle-map-opacity'] = 45
+          suite.handle_region('bmap_more')
+          expect(suite.settings['battle-map-opacity']).to eq(50)
+          suite.settings['battle-map-opacity'] = 45
+          suite.handle_region('bmap_less')
+          expect(suite.settings['battle-map-opacity']).to eq(40)
+          suite.dialog_handle([:dialog, :battle_map_step, -1])
+          expect(suite.settings['battle-map-opacity']).to eq(30)
+          5.times { suite.dialog_handle([:dialog, :battle_map_step, -1]) }
+          expect(suite.settings['battle-map-opacity']).to eq(10)
+          12.times { suite.dialog_handle([:dialog, :battle_map_step, 1]) }
+          expect(suite.settings['battle-map-opacity']).to eq(100)
+          suite.handle_region('bmap_clicks')
+          expect(suite.settings['battle-map-clicks']).to eq('map')
+          suite.handle_region('bmap_clicks')
+          expect(suite.settings['battle-map-clicks']).to eq('creatures')
+          suite.dialog_handle([:dialog, :battle_set, 'battle-map-clicks', 'nowhere'])
+          expect(suite.settings['battle-map-clicks']).to eq('creatures')
+          expect(::LodeMap).to receive(:click).with('bmap_menu')
+          suite.handle_region('bmap_menu')
+          expect(::LodeMap).to receive(:click).with('map_follow')
+          suite.handle_region('map_follow')
+          suite.handle_region('bmap_off')
+          expect(suite.settings['battle-map']).to be(false)
+          expect(suite).to have_received(:save_settings).at_least(:once)
+        end
+
+        it 'has a menu of its own on the part, whose choices wait for it to show' do
+          press = lambda do |key|
+            events = Queue.new
+            tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+            suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+            tree = tb.build
+            expect(tree.each.find { |c| c.props[:key] == 'battle-map-menu' }.props).to include(menu: 'submenu', label: 'The map behind the creatures')
+            btn = tree.each.find { |c| c.props[:key] == key }
+            tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+            [btn.props[:checked], btn.props[:disabled] == true, btn.props[:label], (events.pop(true).drop(1) unless events.empty?)]
+          end
+          suite.settings.merge!('battle-map' => false, 'battle-map-opacity' => 30, 'battle-map-clicks' => 'creatures', 'battle-map-plates' => true)
+          expect(press.('battle-map')).to eq([false, false, 'Show it', [:battle_set, 'battle-map', true]])
+          expect(press.('battle-map-clicks-map').first(2)).to eq([false, true])
+          expect(press.('battle-map-up').values_at(1, 2)).to eq([true, 'Stronger (now 30%)'])
+          expect(press.('battle-map-plates').first(2)).to eq([true, true])
+          suite.settings['battle-map'] = true
+          expect(press.('battle-map')).to eq([true, false, 'Show it', [:battle_set, 'battle-map', false]])
+          expect(press.('battle-map-clicks-creatures')).to eq([true, false, suite::BATTLE_MAP_CLICKS['creatures'], [:battle_set, 'battle-map-clicks', 'creatures']])
+          expect(press.('battle-map-clicks-map')).to eq([false, false, suite::BATTLE_MAP_CLICKS['map'], [:battle_set, 'battle-map-clicks', 'map']])
+          expect(press.('battle-map-up')).to eq([false, false, 'Stronger (now 30%)', [:battle_map_step, 1]])
+          expect(press.('battle-map-down')).to eq([false, false, 'Fainter', [:battle_map_step, -1]])
+          expect(press.('battle-map-plates')).to eq([true, false, 'Dark plates behind the names and words on it', [:battle_set, 'battle-map-plates', false]])
+          suite.settings['battle-map-opacity'] = 100
+          expect(press.('battle-map-up')[1]).to be(true)
+          suite.settings['battle-map-opacity'] = 10
+          expect(press.('battle-map-down')[1]).to be(true)
+        end
+
+        it 'is in SETTINGS on the page of BATTLE, goes back with the part, and is not offered on the simple page' do
+          fields = suite.dialog_settings_fields.to_h { |f| [f[:key], f] }
+          expect(fields.keys).to include(*keys)
+          expect(fields['battle-map-opacity']).to include(type: :number_input, min: 10, max: 100, step: 10)
+          pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], Array(sec[:more]).to_h { |name, list, _| [name, list.map { |f| f[:key] }] }] }
+          expect(pages['Battle']['The map behind the creatures']).to eq(keys)
+          suite.settings.merge!('battle-map' => true, 'battle-map-opacity' => 80, 'battle-map-clicks' => 'map', 'battle-map-plates' => false)
+          suite.part_reset('battle')
+          expect(suite.settings.values_at(*keys)).to eq([false, 30, 'creatures', true])
+          expect('battle-map-menu').to match(suite::SIMPLE_MENU_SKIP)
+          expect('battle-map-clicks-map').to match(suite::SIMPLE_MENU_SKIP)
+        end
+      end
+
+      describe 'on the page' do
+        let(:look) { { list: [foe('1')], hits: {}, names: true, health: 'numbers', map: { opacity: 0.3, clicks: 'creatures', plates: true } } }
+        let(:events) { Queue.new }
+
+        before do
+          @was = suite.settings.dup
+          suite.l6_save('battle', on: true)
+          suite.l6_save('map', on: false)
+        end
+
+        after { suite.settings.replace(@was) if @was }
+
+        def page(battle, seen = view, **more)
+          tb = @tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: suite.l6_view, battle: battle, battle_map: seen, **more)), spec.art, events)
+          @tree = tb.build
+        end
+
+        def part = @tree.each.find { |c| c.props[:key] == 'l6p_battle' }
+        def bound(event) = @tb.instance_variable_get(:@bindings)[[part.cid, event]]
+
+        it 'binds a click on BATTLE to the map only while clicks are the map\'s, and sends one as a click on the map' do
+          page(look)
+          expect(part.props[:layers][1][:src]).to eq(view[:src]) # (over the part's own background)
+          expect(part.props[:context_menu]).to eq('l6cm_battle')
+          expect(bound(:surface_activate)).to be_nil
+          expect(bound(:zoom)).to be_nil
+          page(look.merge(map: look[:map].merge(clicks: 'map')))
+          expect(part.props).to include(surface_events: true, context_menu: 'l6cm_battle') # a right-click is still BATTLE's menu
+          sheet = part.props[:layers][1]
+          area = part.props[:layers].find { |ly| ly[:key] == suite::BATTLE_MAP_AREA }
+          click = Struct.new(:payload)
+          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'primary', modifiers: [] }))
+          expect(events.pop(true)).to eq([:map, :surface, { x: area[:x1] + 30 - sheet[:x], y: area[:y1] + 20 - sheet[:y], button: 'primary', modifiers: [] }])
+          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] - 5, button: 'primary', modifiers: [] }))
+          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'secondary', modifiers: [] }))
+          expect(events).to be_empty
+          bound(:zoom).call(click.new({ direction: :in }))
+          expect(events.pop(true)).to eq([:map, :zoom, 'in'])
+          page(look.merge(map: look[:map].merge(clicks: 'map')), nil) # no map's view: nothing of it
+          expect(bound(:surface_activate)).to be_nil
+          expect(part.props[:layers].none? { |ly| ly[:src] == view[:src] }).to be(true)
+        end
+
+        it 'has the map\'s menu and its boxes under the strip while the MAP part does not show' do
+          page(look, view.merge(menu_open: true, menu_from: :battle, menu: {}))
+          menu = @tree.each.find { |c| c.props[:key] == 'map_menu_0' }
+          expect(menu.props).to include(menu: 'context', open: true)
+          rect = suite.l6_view[:rects]['battle']
+          scale = @tree.each.find { |c| c.props[:key] == 'l6p_battle' }.props[:scale]
+          expect(menu.props[:popup_position][1]).to be_within(2).of(((suite.l6_top + rect[1] + (suite.title_px * 2)) * scale).round)
+          expect(menu.props[:popup_position][0]).to be_between((rect[0] * scale).floor, ((rect[0] + rect[2]) * scale).ceil)
+          expect(@tree.each.find { |c| c.props[:key] == 'l6map_dialog' }).to be_nil
+          page(look, view.merge(dialog: { kind: :find, rev: 1, text: '' }))
+          expect(@tree.each.find { |c| c.props[:key] == 'l6map_dialog' }).not_to be_nil
+          page(look.except(:map), view.merge(menu_open: true, dialog: { kind: :find, rev: 1, text: '' })) # the map is not behind them: neither
+          expect(@tree.each.find { |c| c.props[:key] == 'map_menu_0' || c.props[:key] == 'l6map_dialog' }).to be_nil
+        end
+
+        it 'opens the menu where MENU was clicked while both show: under BATTLE\'s strip, or at the MAP part' do
+          suite.l6_save('map', on: true)
+          at = lambda do |from|
+            seen = view.merge(menu_open: true, menu_from: from, menu: {})
+            page(look, seen, map: seen)
+            @tree.each.find { |c| c.props[:key] == 'map_menu_0' }.props[:popup_position]
+          end
+          rect = suite.l6_view[:rects]['battle']
+          other = suite.l6_view[:rects]['map']
+          expect(rect.first(2)).not_to eq(other.first(2))
+          expect(at.(:battle)).not_to eq(at.(nil))
+          expect(at.(:battle)[1] <=> at.(nil)[1]).to eq(rect[1] + suite.title_px <=> other[1]) # (in page pixels: the one that is lower on the board is lower)
+        end
+
+        it 'keeps the part\'s outline over the map, which runs to its edge' do
+          suite.settings['part-outlines'] = true
+          outlined = ->(battle) { page(battle).then { part.props[:layers].select { |ly| ly[:kind].to_s == 'rectangle' && ly[:mode].to_s == 'stroke' } } }
+          plain = outlined.(look.except(:map))
+          expect(plain.size).to eq(1)
+          over = outlined.(look)
+          expect(over.count(plain.first)).to eq(2) # (the map has outlines of its own: the rooms your ways lead to)
+          expect(part.props[:layers].last).to eq(plain.first)
+        end
+      end
+
+      describe 'and the map it is' do
+        let(:map) { ::LodeMap }
+        let(:state) { %i[@backdrop @link_point @map @menu_from @menu_open @menu_rev @menu_full @note_target] }
+
+        around do |example|
+          saved = state.to_h { |v| [v, map.instance_variable_get(v)] }
+          example.run
+        ensure
+          saved.each { |v, val| map.instance_variable_set(v, val) }
+        end
+
+        before do
+          allow(suite).to receive(:board?).and_return(true)
+          allow(map).to receive_messages(drawn: { src: 'a.png', menu_key: 'map_menu_1' }, suite: { 'design' => 'L6' })
+        end
+
+        it 'is the MAP part\'s own, drawn for BATTLE also while that part is hidden' do
+          allow(map).to receive(:shown?).and_return(false)
+          expect(map.state).to be_nil
+          expect(map.backdrop).to be_nil
+          expect(map).not_to have_received(:drawn)
+          expect(map.state(behind: true)).to be_nil # the part still does not show
+          expect(map.backdrop).to eq(src: 'a.png', menu_key: 'map_menu_1')
+          expect(map.state).to be_nil
+          expect(map.backdrop).to be_nil # no longer asked for
+          allow(map).to receive(:shown?).and_return(true)
+          expect(map.state(behind: true)).to equal(map.backdrop) # one view for both
+          expect(map.state).to eq(src: 'a.png', menu_key: 'map_menu_1')
+          expect(map.backdrop).to be_nil
+          allow(suite).to receive(:board?).and_return(false)
+          expect(map.state(behind: true)).to be_nil
+          expect(map.backdrop).to be_nil
+        end
+
+        it 'is held on your ring, else on where a link to this map led, else on the middle of the map' do
+          map.instance_variable_set(:@map, 'wild.png')
+          map.instance_variable_set(:@link_point, nil)
+          expect(map.focus([100, 200, 58, 58, 6], 0.5, 10, 20, 800, 600)).to eq([129, 229])
+          expect(map.focus(nil, 0.5, 10, 20, 800, 600)).to eq([410, 320])
+          map.instance_variable_set(:@link_point, ['wild.png', 300, 500])
+          expect(map.focus(nil, 0.5, 10, 20, 800, 600)).to eq([160, 270])
+          expect(map.focus([100, 200, 58, 58, 6], 0.5, 10, 20, 800, 600)).to eq([129, 229])
+          map.instance_variable_set(:@link_point, ['town.png', 300, 500])
+          expect(map.focus(nil, 0.5, 10, 20, 800, 600)).to eq([410, 320])
+        end
+
+        it 'opens its menu at BATTLE when MENU is clicked there, and at MAP when it is clicked there' do
+          map.instance_variable_set(:@menu_rev, 3)
+          allow(map).to receive(:now).and_return(50.0)
+          map.click('bmap_menu')
+          expect(%i[@menu_from @menu_open @menu_rev].map { |v| map.instance_variable_get(v) }).to eq([:battle, true, 4])
+          map.click('map_menu')
+          expect(%i[@menu_from @menu_open @menu_rev].map { |v| map.instance_variable_get(v) }).to eq([nil, true, 5])
+        end
+      end
+    end
+
     describe 'in a fixed formation' do
       let(:me) { spec.busy_model }
 

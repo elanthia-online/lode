@@ -51,6 +51,7 @@ module LodeMap
       @events = events
       @map = @fake_room = @followed_count = @active_tag = @active_location = @dialog = nil
       @center = @center_sig = @center_point = @note_target = @menu_full = @geom = nil
+      @backdrop = @link_point = @menu_from = nil
       @fix_mode = @fix_click = @diag = @menu_open = @temp_unfollow = nil
       @exit_map = @exit_view = @exit_words = @ways = nil
       @menu_rev = @dialog_rev = @center_rev = 0
@@ -355,16 +356,28 @@ module LodeMap
     end
 
     # --- what the part draws (the snapshot's map:) ----------------------------
-    def state
-      return nil unless Lode.board?(suite['design']) && shown?
+    # behind: BATTLE draws the map behind its creatures, so it is wanted while the part is hidden too.
+    def state(behind: false)
+      @backdrop = nil
+      return nil unless Lode.board?(suite['design']) && (shown? || behind)
 
+      view = drawn
+      @backdrop = view if behind
+      shown? ? view : nil
+    end
+
+    # What state last made, for BATTLE's background (nil where it was not asked for that):
+    # the same view, so the map, its zoom, FOLLOW and its menu are the part's own.
+    def backdrop = @backdrop
+
+    def drawn
       s = settings
       tick_follow
       @map ||= Room.current&.image
       room = marker_room
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
-               room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false }
+               room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
       img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
@@ -387,8 +400,17 @@ module LodeMap
                   opacity: s['opacity'].to_f, marker: marker, exits: exit_view(room, plain, scale, ox, oy), links: links(scale, ox, oy), notes: note_marks(scale, ox, oy),
                   tags: marks(:tag, @active_tag, scale, ox, oy), locations: marks(:location, @active_location, scale, ox, oy),
                   tip: "#{map_name(@map)} (#{@map})#{room ? " - room #{room.id}#{room.title&.first ? ": #{room.title.first}" : ''}" : ''}",
-                  center: center(room, marker, scale, expanded, ox, oy, iw, ih))
+                  center: center(room, marker, scale, expanded, ox, oy, iw, ih), focus: focus(marker, scale, ox, oy, iw, ih))
       view.merge(menu: menu_state(room))
+    end
+
+    # The spot BATTLE keeps in the middle of its background: the ring, else where
+    # a link to this map led, else the middle of the map.
+    def focus(marker, scale, ox, oy, iw, ih)
+      return [marker[0] + (marker[2] / 2), marker[1] + (marker[3] / 2)] if marker
+      return [(@link_point[1] * scale).to_i + ox, (@link_point[2] * scale).to_i + oy] if @link_point && @link_point[0] == @map
+
+      [ox + (iw / 2), oy + (ih / 2)]
     end
 
     # ;map's ring: 58 pixels, or the room's own size grown when zoomed out.
@@ -648,6 +670,7 @@ module LodeMap
       elsif (link = link_at(mx, my))
         change_map(link[5])
         @center_point = [link[6], link[7]]
+        @link_point = [link[5], link[6], link[7]]
       elsif (room = room_at(mx, my))
         start_script('go2', [room.id.to_s, '_disable_confirm_'])
       else
@@ -724,7 +747,9 @@ module LodeMap
       when 'map_follow' then set_follow(!follow?)
       when 'map_zoom_in' then step_zoom(true)
       when 'map_zoom_out' then step_zoom(false)
-      when 'map_menu'
+      when 'map_menu', 'bmap_menu'
+        # (bmap_menu: MENU over BATTLE's background, where the menu then opens)
+        @menu_from = key == 'bmap_menu' ? :battle : nil
         @menu_rev += 1
         @menu_open = true
         @menu_full = now

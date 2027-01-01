@@ -237,6 +237,8 @@ module Lode
   # m: the page's model, for your own bars, doll and effects.
   def self.battle_layers(l, src, bt, w, h, m = {})
     bt ||= {}
+    base = l.size
+    whole = h
     section(l, 0, 'BATTLE', w: w)
     fallen, list = (bt[:list] || []).partition { |cr| cr[:dead] }
     in_window('battle') do
@@ -249,9 +251,19 @@ module Lode
       end
       @battle_doll_drawn = side && (side[:zoom] * 100).round unless bt[:whole] # (for its menu: the size it has room for)
       x0, wide = battle_side(l, src, m, side, w, h)
+      # The map behind the creatures: under all of the part, its strip over the top of their side.
+      back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
       field = []
-      battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list, { w: wide, h: h, used: l.size, none: fallen.empty? || bt[:dead] == false })
-      l.concat(shift(field, x0, 0))
+      Thread.current[:lode_plate] = back && back[:plate]
+      battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
+                   { w: wide, h: h, used: l.size + battle_map_size(back), strip: back ? back[:high] : 0, none: fallen.empty? || bt[:dead] == false })
+      field = shift(field, x0, 0)
+      next l.concat(field) unless back
+
+      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip])
+      l.insert(base, *back[:under])
+    ensure
+      Thread.current[:lode_plate] = nil
     end
   end
 
@@ -259,13 +271,14 @@ module Lode
   # from the left edge. used: the layers the part has already; none: say so when there are no creatures.
   def self.battle_field(l, src, bt, list, at)
     w, h = at.values_at(:w, :h)
-    top = title_px
+    top = title_px + at[:strip].to_i # (the strip of the map behind them)
     top += battle_group_row(l, src, bt, w, h, top)
     # (for the formation's sketch in the menu: the field as it is now)
     @battle_field = { w: w, h: h, top: top, px: list_px(:battle), under: battle_under_h(bt), left: bt[:face] == 'left', hazards: bt[:hazards] ? [] : nil } unless bt[:whole]
     hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
     return battle_hazard_test(l, src, w, h, top) if bt[:hazards] && bt[:hazard_test]
 
+    battle_plate(l, 4, top, w - 8, row_px, 'No creatures', align: :start) if list.empty? && at[:none]
     label(l, 4, top, w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty? && at[:none]
     return if list.empty? && hazards.empty?
 
@@ -303,6 +316,7 @@ module Lode
     battle_effects(l, line, bt[:hits] || {}, top, spare - line.sum { |one| one[:layers].size })
     more = list.size - shown
     mw = [wide_px(60), room - from].min
+    battle_plate(l, [room - 4 - mw, from].max, top, mw, row_px, "+#{more} more", align: :end) if more.positive?
     label(l, [room - 4 - mw, from].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
   end
 
@@ -350,6 +364,7 @@ module Lode
     says = "+#{left_off} more #{left_off == 1 ? 'creature' : 'creatures'}"
     says = "+#{left_off} more" if text_w(says, BODY_SIZE) > room - from - 8
     mw = [text_w(says, BODY_SIZE).ceil + 2, room - from].min
+    battle_plate(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, says, align: left ? :end : :start)
     label(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, says, CAPTION, align: left ? :end : :start, size: BODY_SIZE)
   end
 
@@ -602,6 +617,7 @@ module Lode
     if all.empty?
       # Their place is kept while nobody is there, so nothing under it moves when somebody comes.
       # (The room's players, that is: your group alone has no row while you have none.)
+      battle_plate(l, 4, top + ((line - row_px) / 2), w - 8, row_px, 'No players', align: { 'left' => :start, 'right' => :end }[side] || :center)
       label(l, 4, top + ((line - row_px) / 2), w - 8, row_px, 'No players', CAPTION, align: { 'left' => :start, 'right' => :end }[side] || :center, size: BODY_SIZE)
       return tall + 2
     end
@@ -614,6 +630,7 @@ module Lode
       battle_member(l, src, pc, bt, { x: x0 + (wide * (i % cols)), y: top + (tall * (i / cols)), w: wide - 10, line: line, size: size, n: i, hurt: hurt })
     end
     if shown < all.size
+      battle_plate(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", align: :start)
       label(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", CAPTION, size: BODY_SIZE)
       x = x0 + (wide * (shown % cols))
       y = top + (tall * (shown / cols))
@@ -627,6 +644,7 @@ module Lode
   def self.battle_member(l, src, pc, bt, at)
     x, y, w = at.values_at(:x, :y, :w)
     ty = y + ((at[:line] - row_px) / 2)
+    battle_plate_box(l, x, y, w, battle_member_h(at[:hurt]))
     says = pc[:away] ? 'away' : battle_hp(pc[:hp], bt[:health])
     marks = pc[:marks] || (pc[:badge] ? [{ icon: pc[:badge], lich: pc[:lich] }] : [])
     status = (pc[:marks] ? marks.map { |mk| mk[:name].to_s.downcase } : [pc[:status].to_s]).reject(&:empty?).uniq.join(', ')
@@ -746,6 +764,7 @@ module Lode
     return unless more.positive?
 
     says = ["+#{more} more #{more == 1 ? 'hazard' : 'hazards'}", "+#{more} more"].find { |text| text_w(text, BODY_SIZE) <= at[:w] - 2 } || "+#{more}"
+    battle_plate(l, at[:x], at[:y], at[:w], row_px, says)
     label(l, at[:x], at[:y], at[:w], row_px, says, CAPTION, align: :center, size: BODY_SIZE)
     l << { kind: :region, key: 'haz_more', x1: at[:x], y1: at[:y], x2: at[:x] + at[:w], y2: at[:y] + row_px, label: clip("+#{more} more #{more == 1 ? 'hazard' : 'hazards'}: #{rest.map(&:first).join(', ')}", 200) }
   end
@@ -765,7 +784,10 @@ module Lode
     name, count, says, i = hazard
     x, y, wide, size = at.values_at(:x, :y, :w, :size)
     l << { kind: :image, x: x + ((wide - size) / 2), y: y, w: size, h: size, **hazard_corner_image(src, hazard_arts(name)) } if at[:pics]
-    says.each_with_index { |t, k| label(l, x, y + size + 3 + ((battle_bar_h + 1) * k), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE) }
+    says.each_with_index do |t, k|
+      battle_plate(l, x, y + size + 3 + ((battle_bar_h + 1) * k), wide, row_px, clip_w(t, wide - 2, BODY_SIZE))
+      label(l, x, y + size + 3 + ((battle_bar_h + 1) * k), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE)
+    end
     full = "#{name[0].to_s.upcase}#{name[1..]}#{" x#{count}" if count > 1}"
     l << { kind: :region, key: "tip_haz_#{i}", x1: x, y1: y, x2: x + wide, y2: y + at[:tall] - 1, label: clip("#{full} (hazard)", 200) }
   end
@@ -910,7 +932,10 @@ module Lode
     says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
     lines = says.empty? ? [] : wrap_words(says, at[:w] - 8, BODY_SIZE).first([(at[:floor] - at[:top]) / row_px, 0].max)
     y = at[:floor] - (row_px * lines.size) - 2
-    lines.each_with_index { |t, i| label(l, at[:x] + 2, y + (row_px * i), at[:w] - 4, row_px, t, status_text, align: :center, size: BODY_SIZE) }
+    lines.each_with_index do |t, i|
+      battle_plate(l, at[:x] + 2, y + (row_px * i), at[:w] - 4, row_px, t)
+      label(l, at[:x] + 2, y + (row_px * i), at[:w] - 4, row_px, t, status_text, align: :center, size: BODY_SIZE)
+    end
     high = (at[:floor] - at[:top]).clamp(16, 70) # the damage rises just over them
     [[at[:x] + 4, at[:floor] - high, at[:w] - 8, high], nil]
   end
@@ -920,6 +945,7 @@ module Lode
     y = at[:floor] + 3
     high = battle_bar_h
     if cr[:rises]
+      battle_plate(l, at[:x], y, at[:w], high, battle_rises(cr[:rises], at[:w] - 2))
       label(l, at[:x], y, at[:w], high, battle_rises(cr[:rises], at[:w] - 2), cr[:rises].to_i.between?(1, 10) ? GOLD : VALUE, align: :center, size: BODY_SIZE)
     elsif cr[:hp] && cr[:hp][1].to_i.positive?
       wide = [at[:w] - 8, 150].min
@@ -927,6 +953,7 @@ module Lode
     end
     return if bt[:names] == false
 
+    battle_plate(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), strong: cr[:target] == true)
     label(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:target] ? GOLD : VALUE, align: :center, size: BODY_SIZE, strong: cr[:target] == true)
   end
 

@@ -381,6 +381,11 @@ module Lode
       end
       layers += corner_names if id == 'story' && !window.(id)
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
+      if id == 'battle'
+        # The map behind its creatures runs to the part's edge: the outline again, over it. And where the map lies, for the clicks on it.
+        layers << layers[1] if outline && m[:battle_map] && (m[:battle] || {})[:map]
+        battle_map_seen(layers, m[:battle_map])
+      end
       live = drag && drag[:id] == id
       if arrange
         layers = layers.reject { |ly| ly[:kind] == :region }
@@ -416,7 +421,7 @@ module Lode
     windows = parts.filter_map { |id, *| id if window.(id) }
     cmd = nil
     live = nil
-    map_focus = map_at = nil
+    map_focus = map_at = battle_map_at = nil
     page_w = cw * scale
     page_h = ch * scale
     views = m[:story] || {}
@@ -452,6 +457,12 @@ module Lode
                               end
                             end))
             elsif menus.include?(id) || (id == 'prompt' && !arrange) then canvas.merge!(surface_events: true, context_menu: "l6cm_#{id}")
+            end
+            if id == 'battle' && !arrange && m[:battle_map] && (m[:battle] || {})[:map]
+              # The map behind its creatures. Clicks the map's: a click walks there and Ctrl+wheel zooms it.
+              canvas.merge!(surface_events: true, on: handler.merge(Lode.battle_map_procs(events).slice(:surface_activate, :zoom))) if m[:battle][:map][:clicks] == 'map'
+              # Its menu opens under the strip, and its boxes (find a room, a note) too while the MAP part does not show.
+              battle_map_at = [(x * scale).round, ((top + y + (Lode.title_px * 2)) * scale).round, (w * scale).round]
             end
             if arrange
               overlay(key: "l6m_#{id}", placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: pointer.(id, :move)) do
@@ -503,6 +514,11 @@ module Lode
             else
               composite(**canvas, placement: at.(x, y))
             end
+          end
+          if battle_map_at
+            bx, by, bw = battle_map_at
+            map_at = [(bx + bw - (180 * scale).round).clamp(0, 65_536), by] if map_at.nil? || m[:battle_map][:menu_from] == :battle
+            map_focus ||= Lode.map_dialog(self, m[:battle_map][:dialog], Lode.map_procs(events), events, bx + 4, by + 4, [[bw - 8, 200].max, 460].min) unless m[:map]
           end
           tabs.each { |g| Lode.tab_strip(self, events, g, v[:names] || {}, scale, Lode.part_back(styles[g[:on]], bg), at) } unless arrange
           # A part's size, typed (a corner double-clicked).
@@ -558,7 +574,7 @@ module Lode
         dialog_focus = Lode.dialog_box(self, events, m[:dialog], scale, cw, ch, page_w) if m[:dialog]
       end
       # The map's menu sits outside the board: a menu places itself.
-      Lode.map_menu(self, events, m[:map], map_at, tabbed: tabbed.include?('map')) if map_at && !arrange && m[:map]
+      Lode.map_menu(self, events, m[:map] || m[:battle_map], map_at, tabbed: tabbed.include?('map')) if map_at && !arrange && (m[:map] || m[:battle_map])
       Lode.tab_menus(self, events, tabs) unless arrange
       if (mn = v[:attach]) && !arrange
         spot = (tabs.find { |g| g[:ids].include?(mn[:id]) } || {})[:rect] || rects[mn[:id]] || [0, 0]

@@ -94,7 +94,7 @@ module Lode
   BOTTOM_PARTS = %w[creatures players buffs debuffs].freeze
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
-  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
+  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-pictures' => 'true', 'creature-hp-current' => 'false',
                                     'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },

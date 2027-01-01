@@ -122,6 +122,7 @@ module Lode
     return doll_set(*args) if action == :doll_set
     return doll_looks_again if action == :doll_looks_again
     return target_row_set(args[0]) if action == :target_row
+    return creature_pictures_set(args[0]) if action == :creature_pictures
     return creature_brief_set(args[0]) if action == :creature_brief
     return bar_show_set(args[0].to_s, args[1]) if action == :bar_show
     return creature_show_set(args[0].to_s, args[1]) if action == :creature_show

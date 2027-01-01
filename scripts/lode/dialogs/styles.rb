@@ -390,6 +390,12 @@ module Lode
     save_settings
   end
 
+  # The creatures' right-click menu: each creature's own picture, or the sign every creature has.
+  def self.creature_pictures_set(on)
+    settings['creature-pictures'] = on ? true : false
+    save_settings
+  end
+
   def self.target_row_set(on)
     settings['target-row'] = on ? true : false
     save_settings

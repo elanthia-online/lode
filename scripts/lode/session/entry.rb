@@ -63,6 +63,7 @@ module Lode
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,
+    'creature-pictures'      => true, # each creature's own picture in CREATURES, where it has one
     'creature-hp-current'    => false,
     'creature-hp-max'        => false,
     'creature-hp-percent'    => false,

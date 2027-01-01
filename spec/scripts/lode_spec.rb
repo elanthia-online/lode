@@ -8824,6 +8824,132 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the creatures\' own pictures in CREATURES' do
+    let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
+    let(:arts) { { 'cave_troll' => ['cave_troll.png', 360, 300], 'gigas_shield_maiden' => ['gigas_shield-maiden.png', 200, 360] } }
+    let(:troll) { spec.busy_model[:suite][:creatures][:list].first.merge(badges: [], statuses: []) }
+
+    before { allow(suite::BattleArt).to receive(:all).and_return(arts) }
+
+    around do |example|
+      was = suite.settings['creature-pictures']
+      example.run
+    ensure
+      suite.settings['creature-pictures'] = was
+    end
+
+    def row(cr, width = 300)
+      layers = []
+      opts = suite::L3_WIDE.merge(col_w: width)
+      suite.in_window('creatures') { suite.creature_row(layers, src, cr, 0, suite.cr_h(opts[:creature_h]), opts) }
+      layers
+    end
+
+    def face(layers) = layers.find { |ly| ly[:kind] == :image && ly[:src].to_s.include?('/creatures/') }
+
+    it 'draws a creature\'s picture where its sign was: whole, in the same square, standing on its floor' do
+      px = suite.in_window('creatures') { suite.list_px(:creatures) }
+      sign = row(troll).find { |ly| ly[:kind] == :image }
+      pic = face(row(troll.merge(art: 'cave_troll')))
+      expect(sign[:src]).not_to include('/creatures/')
+      expect(pic).to include(src: '/data/creatures/cave_troll.png', opacity: 1.0)
+      expect(pic.values_at(:w, :h)).to eq([px + 1, ((px + 1) * 300 / 360.0).round]) # as wide as the square, its shape kept
+      expect(pic[:x]).to eq(sign[:x])
+      expect(pic[:y] + pic[:h]).to eq(sign[:y] + sign[:h]) # on the floor of the square
+      tall = face(row(troll.merge(art: 'gigas_shield_maiden')))
+      expect(tall[:h]).to eq(px + 1)
+      expect(tall[:x] + (tall[:w] / 2.0)).to be_within(1).of(sign[:x] + (sign[:w] / 2.0)) # a narrow one in the middle of it
+      with = row(troll.merge(art: 'cave_troll'))
+      expect(with.size).to eq(row(troll).size) # one for the other: the row holds no more than it did
+      expect(with.reject { |ly| ly[:kind] == :image }).to eq(row(troll).reject { |ly| ly[:kind] == :image }) # and nothing else moves
+    end
+
+    it 'keeps the sign for one with no picture, one whose picture is gone, and a page that has no pictures' do
+      expect(face(row(troll))).to be_nil
+      expect(face(row(troll.merge(art: 'unheard_of')))).to be_nil
+      expect(row(troll.merge(art: 'unheard_of'))).to eq(row(troll))
+      none = []
+      suite.in_window('creatures') { suite.creature_row(none, src.except(:prefix), troll.merge(art: 'cave_troll'), 0, 26, suite::L3_WIDE.merge(col_w: 300)) }
+      expect(face(none)).to be_nil
+    end
+
+    it 'fades a dead one, and leaves the pictures out of the text look' do
+      expect(face(row(troll.merge(art: 'cave_troll', dead: true, icon: 'skull.dead')))).to include(opacity: suite::BATTLE_DEAD_FADE)
+      allow(suite).to receive(:text_mode?).and_return(true)
+      expect(row(troll.merge(art: 'cave_troll')).select { |ly| ly[:kind] == :image }).to be_empty
+    end
+
+    it 'is in the target row too, as large as that row shows its sign' do
+      draw = lambda do |cr, w|
+        layers = []
+        suite.in_window('creatures') { suite.target_row(layers, src, cr.merge(target: true), 0, w) }
+        layers
+      end
+      sign = draw.(troll, 300).find { |ly| ly[:kind] == :image }
+      pic = face(draw.(troll.merge(art: 'gigas_shield_maiden'), 300))
+      expect(pic[:h]).to eq(sign[:h])
+      expect(pic[:h]).to eq(suite::TARGET_PX)
+      expect(pic[:y]).to eq(sign[:y])
+      expect(face(draw.(troll.merge(art: 'cave_troll'), 110))[:w]).to be < suite::TARGET_PX # a narrow part: smaller, as the sign is
+      expect(draw.(troll.merge(art: 'cave_troll'), 40).select { |ly| ly[:w] }.map { |ly| ly[:w] }.min).to be >= 0
+    end
+
+    describe 'as a setting' do
+      let(:npc) { ->(id, name, status = nil) { double(id: id, name: name, noun: name.split.last, status: status) } }
+
+      before do
+        allow(suite).to receive(:save_settings)
+        stub_const('Lode::GameObj', double(npcs: [npc.(1, 'cave troll'), npc.(2, 'cave troll', 'dead'), npc.(3, 'grey orc')], targets: [npc.(1, 'cave troll'), npc.(3, 'grey orc')], loot: []))
+        stub_const('Lode::XMLData', double(current_target_id: '1'))
+        allow(suite).to receive_messages(creature_window: nil, bounty_lines: [[], nil], creature_record: nil, creature_statuses: [])
+        suite.instance_variable_set(:@battle_kinds, nil)
+      end
+
+      after { suite.instance_variable_set(:@battle_kinds, nil) }
+
+      it 'gives each creature of the list the picture BATTLE has for it, the dead too, until it is turned off' do
+        suite.settings['creature-pictures'] = true
+        expect(suite.creatures_state[:list].map { |cr| [cr[:id], cr[:dead], cr[:art]] }).to eq([['1', false, 'cave_troll'], ['3', false, nil], ['2', true, 'cave_troll']])
+        suite.dialog_handle([:dialog, :creature_pictures, false])
+        expect(suite.settings['creature-pictures']).to be(false)
+        expect(suite.creatures_state[:list].map { |cr| cr[:art] }).to eq([nil, nil, nil])
+        suite.dialog_handle([:dialog, :creature_pictures, true])
+        expect(suite.creatures_state[:list].first[:art]).to eq('cave_troll')
+        expect(suite::DEFAULT_SETTINGS['creature-pictures']).to be(true)
+      end
+
+      it 'lists the creatures without pictures where looking one up fails' do
+        suite.settings['creature-pictures'] = true
+        allow(suite).to receive(:battle_kind).and_raise('no')
+        allow(suite).to receive(:debug)
+        expect(suite.creatures_state[:list].map { |cr| [cr[:id], cr[:art]] }).to eq([['1', nil], ['3', nil], ['2', nil]])
+      end
+
+      it 'is a switch in the part\'s menu and in SETTINGS, goes back on with the part, and is not on the simple page' do
+        suite.settings['creature-pictures'] = true
+        press = lambda do
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['creatures'], {})
+          btn = tb.build.each.find { |c| c.props[:key] == 'cr_pics' }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [btn.props[:indicator].to_s, btn.props[:checked], btn.props[:label], events.pop(true)]
+        end
+        expect(press.()).to eq(['check', true, 'Creature pictures', [:dialog, :creature_pictures, false]])
+        suite.settings['creature-pictures'] = false
+        expect(press.()).to eq(['check', false, 'Creature pictures', [:dialog, :creature_pictures, true]])
+        allow(suite::BattleArt).to receive(:left_owed).and_return([0, 0])
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('creature-pictures')
+        pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], [*sec[:fields]].map { |f| f[:key] }] }
+        expect(pages['Creatures']).to include('creature-pictures')
+        allow(suite).to receive(:msg)
+        suite.part_reset('creatures')
+        expect(suite.settings['creature-pictures']).to be(true)
+        expect('cr_pics').to match(suite::SIMPLE_MENU_SKIP)
+      end
+    end
+  end
+
   describe 'wounds that bleed, and wounds that are bandaged' do
     let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
     let(:shown) { { rects: { 'doll' => [0, 0, 94, 182] } } }

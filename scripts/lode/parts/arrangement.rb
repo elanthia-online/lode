@@ -195,6 +195,7 @@ module Lode
                           on = cr_shows[k] != false
                           [k, text, on, @style_procs[[id, :show, k, on]] ||= proc { @style_queue << [:dialog, :creature_show, k, !on] }]
                         end,
+                 pics: (pics = settings['creature-pictures'] != false), flip_pics: @style_procs[[id, :pics, pics]] ||= proc { @style_queue << [:dialog, :creature_pictures, !pics] },
                  brief: brief, flip_brief: @style_procs[[id, :brief, brief]] ||= proc { @style_queue << [:dialog, :creature_brief, !brief] },
                  on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
@@ -337,6 +338,7 @@ module Lode
             divider(key: 'd_hero')
             button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
                    on: { activate: hero[:flip] })
+            button(key: 'cr_pics', label: 'Creature pictures', indicator: :check, checked: hero[:pics], on: { activate: hero[:flip_pics] })
             button(key: 'cr_brief', label: 'Only counts and bounty while BATTLE shows', indicator: :check, checked: hero[:brief],
                    on: { activate: hero[:flip_brief] })
             divider(key: 'd_shows')

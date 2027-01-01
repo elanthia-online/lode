@@ -109,6 +109,19 @@ module Lode
     tw + 6
   end
 
+  # A creature's own picture in the square its sign has, whole and standing on the square's floor,
+  # faded when it is dead; the sign itself where it has no picture, or pictures are off.
+  def self.creature_face(l, src, cr, x, y, size)
+    pic = cr[:art] && src[:prefix] && BattleArt.all[cr[:art]]
+    return icon(l, src, cr[:icon], x, y, size) unless pic && size.positive?
+
+    _, iw, ih = pic
+    k = [size / iw.to_f, size / ih.to_f].min
+    w = [(iw * k).round, 1].max
+    h = [(ih * k).round, 1].max
+    l << { kind: :image, x: x + ((size - w) / 2), y: y + size - h, w: w, h: h, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, src: BattleArt.url(src, cr[:art]) }
+  end
+
   def self.target_row(l, src, cr, y, w)
     h = target_row_h
     outlined(l, {}, 4, y, [w - 8, 0].max, h - 1, GOLD)
@@ -124,7 +137,7 @@ module Lode
     else
       # A very narrow part shrinks the portrait so the name keeps some room.
       ipx = [[w - 96, 16].max, TARGET_PX].min
-      icon(l, src, cr[:icon], 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
+      creature_face(l, src, cr, 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
       nx = 9 + ipx + 8
       tw = [w - nx - 8, 0].max
       nw = tw - hp_numbers(l, cr, cr[:hp_show], nx + tw, y + 3, tw)
@@ -227,7 +240,7 @@ module Lode
       end
     else
       nx = px + 12
-      icon(l, src, cr[:icon], 8, y + dy, px + 1)
+      creature_face(l, src, cr, 8, y + dy, px + 1)
       all = cr[:badges] || []
       hpw = hp_numbers(l, cr, opts[:hp_show], cw - 6, ty, cw - nx - 8) # at the right end, the statuses before them
       bpx, per, _lines, keep = creature_badge_fit(all.size, px, cw - nx - 8 - 40 - hpw, h - 2)

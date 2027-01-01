@@ -278,6 +278,20 @@ module LodeMap
       @mapdata_lock.synchronize { @mapdata ||= build_mapdata }
     end
 
+    # The rooms have other pictures now (MapPack): what was remembered about them goes, here and in ;map.
+    def pictures_changed(names)
+      return unless @mapdata_lock
+
+      menu = build_mapdata
+      @mapdata_lock.synchronize { @mapdata = menu }
+      @images&.delete_if { |(name, _dark), _| names.include?(name) }
+      [@rooms, @marks, @tag_lists].each { |kept| kept&.clear }
+      @exit_map = @exit_view = @exit_words = nil
+      @map = nil if @map && rooms_on(@map).empty?
+      @followed_count = nil # your room's map again
+      ElanthiaMap::MapData.instance_variable_set(:@data, nil) if defined?(ElanthiaMap::MapData)
+    end
+
     def map_key(file) = file.to_s.sub(/\.[^.]*\z/, '').sub(/-\d+\z/, '')
 
     def build_mapdata
@@ -600,6 +614,9 @@ module LodeMap
     end
 
     def fix_mode(on)
+      # What fix mode sets is meant for the map database, and these maps are not in it.
+      return respond('[map fix: switch the redrawn maps off first (SETTINGS, Map, or ;lode --regional-maps=off)]') if on && Lode::MapPack.view[:count].positive?
+
       @fix_mode = on ? true : false
       @fix_click = nil
       respond(on ? '[map fix: on. Ctrl+Shift+click two opposite corners of the room you are in (or the room found).]' : '[map fix: off]')

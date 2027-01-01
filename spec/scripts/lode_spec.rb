@@ -9034,6 +9034,201 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'the redrawn maps' do
+      let(:pack) { suite::MapPack }
+      let(:dir) { Dir.mktmpdir('lode_map_pack') }
+      let(:room) { Struct.new(:id, :image, :image_coords, :tags, :title, :wayto) }
+      let(:rooms) do
+        [nil, room.new(1, 'old.png', [1, 1, 2, 2], ['meta:mapname:Old', 'inn'], ['[A]'], {}), room.new(2, 'old.png', [3, 3, 4, 4], ['bank'], ['[B]'], {}),
+         room.new(3, nil, nil, [], ['[C]'], {}), room.new(4, 'old.png', [5, 5, 6, 6], [], ['[D]'], {})]
+      end
+      let(:set) { redrawn('town_environs', { '2' => [10, 10, 30, 30], '3' => [50, 50, 70, 70], '99' => [0, 0, 1, 1] }).merge(redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] })) }
+      let(:settings) { { 'regional-maps' => true } }
+      let(:vars) { %i[@said @step @job @on @before @have @script @seen @keeper] }
+      let(:map_vars) { %i[@map @rooms @images @marks @tag_lists @exit_map @exit_view @exit_words @mapdata @mapdata_lock @followed_count] }
+
+      before do
+        list = rooms
+        stub_const('DATA_DIR', dir)
+        stub_const('MAP_DIR', File.join(dir, 'maps'))
+        FileUtils.mkdir_p(File.join(dir, 'maps'))
+        stub_const('Room', Module.new)
+        Room.define_singleton_method(:list) { list }
+        stub_const('Script', Module.new)
+        allow(suite).to receive(:msg)
+        allow(suite).to receive(:settings).and_return(settings)
+        Script.define_singleton_method(:running?) { |_| false }
+        @saved = map_vars.to_h { |v| [v, ::LodeMap.instance_variable_get(v)] }
+        ::LodeMap.instance_variable_set(:@mapdata_lock, Mutex.new)
+        %i[@rooms @images @marks @tag_lists].each { |v| ::LodeMap.instance_variable_set(v, {}) }
+        vars.each { |v| pack.instance_variable_set(v, nil) }
+      end
+
+      after do
+        @saved.each { |v, val| ::LodeMap.instance_variable_set(v, val) }
+        vars.each { |v| pack.instance_variable_set(v, nil) }
+        FileUtils.rm_rf(dir)
+      end
+
+      def png(text = '', w = 100, h = 90) = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR".b + [w, h].pack('NN') + "\x08\x03\0\0\0#{text}rest".b
+
+      # One map as it is in the download.
+      def redrawn(key, boxes, text = 'a', **more)
+        full = png("#{key}#{text}")
+        bare = png("#{key}#{text} plain")
+        map = { image: "#{key}.png", md5: Digest::MD5.hexdigest(full), title: "#{key} title", short: key, plain: "#{key}_plain.png", plain_md5: Digest::MD5.hexdigest(bare), rooms: boxes, **more }
+        { "rooms/#{key}.json" => JSON.generate(map), "maps/#{key}.png" => full, "maps/#{key}_plain.png" => bare }
+      end
+
+      def packed(files)
+        out = StringIO.new(String.new(encoding: Encoding::BINARY))
+        Zlib::GzipWriter.wrap(out) do |gz|
+          Gem::Package::TarWriter.new(gz) do |tar|
+            files.each { |name, data| data == :link ? tar.add_symlink(name, '../lich.db3', 0o644) : tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) } }
+          end
+          gz.finish
+        end
+        out.string
+      end
+
+      def here = Dir.glob('{maps,regional_maps}/*', base: dir).sort
+
+      # As long after the last file as it takes to count as settled.
+      def settled(secs = 10) = (t = Time.now - secs) && File.utime(t, t, pack.folder)
+
+      it 'downloads them once, each file where it belongs' do
+        bytes = packed({ 'NOTICE.txt' => 'who drew them' }.merge(set))
+        allow(suite::CreatureArt).to receive(:get) do |url, _most, &progress|
+          next JSON.generate(assets: [{ name: pack::PACK, state: 'uploaded', size: bytes.bytesize, digest: "sha256:#{Digest::SHA256.hexdigest(bytes)}", browser_download_url: 'https://github.com/x/maps' }]) if url == pack::RELEASE
+
+          progress.call(bytes.bytesize / 2)
+          expect(pack.instance_variable_get(:@step)).to eq('50%').or eq('49%')
+          bytes
+        end
+        pack.run
+        expect(pack.view[:said]).to eq('Maps: 2 new or changed, 2 in all.')
+        expect(here).to eq(%w[maps/inn_redrawn.png maps/inn_redrawn_plain.png maps/town_environs.png maps/town_environs_plain.png
+                              regional_maps/NOTICE.txt regional_maps/inn_redrawn.json regional_maps/pack.txt regional_maps/town_environs.json])
+        set.each { |name, data| expect(File.binread(pack.place_of(name))).to eq(data.b) }
+        pack.run
+        expect(pack.view[:said]).to eq('You have the newest maps (2).')
+        expect(suite::CreatureArt).to have_received(:get).exactly(3).times
+      end
+
+      it 'says so when GitHub has none or the file is not whole' do
+        allow(suite::CreatureArt).to receive(:get).and_return('{"assets":[]}')
+        pack.run
+        expect(pack.view[:said]).to include('there are none on GitHub yet')
+        allow(suite::CreatureArt).to receive(:offer).and_return(url: 'x', size: 3, sha: 'a' * 64)
+        allow(suite::CreatureArt).to receive(:get).and_return('abc')
+        pack.run
+        expect(pack.view[:said]).to include('did not arrive whole')
+        expect(here).to be_empty
+      end
+
+      it 'takes a newer set over an older one, keeps a map of your own, and drops the rooms of a map that is gone' do
+        mine = redrawn('town_environs', { '2' => [1, 1, 2, 2] }, 'mine')
+        FileUtils.mkdir_p(pack.folder)
+        mine.each { |name, data| File.binwrite(pack.place_of(name), data) }
+        expect(pack.take(packed(set), 'a' * 64)).to eq(all: 2, new: 1, kept: 1)
+        newer = redrawn('town_environs', { '2' => [7, 7, 9, 9] }, 'b').merge(redrawn('guild_redrawn', { '1' => [1, 1, 5, 5] }))
+        expect(pack.take(packed(newer), 'b' * 64)).to eq(all: 2, new: 1, kept: 1)
+        expect(File.binread(pack.place_of('maps/town_environs.png'))).to eq(mine['maps/town_environs.png'])
+        expect(here.grep(/json/)).to eq(%w[regional_maps/guild_redrawn.json regional_maps/town_environs.json])
+      end
+
+      it 'does not take a picture Windows would not replace for one of your own' do
+        pack.take(packed(set), 'a' * 64)
+        newer = redrawn('town_environs', { '2' => [7, 7, 9, 9] }, 'b').merge(redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] }, 'b'))
+        allow(suite::Art).to receive(:place).and_wrap_original { |place, path, data| place.call(path, data) unless path.end_with?('inn_redrawn.png') }
+        expect { pack.take(packed(newer), 'b' * 64) }.to raise_error('maps/inn_redrawn.png is in use; try again')
+        expect(pack.note[0]).to eq('a' * 64)
+        allow(suite::Art).to receive(:place).and_call_original
+        expect(pack.take(packed(newer), 'b' * 64)).to include(all: 2, kept: 0)
+        newer.each { |name, data| expect(File.binread(pack.place_of(name))).to eq(data.b) }
+        # stopped part-way, and then a set that is newer still: what the stopped one wrote is not your own
+        sets = %w[c d].map { |t| redrawn('a_redrawn', { '2' => [7, 7, 9, 9] }, t).merge(redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] }, t)) }
+        pack.take(packed(redrawn('a_redrawn', { '2' => [7, 7, 9, 9] }).merge(redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] }))), 'c' * 64)
+        allow(suite::Art).to receive(:place).and_wrap_original { |place, path, data| place.call(path, data) unless path.end_with?('inn_redrawn.png') }
+        expect { pack.take(packed(sets[0]), 'd' * 64) }.to raise_error(/in use/)
+        allow(suite::Art).to receive(:place).and_call_original
+        expect(pack.take(packed(sets[1]), 'e' * 64)).to eq(all: 2, new: 2, kept: 0)
+      end
+
+      it 'writes nothing when anything in the file is not one of its maps' do
+        other = redrawn('inn_redrawn', { '1' => [5, 5, 9, 9] })
+        [{ '../evil.png' => png }, { 'maps/../../evil_redrawn.png' => png }, { 'maps/wl-wehnimers.png' => png }, { 'maps/x_redrawn.png' => :link }, { 'maps/x_redrawn.png' => 'puts 1' * 20 },
+         { 'maps/x_redrawn.png' => png }, { 'maps/x_redrawn.png' => png('', 20_000, 9) }, { 'rooms/x_redrawn.json' => '[1]' }, { 'rooms/x_redrawn.json' => '{' }, { 'x_redrawn.lic' => 'exit' },
+         { 'rooms/x_redrawn.json' => other['rooms/inn_redrawn.json'] }, other.merge('maps/inn_redrawn.png' => png('another')), other.merge('maps/inn_redrawn_plain.png' => png('another')),
+         redrawn('bad_redrawn', { '1' => [1, 2, 3] }), redrawn('bad_redrawn', { '1; exit' => [1, 2, 3, 4] })].each do |bad|
+          expect { pack.take(packed(redrawn('town_environs', {}).merge(bad)), 'a' * 64) }.to raise_error(RuntimeError), bad.keys.inspect
+          expect(here).to be_empty, bad.keys.inspect
+        end
+        expect { pack.take(packed({}), 'a' * 64) }.to raise_error('the file is empty')
+        stub_const('Lode::MapPack::MOST', 300)
+        expect { pack.take(packed(set), 'a' * 64) }.to raise_error(/not a map/)
+      end
+
+      it 'puts them on their rooms, and the usual ones back when the choice is off' do
+        before = rooms.compact.map { |r| [r.image, r.image_coords, r.tags.dup] }
+        pack.tick
+        expect(pack.view).to include(have: false, count: 0)
+        pack.take(packed(set), 'a' * 64)
+        pack.tick
+        expect(pack.view[:count]).to eq(0) # written only now: it waits for the last file
+        settled
+        ::LodeMap.instance_variable_set(:@map, 'old.png')
+        pack.tick
+        expect(pack.view).to include(have: true, count: 2)
+        expect(rooms.compact.map(&:image)).to eq(%w[inn_redrawn.png town_environs.png town_environs.png old.png])
+        expect(rooms[3].image_coords).to eq([50, 50, 70, 70])
+        expect(rooms[1].tags).to eq(['meta:mapname:inn_redrawn title', 'meta:mapshortname:inn_redrawn', 'meta:mapname:Old', 'inn'])
+        expect(::LodeMap.mapdata[:names]).to include('town_environs' => 'town_environs title')
+        settings['regional-maps'] = false
+        pack.tick
+        expect(rooms.compact.map { |r| [r.image, r.image_coords, r.tags] }).to eq(before)
+        expect(::LodeMap.mapdata[:names].keys).to eq(['old'])
+        expect(pack.view).to include(have: true, count: 0)
+      end
+
+      it 'puts them on again after a map database reload and after a newer set, and reads nothing in between' do
+        pack.take(packed(set), 'a' * 64)
+        settled
+        allow(pack).to receive(:read_all).and_call_original
+        3.times { pack.tick }
+        expect(pack).to have_received(:read_all).once
+        again = rooms.map { |r| r && room.new(r.id, 'old.png', [1, 1, 2, 2], [], r.title, {}) }
+        rooms.clear # the database is being read
+        2.times { pack.tick }
+        rooms.replace(again)
+        pack.tick
+        expect(rooms[2].image).to eq('town_environs.png')
+        rooms[3].image = 'somewhere.png' # by something else, and not ours to undo
+        pack.take(packed(redrawn('town_environs', { '4' => [7, 7, 9, 9] }, 'b')), 'b' * 64)
+        settled(20)
+        pack.tick
+        expect(rooms.compact.map(&:image)).to eq(%w[old.png old.png somewhere.png town_environs.png])
+        allow(::LodeMap).to receive(:respond)
+        ::LodeMap.fix_mode(true)
+        expect(::LodeMap).to have_received(:respond).with(/switch the redrawn maps off first/)
+        pack.stop
+        expect(rooms[4].image).to eq('old.png')
+      end
+
+      it 'leaves out a map whose picture is another one, and everything to ;regional_maps where that runs' do
+        pack.take(packed(set), 'a' * 64)
+        File.binwrite(pack.place_of('maps/inn_redrawn_plain.png'), 'x')
+        settled
+        pack.tick
+        expect(rooms.compact.map(&:image)).to eq(%w[old.png town_environs.png town_environs.png old.png])
+        Script.define_singleton_method(:running?) { |name| name == 'regional_maps' }
+        settings['regional-maps'] = false
+        pack.tick
+        expect(rooms[2].image).to eq('town_environs.png')
+        expect(pack.view).to include(script: true, have: true)
+      end
+    end
+
     describe 'the download of the creature pictures' do
       let(:art) { suite::CreatureArt }
       let(:dir) { Dir.mktmpdir('lode_creature_art') }
@@ -9261,6 +9456,28 @@ RSpec.describe 'lode.lic' do
         now += suite::BattleArt::LOOK_SECONDS
         expect(suite::BattleArt.all.keys).to eq(%w[cold_wyrm warg])
         expect(suite.battle_kind('1', 'giant warg')[:art]).to eq('warg')
+      end
+
+      it 'has the button of the redrawn maps in SETTINGS too' do
+        suite.dialog_open('settings')
+        page = lambda do |view|
+          allow(suite::MapPack).to receive(:view).and_return({ have: false, count: 0, script: false, busy: nil, said: nil }.merge(view))
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 't', title: 't')
+          tb.overlay(key: 'l6', positioned: true) { LodeSpec.suite.dialog_box(self, Queue.new, LodeSpec.suite.dialog_view, 1.0, 1400, 900, 1400) }
+          tb.build.each.to_h { |c| [c.props[:key].to_s, c.props] }
+        end
+        expect(page.call({})['dlg_map_pack_get']).to include(label: 'Download the maps', disabled: false)
+        expect(page.call({ have: true, count: 187 })['dlg_map_pack_get'][:label]).to eq('Look for new ones')
+        expect(page.call({ have: true, count: 187 })['dlg_map_pack_said'][:content]).to eq('187 are on.')
+        expect(page.call({ have: true })['dlg_map_pack_said'][:content]).to include('they are off')
+        expect(page.call({ script: true, have: true })['dlg_map_pack_said'][:content]).to include(';regional_maps is running')
+        expect(page.call({ busy: '45%' })['dlg_map_pack_get']).to include(label: 'Downloading: 45%', disabled: true)
+        expect(suite.settings_section_fields(suite.dialog_view[:sections]).map { |f| f[:key] }).to include('regional-maps')
+        allow(suite::MapPack).to receive(:fetch)
+        suite.dialog_handle([:dialog, :map_pack])
+        expect(suite::MapPack).to have_received(:fetch)
+      ensure
+        suite.dialog_close
       end
 
       it 'has its button in SETTINGS, which Okay does not save' do

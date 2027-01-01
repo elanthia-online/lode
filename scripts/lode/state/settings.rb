@@ -273,6 +273,9 @@ module Lode
       when 'target-row'
         settings['target-row'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['target-row'] ? "your target is on a row of its own at the #{settings['creatures-bottom'] == true ? 'bottom' : 'top'} of CREATURES" : 'your target is listed with the rest')
+      when 'regional-maps'
+        settings['regional-maps'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg(settings['regional-maps'] ? 'the map now shows the redrawn maps, where you have them (SETTINGS, Map downloads them)' : 'the map now shows the usual maps')
       when 'map-command'
         settings['map-command'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['map-command'] ? ';map now opens the suite\'s map while the suite is open' : ";map now starts ;map's own window again")
@@ -340,6 +343,7 @@ module Lode
     respond '  --macros=on|off                      the macro keys (MACROS in the toolbar; F-keys, numpad, sets)'
     respond '  --macro-set=<name or number>         the macro set in use (or Alt+0 to Alt+9, or the keyboard button)'
     respond '  --map-command=on|off                 ;map opens the suite\'s map (on) or ;map\'s own window (off); ;map help lists the rest'
+    respond '  --regional-maps=on|off               the redrawn maps (on) or the usual ones (off); SETTINGS, Map downloads them'
     respond '  --font-scale=0.75-3                  text size, in steps of 0.05 (or click A- / A+ at the top)'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *lode read help)'
     respond '  --import-saga[=file]                 Saga highlights, sounds, toasts, triggers, text presets, ignores and custom streams'

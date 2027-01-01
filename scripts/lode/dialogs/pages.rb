@@ -1089,6 +1089,25 @@ module Lode
     end
   end
 
+  # The redrawn maps: how many are on their rooms, and the button for more. Not a setting, so nothing for Okay to keep.
+  def self.dialog_map_pack(ui, events)
+    maps = MapPack.view
+    have = if maps[:script] then ';regional_maps is running and puts them on itself, whatever is ticked above.'
+           elsif maps[:count].positive? then "#{maps[:count]} are on."
+           elsif maps[:have] then 'You have them; they are off.'
+           else 'You have none yet.'
+           end
+    ui.divider(key: 'dlg_map_pack_d')
+    ui.text(key: 'dlg_map_pack_h', content: 'Redrawn maps', emphasis: :strong)
+    ui.text(key: 'dlg_map_pack_m', content: "Each town with its surroundings on one map, and the guilds, halls and hunting grounds, all in one style. About 35 MB, from LODE's page on GitHub, and only when you ask.\n" \
+                                            'They follow the maps players have drawn over the years, and name their makers where the old map did. They are unofficial, and your saved map database is not changed.', tone: :neutral)
+    ui.stack(key: 'dlg_map_pack', orientation: :horizontal, gap: 8) do
+      button(key: 'dlg_map_pack_get', label: maps[:busy] ? "Downloading: #{maps[:busy]}" : (maps[:have] ? 'Look for new ones' : 'Download the maps'), disabled: maps[:busy] ? true : false,
+             on: { activate: proc { events << [:dialog, :map_pack] } })
+      text(key: 'dlg_map_pack_said', content: maps[:busy] ? '' : maps[:said] || have, tone: :neutral)
+    end
+  end
+
   # SETTINGS: a tab down the left for the whole window and for each part
   # with options, one plain line on what it covers, its everyday choices,
   # then the rest under headings (all shown: nothing folded away), and a
@@ -1147,6 +1166,7 @@ module Lode
                   list.each { |f| field.(self, f) }
                 end
                 Lode.dialog_creature_art(self, events) if s[:creature_art]
+                Lode.dialog_map_pack(self, events) if s[:map_pack]
                 text(key: "dlg_sn_#{slug}", content: s[:note], tone: :neutral) if s[:note]
               end
             end

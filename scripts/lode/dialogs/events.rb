@@ -130,6 +130,7 @@ module Lode
     return battle_bars_step(args[0]) if action == :battle_bars_step
     return battle_test_set(args[0]) if action == :battle_test
     return CreatureArt.start if action == :creature_art
+    return MapPack.fetch if action == :map_pack
     return creature_hp_set(args[0].to_s, args[1]) if action == :creature_hp
     return fill_set(args[0], args[1]) if action == :fill_set
     return bottom_set(args[0], args[1]) if action == :bottom_set

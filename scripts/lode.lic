@@ -111,9 +111,18 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.2.0
+  Version: 1.3.0
 
   Recently changed:
+    v1.3.0 (2027-01-01)
+      - feat: redrawn maps, as a download of their own: SETTINGS, Map, Download the maps. Each town
+        is on one map with its surroundings, and the guilds, halls, hunting grounds and festivals
+        are redrawn in the same style. They show as soon as they are there. Click a room to go
+        to it, as before, and the go, climb and door commands of your room are on the map.
+        The same button looks for newer ones. Untick "Use the redrawn maps" there, or
+        ;lode --regional-maps=off, for the usual maps. LODE does not change the saved map database; if
+        you save or upload it yourself, switch the redrawn maps off first.
+
     v1.2.0 (2026-12-31)
       - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
         and the arrows step through every button and row, Enter presses, the Menu

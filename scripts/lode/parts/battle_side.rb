@@ -3,48 +3,55 @@
 module Lode
   # --- your doll in the Battle part ------------------------------------------------
   # A column at the left or the right end, from the heading down: your statuses
-  # and debuffs, the doll, your bars when they are asked there, your buffs. The
-  # creatures have the rest of the width and face the doll. What the column
-  # shows depends on its height alone, never on how many effects there are, so
-  # nothing in it moves as they come and go. Compact, the bars are the BARS
-  # part's own, two a row under the buffs, with the two roundtimes among them.
+  # over the doll, as a creature has its own over its head; your debuffs in a
+  # column at the doll's left and your buffs in columns at its right; under it
+  # your bars, when they are asked there. The statuses and the effects are
+  # sized by the doll: they grow and shrink as it does. The creatures have the
+  # rest of the width and face the doll. What the column shows depends on its
+  # size alone, never on how many effects there are, so nothing in it moves as
+  # they come and go. Compact, the bars are the BARS part's own, two a row, with
+  # the two roundtimes among them. Text only, your statuses and debuffs are
+  # lines over the doll and your buffs lines under it.
   BATTLE_DOLL_SIDES = { 'off' => 'No doll', 'left' => 'Your doll at the left', 'right' => 'Your doll at the right' }.freeze
   BATTLE_BARS_PLACES = { 'bottom' => 'Along the bottom', 'doll' => 'Under your doll (plain bars)', 'compact' => 'Under your doll, compact (two a row, with roundtime)' }.freeze
   # The compact bars, a row a line: under a thin line the roundtimes, stance and encumbrance.
   BATTLE_COMPACT = [[%i[health stamina], %i[mana spirit], %i[mind chips]], [%i[hard cast], %i[stance burden]]].freeze
   BATTLE_COMPACT_LINE = 5 # the thin line's room
   BATTLE_COMPACT_LEAST = 0.7 # as small as those bars get in a narrow part; narrower, they go along the bottom
-  BATTLE_COMPACT_FX = 2 # the most rows of buffs over them
+  BATTLE_COMPACT_FX = 2 # the most lines of buffs over them, text only
   BATTLE_RT_BARS = { hard: %w[hard health], cast: %w[cast mana] }.freeze # a roundtime bar's frame and fill
   BATTLE_RT_STEPS = 10 # the most steps one empties in
   BATTLE_RT_DIM = rgb(196, 196, 202) # its fill, dimmed as BAR_SHADE dims the others (a tint multiplies)
   BATTLE_DOLL_SIZE = [50, 300].freeze # percent of its own size, as asked for
   BATTLE_DOLL_STEP = 25 # from the right-click menu
-  BATTLE_DOLL_LEAST = 0.45 # as small as it gets where the part is too low for the size asked
-  BATTLE_SIDE_W = 116 # the least the column is wide: five effects, or a bar with its words in it
-  BATTLE_FX = 16 # an effect's picture there
-  BATTLE_FX_ROWS = 4 # the most rows of buffs
+  BATTLE_DOLL_LEAST = 0.45 # as small as it gets where the part has no room for the size asked
+  BATTLE_SIDE_W = 116 # the least the column is wide: a bar with its words in it
+  BATTLE_STATUSES = %i[dead posture hidden].freeze # what stands over the doll; the rest are debuffs, or buffs
+  BATTLE_STATUS = 22 # a status over a doll of its own size...
+  BATTLE_STATUS_PX = [16, 52].freeze # ...and the least and the most it gets as the doll does
+  BATTLE_FX = 20 # an effect's picture beside the doll, likewise
+  BATTLE_FX_PX = [14, 48].freeze
+  BATTLE_FX_COLS = { debuffs: 1, buffs: 2 }.freeze # their columns; width the column has to spare is more columns of buffs
+  BATTLE_FX_ROWS = 4 # the most lines of buffs, text only
   BATTLE_SIDE_BAR = 15 # one of your bars there, with the gap under it
 
-  # An effect's row in the column: its ring, or a line of text.
-  def self.battle_fx_row = text_mode? ? row_px : BATTLE_FX + 6
+  # A line of effects, text only.
+  def self.battle_fx_row = row_px
+
+  def self.battle_fx_px(zoom) = (BATTLE_FX * zoom).round.clamp(*BATTLE_FX_PX)
+  def self.battle_status_px(zoom) = (BATTLE_STATUS * zoom).round.clamp(*BATTLE_STATUS_PX)
 
   # Your bars for the column: the BARS part's rows, as plain bars.
   def self.battle_side_rows(m, bt) = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))
 
   # What the column holds in a part w by h; nil when there is none. The doll is
   # the size asked for where there is room, smaller where the part is too low
-  # or too narrow. Too low for it all at its smallest, the buffs go first, then
-  # the bars, then the debuffs: the doll is last.
-  # @return [Hash, nil] its width, the doll's zoom, the heights of the debuffs and the bars, the rows of buffs,
-  #   the compact bars' rows and zoom
+  # or too narrow, and what stands round it is sized with it.
+  # @return [Hash, nil] its width, the doll's zoom, what is over, beside and under the doll
   def self.battle_side_plan(bt, m, w, h)
     want = bt[:doll]
     return nil unless want && !bt[:whole]
 
-    own_w, own_h = L6_NATURAL['doll']
-    row = battle_fx_row
-    room = h - title_px - 2
     # The creatures come first: two places stay theirs, and half the part.
     most = [w - 1 - (((text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT) * 2) + 8), [w / 2, wide_px(BATTLE_SIDE_W)].max].min
     return nil if most < wide_px(BATTLE_SIDE_W)
@@ -57,26 +64,63 @@ module Lode
     under = if grid.empty? then bars.empty? ? 0 : (bars.size * BATTLE_SIDE_BAR) + 2
             else (((grid.sum(&:size) * ch) + ((grid.size - 1) * BATTLE_COMPACT_LINE)) * gz).ceil + 3
             end
-    high = { buffs: want[:buffs] ? row + 2 : 0, bars: under, debuffs: want[:debuffs] ? (row * (text_mode? ? 2 : 1)) + 2 : 0 }
-    least = own_h * BATTLE_DOLL_LEAST
-    high.each_key { |what| high[what] = 0 if room - high.values.sum < least }
-    return nil if room - high.values.sum < least
+    fit = { most: most, room: h - title_px - 2, under: under, grid_w: grid.empty? ? 0 : (cw * 2 * gz).ceil + 4 }
+    plan = text_mode? ? battle_side_words(want, fit) : battle_side_icons(want, fit)
+    return nil unless plan
 
-    grid = [] if high[:bars].zero?
+    plan.merge(left: want[:side] != 'right', hurt: want[:hurt] == true, bars: (bars unless plan[:low].zero? || bars.empty?), scale: scale,
+               grid: (grid unless plan[:low].zero? || grid.empty?), gz: gz, off: bt[:bars_off], rt: bt[:rt], chips: bt[:chips])
+  end
+
+  # With pictures: the largest doll, up to the size asked, that fits with your
+  # statuses over it, your effects beside it and the bars under it. Where the
+  # smallest one does not, the bars go first (along the bottom, then), then the
+  # statuses and debuffs, then the buffs: the doll is last.
+  def self.battle_side_icons(want, fit)
+    own_w, own_h = L6_NATURAL['doll']
     asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
-    zoom = [(room - high.values.sum) / own_h.to_f, (most - 4) / own_w.to_f, asked].min
-    wide = [(own_w * zoom).ceil + 4, wide_px(BATTLE_SIDE_W), grid.empty? ? 0 : (cw * 2 * gz).ceil + 4].max
+    bad = want[:debuffs] ? true : false
+    buffs = want[:buffs] ? true : false
+    [[bad, buffs, fit[:under]], [bad, buffs, 0], [false, buffs, 0], [false, false, 0]].uniq.each do |over, good, low|
+      cols = (over ? BATTLE_FX_COLS[:debuffs] : 0) + (good ? BATTLE_FX_COLS[:buffs] : 0)
+      fits = lambda do |z|
+        (over ? battle_status_px(z) + 4 : 0) + (own_h * z).ceil + low <= fit[:room] && (own_w * z).ceil + 4 + (cols * (battle_fx_px(z) + 6)) <= fit[:most]
+      end
+      next unless fits.(BATTLE_DOLL_LEAST)
 
-    rows = high[:buffs].zero? ? 0 : ((room - high[:debuffs] - high[:bars] - (own_h * zoom).ceil) / row).clamp(1, grid.empty? ? BATTLE_FX_ROWS : BATTLE_COMPACT_FX)
-    { w: wide, zoom: zoom, left: want[:side] != 'right', hurt: want[:hurt] == true, debuffs: high[:debuffs], bars: (bars unless high[:bars].zero? || bars.empty?), scale: scale, buffs: rows,
-      grid: (grid unless grid.empty?), gz: gz, off: bt[:bars_off], rt: bt[:rt] }
+      zoom = asked
+      zoom = (0...24).inject([BATTLE_DOLL_LEAST, asked]) { |(lo, hi), _| fits.((lo + hi) / 2) ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2] }.first unless fits.(asked)
+      cell = battle_fx_px(zoom) + 6
+      need = (own_w * zoom).ceil + 4 + (cols * cell)
+      wide = [need, wide_px(BATTLE_SIDE_W), low.zero? ? 0 : fit[:grid_w]].max
+      return { w: wide, zoom: zoom, low: low, status: over ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: [(own_h * zoom).floor / cell, 1].max,
+               dcols: over ? BATTLE_FX_COLS[:debuffs] : 0, bcols: good ? BATTLE_FX_COLS[:buffs] + ((wide - need) / cell) : 0, debuffs: 0, buffs: 0 }
+    end
+    nil
+  end
+
+  # Text only: lines over and under the doll. Too low for it all at the doll's
+  # smallest, the buffs go first, then the bars, then the debuffs.
+  def self.battle_side_words(want, fit)
+    own_w, own_h = L6_NATURAL['doll']
+    row = battle_fx_row
+    high = { buffs: want[:buffs] ? row + 2 : 0, bars: fit[:under], debuffs: want[:debuffs] ? (row * 2) + 2 : 0 }
+    least = own_h * BATTLE_DOLL_LEAST
+    high.each_key { |what| high[what] = 0 if fit[:room] - high.values.sum < least }
+    return nil if fit[:room] - high.values.sum < least
+
+    asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
+    zoom = [(fit[:room] - high.values.sum) / own_h.to_f, (fit[:most] - 4) / own_w.to_f, asked].min
+    grid_w = high[:bars].zero? ? 0 : fit[:grid_w]
+    rows = high[:buffs].zero? ? 0 : ((fit[:room] - high[:debuffs] - high[:bars] - (own_h * zoom).ceil) / row).clamp(1, grid_w.zero? ? BATTLE_FX_ROWS : BATTLE_COMPACT_FX)
+    { w: [(own_w * zoom).ceil + 4, wide_px(BATTLE_SIDE_W), grid_w].max, zoom: zoom, low: high[:bars], debuffs: high[:debuffs], buffs: rows, status: 0, fx: 0, per: 0, dcols: 0, bcols: 0 }
   end
 
   # The compact bars' rows, in two blocks: each cell a bar that is on, the bonus
   # chips, a roundtime, or nil where that one is off. A row of nothing is left out.
   def self.battle_compact_grid(m, bt)
     on = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))[0].map { |r| r[1] }
-    on << :chips unless (m[:bonuses] || []).empty?
+    on << :chips unless (bt[:chips] || []).empty?
     on.concat((bt[:rt] || {}).keys)
     BATTLE_COMPACT.map { |block| block.map { |cells| cells.map { |cell| cell if on.include?(cell) } }.select(&:any?) }.reject(&:empty?)
   end
@@ -88,25 +132,56 @@ module Lode
 
     wide = side[:w]
     x = side[:left] ? 0 : w - wide
-    y = title_px
-    bad, good = (m.dig(:suite, :effects) || []).partition { |fx| DEBUFF_COLORS.include?(fx[:color]) }
-    battle_fx(l, src, bad, 'bfd', { x: x + 2, y: y, w: wide - 4, rows: text_mode? ? 2 : 1 }) if side[:debuffs].positive?
-    y = battle_side_doll(l, src, m, side, x, y + side[:debuffs])
-    y = battle_side_bars(l, src, side, x, y) if side[:bars]
-    battle_fx(l, src, good, 'bfb', { x: x + 2, y: y, w: wide - 4, rows: side[:buffs] }) if side[:buffs].positive?
-    battle_compact(l, src, m, side, x, y + (side[:buffs].positive? ? (side[:buffs] * battle_fx_row) + 2 : 0)) if side[:grid]
+    y = if text_mode? then battle_side_lines(l, src, m, side, x)
+        else
+          low = battle_side_pictures(l, src, m, side, x)
+          side[:bars] ? battle_side_bars(l, src, side, x, low) : low
+        end
+    battle_compact(l, src, m.merge(bonuses: side[:chips]), side, x, y) if side[:grid]
     l << { kind: :rectangle, mode: :fill, x: side[:left] ? wide : x - 1, y: title_px, w: 1, h: [h - title_px, 1].max, color: EDGE_DIM } unless no_dividers?
     [side[:left] ? wide + 1 : 0, w - wide - 1]
   end
 
-  # The DOLL part's doll, at the column's zoom, in the middle of it: its areas are clicked as there.
+  # With pictures: your statuses over the doll, your debuffs at its left, your buffs at its right.
+  # @return [Integer] where the doll ends
+  def self.battle_side_pictures(l, src, m, side, x)
+    over, rest = (m.dig(:suite, :effects) || []).partition { |fx| BATTLE_STATUSES.include?(fx[:color]) }
+    bad, good = rest.partition { |fx| fx[:color] == :debuff }
+    cell = side[:fx] + 6
+    own_w = (L6_NATURAL['doll'][0] * side[:zoom]).ceil
+    dx = x + ((side[:w] - own_w - ((side[:dcols] + side[:bcols]) * cell)) / 2) + (side[:dcols] * cell)
+    y = title_px
+    if side[:status].positive?
+      battle_statuses(l, src, over, { x: x + 2, y: y + 1, w: side[:w] - 4, mid: dx + (own_w / 2), size: side[:status] })
+      y += side[:status] + 4
+    end
+    battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: side[:dcols], per: side[:per], size: side[:fx], step: -cell }) if side[:dcols].positive?
+    battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: side[:bcols], per: side[:per], size: side[:fx], step: cell }) if side[:bcols].positive?
+    battle_side_doll(l, src, m, side, dx, y)
+  end
+
+  # Text only: your statuses and debuffs as lines over the doll, your buffs as
+  # lines under it (under plain bars; compact ones come after them).
+  # @return [Integer] where they end
+  def self.battle_side_lines(l, src, m, side, x)
+    wide = side[:w]
+    bad, good = (m.dig(:suite, :effects) || []).partition { |fx| DEBUFF_COLORS.include?(fx[:color]) }
+    battle_fx(l, bad, 'bfd', { x: x + 2, y: title_px, w: wide - 4, rows: 2 }) if side[:debuffs].positive?
+    y = battle_side_doll(l, src, m, side, x + ((wide - (L6_NATURAL['doll'][0] * side[:zoom])) / 2).round, title_px + side[:debuffs])
+    y = battle_side_bars(l, src, side, x, y) if side[:bars]
+    return y unless side[:buffs].positive?
+
+    battle_fx(l, good, 'bfb', { x: x + 2, y: y, w: wide - 4, rows: side[:buffs] })
+    y + (side[:buffs] * battle_fx_row) + 2
+  end
+
+  # The DOLL part's doll at x, y, at the column's zoom: its areas are clicked as there.
   # @return [Integer] where it ends
   def self.battle_side_doll(l, src, m, side, x, y)
     zoom = side[:zoom]
-    own_w, own_h = L6_NATURAL['doll']
+    own_h = L6_NATURAL['doll'][1]
     drawn = []
     body = figure_layers(drawn, m, src, nerves_top: true, hurt_only: side[:hurt])
-    x += ((side[:w] - (own_w * zoom)) / 2).round
     l.concat(zoomed(shift(drawn, 0, L6_DOLL_DY), zoom, x, y))
     reach = [6 * zoom, 4].max # (an area stays large enough to click on a small doll)
     body.each do |area, (name, cx, cy)|
@@ -250,38 +325,69 @@ module Lode
     l[mark..].each { |ly| ly[:shown_until] = g[:end_ms] }
   end
 
-  # Effects in at[:w] pixels, at[:rows] rows of them: each a small ring that runs
-  # down with its time, which its tip says; text only, a name a line. Those there
-  # is no place for are a number, with their names in its tip.
-  def self.battle_fx(l, src, list, key, at)
-    return if list.empty? || at[:rows] < 1
+  # Your statuses over the doll, as a creature's are over its head: in the
+  # middle over it, as far as the column has the room. Those there is no place
+  # for are a number, with their names in its tip.
+  def self.battle_statuses(l, src, list, at)
+    return if list.empty?
 
-    text = text_mode?
-    ring = BATTLE_FX + 4
-    per = text ? 1 : [at[:w] / (ring + 2), 1].max
-    slots = per * at[:rows]
+    size = at[:size]
+    fit = [(at[:w] + 3) / (size + 3), 1].max
+    shown = list.size > fit ? fit - 1 : list.size
+    rest = list.drop(shown)
+    span = ((shown + (rest.empty? ? 0 : 1)) * (size + 3)) - 3
+    x0 = (at[:mid] - (span / 2)).clamp(at[:x], [at[:x] + at[:w] - span, at[:x]].max)
+    list.first(shown).each_with_index do |fx, i|
+      x = x0 + ((size + 3) * i)
+      icon(l, src, fx[:icon], x, at[:y], size, lich: fx[:lich], name: fx[:name])
+      l << { kind: :region, key: "bfs_#{i}", x1: x, y1: at[:y], x2: x + size, y2: at[:y] + size, label: fx[:tip] }
+    end
+    battle_fx_more(l, rest, 'bfs', x0 + ((size + 3) * shown), at[:y], size) unless rest.empty?
+  end
+
+  # Effects beside the doll: at[:cols] columns of at[:per], filled a row at a
+  # time from the column next to the doll (at[:x]; the others at[:step] on).
+  # Each is a ring that runs down with its time, which its tip says.
+  def self.battle_fx_grid(l, src, list, key, at)
+    return if list.empty?
+
+    size, cols = at.values_at(:size, :cols)
+    ring = size + 4
+    slots = cols * at[:per]
     shown = list.size > slots ? slots - 1 : list.size
-    x0 = at[:x] + (text ? 0 : (at[:w] - (per * (ring + 2)) + 2) / 2)
-    place = ->(i) { [x0 + ((ring + 2) * (i % per)), at[:y] + (battle_fx_row * (i / per))] }
+    place = ->(i) { [at[:x] + (at[:step] * (i % cols)) + 1, at[:y] + ((ring + 2) * (i / cols))] }
     list.first(shown).each_with_index do |fx, i|
       x, y = place.(i)
-      if text
-        label(l, x, y, at[:w], row_px, clip_w((fx[:name] || fx[:tip]).to_s, at[:w], BODY_SIZE), fx_tint(fx), size: BODY_SIZE)
-        l << { kind: :region, key: "#{key}_#{i}", x1: x, y1: y, x2: x + at[:w], y2: y + row_px - 1, label: fx[:tip] }
-        next
-      end
       battle_fx_ring(l, src, fx, x, y, ring)
-      icon(l, src, fx[:icon], x + 2, y + 2, BATTLE_FX, lich: fx[:lich], name: fx[:name])
+      icon(l, src, fx[:icon], x + 2, y + 2, size, lich: fx[:lich], name: fx[:name])
       l << { kind: :region, key: "#{key}_#{i}", x1: x, y1: y, x2: x + ring, y2: y + ring, label: fx[:tip] }
+    end
+    battle_fx_more(l, list.drop(shown), key, *place.(shown), ring) if list.size > shown
+  end
+
+  # "+N" where the rest of them would be, their names in its tip.
+  def self.battle_fx_more(l, rest, key, x, y, size)
+    label(l, x, y + ((size - row_px) / 2), size, row_px, "+#{rest.size}", CAPTION, align: :center, size: CAP_SIZE)
+    l << { kind: :region, key: "#{key}_more", x1: x, y1: y, x2: x + size, y2: y + size, label: clip("+#{rest.size} more: #{rest.map { |fx| fx[:name] || fx[:tip] }.join(', ')}", 200) }
+  end
+
+  # Text only: effects in at[:w] pixels, a name a line, at[:rows] lines. Those
+  # there is no line for are a number, with their names in its tip.
+  def self.battle_fx(l, list, key, at)
+    return if list.empty? || at[:rows] < 1
+
+    shown = list.size > at[:rows] ? at[:rows] - 1 : list.size
+    list.first(shown).each_with_index do |fx, i|
+      y = at[:y] + (row_px * i)
+      label(l, at[:x], y, at[:w], row_px, clip_w((fx[:name] || fx[:tip]).to_s, at[:w], BODY_SIZE), fx_tint(fx), size: BODY_SIZE)
+      l << { kind: :region, key: "#{key}_#{i}", x1: at[:x], y1: y, x2: at[:x] + at[:w], y2: y + row_px - 1, label: fx[:tip] }
     end
     rest = list.drop(shown)
     return if rest.empty?
 
-    x, y = place.(shown)
-    wide = text ? at[:w] : ring
-    label(l, x, y + (text ? 0 : (ring - row_px) / 2), wide, row_px, text ? "+#{rest.size} more" : "+#{rest.size}", CAPTION, align: text ? :start : :center, size: text ? BODY_SIZE : CAP_SIZE)
-    l << { kind: :region, key: "#{key}_more", x1: x, y1: y, x2: x + wide, y2: y + (text ? row_px - 1 : ring),
-           label: clip("+#{rest.size} more: #{rest.map { |fx| fx[:name] || fx[:tip] }.join(', ')}", 200) }
+    y = at[:y] + (row_px * shown)
+    label(l, at[:x], y, at[:w], row_px, "+#{rest.size} more", CAPTION, size: BODY_SIZE)
+    l << { kind: :region, key: "#{key}_more", x1: at[:x], y1: y, x2: at[:x] + at[:w], y2: y + row_px - 1, label: clip("+#{rest.size} more: #{rest.map { |fx| fx[:name] || fx[:tip] }.join(', ')}", 200) }
   end
 
   # An effect's ring: the browser runs it down where the time is known to the second.

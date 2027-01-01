@@ -230,9 +230,10 @@ module Lode
                   end,
                   doll_size: battle_doll_size, doll_drawn: battle_doll_drawn,
                   fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
+                  fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
-                  doll: [['battle-doll-debuffs', 'Your statuses and debuffs over it'], ['battle-doll-buffs', 'Your buffs under it'],
+                  doll: [['battle-doll-debuffs', 'Your statuses over it, your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead, counted in the heading', now[:dead] != false, :battle_set],
                              ['battle-group', 'Your group along the top', now.dig(:people, :group) == true, :battle_set],
@@ -348,6 +349,7 @@ module Lode
             side, sides = fight[:picks]['battle-doll']
             form, forms = fight[:picks]['battle-formation']
             group(key: 'battle-form-menu', menu: :submenu, label: 'Creature formation') do
+              composite(key: 'battle-form-pic', width: BATTLE_FORM_PIC[0], height: BATTLE_FORM_PIC[1], scale: 1, layers: fight[:form_pic])
               BATTLE_FORMATIONS.each { |k, text| button(key: "battle-form-#{k}", label: text, indicator: :radio, checked: form == k, on: { activate: forms[k] }) }
               divider(key: 'battle-form-d1')
               loose = form != 'fixed'
@@ -356,9 +358,13 @@ module Lode
               tight = seen ? seen < size : false
               least = ->(what) { BATTLE_FIXED[what][1][0] }
               most = ->(what) { BATTLE_FIXED[what][1][1] }
-              button(key: 'battle-form-size-up', label: tight ? "Larger creatures (now #{seen} px: BATTLE has no room for more)" : "Larger creatures (now #{size} px)",
-                     disabled: loose || tight || size >= most.('size'), on: { activate: fight[:fixed_steps][['size', 1]] })
-              button(key: 'battle-form-size-down', label: 'Smaller creatures', disabled: loose || [size, seen || size].min <= least.('size'), on: { activate: fight[:fixed_steps][['size', -1]] })
+              fit = fight[:fit]
+              button(key: 'battle-form-fit', label: 'Creatures as large as their rows have room for', indicator: :check, checked: fit, disabled: loose, on: { activate: fight[:flip_fit] })
+              now = if fit && !loose then "now #{seen || size} px: they fill their rows"
+                    else tight ? "now #{seen} px: BATTLE has no room for more" : "now #{size} px"
+                    end
+              button(key: 'battle-form-size-up', label: "Larger creatures (#{now})", disabled: loose || fit || tight || size >= most.('size'), on: { activate: fight[:fixed_steps][['size', 1]] })
+              button(key: 'battle-form-size-down', label: 'Smaller creatures', disabled: loose || fit || [size, seen || size].min <= least.('size'), on: { activate: fight[:fixed_steps][['size', -1]] })
               button(key: 'battle-form-space-up', label: "Farther apart (now #{space}% of their size)", disabled: loose || space >= most.('space'), on: { activate: fight[:fixed_steps][['space', 1]] })
               button(key: 'battle-form-space-down', label: 'Closer together (under 100% they overlap)', disabled: loose || space <= least.('space'), on: { activate: fight[:fixed_steps][['space', -1]] })
               button(key: 'battle-form-rows-up', label: "More rows (now #{rows})", disabled: loose || rows >= most.('rows'), on: { activate: fight[:fixed_steps][['rows', 1]] })

@@ -332,8 +332,8 @@ module Lode
                 'weekly' => ['bar-weekly', "Your profession's resource, this week"], 'total' => ['bar-total', "Your profession's resource, in all"],
                 'lum' => ['bar-lum', 'LUM: Gift of Lumnis'], 'fash' => ['bar-fash', "FASH: Fash'lo'nae's Tutelage"], 'rpa' => ['bar-rpa', 'RPA'],
                 'scroll' => ['bar-scroll', '50%: experience scroll'] }.freeze
-  # Your bars in BATTLE, each on or off there: BARS' first seven.
-  BATTLE_BAR_SHOWS = BAR_SHOWS.first(7).to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
+  # Your bars and bonus chips in BATTLE, each on or off there, whatever the BARS part shows: all but the resource's two.
+  BATTLE_BAR_SHOWS = BAR_SHOWS.except('weekly', 'total').to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
 
   # The two switches 1.0.0 had for several at once. ;lode --display-bonuses=off
   # and a settings file from then still turn off all of theirs.

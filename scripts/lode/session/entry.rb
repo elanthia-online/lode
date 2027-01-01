@@ -96,10 +96,11 @@ module Lode
     'battle-fixed-size'      => 96, # pixels; these three: BATTLE_FIXED
     'battle-fixed-space'     => 100, # percent of the size between two of them; under 100 they overlap
     'battle-fixed-rows'      => 1,
+    'battle-fixed-fit'       => true, # a creature as large as its row has room for, in place of the size
     'battle-doll'            => 'off', # BATTLE_DOLL_SIDES
     'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
-    'battle-doll-debuffs'    => true, # your statuses and debuffs over it
-    'battle-doll-buffs'      => true, # your buffs under it
+    'battle-doll-debuffs'    => true, # your statuses over it, your debuffs at its left
+    'battle-doll-buffs'      => true, # your buffs at its right
     'battle-doll-hurt-only'  => true,
     'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
     'battle-bar-mana'        => true,
@@ -108,6 +109,10 @@ module Lode
     'battle-bar-stance'      => true,
     'battle-bar-burden'      => true,
     'battle-bar-mind'        => true,
+    'battle-bar-lum'         => true, # the bonus chips, among the compact bars
+    'battle-bar-fash'        => true,
+    'battle-bar-rpa'         => true,
+    'battle-bar-scroll'      => true,
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,

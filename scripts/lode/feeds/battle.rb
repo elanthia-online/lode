@@ -260,21 +260,26 @@ module Lode
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
-    look[:fixed] = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] } if settings['battle-formation'] == 'fixed'
+    look[:fixed] = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] }.merge(fit: settings['battle-fixed-fit'] != false) if settings['battle-formation'] == 'fixed'
+    look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
     if BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off'
       look[:doll] = { side: settings['battle-doll'], debuffs: settings['battle-doll-debuffs'] != false, buffs: settings['battle-doll-buffs'] != false,
                       bars: %w[doll compact].include?(settings['battle-bars-place']), compact: settings['battle-bars-place'] == 'compact',
                       hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
-      look[:rt] = battle_rt if look[:bars] && look[:doll][:compact] && !simple?
+      if look[:bars] && look[:doll][:compact] && !simple?
+        look[:rt] = battle_rt
+        # The bonus chips are BATTLE's own here: each on or off apart from the BARS part's.
+        look[:chips] = (exp_bonuses || []).reject { |key,| look[:bars_off].include?(key) }
+      end
     end
     # The pictures the other way round are made here, the first time they are wanted; the page follows as they come.
     if look[:face] == 'left' || look.dig(:doll, :side) == 'left'
       BattleArt.face_left
       look[:turned] = BattleArt.left_count
     end
-    look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }
     look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
+    look[:group] += [battle_hider] if look[:group] && !look[:test] && battle_hider? # (whoever the row is for: it is nobody you can name)
     return look.merge(battle_test_now) if look[:test]
 
     list = battle_order(((creatures || {})[:list] || []) + relics_now)
@@ -283,6 +288,16 @@ module Lode
     list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
     list = look[:fixed] ? battle_slots(list) : list.tap { @battle_slots = nil }
     look.merge(list: list, hits: battle_hits_now)
+  end
+
+  # Whether the room says somebody is hiding ("obvious signs of someone hiding"), as the filters last read it.
+  def self.battle_hider?
+    defined?(LodeFilters) && LodeFilters.respond_to?(:hidden_player_detected) && LodeFilters.hidden_player_detected == true
+  end
+
+  # That one among the players along the top: nobody to name, no health to show.
+  def self.battle_hider
+    { name: 'Someone is hiding', status: nil, badge: status_icon('hidden'), lich: LichArt.player('hidden'), hp: nil, away: false, group: false, unseen: true }
   end
 
   # The roundtimes for the compact bars, as the ROUNDTIME part reads them: cast too unless that part has it off.
@@ -310,7 +325,7 @@ module Lode
 
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only] + BATTLE_PICKS.keys).freeze
+  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-fixed-fit] + BATTLE_PICKS.keys).freeze
 
   def self.battle_set(key, value)
     return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }

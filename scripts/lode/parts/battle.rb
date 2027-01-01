@@ -27,6 +27,10 @@ module Lode
   BATTLE_FORMATIONS = { 'dynamic' => 'Dynamic: the creatures are sized to fill the part', 'fixed' => 'Fixed: one size, and each keeps its place' }.freeze
   # The fixed formation's numbers: [setting, least and most, the menu's step, the usual one].
   BATTLE_FIXED = { 'size' => ['battle-fixed-size', [48, 240], 16, 96], 'space' => ['battle-fixed-space', [40, 150], 10, 100], 'rows' => ['battle-fixed-rows', [1, 4], 1, 1] }.freeze
+  BATTLE_FIXED_COLS = 4 # creatures that fill their rows are no wider than leaves this many places side by side
+  BATTLE_FIXED_FILL = 320 # and no larger than this
+  BATTLE_FORM_PIC = [264, 96].freeze # the formation's sketch in its menu
+  BATTLE_FORM_YOU = 30 # the room your shape has in it
   BATTLE_FIXED_LEAST = 24 # as small as its creatures get where the rows asked for do not fit
   BATTLE_UP = %w[flying hovering airborne].freeze # these are drawn off the floor
   BATTLE_INK = rgb(255, 226, 120) # the damage
@@ -213,6 +217,8 @@ module Lode
     w, h = at.values_at(:w, :h)
     top = title_px
     top += battle_group_row(l, src, bt, w, h, top)
+    # (for the formation's sketch in the menu: the field as it is now)
+    @battle_field = { w: w, h: h, top: top, px: list_px(:battle), under: battle_under_h(bt), left: bt[:face] == 'left', hazards: bt[:hazards] ? [] : nil } unless bt[:whole]
     hazards = bt[:hazards].to_a.map { |name| name.to_s.downcase }.tally.to_a
     return battle_hazard_test(l, src, w, h, top) if bt[:hazards] && bt[:hazard_test]
 
@@ -261,15 +267,8 @@ module Lode
   # changes size as creatures come and go; only the part's own size counts.
   def self.battle_fixed(l, src, bt, list, hazards, at)
     w, h, top, px, under = at.values_at(:w, :h, :top, :px, :under)
-    want = bt[:fixed]
-    over = text_mode? ? 0 : px + 3 # a row of statuses over each head
-    rows = want[:rows]
-    # Too low for the rows asked at half the size asked, it has fewer rows: the size counts for more.
-    rows -= 1 while rows > 1 && ((h - top) / rows) - over - under < [want[:size] / 2, BATTLE_FIXED_LEAST].max
-    # The size asked, less where the rows do not fit the height; as text, two lines of statuses.
-    size = [text_mode? ? row_px * 2 : want[:size], ((h - top) / rows) - over - under].min.clamp(16, BATTLE_FIXED['size'][1][1])
+    rows, size, step, over = battle_fixed_shape(bt, at).values_at(:rows, :size, :step, :over)
     @battle_fixed_drawn = size
-    step = [(size * want[:space] / 100.0).round, text_mode? ? wide_px(BATTLE_SLOT_TEXT) : 12].max
     floor = [h - under, top + 16].max
     left = bt[:face] == 'left'
     # The hazards stand at the far end, so the creatures are the ones next to you.
@@ -301,6 +300,97 @@ module Lode
 
     mw = [wide_px(60), room - from].min
     label(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, "+#{left_off} more", CAPTION, align: left ? :end : :start, size: BODY_SIZE)
+  end
+
+  # The fixed formation's measures in a field (at: its w, h, top, px and under):
+  # its rows, a creature's size, from one place to the next, and the room over a
+  # head. Filling the rows (fit), a creature is as tall as a row has room for,
+  # and no wider than leaves BATTLE_FIXED_COLS places side by side. Else it is
+  # the size asked, less where the rows do not fit the height; and too low for
+  # the rows at half that size, the part has fewer rows: the size counts for
+  # more. As text, a creature is two lines of statuses.
+  def self.battle_fixed_shape(bt, at)
+    want = bt[:fixed]
+    over = text_mode? ? 0 : at[:px] + 3 # a row of statuses over each head
+    tall = ->(rows) { ((at[:h] - at[:top]) / rows) - over - at[:under] }
+    fill = want[:fit] == true && !text_mode?
+    rows = want[:rows]
+    rows -= 1 while rows > 1 && tall.(rows) < (fill ? BATTLE_FIXED_LEAST : [want[:size] / 2, BATTLE_FIXED_LEAST].max)
+    size = if fill then [tall.(rows), battle_fixed_widest(bt, at[:w], want[:space])].min.clamp(16, BATTLE_FIXED_FILL)
+           else [text_mode? ? row_px * 2 : want[:size], tall.(rows)].min.clamp(16, BATTLE_FIXED['size'][1][1])
+           end
+    { rows: rows, size: size, step: [(size * want[:space] / 100.0).round, text_mode? ? wide_px(BATTLE_SLOT_TEXT) : 12].max, over: over }
+  end
+
+  # The widest a creature that fills its row gets in w. The hazards keep all the
+  # room they may take when BATTLE shows them, there or not: a room with hazards
+  # has as many places, and the creatures the same size.
+  def self.battle_fixed_widest(bt, w, space)
+    room = (bt[:hazards] ? (w * (1 - BATTLE_HAZARDS)) - 4 : w) - 8
+    (room / (([space, 100].max + ((BATTLE_FIXED_COLS - 1) * space)) / 100.0)).floor
+  end
+
+  # Whether this Lich's WebUI cuts a picture to another's shape.
+  def self.image_mask?
+    return @image_mask unless @image_mask.nil?
+
+    variants = (Lich::WebUI::Contract::COMPOSITE_LAYER[:variants] rescue nil) || []
+    @image_mask = variants.any? { |v| Array(v.dig(:fields, :kind, :shape, :values)).include?('image') && v[:fields].key?(:mask) }
+  end
+
+  # A shape in one color: a picture's outline (a plain box without the pictures).
+  def self.battle_shade(src, kind, name, box, color)
+    at = { x: box[0].round, y: box[1].round, w: [box[2].round, 2].max, h: [box[3].round, 2].max }
+    return { kind: :rectangle, mode: :fill, color: color, **at } unless src[:pics] && Pictures.have?(kind, name)
+
+    shape = Pictures.url(src, kind, name)
+    src[:solid] && image_mask? ? { kind: :image, src: src[:solid], mask: shape, tint: color, **at } : { kind: :image, src: shape, tint: color, **at }
+  end
+
+  # A sketch of the formation for its menu, to scale: the part's room for the
+  # creatures as a frame, you at the side they face, and a box for every place
+  # it has as it is now (in a room without hazards), the nearer in front as they
+  # are drawn. Dynamic: three that fill the part.
+  def self.battle_form_preview(src)
+    pw, ph = BATTLE_FORM_PIC
+    you = BATTLE_FORM_YOU
+    at = @battle_field || { w: 600, h: 200, top: 14, px: 14, under: 33, left: false }
+    fw = [at[:w], 40].max
+    fh = [at[:h] - at[:top], 40].max
+    boxes = in_window('battle') { battle_form_boxes(at, fw, fh) }
+    k = [(pw - you - 6) / fw.to_f, (ph - 2) / fh.to_f].min
+    dw = fw * k
+    dh = fh * k
+    x0 = ((pw - you - 4 - dw) / 2) + (at[:left] ? you + 4 : 0) # the two of them in the middle
+    y0 = (ph - dh) / 2
+    l = [{ kind: :rectangle, mode: :stroke, x: x0.round, y: y0.round, w: dw.round, h: dh.round, color: EDGE_DIM, line_width: 1 }]
+    tall = [ph - 2, you * 2].min
+    l << battle_shade(src, 'looks/bodies', 'human_m', [(at[:left] ? x0 - 4 - you : x0 + dw + 4) + ((you - (tall / 2)) / 2), [y0 + dh, ph - 1].min - tall, tall / 2, tall], GOLD)
+    boxes.each_with_index.reverse_each do |(x, y, bw, bh), i|
+      box = [x0 + (x * k), y0 + (y * k), [bw * k, 3].max, [bh * k, 3].max]
+      l << { kind: :rectangle, mode: :fill, x: box[0].round, y: box[1].round, w: box[2].round, h: box[3].round, color: i.even? ? rgb(58, 66, 88) : rgb(42, 48, 66) }
+      inset = [box[2] * 0.14, 1].max
+      l << battle_shade(src, 'status', 'creature', [box[0] + inset, box[1] + inset, box[2] - (2 * inset), box[3] - (2 * inset)], i.even? ? rgb(214, 220, 232) : rgb(150, 158, 178)) if box[2] >= 9
+    end
+    l
+  end
+
+  # The places of the formation chosen, in a field fw by fh: [x, y, w, h] each, the nearest first.
+  def self.battle_form_boxes(at, fw, fh)
+    low = fh - at[:under]
+    unless settings['battle-formation'] == 'fixed'
+      size = [low - at[:px] - 3, (fw / 3) - 8].min.clamp(8, fw)
+      return (0..2).map { |i| [(fw * ((2 * i) + 1) / 6.0) - (size / 2), low - size, size, size] }
+    end
+    want = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] }.merge(fit: settings['battle-fixed-fit'] != false)
+    rows, size, step, over = battle_fixed_shape({ fixed: want, hazards: at[:hazards] }, at).values_at(:rows, :size, :step, :over)
+    ends = [size, step].max
+    cols = [((fw - 8 - ends) / step) + 1, 1].max
+    (0...[cols * rows, 64].min).map do |i|
+      col, row = i.divmod(rows)
+      mid = at[:left] ? 4 + (ends / 2) + (step * col) : fw - 4 - (ends / 2) - (step * col)
+      [mid - (size / 2), low - ((over + size + at[:under]) * row) - size, size, size]
+    end
   end
 
   # Who stands where in capacity places: each in its slot, and those whose slot
@@ -437,9 +527,15 @@ module Lode
   # over a thin bar. Two rows of them where the creatures keep enough room.
   # @return [Integer] the height they take
   def self.battle_group_row(l, src, bt, w, h, top)
-    all = bt[:group].to_a
-    return 0 if all.empty? || w < 40
+    all = bt[:group]
+    return 0 if all.nil? || w < 40
 
+    if all.empty?
+      # Their place is kept while nobody is there, so nothing under it moves when somebody comes.
+      label(l, 4, top + (([row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max - row_px) / 2), w - 8, row_px,
+            bt.dig(:people, :room) ? 'No players' : 'No one in your group', CAPTION, align: :center, size: BODY_SIZE)
+      return battle_member_h + 2
+    end
     size = text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)
     line = [row_px, size].max
     tall = battle_member_h
@@ -474,7 +570,7 @@ module Lode
     sw = 0 if x + w - nx - sw - 4 < 40 # no room beside the name: its bar and tip still say it
     room = [x + w - nx - (sw.zero? ? 0 : sw + 4), 8].max
     name = clip_w(pc[:name], room, BODY_SIZE)
-    label(l, nx, ty, room, row_px, name, pc[:away] ? CAPTION : (bt.dig(:people, :room) && pc[:group] ? GOLD : VALUE), size: BODY_SIZE, strong: true)
+    label(l, nx, ty, room, row_px, name, pc[:away] || pc[:unseen] ? CAPTION : (bt.dig(:people, :room) && pc[:group] ? GOLD : VALUE), size: BODY_SIZE, strong: true)
     left = room - text_w(name, BODY_SIZE, strong: true).ceil - 5
     worded = text_mode? && !status.empty? && left >= 16
     label(l, nx + room - left, ty, left, row_px, clip_w(status, left, BODY_SIZE), status_text, size: BODY_SIZE) if worded

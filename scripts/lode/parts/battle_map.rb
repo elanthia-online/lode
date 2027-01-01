@@ -158,7 +158,7 @@ module Lode
     tool.('FOLLOW', mv[:follow], 'map_follow',
           mv[:follow] ? 'Following you from room to room: click to stay on this map' : 'Not following you: click to follow again')
     tool.('MENU', mv[:menu_open], 'bmap_menu', 'Every map option: maps, tags, scale, notes...')
-    title = ['MAP', mv[:src] ? mv[:title] : (mv[:note] || 'No map for this room'), mv[:room] ? "##{mv[:room]}" : nil].compact.join('  ')
+    title = ['MAP', mv[:src] ? mv[:title] : (mv[:note] || 'No map for this room'), mv[:room] ? "##{mv[:room]}" : nil, mv[:uid]].compact.join('  ')
     tw = x - 8
     if tw >= 24
       label(s, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), CAPTION, size: CAP_SIZE, strong: true)

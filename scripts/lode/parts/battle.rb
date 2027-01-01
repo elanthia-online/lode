@@ -837,12 +837,15 @@ module Lode
   def self.battle_creature(src, cr, bt, at)
     l = []
     mid = at[:x] + (at[:w] / 2)
-    box, pic = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
+    box, pic, skin = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
     battle_under(l, cr, bt, at)
     tip = "#{cr[:target] ? 'your target:' : 'target'} #{cr[:full] || cr[:name]}"
     if cr[:dead] # (one left where it stood: a click loots it)
       l << { kind: :region, key: bt[:test] ? "battle_#{cr[:id]}" : "dead_#{cr[:id]}", x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip("dead: loot #{cr[:full] || cr[:name]}", 200), activates: !bt[:test] }
-      return { id: cr[:id], hp: nil, layers: l, box: box, pic: pic }
+      # Over its head: LOOT, which a click anywhere on it does, and SKIN, which a click on its own picture does.
+      more = skin && [{ kind: :region, key: bt[:test] ? "battle_skin_#{cr[:id]}" : "skin_#{cr[:id]}", x1: skin[0], y1: skin[1], x2: skin[0] + skin[2], y2: skin[1] + skin[2],
+                        label: clip("skin #{cr[:full] || cr[:name]}", 200), activates: !bt[:test] }]
+      return { id: cr[:id], hp: nil, layers: l, box: box, pic: pic, more: more }
     end
     if cr[:relic]
       # (the simple page reads the seconds from under it already)
@@ -870,6 +873,7 @@ module Lode
       l.concat(layers)
       battle_hits(l, plan[:hits][one[:id]] || [], one[:box], top, plan, one[:hp])
       l << region
+      l.concat(one[:more]) if one[:more] # (over its region: a click there is its own)
     end
   end
 
@@ -919,14 +923,33 @@ module Lode
     pic = art ? { src: BattleArt.url(src, art, left: at[:left]) } : (StatusArt.image(src, 'creature') if src[:pics])
     l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, **pic } if pic
     layer = l.size - 1 if pic
-    battle_badges(l, src, cr, at, mid, y)
-    [[x, y, pw, ph], layer]
+    skin = cr[:dead] ? battle_dead_pair(l, src, at, mid, y) : nil
+    battle_badges(l, src, cr, at, mid, y) unless skin
+    [[x, y, pw, ph], layer, skin]
   end
 
   # Its share of the height another creature would have in the same place.
   def self.battle_like(like, tall, room)
     _, iw, ih = BattleArt.all[like[:art]] || [nil, 1, 1]
     [tall * like[:grow], room * ih / iw.to_f].min * like[:share]
+  end
+
+  # Over a dead one's head, in place of its statuses: the hotbar's LOOT and SKIN pictures, side by
+  # side. nil where those pictures are not to be had (the dead mark stands there, then).
+  # @return [Array, nil] where SKIN is: x, y and its size
+  def self.battle_dead_pair(l, src, at, mid, head)
+    loot, skin = %w[loot skin].map { |drawn| src[:pics] && HotArt.url(src, drawn, gray: mono?) }
+    return nil unless loot && skin
+    room_h = head - at[:top] - 1
+    size, per, = creature_badge_fit(2, at[:px], at[:w] - 4, room_h)
+    size = size.clamp(1, [room_h, 1].max)
+    return nil if per < 2 || size < 8
+
+    x = mid - size - 1
+    y = [head - 3 - size, at[:top]].max
+    l << { kind: :image, src: loot, x: x, y: y, w: size, h: size }
+    l << { kind: :image, src: skin, x: x + size + 2, y: y, w: size, h: size }
+    [x + size + 2, y, size]
   end
 
   # Its statuses, in the middle over its head: as large as chosen while they

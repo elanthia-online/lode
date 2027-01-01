@@ -714,6 +714,7 @@ module Lode
       cmd = battle_transfer_cmd(region, (model || {})[:battle])
       put cmd if cmd
     when /\A(?:loot|dead)_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
+    when /\Askin_(\d+)\z/ then put "skin ##{Regexp.last_match(1)}"
     when /\Aexit_(\w+)\z/
       dir = Regexp.last_match(1)
       put dir if EXIT_LABEL.key?(dir)

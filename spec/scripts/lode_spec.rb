@@ -11721,7 +11721,7 @@ RSpec.describe 'lode.lic' do
         suite.settings.merge!('battle-dead' => was['battle-dead'], 'battle-formation' => was['battle-formation'])
       end
 
-      it 'leaves them in their place greyed out, with a skull, the word under them, and a click that loots' do
+      it 'leaves them in their place greyed out, with LOOT and SKIN over them, the word under them, and a click that loots' do
         l = drawn([foe('1'), corpse('2')], dead: 'greyed')
         alive, gone = pictures(l)
         expect([alive[:opacity], gone[:opacity]]).to eq([1.0, suite::BATTLE_DEAD_FADE])
@@ -11732,9 +11732,23 @@ RSpec.describe 'lode.lic' do
         expect(own.select { |ly| ly[:text] }.map { |ly| ly[:foreground] }.uniq).to eq([suite::CAPTION]) # the name no longer gold, though it was your target
         expect(own.count { |ly| ly[:kind] == :marker }).to eq(0) # and no target ring
         expect(own.select { |ly| ly[:kind] == :rectangle && [suite.hp_color(1.0), suite.hp_color(0.0)].include?(ly[:color]) }).to be_empty # no health bar
-        expect(own.count { |ly| ly[:kind] == :image && ly[:src].to_s.include?('status/') }).to eq(1) # the skull over it
-        expect(l.find { |ly| ly[:key] == 'dead_2' }).to include(kind: :region, activates: true, label: 'dead: loot niveous giant warg')
-        expect(l.map { |ly| ly[:key] }.compact).to contain_exactly('tgt_1', 'dead_2')
+        expect(own.count { |ly| ly[:kind] == :image && ly[:src].to_s.include?('status/') }).to eq(0) # no mark of the dead over it:
+        pair = own.select { |ly| ly[:kind] == :image && ly[:src].to_s.include?('hotbar/') }
+        expect(pair.map { |ly| ly[:src][%r{hotbar/(\w+)\.png}, 1] }).to eq(%w[loot skin]) # the hotbar's own pictures, side by side
+        expect(pair.map { |ly| ly[:y] }.uniq.size).to eq(1)
+        expect(pair[1][:x]).to be > pair[0][:x]
+        expect(pair.map { |ly| ly[:y] + ly[:h] }.max).to be <= gone[:y] # over its head
+        place = l.find { |ly| ly[:key] == 'dead_2' }
+        expect(place).to include(kind: :region, activates: true, label: 'dead: loot niveous giant warg')
+        skin = l.find { |ly| ly[:key] == 'skin_2' }
+        expect(skin).to include(kind: :region, activates: true, label: 'skin niveous giant warg', x1: pair[1][:x], y1: pair[1][:y])
+        expect(l.index(skin)).to be > l.index(place) # over the place's own region: a click on the knife skins
+        expect(l.map { |ly| ly[:key] }.compact).to contain_exactly('tgt_1', 'dead_2', 'skin_2')
+        allow(suite::HotArt).to receive(:url).and_return(nil) # without those pictures: the mark of the dead, as it was
+        bare = drawn([foe('1'), corpse('2')], dead: 'greyed')
+        expect(bare.count { |ly| ly[:x].to_i >= 300 && ly[:kind] == :image && ly[:src].to_s.include?('status/') }).to eq(1)
+        expect(bare.map { |ly| ly[:key] }.compact).to contain_exactly('tgt_1', 'dead_2')
+        allow(suite::HotArt).to receive(:url).and_call_original
         plain = drawn([foe('1'), corpse('2', target: false)], dead: 'greyed')
         expect(l).to eq(plain) # nothing of it says it was your target
         up = drawn([foe('1'), corpse('2', target: false, statuses: %w[dead flying])], dead: 'greyed')
@@ -11746,7 +11760,7 @@ RSpec.describe 'lode.lic' do
         expect(pictures(l).map { |ly| ly[:opacity] }).to eq([1.0, suite::BATTLE_DEAD_FADE, suite::BATTLE_DEAD_FADE])
         expect(heading(l)).to eq(['BATTLE', 'warg x2'])
         keys = l.map { |ly| ly[:key] }.compact
-        expect(keys).to contain_exactly('tgt_1', 'dead_2', 'dead_3', 'loot_2')
+        expect(keys).to contain_exactly('tgt_1', 'dead_2', 'dead_3', 'loot_2', 'skin_2', 'skin_3')
       end
 
       it 'is as it was where they are counted, and shows nothing of them where that is asked' do
@@ -11778,7 +11792,7 @@ RSpec.describe 'lode.lic' do
         expect(keys.grep(/\Adead_/)).to be_empty
         expect(words(l)).to include("+#{32 - shown} more")
         few = drawn([corpse('d1'), foe('1'), foe('2')], dead: 'greyed', w: 600).map { |ly| ly[:key] }.compact
-        expect(few).to eq(%w[dead_d1 tgt_1 tgt_2]) # with room they keep the order they came in
+        expect(few).to eq(%w[dead_d1 skin_d1 tgt_1 tgt_2]) # with room they keep the order they came in
         expect(suite.battle_drawn([foe('1'), corpse('2'), foe('3', relic: true)], 1).map { |cr| cr[:id] }).to eq(['3']) # a phylactery before all
         expect(suite.battle_drawn([corpse('2'), foe('1'), foe('3')], 2).map { |cr| cr[:id] }).to eq(%w[1 3])
       end
@@ -11798,7 +11812,8 @@ RSpec.describe 'lode.lic' do
         allow(suite).to receive(:put) { |line| sent << line }
         suite.handle_region('dead_4711')
         suite.handle_region('loot_12')
-        expect(sent).to eq(['loot #4711', 'loot #12'])
+        suite.handle_region('skin_4711')
+        expect(sent).to eq(['loot #4711', 'loot #12', 'skin #4711'])
       end
 
       it 'reads the choice from its setting, and an earlier LODE\'s switch as counted or not shown' do
@@ -13142,6 +13157,7 @@ RSpec.describe 'lode.lic' do
         l = stage
         said = words(l)
         expect(said).to include("MAP  Wild Lands  #77", 'MENU', 'FOLLOW', 'CLICKS: CREATURES', 'OPACITY', '30%', 'ZOOM', '66%', 'x')
+        expect(words(stage(seen: view.merge(uid: 'u7120')))).to include('MAP  Wild Lands  #77  u7120') # with the MAP's switch for it on
         buttons = l.select { |ly| ly[:kind] == :region && ly[:activates] }.map { |ly| ly[:key] }
         expect(buttons).to include('bmap_off', 'map_zoom_in', 'map_zoom_out', 'bmap_more', 'bmap_less', 'bmap_clicks', 'map_follow', 'bmap_menu')
         strip = keyed(l, 'bmap_') + keyed(l, 'map_')

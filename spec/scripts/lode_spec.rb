@@ -5544,6 +5544,24 @@ RSpec.describe 'lode.lic' do
       was&.each { |k, v| v.nil? ? suite.settings.delete(k) : suite.settings[k] = v }
     end
 
+    it 'resets the switches of AS/CS/DS/TD, and is not offered while they are as they start' do
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg)
+      keys = %w[combat-show combat-order combat-head combat-stance combat-short combat-lines]
+      was = keys.to_h { |k| [k, suite.settings[k]] }
+      # (the table is compared as text and read back as text: a true in it is never equal, and cannot be read)
+      expect(suite::PART_SWITCHES.values.flat_map(&:values)).to all(be_a(String))
+      suite.settings.merge!('combat-show' => 'both', 'combat-order' => 'together', 'combat-head' => true, 'combat-stance' => true,
+                            'combat-short' => false, 'combat-lines' => false)
+      expect(suite.part_resets).not_to include('bonuses')
+      suite.settings.merge!('combat-head' => false, 'combat-short' => true)
+      expect(suite.part_resets).to include('bonuses')
+      suite.part_reset('bonuses')
+      expect(suite.settings.values_at('combat-head', 'combat-stance', 'combat-short', 'combat-lines')).to eq([true, true, false, false])
+    ensure
+      was&.each { |k, v| v.nil? ? suite.settings.delete(k) : suite.settings[k] = v }
+    end
+
     it "uses Lich's estimate when the game sends no numbers, as creaturewindow did" do
       kind = Struct.new(:max_hp).new(120)
       rec = Struct.new(:template, :max_hp, :current_hp, :health, :max_health).new(kind, 120, -4, nil, nil)

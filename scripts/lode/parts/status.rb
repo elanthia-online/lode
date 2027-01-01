@@ -109,7 +109,7 @@ module Lode
                                   **%w[health mana stamina spirit stance burden mind lum fash rpa scroll rt].to_h { |k| ["battle-bar-#{k}", 'true'] } },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true', 'doll-hurt-only' => 'false', 'doll-bleed' => 'true', 'doll-click' => 'auto' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
-                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together', 'combat-head' => true, 'combat-stance' => true, 'combat-short' => false, 'combat-lines' => false }, 'timers' => { 'timers-hide' => '' },
+                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together', 'combat-head' => 'true', 'combat-stance' => 'true', 'combat-short' => 'false', 'combat-lines' => 'false' }, 'timers' => { 'timers-hide' => '' },
                     'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
                                   'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true', 'hot-title' => 'true' },
                     'hotmagic' => { 'hot-magic-own' => '', 'hot-magic-order' => '', 'hot-magic-hidden' => '',

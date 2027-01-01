@@ -120,7 +120,9 @@ module Lode
 
   # One of your group's statuses as pictures: what the room shows of them, then
   # what their own LODE tells (bleeding, poisoned and the like, which nobody
-  # else sees), each picture once.
+  # else sees). One condition is there once, the room's "stunned" and the told
+  # "Stunned"; two that only share a picture (dazed and vertigo, or the many
+  # with no picture of their own) are both there, and the tip names each.
   # @return [Array<Hash>] icon, lich and name each
   def self.group_marks(pc, told)
     marks = []
@@ -130,7 +132,20 @@ module Lode
       thorns = name.match?(WALL_OF_THORNS)
       marks << { icon: GROUP_POSTURES[name] || "#{DEBUFF_GLYPHS[name] || (thorns ? 'vial' : 'bang')}.debuff", lich: LichArt.effect(name) || (thorns ? 'poisoned' : nil), name: name }
     end
-    marks.uniq { |mk| mk[:icon].split('.').first }.first(GROUP_STATUS_MOST)
+    marks.each_with_object([]) { |mk, kept| kept << mk unless kept.any? { |one| group_same?(one, mk) } }.first(GROUP_STATUS_MOST + 1) # (the room's, and as many as are told)
+  end
+
+  # Whether two of them are one condition: the same picture, and the same name, or one word in
+  # two forms (stunned and Stunned, calmed and Calm, hidden and Hiding, Confused and Confusion).
+  def self.group_same?(one, other)
+    return false unless one[:icon].split('.').first == other[:icon].split('.').first
+
+    names = [one, other].map { |mk| mk[:name].to_s.downcase }
+    return true if names.uniq.size == 1
+    return false if names.any? { |name| name.match?(/[^a-z]/) } # (Crippled - Legs is not Crippled - Right Limb)
+
+    short, long = names.map { |name| name.sub(/(?:ing|ion|ed|en|s)\z/, '') }.sort_by(&:size)
+    short.size >= 3 && long.start_with?(short)
   end
 
   # One of the players along BATTLE's top. member: in your group; hurt: with

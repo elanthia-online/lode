@@ -46,11 +46,26 @@ module Lode
   # Your bars for the column: the BARS part's rows, as plain bars.
   def self.battle_side_rows(m, bt) = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))
 
+  # How far the doll's picture reaches past the doll's own width, at either side and at the
+  # doll's own size: the picture has clear margins, and NERVES stands beside the head. The
+  # column keeps that room also where nothing stands beside the doll, so the picture is whole at
+  # the part's edge and the areas are clicked where they are drawn. With every wound there is,
+  # so the column is as wide whatever you are hurt by.
+  def self.battle_doll_over(m, src)
+    key = [doll_kind(m, src), src[:figure] ? true : false, src[:eye] ? true : false]
+    (@battle_doll_over ||= {})[key] ||= begin
+      drawn = []
+      figure_layers(drawn, m.merge(wounds: BODY.keys.to_h { |area| [area, [1, 0]] }), src, nerves_top: true)
+      spans = drawn.map { |ly| [ly[:x].to_f, ly[:x].to_f + ly[:w].to_f] }
+      [0, *spans.map { |from, _| -from }, *spans.map { |_, to| to - L6_NATURAL['doll'][0] }].max.ceil
+    end
+  end
+
   # What the column holds in a part w by h; nil when there is none. The doll is
   # the size asked for where there is room, smaller where the part is too low
   # or too narrow, and what stands round it is sized with it.
   # @return [Hash, nil] its width, the doll's zoom, what is over, beside and under the doll
-  def self.battle_side_plan(bt, m, w, h)
+  def self.battle_side_plan(bt, m, w, h, src)
     want = bt[:doll]
     return nil unless want && !bt[:whole]
 
@@ -66,7 +81,7 @@ module Lode
     under = if grid.empty? then bars.empty? ? 0 : (bars.size * BATTLE_SIDE_BAR) + 2
             else (((grid.sum(&:size) * ch) + ((grid.size - 1) * BATTLE_COMPACT_LINE)) * gz).ceil + 3
             end
-    fit = { most: most, room: h - title_px - 2, under: under, grid_w: grid.empty? ? 0 : (cw * 2 * gz).ceil + 4 }
+    fit = { most: most, room: h - title_px - 2, under: under, grid_w: grid.empty? ? 0 : (cw * 2 * gz).ceil + 4, over: battle_doll_over(m, src) }
     plan = text_mode? ? battle_side_words(want, fit) : battle_side_icons(want, fit)
     return nil unless plan
 
@@ -85,15 +100,17 @@ module Lode
     buffs = want[:buffs] ? true : false
     [[bad, buffs, fit[:under]], [bad, buffs, 0], [false, buffs, 0], [false, false, 0]].uniq.each do |over, good, low|
       each = [over ? BATTLE_FX_COLS[:debuffs] : 0, good ? BATTLE_FX_COLS[:buffs] : 0].max
+      # Beside the doll, each side: its effects' columns, and never less than the picture's own margin.
+      beside = ->(z) { [each * (battle_fx_px(z) + 6), (fit[:over].to_i * z).ceil].max }
       fits = lambda do |z|
-        (over ? battle_status_px(z) + 4 : 0) + (own_h * z).ceil + low <= fit[:room] && (own_w * z).ceil + 4 + (each * 2 * (battle_fx_px(z) + 6)) <= fit[:most]
+        (over ? battle_status_px(z) + 4 : 0) + (own_h * z).ceil + low <= fit[:room] && (own_w * z).ceil + 4 + (beside.(z) * 2) <= fit[:most]
       end
       next unless fits.(BATTLE_DOLL_LEAST)
 
       zoom = asked
       zoom = (0...24).inject([BATTLE_DOLL_LEAST, asked]) { |(lo, hi), _| fits.((lo + hi) / 2) ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2] }.first unless fits.(asked)
       cell = battle_fx_px(zoom) + 6
-      need = (own_w * zoom).ceil + 4 + (each * 2 * cell)
+      need = (own_w * zoom).ceil + 4 + (beside.(zoom) * 2)
       wide = [need, wide_px(BATTLE_SIDE_W), low.zero? ? 0 : fit[:grid_w]].max
       cols = each + ((wide - need) / (cell * 2))
       return { w: wide, zoom: zoom, low: low, status: over ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: [(own_h * zoom).floor / cell, 1].max,
@@ -113,10 +130,11 @@ module Lode
     return nil if fit[:room] - high.values.sum < least
 
     asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
-    zoom = [(fit[:room] - high.values.sum) / own_h.to_f, (fit[:most] - 4) / own_w.to_f, asked].min
+    full_w = own_w + (fit[:over].to_i * 2) # the doll with its picture's margins
+    zoom = [(fit[:room] - high.values.sum) / own_h.to_f, (fit[:most] - 4) / full_w.to_f, asked].min
     grid_w = high[:bars].zero? ? 0 : fit[:grid_w]
     rows = high[:buffs].zero? ? 0 : ((fit[:room] - high[:debuffs] - high[:bars] - (own_h * zoom).ceil) / row).clamp(1, grid_w.zero? ? BATTLE_FX_ROWS : BATTLE_COMPACT_FX)
-    { w: [(own_w * zoom).ceil + 4, wide_px(BATTLE_SIDE_W), grid_w].max, zoom: zoom, low: high[:bars], debuffs: high[:debuffs], buffs: rows, status: 0, fx: 0, per: 0, dcols: 0, bcols: 0 }
+    { w: [(full_w * zoom).ceil + 4, wide_px(BATTLE_SIDE_W), grid_w].max, zoom: zoom, low: high[:bars], debuffs: high[:debuffs], buffs: rows, status: 0, fx: 0, per: 0, dcols: 0, bcols: 0 }
   end
 
   # The compact bars' rows, in two blocks: each cell a bar that is on, the bonus
@@ -135,6 +153,7 @@ module Lode
 
     wide = side[:w]
     x = side[:left] ? 0 : w - wide
+    side = side.merge(at: x)
     y = if text_mode? then battle_side_lines(l, src, m, side, x)
         else
           low = battle_side_pictures(l, src, m, side, x)
@@ -191,7 +210,7 @@ module Lode
     body = figure_layers(drawn, m, src, nerves_top: true, hurt_only: side[:hurt])
     doll = zoomed(shift(drawn, 0, L6_DOLL_DY), zoom, x, y)
     l.concat(doll)
-    battle_you_hits(l, doll, side[:you], [x.round, y, (L6_NATURAL['doll'][0] * zoom).ceil, (own_h * zoom).ceil]) if side[:you]
+    battle_you_hits(l, doll, side[:you], [x.round, y, (L6_NATURAL['doll'][0] * zoom).ceil, (own_h * zoom).ceil], [side[:at].to_i + 1, side[:w] - 2]) if side[:you]
     reach = [6 * zoom, 4].max # (an area stays large enough to click on a small doll)
     body.each do |area, (name, cx, cy)|
       ax = x + (cx * zoom)
@@ -202,8 +221,9 @@ module Lode
   end
 
   # The damage you take, as a creature's is drawn over it: the doll red for a
-  # moment and the number rising over it, up twice as long. doll: its layers.
-  def self.battle_you_hits(l, doll, you, box)
+  # moment and the number rising over it, in red, twice the size and up twice
+  # as long. doll: its layers. within: the column's [x, width], which it keeps to.
+  def self.battle_you_hits(l, doll, you, box, within)
     hits = you[:hits].last(BATTLE_YOU_MOST)
     return if hits.empty?
 
@@ -211,7 +231,7 @@ module Lode
     reds = body ? battle_flashes(hits).last(2) : []
     reds.each { |ms| l << body.slice(:x, :y, :w, :h, :src).merge(kind: :image, opacity: 0.8, tint: rgb(255, 70, 60), shown_from: ms, shown_until: ms + BATTLE_FLASH_MS) }
     plan = battle_plan({ BATTLE_YOU => hits }, [], BATTLE_YOU_LAYERS - reds.size)
-    battle_hits(l, plan[:hits][BATTLE_YOU] || [], box, title_px, plan, [0, you[:max].to_i], ms: BATTLE_YOU_MS)
+    battle_hits(l, plan[:hits][BATTLE_YOU] || [], box, title_px, plan, [0, you[:max].to_i], ms: BATTLE_YOU_MS, ink: BATTLE_YOU_INK, grow: BATTLE_YOU_GROW, within: within)
   end
 
   # Your bars under the doll: plain ones, the name and the value inside each.

@@ -219,7 +219,8 @@ module Lode
       { key: 'battle-fixed-size', type: :number_input, label: 'Fixed: size of a creature when they are not (pixels)', min: BATTLE_FIXED['size'][1][0], max: BATTLE_FIXED['size'][1][1], step: 4 },
       { key: 'battle-fixed-space', type: :number_input, label: 'Fixed: from one to the next (percent of the size; under 100 they overlap, the nearer in front)', min: BATTLE_FIXED['space'][1][0], max: BATTLE_FIXED['space'][1][1], step: 5 },
       { key: 'battle-fixed-rows', type: :number_input, label: 'Fixed: rows', min: BATTLE_FIXED['rows'][1][0], max: BATTLE_FIXED['rows'][1][1], step: 1 },
-      pick.('battle-face', 'The creatures face', BATTLE_FACES), pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES),
+      pick.('battle-face', 'The creatures face', BATTLE_FACES.merge('left' => battle_left_label(BATTLE_FACES['left']))),
+      pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES.merge('left' => battle_left_label(BATTLE_DOLL_SIDES['left']))),
       { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
       yes_no.('battle-doll-debuffs', 'Your statuses over the doll and your debuffs at its left'), yes_no.('battle-doll-buffs', 'Your buffs at its right'),
       yes_no.('battle-doll-hurt-only', 'Eyes, BACK and NERVES on it only where you have a wound or a scar'),
@@ -339,7 +340,9 @@ module Lode
                 'Your injury doll at one side, from the heading down, with your statuses over it, your debuffs at its left and your buffs at its right, all sized with it. The creatures face it. ' \
                 'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it your bars go first, then the statuses and debuffs, then the buffs: ' \
                 'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL. ' \
-                'The damage you take rises over it as a number, as a creature\'s does, and stays twice as long: it is what your health fell by, whatever took it.'],
+                'The damage you take rises over it as a red number, twice the size of a creature\'s and up twice as long: it is what your health fell by, whatever took it. ' \
+                "The pictures are drawn facing right, so the doll is at the right unless you move it. With the doll at the left, or the creatures facing left, LODE draws each picture again the other way round, " \
+                "once, into data/lode/#{BattleArt::LEFT} (as large again as the pictures: the choice says how large before you make it, and the menu asks). That folder can be deleted while nothing faces left."],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \
                 'Under your doll they are plain bars with the numbers inside, and the size does not count.']],

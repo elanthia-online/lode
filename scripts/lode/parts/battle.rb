@@ -48,6 +48,8 @@ module Lode
   BATTLE_YOU = 'you'.freeze # the hits on you, among the creatures'
   BATTLE_YOU_MS = BATTLE_HIT_MS * 2 # a number over your doll is up twice as long as one over a creature
   BATTLE_YOU_MOST = 4 # as many of them at once, the newest
+  BATTLE_YOU_INK = rgb(255, 64, 52) # red: it is your own blood
+  BATTLE_YOU_GROW = 2 # and twice the size of a creature's
   BATTLE_YOU_LAYERS = 96 # and the layers they may take: fewer steps and shadows where they would take more
   BATTLE_HIT_RISE = 0.3
   BATTLE_HIT_STEPS = 10
@@ -62,6 +64,7 @@ module Lode
     LOOK_SECONDS = 5 # between two looks for a set another LODE downloaded
 
     LEFT = 'creatures_left' # the same pictures facing the other way: made here, never downloaded
+    LEFT_MADE = 'made.txt' # written there when every picture was gone through: what is older than it is not tried again
 
     @all = nil # looked for again when LODE is loaded again
     @left = {} # the file names that have their mirrored one
@@ -70,7 +73,7 @@ module Lode
     def self.forget
       @all = nil
       @left = {}
-      @turned = nil
+      @turned = nil # (and what is owed is counted again: it goes by the set)
     end
 
     def self.slug(name) = name.to_s.downcase.gsub(/[^a-z0-9]+/, '_').gsub(/\A_|_\z/, '')
@@ -83,6 +86,8 @@ module Lode
         set = File.file?(note) ? File.mtime(note) : nil
         forget unless set == @set
         @set = set
+        # The mirrored ones deleted meanwhile: none is named until it is made again.
+        @left, @turned, @owed_for = {}, nil, nil unless @left.empty? || File.directory?(File.join(DATA_DIR, 'lode', LEFT))
       end
       @all ||= Dir.glob(File.join(DATA_DIR, 'lode', FOLDER, '*.png')).each_with_object({}) do |path, found|
         head = File.binread(path, 24).to_s
@@ -112,6 +117,33 @@ module Lode
 
     # How many face left by now: a page that wants them is drawn again as they come.
     def self.left_count = @left.size
+
+    # What facing left has still to make: how many pictures, and their bytes. [0, 0] once each
+    # has its copy, and while they are being made. Counted once for a set.
+    # @return [Array(Integer, Integer)]
+    def self.left_owed
+      pics = all
+      return [0, 0] if pics.empty? || @turned.equal?(pics) || @turning&.alive?
+      return @owed if @owed_for.equal?(pics)
+
+      dir = File.join(DATA_DIR, 'lode', LEFT)
+      made = File.join(dir, LEFT_MADE)
+      made = File.file?(made) ? File.mtime(made) : nil
+      there = File.directory?(dir) ? Dir.children(dir).to_h { |file| [file, true] } : {} # (one look at the folder, not one a picture)
+      count = bytes = 0
+      pics.each_value do |file, _, _|
+        from = File.stat(File.join(DATA_DIR, 'lode', FOLDER, file))
+        next if there[file] && File.mtime(File.join(dir, file)) >= from.mtime
+        next if made && made >= from.mtime # (one that cannot be turned is not asked about again)
+
+        bytes += from.size
+        count += 1
+      rescue SystemCallError
+        next
+      end
+      @owed_for = pics
+      @owed = [count, bytes].freeze
+    end
 
     # Every picture mirrored into data/lode/creatures_left, in a thread of its
     # own: once for a set, and again for a picture that is newer than its copy.
@@ -146,6 +178,7 @@ module Lode
       rescue SystemCallError, Zlib::Error
         next
       end
+      File.write(File.join(dir, LEFT_MADE), "#{pics.size}\n") rescue nil
     end
 
     # A picture's bytes, left and right changed over: each row of it backwards.
@@ -208,11 +241,11 @@ module Lode
     fallen, list = (bt[:list] || []).partition { |cr| cr[:dead] }
     in_window('battle') do
       battle_fallen(l, src, fallen, bt, w - battle_get(l, src, bt[:art], w))
-      side = battle_side_plan(bt, m, w, h)
+      side = battle_side_plan(bt, m, w, h, src)
       # Your bars: under the doll when that is asked and there is room, else along the bottom.
       if bt[:bars] && !(side && (side[:bars] || side[:grid]))
         h -= battle_bars(l, src, m, bt, w, h)
-        side = battle_side_plan(bt.merge(doll: bt[:doll]&.merge(bars: false)), m, w, h)
+        side = battle_side_plan(bt.merge(doll: bt[:doll]&.merge(bars: false)), m, w, h, src)
       end
       @battle_doll_drawn = side && (side[:zoom] * 100).round unless bt[:whole] # (for its menu: the size it has room for)
       x0, wide = battle_side(l, src, m, side, w, h)
@@ -933,25 +966,37 @@ module Lode
   # The damage, on its body: each number rises and is gone, by the browser's
   # clock, so the page is not drawn again for it. A larger share of its health
   # is a larger number; several at once stand beside each other. plan: battle_plan.
-  # ms: how long a number is up.
-  def self.battle_hits(l, hits, box, top, plan, health, ms: BATTLE_HIT_MS)
+  # ms: how long a number is up. ink: its color. grow: how many times the size.
+  # within: [x, width] it stays inside (a number too wide for that is as large as fits).
+  def self.battle_hits(l, hits, box, top, plan, health, ms: BATTLE_HIT_MS, ink: BATTLE_INK, grow: 1, within: nil)
     x, y, w, h = box
     steps = plan[:steps]
     hits.each do |hit|
       text = hit[:amount].to_s
       share = health && health[1].to_i.positive? ? hit[:amount] * 4.0 / health[1] : hit[:amount] / 150.0
-      size = (15 + (15 * share.clamp(0.0, 1.0))).clamp(10, [h * 0.45, 10].max).round
+      # (grown, each has a height of its own, three down the body: no larger than leaves them apart)
+      size = ((15 + (15 * share.clamp(0.0, 1.0))) * grow).clamp(10, [h * (grow > 1 ? 0.32 : 0.45), 10].max).round
       tw = text_w(text, size, strong: true).ceil + 4
+      if within && tw > within[1]
+        size = [(size * (within[1] - 4.0) / tw).floor, 10].max
+        tw = [text_w(text, size, strong: true).ceil + 4, within[1]].min
+      end
       th = (size * font_scale * 1.2).ceil
       side = [0, 0.26, -0.26][hit[:n] % 3]
       cx = [x + (w / 2) + (w * side).round - (tw / 2), 0].max
+      cx = cx.clamp(within[0], [within[0] + within[1] - tw, within[0]].max) if within
       from = y + (h * 0.42).round
+      rise = h * BATTLE_HIT_RISE
+      if grow > 1 # so large, each has a height of its own down the body and rises little: they would cover each other
+        from = y + (h * [0.5, 0.8, 0.2][(hit[:lane] || hit[:n]) % 3]).round - (th / 2)
+        rise = [rise, th * 0.15].min
+      end
       steps.times do |k|
         done = steps == 1 ? 0.5 : k / (steps - 1.0)
-        cy = [from - (h * BATTLE_HIT_RISE * (1 - ((1 - done)**2))).round, top].max
+        cy = [from - (rise * (1 - ((1 - done)**2))).round, top].max
         solid = steps > 4 && k >= steps - 2 ? [0.7, 0.35][k - steps + 2] : 1.0
         clock = battle_clock(hit[:at], k, steps, ms)
-        [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, BATTLE_INK.merge(a: solid)]].last(1 + plan[:shadows]).each do |dx, dy, color|
+        [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, ink.merge(a: solid)]].last(1 + plan[:shadows]).each do |dx, dy, color|
           label(l, [cx + dx, 0].max, cy + dy, tw, th, text, color, align: :center, size: size, strong: true)
           l.last.merge!(clock)
         end

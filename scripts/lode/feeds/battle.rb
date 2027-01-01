@@ -82,7 +82,7 @@ module Lode
     hp = (Char.health.to_i rescue nil)
     was = @battle_you_hp
     @battle_you_hp = hp
-    return unless shown && was && hp && hp < was && settings['battle-doll-hits'] != false
+    return unless shown && was && hp && hp < was && battle_you_wanted?
 
     battle_lock.synchronize do
       list = (@battle_you_hits ||= [])
@@ -90,10 +90,18 @@ module Lode
       list.reject! { |hit| hit[:at] + BATTLE_YOU_MS <= now }
       @battle_n = @battle_n.to_i + 1
       at = [now, list.last ? list.last[:at] + BATTLE_HIT_GAP : 0].max
-      list << { id: BATTLE_YOU, n: @battle_n, amount: was - hp, at: at, red: battle_red?(BATTLE_YOU, at, now) }.freeze
+      # (lane: its turn among your own, which are drawn one under the other; n counts the creatures' too)
+      @battle_you_lane = (@battle_you_lane.to_i + 1) % 3
+      list << { id: BATTLE_YOU, n: @battle_n, lane: @battle_you_lane, amount: was - hp, at: at, red: battle_red?(BATTLE_YOU, at, now) }.freeze
       events << [:battle] unless @battle_due
       @battle_due = true
     end
+  end
+
+  # Whether the damage you take is drawn at all: your doll is asked for, and its numbers are on.
+  # Where it is not, your health falling keeps nothing and draws nothing again.
+  def self.battle_you_wanted?
+    BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off' && settings['battle-doll-hits'] != false && !simple?
   end
 
   # The hits on you still up.
@@ -303,7 +311,7 @@ module Lode
         look[:chips] = (exp_bonuses || []).reject { |key,| look[:bars_off].include?(key) }
       end
     end
-    if look[:doll] && settings['battle-doll-hits'] != false
+    if look[:doll] && battle_you_wanted?
       you = look[:test] ? battle_test_you : { hits: battle_you_hits_now, max: (Char.max_health.to_i rescue 0) }
       look[:you] = you unless you[:hits].empty?
     end
@@ -326,6 +334,32 @@ module Lode
     list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
     list = look[:fixed] ? battle_slots(list) : list.tap { @battle_slots = nil }
     look.merge(list: list, hits: battle_hits_now)
+  end
+
+  # --- the pictures facing left -----------------------------------------------------------
+  # The pictures are drawn facing right. Facing left (chosen, or with your doll at the left)
+  # takes each one again the other way round, which BattleArt makes once, into a folder of
+  # its own. Whoever chooses left is told first what that writes and how large it is.
+  # @return [String, nil] "579 pictures, about 29.5 MB"; nil once they are made, or with no pictures
+  def self.battle_left_owed
+    count, bytes = BattleArt.left_owed
+    return nil if count.zero?
+
+    size = bytes < 1_048_576 ? 'under 1 MB' : "about #{format('%.1f', bytes / 1_048_576.0).sub(/\.0\z/, '')} MB"
+    "#{count} #{count == 1 ? 'picture' : 'pictures'}, #{size}"
+  end
+
+  # The question a menu asks before left is chosen.
+  def self.battle_left_ask
+    owed = battle_left_owed
+    owed && "The creature pictures face right. To face left, LODE draws each one again the other way round: #{owed}, " \
+            "in data/lode/#{BattleArt::LEFT}. It does that once; the folder can be deleted while nothing faces left. Go ahead?"
+  end
+
+  # A left choice's name in SETTINGS, where nothing can ask: it says the same before it is chosen.
+  def self.battle_left_label(text)
+    owed = battle_left_owed
+    owed ? "#{text} (first draws them facing left: #{owed})" : text
   end
 
   # Whether the room says somebody is hiding ("obvious signs of someone hiding"), as the filters last read it.

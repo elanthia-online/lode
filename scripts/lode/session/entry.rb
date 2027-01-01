@@ -99,7 +99,7 @@ module Lode
     'battle-fixed-space'     => 100, # percent of the size between two of them; under 100 they overlap
     'battle-fixed-rows'      => 1,
     'battle-fixed-fit'       => true, # a creature as large as its row has room for, in place of the size
-    'battle-doll'            => 'off', # BATTLE_DOLL_SIDES
+    'battle-doll'            => 'right', # BATTLE_DOLL_SIDES: the pictures face right, so nothing is made for it there
     'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
     'battle-doll-debuffs'    => true, # your statuses over it, your debuffs at its left
     'battle-doll-buffs'      => true, # your buffs at its right

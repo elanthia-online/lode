@@ -228,7 +228,7 @@ module Lode
                     [key, [names.key?(settings[key]) ? settings[key] : (names.key?(DEFAULT_SETTINGS[key]) ? DEFAULT_SETTINGS[key] : names.keys.first),
                            names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
                   end,
-                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn,
+                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn, left_ask: battle_left_ask,
                   fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
@@ -378,10 +378,15 @@ module Lode
               button(key: 'battle-form-rows-down', label: 'Fewer rows', disabled: loose || rows <= least.('rows'), on: { activate: fight[:fixed_steps][['rows', -1]] })
             end
             group(key: 'battle-face-menu', menu: :submenu, label: side == 'off' ? 'The creatures face' : 'The creatures face (your doll, while it shows)') do
-              BATTLE_FACES.each { |k, text| button(key: "battle-face-#{k}", label: text, indicator: :radio, checked: face == k, on: { activate: faces[k] }) }
+              # (left asks first, while its pictures are not made)
+              BATTLE_FACES.each do |k, text|
+                button(key: "battle-face-#{k}", label: text, indicator: :radio, checked: face == k, **(k == 'left' && face != k && fight[:left_ask] ? { confirm: fight[:left_ask] } : {}), on: { activate: faces[k] })
+              end
             end
             group(key: 'battle-doll-menu', menu: :submenu, label: 'Your injury doll') do
-              BATTLE_DOLL_SIDES.each { |k, text| button(key: "battle-doll-#{k}", label: text, indicator: :radio, checked: side == k, on: { activate: sides[k] }) }
+              BATTLE_DOLL_SIDES.each do |k, text|
+                button(key: "battle-doll-#{k}", label: text, indicator: :radio, checked: side == k, **(k == 'left' && side != k && fight[:left_ask] ? { confirm: fight[:left_ask] } : {}), on: { activate: sides[k] })
+              end
               divider(key: 'battle-doll-d1')
               fight[:doll].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: side == 'off', on: { activate: go }) }
               divider(key: 'battle-doll-d2')

@@ -191,6 +191,11 @@
         SETTINGS, or ;lode --death-lines=off.
       - fix: in a CREATURES part too low for the bounty's button under its words, the button
         stands at the right of them.
+      - change: AS/CS/DS/TD can leave out REFRESH and the stance line, use the shorthand names
+        always (pAS, bDS, elemTD), which lets more stats into a row, and draw a line between
+        each stat: right-click it, or SETTINGS.
+      - change: HOTBAR, MAGIC and FAVORITES can each go without their title, and CREATURES and
+        PLAYERS without their heading; the buttons and rows take that room. Right-click the part.
       - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
         hidden with the rest of the attack now.
     v1.2.0 (2026-12-31)

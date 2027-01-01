@@ -1,7 +1,7 @@
 # Which of your wounds bleed, and which are bandaged. The game says it only
 # in HEALTH, so LODE reads every HEALTH that goes by and asks for one quietly
 # while you bleed: when the bleeding starts or stops, when your wounds change,
-# after you tend one, and now and then in between. The doll marks them, and a
+# after you tend one, when a bandage comes off, and now and then in between. The doll marks them, and a
 # click on a wound tends it (TEND, first aid) or cures it (CURE, an Empath's).
 module Lode
   BLEED_HEARS = 'lode_bleeding'
@@ -15,7 +15,8 @@ module Lode
   # Back                 1                   No               Yes                3s
   BLEED_ROW = %r{\A(?:<d cmd=[^>]*>)?([A-Z][A-Za-z ]*?)(?:</d>)?\s{2,}(\d+)\s+(Yes|No)\s+(Yes|No)\s+(\S+)\z}
   BLEED_ENDS = /Maximum Health Points:/ # every HEALTH has it, after the table
-  BLEED_NEWS = /\AAfter some effort you manage to (?:stop|reduce) the bleeding/ # a wound was tended: ask again
+  # A wound was tended, or its bandage came off ("... come loose and you begin to bleed again."): ask again.
+  BLEED_NEWS = /\A(?:After some effort you manage to (?:stop|reduce) the bleeding|The bandages on your [a-z ]+ come loose)/
   # What a click on a wound of the doll does.
   DOLL_CLICKS = { 'auto' => 'Cure it as an Empath, tend it as anyone else', 'cure' => 'Cure it (CURE, an Empath\'s)',
                   'tend' => 'Tend it (TEND, first aid)', 'off' => 'Nothing' }.freeze

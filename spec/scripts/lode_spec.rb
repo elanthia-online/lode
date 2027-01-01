@@ -8857,6 +8857,7 @@ RSpec.describe 'lode.lic' do
       expect(pic[:x]).to eq(sign[:x])
       expect(pic[:y] + pic[:h]).to eq(sign[:y] + sign[:h]) # on the floor of the square
       tall = face(row(troll.merge(art: 'gigas_shield_maiden')))
+      expect(tall[:src]).to eq('/data/creatures/gigas_shield-maiden.png') # each its own
       expect(tall[:h]).to eq(px + 1)
       expect(tall[:x] + (tall[:w] / 2.0)).to be_within(1).of(sign[:x] + (sign[:w] / 2.0)) # a narrow one in the middle of it
       with = row(troll.merge(art: 'cave_troll'))
@@ -8869,8 +8870,14 @@ RSpec.describe 'lode.lic' do
       expect(face(row(troll.merge(art: 'unheard_of')))).to be_nil
       expect(row(troll.merge(art: 'unheard_of'))).to eq(row(troll))
       none = []
+      plain = []
       suite.in_window('creatures') { suite.creature_row(none, src.except(:prefix), troll.merge(art: 'cave_troll'), 0, 26, suite::L3_WIDE.merge(col_w: 300)) }
+      suite.in_window('creatures') { suite.creature_row(plain, src.except(:prefix), troll, 0, 26, suite::L3_WIDE.merge(col_w: 300)) }
       expect(face(none)).to be_nil
+      expect(none).to eq(plain) # drawn as one with no picture is
+      small = []
+      suite.creature_face(small, src, troll.merge(art: 'cave_troll'), 4, 4, 0)
+      expect(small.select { |ly| ly[:src].to_s.include?('cave_troll') }).to be_empty # no room: no picture
     end
 
     it 'fades a dead one, and leaves the pictures out of the text look' do
@@ -8908,6 +8915,8 @@ RSpec.describe 'lode.lic' do
       after { suite.instance_variable_set(:@battle_kinds, nil) }
 
       it 'gives each creature of the list the picture BATTLE has for it, the dead too, until it is turned off' do
+        suite.settings.delete('creature-pictures') # settings saved before there was the switch: on
+        expect(suite.creatures_state[:list].first[:art]).to eq('cave_troll')
         suite.settings['creature-pictures'] = true
         expect(suite.creatures_state[:list].map { |cr| [cr[:id], cr[:dead], cr[:art]] }).to eq([['1', false, 'cave_troll'], ['3', false, nil], ['2', true, 'cave_troll']])
         suite.dialog_handle([:dialog, :creature_pictures, false])
@@ -8915,6 +8924,7 @@ RSpec.describe 'lode.lic' do
         expect(suite.creatures_state[:list].map { |cr| cr[:art] }).to eq([nil, nil, nil])
         suite.dialog_handle([:dialog, :creature_pictures, true])
         expect(suite.creatures_state[:list].first[:art]).to eq('cave_troll')
+        expect(suite).to have_received(:save_settings).at_least(:twice)
         expect(suite::DEFAULT_SETTINGS['creature-pictures']).to be(true)
       end
 
@@ -8938,6 +8948,8 @@ RSpec.describe 'lode.lic' do
         expect(press.()).to eq(['check', true, 'Creature pictures', [:dialog, :creature_pictures, false]])
         suite.settings['creature-pictures'] = false
         expect(press.()).to eq(['check', false, 'Creature pictures', [:dialog, :creature_pictures, true]])
+        suite.settings.delete('creature-pictures')
+        expect(press.()[1]).to be(true)
         allow(suite::BattleArt).to receive(:left_owed).and_return([0, 0])
         expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('creature-pictures')
         pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], [*sec[:fields]].map { |f| f[:key] }] }
@@ -9026,10 +9038,15 @@ RSpec.describe 'lode.lic' do
         expect(suite.instance_variable_get(:@bleed)).to eq(rows)
       end
 
-      it 'notes a wound that was tended, so HEALTH is asked again' do
+      it 'notes a wound that was tended, and a bandage that came off, so HEALTH is asked again' do
         expect { suite.bleed_hear('After some effort you manage to stop the bleeding.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
         expect { suite.bleed_hear('After some effort you manage to reduce the bleeding somewhat.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
         expect { suite.bleed_hear('You say, "After some effort you manage to stop the bleeding."') }.not_to(change { suite.instance_variable_get(:@bleed_news).to_i })
+        # a bandage that comes off, as the game says it; somebody else's is not yours
+        expect { suite.bleed_hear('The bandages on your right leg come loose and you begin to bleed again.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
+        expect { suite.bleed_hear('The bandages on your back come loose.') }.to change { suite.instance_variable_get(:@bleed_news).to_i }.by(1)
+        expect { suite.bleed_hear("The bandages on Somebody's chest come loose and he begins to bleed again.") }.not_to(change { suite.instance_variable_get(:@bleed_news).to_i })
+        expect { suite.bleed_hear('Somebody says, "The bandages on your back come loose."') }.not_to(change { suite.instance_variable_get(:@bleed_news).to_i })
       end
     end
 

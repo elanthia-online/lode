@@ -10329,6 +10329,65 @@ RSpec.describe 'lode.lic' do
           expect(mono.map { |ly| ly[:foreground] }).to eq(([suite::VALUE] * 3) + [suite::CAPTION])
         end
 
+        it 'lets an Empath click a wound to take it over, each wound a button as wide as its words, and nobody else' do
+          some = hurt.slice('rightArm', 'nsys', 'neck').merge('leftFoot' => [1, 0])
+          group = [pal('Ally', group: true, hurt: some, marks: [])]
+          plain = drawn([foe('1')], group: group, people: both)
+          expect(plain.select { |ly| ly[:key].to_s.start_with?('gx_') }).to be_empty
+          layers = drawn([foe('1')], group: group, people: both, transfer: true)
+          takes = layers.select { |ly| ly[:key].to_s.start_with?('gx_') }
+          expect(takes.map { |ly| ly[:key] }).to eq(%w[gx_Ally_rightArm gx_Ally_nsys gx_Ally_neck]) # (TRANSFER has no place for a foot)
+          expect(takes.map { |ly| ly[:label] }).to eq(['transfer Ally right arm - right arm wound 2', 'transfer Ally nerves - nerves wound 1', 'transfer Ally neck - neck scar 3'])
+          expect(takes).to all(include(activates: true))
+          said = lines(layers)
+          takes.first(2).zip(said.first(2)) { |take, word| expect([take[:x1], take[:x2] - take[:x1]]).to eq([word[:x], suite.text_w(word[:text], suite::BODY_SIZE).ceil]) }
+          row = layers.find { |ly| ly[:key] == 'ghurt_0' }
+          expect(takes.map { |ly| layers.index(ly) }.min).to be > layers.index(row) # over the row's own tip, so the click is theirs
+          expect(takes.map { |ly| ly[:x2] }.max).to be <= row[:x2]
+          bt = { transfer: true, group: group }
+          expect(suite.battle_transfer_cmd('gx_Ally_rightArm', bt)).to eq('transfer Ally right arm')
+          expect(suite.battle_transfer_cmd('gx_Ally_nsys', bt)).to eq('transfer Ally nerves')
+          expect(suite.battle_transfer_cmd('gx_Ally_chest', bt)).to be_nil # not hurt there now
+          expect(suite.battle_transfer_cmd('gx_Ally_leftFoot', bt)).to be_nil
+          expect(suite.battle_transfer_cmd('gx_Other_rightArm', bt)).to be_nil # nobody shown
+          expect(suite.battle_transfer_cmd('gx_Ally_rightArm', bt.merge(transfer: nil))).to be_nil
+          expect(suite.battle_transfer_cmd('gx_Ally_rightArm', { transfer: true, group: [group[0].merge(away: true)] })).to be_nil
+          expect(suite.battle_transfer_cmd('gx_Ally_rightArm;kill', bt)).to be_nil
+          away = drawn([foe('1')], group: [group[0].merge(away: true)], people: both, transfer: true)
+          expect(away.select { |ly| ly[:key].to_s.start_with?('gx_') }).to be_empty # not in the room: nothing to reach
+          sent = []
+          allow(suite).to receive(:put) { |cmd| sent << cmd }
+          was = suite.model
+          suite.model = { battle: bt }
+          suite.handle_region('gx_Ally_rightArm')
+          suite.handle_region('gx_Ally_chest')
+          expect(sent).to eq(['transfer Ally right arm'])
+        ensure
+          suite.model = was if was
+        end
+
+        it 'offers it only to an Empath whose click on a wound cures, with the injuries showing' do
+          was = suite.settings.slice('doll-click', 'battle-group', 'battle-group-hurt', 'battle-doll')
+          suite.settings.merge!('battle-group' => true, 'battle-group-hurt' => true, 'doll-click' => 'auto')
+          allow(suite).to receive(:battle_people).and_return([pal('Ally', group: true, hurt: hurt, marks: [])])
+          state = -> { suite.battle_state(shown, { list: [] }) }
+          stub_const('Stats', double(prof: 'Empath'))
+          expect(state.()).to include(transfer: true)
+          suite.settings['doll-click'] = 'off'
+          expect(state.()).not_to have_key(:transfer)
+          suite.settings['doll-click'] = 'tend'
+          expect(state.()).not_to have_key(:transfer)
+          suite.settings['doll-click'] = 'cure'
+          expect(state.()).to include(transfer: true)
+          suite.settings['battle-group-hurt'] = false
+          expect(state.()).not_to have_key(:transfer)
+          suite.settings['battle-group-hurt'] = true
+          stub_const('Stats', double(prof: 'Warrior'))
+          expect(state.()).not_to have_key(:transfer) # (cure chosen by hand is still not a transfer)
+        ensure
+          %w[doll-click battle-group battle-group-hurt battle-doll].each { |key| was.key?(key) ? suite.settings[key] = was[key] : suite.settings.delete(key) }
+        end
+
         it 'counts those it has no room for, and never leaves its cell' do
           all = suite::BODY.keys.to_h { |area| [area, [2, 0]] }
           layers = drawn([foe('1')], w: 200, group: [pal('Ally', group: true, hurt: all, marks: [])], people: both)

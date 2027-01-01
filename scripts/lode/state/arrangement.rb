@@ -710,6 +710,9 @@ module Lode
       settings['treasure-names'] = settings['treasure-names'] == 'noun' ? 'full' : 'noun'
       save_settings
     when /\Atgt_(\d+)\z/ then put "target ##{Regexp.last_match(1)}"
+    when BATTLE_TRANSFER_KEY
+      cmd = battle_transfer_cmd(region, (model || {})[:battle])
+      put cmd if cmd
     when /\A(?:loot|dead)_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
     when /\Aexit_(\w+)\z/
       dir = Regexp.last_match(1)

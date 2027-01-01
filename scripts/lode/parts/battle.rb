@@ -692,12 +692,13 @@ module Lode
             ('in your group' unless pc[:group] == false), ('no injuries' if at[:hurt] && pc[:hurt] && pc[:hurt].empty?)].compact
     tip += " - #{more.join(', ')}" unless more.empty?
     l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: by + BATTLE_GROUP_BAR, label: clip(tip, 200) }
-    battle_member_hurt(l, pc, { x: x, y: by + BATTLE_GROUP_BAR + 1, w: w, n: at[:n] }) if at[:hurt]
+    battle_member_hurt(l, pc, { x: x, y: by + BATTLE_GROUP_BAR + 1, w: w, n: at[:n], take: bt[:transfer] && !pc[:away] }) if at[:hurt]
   end
 
   # Where one of your group is hurt, in words under their bar: the wounds, then
   # the scars, the worst first, each in the color the doll gives its rank.
   # Those there is no room for are a number; the tip says them all.
+  # at[:take]: you are an Empath, and a click on one takes it over (TRANSFER); each is then a button of its own.
   def self.battle_member_hurt(l, pc, at)
     items = battle_hurt_items(pc[:hurt])
     return if items.empty?
@@ -715,20 +716,27 @@ module Lode
       label(l, cx, y, wides[i] + 2, row_px, texts[i], ink, size: BODY_SIZE)
       cx += wides[i]
     end
+    taken = at[:take] && pc[:name].to_s.match?(/\A[A-Z][a-z]+\z/) ? items.first(shown).each_index.select { |i| BATTLE_TRANSFERS.include?(items[i][4]) } : []
     rest = items.size - shown
     label(l, cx, y, [x + w - cx, 8].max, row_px, clip_w(shown.zero? ? "#{rest} #{rest == 1 ? 'injury' : 'injuries'}" : "+#{rest}", [x + w - cx, 8].max, BODY_SIZE), CAPTION, size: BODY_SIZE) if rest.positive?
     l << { kind: :region, key: "ghurt_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + row_px, label: clip("#{pc[:name]} is hurt: #{items.map { |it| it[1] }.join(', ')}", 200) }
+    # Over that: each wound you can take over, as wide as its words.
+    taken.each do |i|
+      from = x + wides.first(i).sum
+      l << { kind: :region, key: "gx_#{pc[:name]}_#{items[i][4]}", x1: from, y1: y, x2: from + wides[i], y2: y + row_px, activates: true,
+             label: "transfer #{pc[:name]} #{BODY[items[i][4]][0]} - #{items[i][1]}" }
+    end
   end
 
   # Injuries ({ area => [wound, scar] }) as [short words, long words, :wound or
-  # :scar, rank]: the wounds, then the scars, each lot the worst first. A wound
+  # :scar, rank, area]: the wounds, then the scars, each lot the worst first. A wound
   # takes the place of the scar under it, as on the doll; the long words have both.
   def self.battle_hurt_items(hurt)
     items = (hurt || {}).filter_map do |area, (wound, scar)|
       short = BATTLE_AREAS[area] or next
       long = BODY[area][0]
-      if wound.to_i.positive? then ["#{short} #{wound}", "#{long} wound #{wound}#{" over scar #{scar}" if scar.to_i.positive?}", :wound, wound.to_i]
-      elsif scar.to_i.positive? then ["#{short} scar #{scar}", "#{long} scar #{scar}", :scar, scar.to_i]
+      if wound.to_i.positive? then ["#{short} #{wound}", "#{long} wound #{wound}#{" over scar #{scar}" if scar.to_i.positive?}", :wound, wound.to_i, area]
+      elsif scar.to_i.positive? then ["#{short} scar #{scar}", "#{long} scar #{scar}", :scar, scar.to_i, area]
       end
     end
     items.each_with_index.sort_by { |(_, _, kind, rank), i| [kind == :wound ? 0 : 1, -rank, i] }.map(&:first)

@@ -338,6 +338,7 @@ module Lode
     look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true, hurt: settings['battle-group-hurt'] != false,
                       align: BATTLE_GROUP_ALIGNS.key?(settings['battle-group-align']) ? settings['battle-group-align'] : DEFAULT_SETTINGS['battle-group-align'] }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].values_at(:group, :room).any?
+    look[:transfer] = true if look[:group] && look[:people][:hurt] && battle_transfers?
     look[:group] += [battle_hider] if look[:group] && !look[:test] && battle_hider? # (whoever the row is for: it is nobody you can name)
     # Your group alone, and you have none: no row, and its room is the creatures'. (With the room's players too, their place is kept.)
     look.delete(:group) if look[:group] && look[:group].empty? && !look[:people][:room]
@@ -380,6 +381,28 @@ module Lode
   # Whether the room says somebody is hiding ("obvious signs of someone hiding"), as the filters last read it.
   def self.battle_hider?
     defined?(LodeFilters) && LodeFilters.respond_to?(:hidden_player_detected) && LodeFilters.hidden_player_detected == true
+  end
+
+  # What TRANSFER takes for a place (an injured foot is the leg's, to the game).
+  BATTLE_TRANSFERS = %w[head neck rightEye leftEye chest abdomen back rightArm leftArm rightHand leftHand rightLeg leftLeg nsys].freeze
+  BATTLE_TRANSFER_KEY = /\Agx_([A-Z][a-z]+)_([A-Za-z]+)\z/
+
+  # Whether a click on a wound of one of your group takes it over: for an Empath, unless a click
+  # on a wound is set to do something else (the doll's own choice: cure for an Empath, tend, or nothing).
+  def self.battle_transfers?
+    prof = (Stats.prof rescue nil).to_s
+    prof == 'Empath' && doll_way(prof) == 'cure'
+  end
+
+  # The command for a click on one (key: gx_Name_area); nil for anybody not shown with that wound now.
+  def self.battle_transfer_cmd(key, bt)
+    name, area = key.to_s.match(BATTLE_TRANSFER_KEY)&.captures
+    return nil unless name && BATTLE_TRANSFERS.include?(area) && bt && bt[:transfer]
+
+    pc = (bt[:group] || []).find { |one| one[:name] == name && !one[:away] } or return nil
+    return nil unless Array((pc[:hurt] || {})[area]).any? { |rank| rank.to_i.positive? }
+
+    "transfer #{name} #{BODY[area][0]}"
   end
 
   # That one among the players along the top: nobody to name, no health to show.

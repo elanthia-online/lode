@@ -261,17 +261,40 @@ module Lode
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
       field = []
+      found = battle_loot(bt[:loot], x0, wide, title_px + (back ? back[:high] : 0), h)
       Thread.current[:lode_plate] = back && back[:plate]
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
-                   { w: wide, h: h, used: l.size + battle_map_size(back), strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
+                   { w: wide, h: h, used: l.size + battle_map_size(back) + found.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
       field = shift(field, x0, 0)
-      next l.concat(field) unless back
+      next l.concat(field, found) unless back
 
-      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip])
+      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found)
       l.insert(base, *back[:under])
     ensure
       Thread.current[:lode_plate] = nil
     end
+  end
+
+  BATTLE_LOOT_W = 240 # the most the list of what a search gave takes, across
+  BATTLE_LOOT_INK = { 'silver' => GOLD, 'boost' => rgb(120, 214, 150) }.freeze
+
+  # What your searches gave (feeds/loot.rb), over the creatures' side at its top
+  # right: the newest first on a dark plate, each for its time. Nothing to click.
+  # @return [Array<Hash>] its layers (none with nothing found, or no room)
+  def self.battle_loot(loot, x0, wide, top, h)
+    list = Array(loot).first([(h - top - 4) / row_px, 0].max)
+    w = [wide - 8, BATTLE_LOOT_W].min
+    return [] if list.empty? || w < 60
+
+    words = list.map { |one| clip_w(one[:text].to_s, w - 8, BODY_SIZE) }
+    w = [words.map { |text| text_w(text, BODY_SIZE).ceil }.max + 8, w].min
+    x = x0 + wide - w - 4
+    l = [{ kind: :rectangle, mode: :fill, x: x, y: top + 2, w: w, h: (row_px * list.size) + 2, color: rgb(8, 10, 14, 0.78) }]
+    list.each_with_index do |one, i|
+      label(l, x + 4, top + 3 + (row_px * i), w - 8, row_px, words[i], BATTLE_LOOT_INK[one[:kind]] || VALUE, align: :end, size: BODY_SIZE)
+    end
+    l << { kind: :region, key: 'tip_battle_loot', x1: x, y1: top + 2, x2: x + w, y2: top + 4 + (row_px * list.size),
+           label: clip("Found: #{list.map { |one| one[:text] }.join(', ')}", 200) }
   end
 
   # The players along the top, the creatures and the hazards, in at[:w] by at[:h]

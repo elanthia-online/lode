@@ -69,6 +69,7 @@ module LodeFiles
     feeds/char_manager
     feeds/combat_stats
     feeds/acts
+    feeds/loot
     feeds/battle
     feeds/group
     feeds/bleed

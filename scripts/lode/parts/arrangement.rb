@@ -256,6 +256,7 @@ module Lode
                            ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set],
                              ['battle-hazards', 'Hazards too, before the creatures', !now[:hazards].nil?, :battle_set],
+                             *LOOT_KEYS.map { |key, text| [key, text, settings[key] == true, :battle_set] },
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
               end

@@ -91,6 +91,8 @@ module Lode
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
     'battle-dead'            => 'count', # BATTLE_DEADS
     'battle-hazards'         => false,
+    'battle-loot'            => false, # what a search gave you over the creatures, its lines out of the story
+    'battle-arrivals'        => false, # creatures walking in left out of the story while BATTLE shows
     'battle-group'           => false,
     'battle-room'            => false, # everyone else in the room too
     'battle-group-hurt'      => true, # your group's injuries in words, and all their statuses

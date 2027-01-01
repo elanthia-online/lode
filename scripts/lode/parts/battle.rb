@@ -15,6 +15,13 @@ module Lode
   BATTLE_SLOT_TEXT = 110 # the same, in text only
   BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
   BATTLE_GROUP_BAR = 4
+  BATTLE_GROUP_ALIGNS = { 'left' => 'At the left', 'center' => 'In the middle', 'right' => 'At the right' }.freeze
+  BATTLE_GROUP_MARKS = 4 # the most statuses before a name
+  BATTLE_GROUP_WIDE = 320 # the widest one of them is with a line of injuries, which wants the room
+  # An area in few letters, for the line of injuries under one of your group.
+  BATTLE_AREAS = { 'head' => 'head', 'neck' => 'neck', 'rightEye' => 'R eye', 'leftEye' => 'L eye', 'chest' => 'chest', 'abdomen' => 'abdomen', 'back' => 'back',
+                   'rightArm' => 'R arm', 'leftArm' => 'L arm', 'rightHand' => 'R hand', 'leftHand' => 'L hand', 'rightLeg' => 'R leg', 'leftLeg' => 'L leg',
+                   'rightFoot' => 'R foot', 'leftFoot' => 'L foot', 'nsys' => 'nerves' }.freeze
   BATTLE_BARS_SIZE = [75, 300].freeze # percent of their own size
   BATTLE_BARS_STEP = 25 # from the right-click menu
   BATTLE_BARS_LEAST = 0.6 # as small as they get where there is no room
@@ -298,8 +305,11 @@ module Lode
     battle_effects(l, line.reverse, bt[:hits] || {}, top, [spare, 0].max) # the farthest first, so the nearer stand in front
     return unless left_off.positive?
 
-    mw = [wide_px(60), room - from].min
-    label(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, "+#{left_off} more", CAPTION, align: left ? :end : :start, size: BODY_SIZE)
+    # (named where there is room, so it is not read as more of the players over it)
+    says = "+#{left_off} more #{left_off == 1 ? 'creature' : 'creatures'}"
+    says = "+#{left_off} more" if text_w(says, BODY_SIZE) > room - from - 8
+    mw = [text_w(says, BODY_SIZE).ceil + 2, room - from].min
+    label(l, left ? [room - 4 - mw, 0].max : from + 4, top, mw, row_px, says, CAPTION, align: left ? :end : :start, size: BODY_SIZE)
   end
 
   # The fixed formation's measures in a field (at: its w, h, top, px and under):
@@ -472,7 +482,7 @@ module Lode
     return 0 if rows.empty?
 
     cw, ch = L6_BAR_CELL
-    most = h - title_px - battle_under_h(bt) - (bt[:group].to_a.empty? ? 0 : battle_member_h + 2) - (list_px(:battle) + 3) - 2
+    most = h - title_px - battle_under_h(bt) - battle_group_tall(bt) - (list_px(:battle) + 3) - 2
     # The creatures' room can shrink further, but only for the smallest bars there are.
     zoom = (bt[:bars] / 100.0).step(BATTLE_BARS_LEAST, -0.05).find { |z| battle_bars_h(rows.size, z, w) <= most - BATTLE_KEEP }
     zoom ||= BATTLE_BARS_LEAST if battle_bars_h(rows.size, BATTLE_BARS_LEAST, w) <= most - 16
@@ -507,7 +517,18 @@ module Lode
   def self.battle_under_h(bt) = battle_bar_h + (bt[:names] == false ? 0 : row_px) + 6
   # A creature's health bar: as high as the numbers in it.
   def self.battle_bar_h = row_px - 1
-  def self.battle_member_h = [row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max + BATTLE_GROUP_BAR + 5
+  # One of the players along the top: a name over a thin bar, and with hurt a line of injuries under it.
+  def self.battle_member_h(hurt = false) = [row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max + BATTLE_GROUP_BAR + 5 + (hurt ? row_px : 0)
+
+  # Whether they have that line. Your group has it from the start, hurt or
+  # not, so the creatures do not move when somebody is; with the room alone
+  # it is there once one of your group is.
+  def self.battle_group_hurt?(bt)
+    bt.dig(:people, :hurt) == true && (bt.dig(:people, :group) == true || bt[:group].to_a.any? { |pc| pc.key?(:hurt) })
+  end
+
+  # A row of them, for what is sized before they are drawn.
+  def self.battle_group_tall(bt) = bt[:group].nil? ? 0 : battle_member_h(battle_group_hurt?(bt)) + 2
 
   # Layers drawn at 0, 0, zoom times as large at x, y. Each edge is rounded for
   # itself, so what touched still does.
@@ -523,29 +544,33 @@ module Lode
     end
   end
 
-  # Your group along the top, or everyone, in the middle: each one's status, name and health
-  # over a thin bar. Two rows of them where the creatures keep enough room.
+  # Your group along the top, or everyone: each one's statuses, name and health
+  # over a thin bar, and under it where one of your group is hurt. In the
+  # middle, or at the side chosen. Two rows of them where the creatures keep
+  # enough room.
   # @return [Integer] the height they take
   def self.battle_group_row(l, src, bt, w, h, top)
     all = bt[:group]
     return 0 if all.nil? || w < 40
 
-    if all.empty?
-      # Their place is kept while nobody is there, so nothing under it moves when somebody comes.
-      label(l, 4, top + (([row_px, text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)].max - row_px) / 2), w - 8, row_px,
-            bt.dig(:people, :room) ? 'No players' : 'No one in your group', CAPTION, align: :center, size: BODY_SIZE)
-      return battle_member_h + 2
-    end
+    hurt = battle_group_hurt?(bt)
+    tall = battle_member_h(hurt)
+    side = bt.dig(:people, :align)
     size = text_mode? ? 0 : list_px(:battle).clamp(10, row_px + 8)
     line = [row_px, size].max
-    tall = battle_member_h
+    if all.empty?
+      # Their place is kept while nobody is there, so nothing under it moves when somebody comes.
+      label(l, 4, top + ((line - row_px) / 2), w - 8, row_px, bt.dig(:people, :room) ? 'No players' : 'No one in your group', CAPTION,
+            align: { 'left' => :start, 'right' => :end }[side] || :center, size: BODY_SIZE)
+      return tall + 2
+    end
     cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
     rows = [(all.size.to_f / cols).ceil, cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1].min
-    wide = [(w - 8) / cols, wide_px(BATTLE_GROUP_CELL[1])].min
-    x0 = (w - (wide * cols)) / 2
+    wide = [(w - 8) / cols, wide_px(hurt ? BATTLE_GROUP_WIDE : BATTLE_GROUP_CELL[1])].min
+    x0 = { 'left' => 4, 'right' => w - 4 - (wide * cols) + 10 }[side] || ((w - (wide * cols)) / 2) # (a cell ends 10 short of the next)
     shown = all.size > rows * cols ? (rows * cols) - 1 : all.size
     all.first(shown).each_with_index do |pc, i|
-      battle_member(l, src, pc, bt, { x: x0 + (wide * (i % cols)), y: top + (tall * (i / cols)), w: wide - 10, line: line, size: size, n: i })
+      battle_member(l, src, pc, bt, { x: x0 + (wide * (i % cols)), y: top + (tall * (i / cols)), w: wide - 10, line: line, size: size, n: i, hurt: hurt })
     end
     if shown < all.size
       label(l, x0 + (wide * (shown % cols)), top + (tall * (shown / cols)) + ((line - row_px) / 2), wide - 10, row_px, "+#{all.size - shown} more", CAPTION, size: BODY_SIZE)
@@ -556,15 +581,21 @@ module Lode
     (tall * rows) + 2
   end
 
+  # One of them. Those of your group whose injuries are shown (pc[:marks]) have
+  # every status before the name, as many as leave it room: the tip has them all.
   def self.battle_member(l, src, pc, bt, at)
     x, y, w = at.values_at(:x, :y, :w)
     ty = y + ((at[:line] - row_px) / 2)
     says = pc[:away] ? 'away' : battle_hp(pc[:hp], bt[:health])
-    status = pc[:status].to_s
+    marks = pc[:marks] || (pc[:badge] ? [{ icon: pc[:badge], lich: pc[:lich] }] : [])
+    status = (pc[:marks] ? marks.map { |mk| mk[:name].to_s.downcase } : [pc[:status].to_s]).reject(&:empty?).uniq.join(', ')
     nx = x
-    if pc[:badge] && at[:size].positive?
-      icon(l, src, pc[:badge], x, y + ((at[:line] - at[:size]) / 2), at[:size], lich: pc[:lich])
-      nx += at[:size] + 3
+    if at[:size].positive? && marks.any?
+      marks.first(((w - 96) / (at[:size] + 2)).clamp(1, BATTLE_GROUP_MARKS)).each do |mk|
+        icon(l, src, mk[:icon], nx, y + ((at[:line] - at[:size]) / 2), at[:size], lich: mk[:lich])
+        nx += at[:size] + 2
+      end
+      nx += 1
     end
     sw = says ? text_w(says, BODY_SIZE).ceil + 2 : 0
     sw = 0 if x + w - nx - sw - 4 < 40 # no room beside the name: its bar and tip still say it
@@ -575,18 +606,58 @@ module Lode
     worded = text_mode? && !status.empty? && left >= 16
     label(l, nx + room - left, ty, left, row_px, clip_w(status, left, BODY_SIZE), status_text, size: BODY_SIZE) if worded
     label(l, x + w - sw, ty, sw, row_px, says, pc[:away] ? CAPTION : VALUE, align: :end, size: BODY_SIZE) if sw.positive?
+    by = y + at[:line] + 1
     if pc[:hp]
       frac = pc[:hp][0].to_f / pc[:hp][1]
-      by = y + at[:line] + 1
       l << { kind: :rectangle, mode: :fill, x: x, y: by, w: w, h: BATTLE_GROUP_BAR, color: track }
       l << { kind: :rectangle, mode: :fill, x: x, y: by, w: (w * frac).round(1), h: BATTLE_GROUP_BAR, color: hp_color(frac) } if frac.positive?
     end
     # It begins as the words on it do, so a screen reader says them once.
     tip = [pc[:name], (status if worded), (says if sw.positive?)].compact.join(' ')
     more = [(status unless worded || status.empty?), ("#{pc[:hp].join('/')} health" if pc[:hp] && !(sw.positive? && says.include?(pc[:hp].join('/')))), ('not in the room' if pc[:away]),
-            ('in your group' unless pc[:group] == false)].compact
+            ('in your group' unless pc[:group] == false), ('no injuries' if at[:hurt] && pc[:hurt] && pc[:hurt].empty?)].compact
     tip += " - #{more.join(', ')}" unless more.empty?
-    l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + at[:line] + BATTLE_GROUP_BAR + 1, label: clip(tip, 200) }
+    l << { kind: :region, key: "grp_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: by + BATTLE_GROUP_BAR, label: clip(tip, 200) }
+    battle_member_hurt(l, pc, { x: x, y: by + BATTLE_GROUP_BAR + 1, w: w, n: at[:n] }) if at[:hurt]
+  end
+
+  # Where one of your group is hurt, in words under their bar: the wounds, then
+  # the scars, the worst first, each in the color the doll gives its rank.
+  # Those there is no room for are a number; the tip says them all.
+  def self.battle_member_hurt(l, pc, at)
+    items = battle_hurt_items(pc[:hurt])
+    return if items.empty?
+
+    x, y, w = at.values_at(:x, :y, :w)
+    texts = items.each_with_index.map { |it, i| i == items.size - 1 ? it[0] : "#{it[0]}, " }
+    wides = texts.map { |t| text_w(t, BODY_SIZE).ceil }
+    shown = items.size
+    shown -= 1 while shown.positive? && wides.first(shown).sum + (shown == items.size ? 0 : text_w("+#{items.size - shown}", BODY_SIZE).ceil + 2) > w
+    cx = x
+    items.first(shown).each_with_index do |(_, _, kind, rank), i|
+      ink = if mono? then kind == :scar ? CAPTION : VALUE
+            else badge_colors(kind, rank)[0]
+            end
+      label(l, cx, y, wides[i] + 2, row_px, texts[i], ink, size: BODY_SIZE)
+      cx += wides[i]
+    end
+    rest = items.size - shown
+    label(l, cx, y, [x + w - cx, 8].max, row_px, clip_w(shown.zero? ? "#{rest} #{rest == 1 ? 'injury' : 'injuries'}" : "+#{rest}", [x + w - cx, 8].max, BODY_SIZE), CAPTION, size: BODY_SIZE) if rest.positive?
+    l << { kind: :region, key: "ghurt_#{at[:n]}", x1: x, y1: y, x2: x + w, y2: y + row_px, label: clip("#{pc[:name]} is hurt: #{items.map { |it| it[1] }.join(', ')}", 200) }
+  end
+
+  # Injuries ({ area => [wound, scar] }) as [short words, long words, :wound or
+  # :scar, rank]: the wounds, then the scars, each lot the worst first. A wound
+  # takes the place of the scar under it, as on the doll; the long words have both.
+  def self.battle_hurt_items(hurt)
+    items = (hurt || {}).filter_map do |area, (wound, scar)|
+      short = BATTLE_AREAS[area] or next
+      long = BODY[area][0]
+      if wound.to_i.positive? then ["#{short} #{wound}", "#{long} wound #{wound}#{" over scar #{scar}" if scar.to_i.positive?}", :wound, wound.to_i]
+      elsif scar.to_i.positive? then ["#{short} scar #{scar}", "#{long} scar #{scar}", :scar, scar.to_i]
+      end
+    end
+    items.each_with_index.sort_by { |(_, _, kind, rank), i| [kind == :wound ? 0 : 1, -rank, i] }.map(&:first)
   end
 
   # The room's hazards at the right end, on the creatures' floor line, the first

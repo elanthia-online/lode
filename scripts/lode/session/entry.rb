@@ -88,6 +88,8 @@ module Lode
     'battle-hazards'         => false,
     'battle-group'           => false,
     'battle-room'            => false, # everyone else in the room too
+    'battle-group-hurt'      => true, # your group's injuries in words, and all their statuses
+    'battle-group-align'     => 'center', # BATTLE_GROUP_ALIGNS
     'battle-bars'            => false,
     'battle-bars-size'       => 100, # percent, BATTLE_BARS_SIZE
     'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES

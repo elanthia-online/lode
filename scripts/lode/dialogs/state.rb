@@ -227,6 +227,7 @@ module Lode
       yes_no.('doll-hurt-only', 'Show the eyes, BACK and NERVES only where you have a wound or a scar'),
       yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
       yes_no.('battle-room', 'Everyone else in the room along the top too (your group has gold names)'),
+      yes_no.('battle-group-hurt', "Your group's injuries in words under each one, and all their statuses"), pick.('battle-group-align', 'They stand', BATTLE_GROUP_ALIGNS),
       yes_no.('battle-bars', 'Your own bars'),
       *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
@@ -323,14 +324,19 @@ module Lode
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
-        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards'), f.('battle-group'), f.('battle-room')],
-        more: [['Formation', [f.('battle-formation'), f.('battle-fixed-rows'), f.('battle-fixed-fit'), f.('battle-fixed-size'), f.('battle-fixed-space')],
+        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards')],
+        more: [['Players along the top', [f.('battle-group'), f.('battle-room'), f.('battle-group-hurt'), f.('battle-group-align')],
+                "Their place is kept while nobody is there. The game tells nobody's health or injuries but yours, so these show for your own characters, each in LODE on this computer: " \
+                'where one of your group is hurt is under their bar in words (R arm 2 is a rank 2 wound of the right arm), the wounds first and the worst first, ' \
+                'and the statuses only they can see (bleeding, poisoned) stand before their name with the ones the room shows.'],
+               ['Formation', [f.('battle-formation'), f.('battle-fixed-rows'), f.('battle-fixed-fit'), f.('battle-fixed-size'), f.('battle-fixed-space')],
                 'Dynamic sizes the creatures to fill the part, so they grow and shrink as others come and go. ' \
                 'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
-                'the next ones go out from there, in columns when there is more than one row. They are drawn smaller than their size only where the rows do not fit the height.'],
+                'the next ones go out from there, in columns when there is more than one row. Filling their rows, a creature is as tall as a row has room for ' \
+                'and no wider than leaves four places side by side; with that off they have the size you give, and are drawn smaller only where the rows do not fit the height.'],
                ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
-                'Your injury doll at one side, from the heading down, with your statuses and debuffs over it and your buffs under it. The creatures face it. ' \
-                'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it the buffs go first, then your bars, then the debuffs: ' \
+                'Your injury doll at one side, from the heading down, with your statuses over it, your debuffs at its left and your buffs at its right, all sized with it. The creatures face it. ' \
+                'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it your bars go first, then the statuses and debuffs, then the buffs: ' \
                 'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL.'],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \

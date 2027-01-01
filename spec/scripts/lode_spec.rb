@@ -9279,7 +9279,7 @@ RSpec.describe 'lode.lic' do
         suite.dialog_handle([:dialog, :battle_set, 'battle-room', true])
         state = suite.battle_state(shown, {}, { list: [{ name: 'Passer' }] })
         expect(state[:group].map { |pc| pc[:name] }).to eq(['Passer'])
-        expect(state[:people]).to eq(group: false, room: true)
+        expect(state[:people]).to eq(group: false, room: true, hurt: true, align: 'center')
         allow(suite).to receive_messages(part_shown?: true, quiet_job: true)
         stub_const('Lode::Group', double(checked?: false))
         stub_const('Lode::Script', double(running?: false))
@@ -9357,6 +9357,264 @@ RSpec.describe 'lode.lic' do
         said = suite.simple_read('battle', { battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', group: pals } }, src).select { |kind,| kind == :text }.map { |_, t| t }
         expect(said.grep(/Friend/).size).to eq(1)
         expect(said.grep(/Friend/).first.scan('Friend').size).to eq(1)
+      end
+
+      describe 'and where each one of it is hurt' do
+        let(:both) { { group: true, room: false, hurt: true } }
+        let(:hurt) { { 'chest' => [0, 2], 'rightArm' => [2, 0], 'nsys' => [1, 0], 'leftLeg' => [3, 1], 'neck' => [0, 3] } }
+
+        def lines(layers, n = 0)
+          tip = layers.find { |ly| ly[:key] == "ghurt_#{n}" } or return []
+          layers.select { |ly| ly[:kind] == :label && ly[:y] == tip[:y1] && ly[:x] >= tip[:x1] && ly[:x] < tip[:x2] }.sort_by { |ly| ly[:x] }
+        end
+
+        it 'says it in words under their bar: the wounds, then the scars, the worst first, each in its rank\'s color' do
+          expect(suite.battle_hurt_items(hurt).map(&:first)).to eq(['L leg 3', 'R arm 2', 'nerves 1', 'neck scar 3', 'chest scar 2'])
+          expect(suite.battle_hurt_items(hurt).map { |it| it[2, 2] }).to eq([[:wound, 3], [:wound, 2], [:wound, 1], [:scar, 3], [:scar, 2]])
+          some = hurt.slice('chest', 'rightArm', 'nsys', 'leftLeg')
+          layers = drawn([foe('1')], group: [pal('Ally', group: true, hurt: hurt, marks: [])], people: both)
+          said = lines(drawn([foe('1')], group: [pal('Ally', group: true, hurt: some, marks: [])], people: both))
+          expect(said.map { |ly| ly[:text] }).to eq(['L leg 3, ', 'R arm 2, ', 'nerves 1, ', 'chest scar 2'])
+          expect(said.map { |ly| ly[:foreground] }).to eq([*suite::BADGE[:wound].values_at(2, 1, 0), suite::BADGE[:scar]])
+          narrow = drawn([foe('1')], w: 236, group: [pal('Ally', group: true, hurt: hurt, marks: [])], people: both)
+          expect(lines(narrow).map { |ly| ly[:text] }).to eq(['L leg 3, ', 'R arm 2, ', '+3']) # (no room for the last three)
+          wide = ->(w) { cells(drawn([foe('1')], w: w, group: [pal('Ally', group: true, hurt: hurt, marks: [])], people: both)).first.then { |r| r[:x2] - r[:x1] } }
+          expect(wide.(900)).to eq(suite::BATTLE_GROUP_WIDE - 10) # wider than without the line, which wants the room
+          expect(cells(drawn([foe('1')], w: 900, group: [pal('Ally', group: true)], people: both.merge(hurt: false))).first.then { |r| r[:x2] - r[:x1] }).to eq(suite::BATTLE_GROUP_CELL[1] - 10)
+          bar = layers.find { |ly| ly[:kind] == :rectangle && ly[:h] == suite::BATTLE_GROUP_BAR }
+          expect(said.map { |ly| ly[:y] }.uniq).to eq([bar[:y] + suite::BATTLE_GROUP_BAR + 1])
+          expect(said.each_cons(2).all? { |a, b| a[:x] + suite.text_w(a[:text], suite::BODY_SIZE).ceil <= b[:x] }).to be(true) # one after the other
+          tip = layers.find { |ly| ly[:key] == 'ghurt_0' }[:label]
+          expect(tip).to eq('Ally is hurt: left leg wound 3 over scar 1, right arm wound 2, nerves wound 1, neck scar 3, chest scar 2')
+          expect(pictures(layers).first[:y]).to be >= said.first[:y] + suite.row_px # the creatures under it
+          allow(suite).to receive(:mono?).and_return(true) # black and white: the wounds as the values, the scars as captions
+          mono = lines(drawn([foe('1')], group: [pal('Ally', group: true, hurt: some, marks: [])], people: both))
+          expect(mono.map { |ly| ly[:foreground] }).to eq(([suite::VALUE] * 3) + [suite::CAPTION])
+        end
+
+        it 'counts those it has no room for, and never leaves its cell' do
+          all = suite::BODY.keys.to_h { |area| [area, [2, 0]] }
+          layers = drawn([foe('1')], w: 200, group: [pal('Ally', group: true, hurt: all, marks: [])], people: both)
+          cell = layers.find { |ly| ly[:key] == 'ghurt_0' }
+          said = lines(layers)
+          expect(said.last[:text]).to match(/\A\+\d+\z/)
+          expect(said.size - 1 + said.last[:text].to_i).to eq(suite::BODY.size)
+          expect(said.last[:x] + suite.text_w(said.last[:text], suite::BODY_SIZE)).to be <= cell[:x2]
+          expect(cell[:label].size).to be <= 200
+          expect(suite.battle_hurt_items('tail' => [3, 0], 'head' => [0, 0], 'neck' => [1, 0]).map(&:first)).to eq(['neck 1']) # an area there is, and hurt
+          tiny = []
+          suite.battle_member_hurt(tiny, { name: 'Ally', hurt: all }, { x: 0, y: 0, w: 30, n: 0 })
+          expect(tiny.filter_map { |ly| ly[:text] }.size).to eq(1) # (no room for one: how many there are)
+          expect(tiny.first[:text]).to start_with('16')
+        end
+
+        it 'keeps a line for it from the start, hurt or not, so the creatures do not move when one of them is' do
+          well = drawn([foe('1')], group: [pal('Ally', group: true, hurt: {}, marks: [])], people: both)
+          sick = drawn([foe('1')], group: [pal('Ally', group: true, hurt: hurt, marks: [])], people: both)
+          none = drawn([foe('1')], group: [], people: both)
+          plain = drawn([foe('1')], group: [pal('Ally', group: true)], people: both.merge(hurt: false))
+          at = ->(layers) { layers.find { |ly| ly[:key] == 'tgt_1' }.values_at(:y1, :y2) }
+          expect(at.(well)).to eq(at.(sick))
+          expect(at.(none)).to eq(at.(sick))
+          expect(at.(sick)[0] - at.(plain)[0]).to eq(suite.row_px)
+          expect(lines(well)).to eq([])
+          expect(cells(well).first[:label]).to eq('Ally 212/250 - in your group, no injuries')
+          unknown = drawn([foe('1')], group: [pal('Ally', group: true, hurt: nil, marks: [])], people: both) # in no LODE here, or an earlier one
+          expect(cells(unknown).first[:label]).to eq('Ally 212/250 - in your group')
+          expect(lines(plain)).to eq([])
+          expect(cells(plain).first[:label]).to eq('Ally 212/250 - in your group')
+          # with the room alone, the line is there once one of your group is
+          room = { group: false, room: true, hurt: true }
+          expect(at.(drawn([foe('1')], group: [pal('Passer', group: false)], people: room))).to eq(at.(plain))
+          expect(at.(drawn([foe('1')], group: [pal('Passer', group: false), pal('Ally', group: true, hurt: {}, marks: [])], people: room))).to eq(at.(sick))
+          # and your bars along the bottom leave the creatures the same room under it
+          expect(suite.battle_group_tall({ group: nil, people: both })).to eq(0)
+          expect(suite.battle_group_tall({ group: [], people: both })).to eq(suite.battle_member_h(true) + 2)
+          expect(suite.battle_group_tall({ group: [], people: both.merge(hurt: false) })).to eq(suite.battle_member_h + 2)
+        end
+
+        it 'has every status of theirs before the name, as many as leave it room, and all of them in the tip' do
+          marks = [{ icon: 'bolt.stun', lich: nil, name: 'stunned' }, { icon: 'drop.debuff', lich: nil, name: 'Bleeding' }, { icon: 'vial.debuff', lich: nil, name: 'Poisoned' },
+                   { icon: 'plague.debuff', lich: nil, name: 'Diseased' }, { icon: 'web.debuff', lich: nil, name: 'Webbed' }, { icon: 'mute.debuff', lich: nil, name: 'Silenced' }]
+          seen = lambda do |w|
+            layers = drawn([foe('1')], w: w, group: [pal('Ally', group: true, hurt: {}, marks: marks)], people: both)
+            cell = cells(layers).first
+            [layers.select { |ly| ly[:kind] == :image && ly[:y] < cell[:y2] && ly[:x] >= cell[:x1] && ly[:x] < cell[:x2] }, layers.find { |ly| ly[:text].to_s.start_with?('Al') }, cell]
+          end
+          icons, name, cell = seen.(600)
+          expect(icons.size).to eq(suite::BATTLE_GROUP_MARKS)
+          expect(icons.map { |ly| ly[:x] }).to eq(icons.map { |ly| ly[:x] }.sort.uniq)
+          expect(name[:x]).to be >= icons.last[:x] + icons.last[:w]
+          expect(cell[:label]).to eq('Ally 212/250 - stunned, bleeding, poisoned, diseased, webbed, silenced, in your group, no injuries')
+          expect(seen.(170)[0].size).to be_between(1, 3) # a narrow cell: fewer, so the name has room
+          expect(seen.(170)[1][:text]).to start_with('Al')
+          allow(suite).to receive(:text_mode?).and_return(true) # as text: in words after the name
+          layers = drawn([foe('1')], group: [pal('Ally', group: true, hurt: hurt, marks: marks.first(2))], people: both)
+          expect(words(layers)).to include('stunned, bleeding', 'L leg 3, ')
+          expect(layers.count { |ly| ly[:kind] == :image && ly[:y] < cells(layers).first[:y2] }).to eq(0)
+        end
+
+        it 'stands in the middle, or at the side chosen, the empty row\'s words too' do
+          two = [pal('Ally', group: true, hurt: {}, marks: []), pal('Friend', group: true, hurt: hurt, marks: [])]
+          at = ->(side, list = two) { cells(drawn([foe('1')], w: 900, group: list, people: both.merge(align: side))).map { |r| [r[:x1], r[:x2]] } }
+          left, mid, right, usual = at.('left'), at.('center'), at.('right'), at.(nil)
+          expect(left.first[0]).to eq(4)
+          expect(right.last[1]).to eq(900 - 4)
+          expect(mid).to eq(usual)
+          expect(mid.first[0] - 0).to be_within(10).of(900 - mid.last[1]) # as far from one edge as from the other
+          expect([left, mid, right].map { |c| c[1][0] - c[0][0] }.uniq.size).to eq(1) # the same cells, moved
+          expect(at.('up')).to eq(mid) # (nothing it knows: the middle)
+          empty = ->(side) { drawn([foe('1')], w: 900, group: [], people: both.merge(align: side)).find { |ly| ly[:text] == 'No one in your group' }[:align] }
+          expect([empty.('left'), empty.('center'), empty.('right')]).to eq(%i[start center end])
+          doll = { side: 'left', debuffs: true, buffs: true, hurt: true } # beside your doll: in the creatures' room, not over the doll
+          layers = suite.l6_part_layers('battle', spec.busy_model.merge(wounds: {}, battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', doll: doll, group: two, people: both.merge(align: 'left') }), src, 900, 300)
+          line = layers.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+          expect(cells(layers).first[:x1]).to eq(line[:x] + 1 + 4)
+        end
+
+        it 'is told by each one\'s own LODE with its health: the hurt areas and its statuses, not its spells' do
+          me('Ally', [180, 250])
+          fx = [{ name: 'Stunned', color: :debuff }, { name: 'Kneeling', color: :posture }, { name: 'Spirit Shield', color: :spell }, { name: 'Bleeding', color: :debuff },
+                { name: 'Celerity', color: :buff }, { name: 'Hidden', color: :hidden }, { name: 'Dead', color: :dead }, { name: '<b>x</b>', color: :debuff }, { name: 'Bleeding', color: :debuff }]
+          wounds = suite::BODY.keys.to_h { |area| [area, [0, 0]] }.merge('rightArm' => [2, 0], 'chest' => [0, 1], 'nsys' => [9, 0], 'tail' => [1, 1])
+          allow(suite).to receive(:model).and_return({ wounds: wounds, suite: { effects: fx } })
+          suite.group_tell
+          said = JSON.parse(File.read(suite.group_file('Ally')))
+          expect(said.keys).to eq(%w[hp at hurt st])
+          expect(said['hp']).to eq([180, 250])
+          expect(said['hurt']).to eq('rightArm' => [2, 0], 'chest' => [0, 1], 'nsys' => [3, 0])
+          expect(said['st']).to eq(%w[Stunned Kneeling Bleeding Hidden Dead])
+          expect(suite.group_read('Ally')).to include(hp: [180, 250], hurt: said['hurt'], st: said['st']) # and read by the others as it was told
+          # told again at once when one of them changes, and not while nothing does
+          allow(File).to receive(:write).and_call_original
+          suite.group_tell
+          expect(File).not_to have_received(:write)
+          allow(suite).to receive(:model).and_return({ wounds: wounds.merge('rightArm' => [0, 1]), suite: { effects: fx } })
+          suite.group_tell
+          expect(File).not_to have_received(:write) # (no more than once a second)
+          suite.instance_variable_get(:@group_told)[1] -= suite::GROUP_TELL
+          suite.group_tell
+          expect(JSON.parse(File.read(suite.group_file('Ally')))['hurt']).to include('rightArm' => [0, 1])
+          allow(suite).to receive(:model).and_return(nil) # before the first page: health alone
+          suite.instance_variable_get(:@group_told)[1] -= suite::GROUP_TELL
+          suite.group_tell
+          expect(JSON.parse(File.read(suite.group_file('Ally')))).to include('hurt' => {}, 'st' => [])
+        end
+
+        it 'trusts nothing in the file: each part is what it has to be, or is left out' do
+          me('Boss', [90, 90])
+          file = suite.group_file('Ally')
+          FileUtils.mkdir_p(File.dirname(file))
+          read = lambda do |more|
+            File.write(file, JSON.generate({ 'hp' => [100, 250], 'at' => Time.now.to_i }.merge(more)))
+            (suite.instance_variable_get(:@group_heard) || {}).delete('Ally')
+            suite.group_read('Ally')
+          end
+          good = read.('hurt' => { 'rightArm' => [2, 0], 'chest' => [0, 1] }, 'st' => %w[Stunned Bleeding])
+          expect(good).to include(hp: [100, 250], hurt: { 'rightArm' => [2, 0], 'chest' => [0, 1] }, st: %w[Stunned Bleeding])
+          expect(suite.group_health('Ally')).to eq([100, 250])
+          expect(read.({})).to include(hp: [100, 250], hurt: nil, st: nil) # an earlier LODE: its health, and nothing known of the rest
+          odd = read.('hurt' => { 'rightArm' => [9, -4], 'tail' => [1, 0], 'chest' => ['2', 0], 'neck' => [1], 'head' => [0, 0], 'back' => [1, 2, 3], 'nsys' => 2, 'leftEye' => [1.5, 0], 'leftLeg' => [0, 2] },
+                      'st' => ['Stunned', 7, nil, '<b>bold</b>', 'x' * 41, 'Stunned', ['Bleeding'], 'Wall of Thorns Poison 3', "Nature's Decay", 'Luminous Flight (1)', ''])
+          expect(odd[:hurt]).to eq('rightArm' => [3, 0], 'leftLeg' => [0, 2])
+          expect(odd[:st]).to eq(['Stunned', 'Wall of Thorns Poison 3', "Nature's Decay", 'Luminous Flight (1)'])
+          expect(read.('hurt' => 'all of it', 'st' => 'Stunned')).to include(hp: [100, 250], hurt: nil, st: nil)
+          expect(read.('hurt' => [['rightArm', [2, 0]]], 'st' => { 'Stunned' => true })).to include(hurt: nil, st: nil)
+          expect(read.('st' => Array.new(40) { |i| "Effect #{i}" })[:st].size).to eq(suite::GROUP_STATUS_MOST)
+          expect(read.('at' => Time.now.to_i - 61, 'hurt' => { 'rightArm' => [2, 0] })).to be_nil # old: none of it
+          File.write(file, '[1, 2]')
+          suite.instance_variable_get(:@group_heard)['Ally'][:read] = nil
+          expect(suite.group_read('Ally')).to be_nil # (not what it writes: what it said before, which is old by now)
+          read.('hurt' => { 'rightArm' => [2, 0] })
+          File.delete(file)
+          suite.instance_variable_get(:@group_heard)['Ally'][:read] = nil
+          expect(suite.group_read('Ally')).to be_nil
+          expect(suite.instance_variable_get(:@group_heard)['Ally']).to include(hp: nil, hurt: nil, st: nil)
+        end
+
+        it 'shows what the room shows of them, then what they tell, each picture once' do
+          stub_const('Lode::LichArt', Module.new { def self.effect(name) = { 'Bleeding' => 'bleeding' }[name] })
+          room = { status: 'stunned', badges: ['bolt.stun'], badge_lich: ['stun'] }
+          marks = suite.group_marks(room, ['Stunned', 'Bleeding', 'Kneeling', 'Wall of Thorns Poison 3', 'Unheard Of', 'Poisoned', 'Dead', 'Hidden'])
+          expect(marks.map { |mk| mk[:icon] }).to eq(%w[bolt.stun drop.debuff kneel.posture vial.debuff bang.debuff skull.dead unseen.hidden]) # stunned once; the two poisons one picture
+          expect(marks.map { |mk| mk[:name] }).to eq(['stunned', 'Bleeding', 'Kneeling', 'Wall of Thorns Poison 3', 'Unheard Of', 'Dead', 'Hidden'])
+          expect(marks.map { |mk| mk[:lich] }).to eq(['stun', 'bleeding', nil, 'poisoned', nil, nil, nil])
+          expect(suite.group_marks({}, nil)).to eq([])
+          expect(suite.group_marks({ badges: [] }, ['Prone'])).to eq([{ icon: 'down.posture', lich: nil, name: 'Prone' }])
+          expect(suite.group_marks(room, Array.new(40) { |i| "E#{i}" }).size).to be <= suite::GROUP_STATUS_MOST
+          specs = suite.group_marks({}, suite::DEBUFF_GLYPHS.keys + suite::GROUP_POSTURES.keys).map { |mk| mk[:icon] }
+          expect(specs).to all(match(/\A[a-z]+\.(?:debuff|posture|dead|hidden)\z/)) # only pictures LODE has
+          expect(specs.size).to eq(suite::GROUP_STATUS_MOST) # and no more than a character tells
+        end
+
+        it 'is your group\'s alone: nobody else in the room has it, whatever a file says of them' do
+          me('Boss', [90, 90])
+          allow(suite).to receive(:group_nouns).and_return(%w[Ally Scout Boss])
+          here = [{ name: 'Ally', group: true, status: 'prone', badges: ['down.prone'], badge_lich: [nil] }, { name: 'Passer', group: false, badges: [], badge_lich: [] }]
+          FileUtils.mkdir_p(suite.group_folder)
+          %w[Ally Passer].each { |name| File.write(suite.group_file(name), JSON.generate('hp' => [50, 100], 'at' => Time.now.to_i, 'hurt' => { 'head' => [1, 0] }, 'st' => ['Bleeding'])) }
+          all = suite.battle_people({ list: here }, group: true, room: true, hurt: true, align: 'left')
+          expect(all.map { |pc| pc[:name] }).to eq(%w[Ally Scout Passer])
+          expect(all[0]).to include(hp: [50, 100], hurt: { 'head' => [1, 0] }, group: true, away: false)
+          expect(all[0][:marks].map { |mk| mk[:icon] }).to eq(%w[down.prone drop.debuff])
+          expect(all[1]).to include(hp: nil, hurt: nil, marks: [], away: true) # not in LODE here: nothing known
+          expect(all[2]).to include(hp: [50, 100], group: false)
+          expect(all[2].keys).not_to include(:hurt, :marks)
+          only = suite.battle_people({ list: here }, group: false, room: true, hurt: true) # the room alone: the one of your group in it has it
+          expect(only.map { |pc| [pc[:name], pc.key?(:hurt)] }).to eq([['Ally', true], ['Passer', false]])
+          expect(suite.battle_people({ list: here }, group: true, room: true, hurt: false).flat_map(&:keys)).not_to include(:hurt, :marks)
+          expect(suite.battle_people({ list: here }, group: true, room: true).flat_map(&:keys)).not_to include(:hurt, :marks)
+        end
+
+        it 'is on until you turn it off, from the menu and SETTINGS, with the side they stand at, and goes back with the part' do
+          keys = %w[battle-group battle-room battle-group-hurt battle-group-align]
+          was = keys.to_h { |k| [k, suite.settings[k]] }
+          allow(suite).to receive_messages(group_nouns: [], group_read: nil, msg: nil)
+          stub_const('Lode::Char', double(name: 'Boss'))
+          expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq([false, false, true, 'center'])
+          suite.settings.merge!(keys.zip([false, false, true, 'center']).to_h)
+          expect(suite.battle_state(shown, {}, { list: [] })).not_to have_key(:group) # the injuries alone show nobody
+          suite.dialog_handle([:dialog, :battle_set, 'battle-group', true])
+          suite.dialog_handle([:dialog, :battle_set, 'battle-group-align', 'right'])
+          suite.dialog_handle([:dialog, :battle_set, 'battle-group-align', 'top'])
+          expect(suite.battle_state(shown, {}, { list: [] })[:people]).to eq(group: true, room: false, hurt: true, align: 'right')
+          suite.settings['battle-group-align'] = 'top' # (a file from elsewhere)
+          expect(suite.battle_state(shown, {}, { list: [] })[:people][:align]).to eq('center')
+          suite.dialog_handle([:dialog, :battle_set, 'battle-group-hurt', false])
+          expect(suite.battle_state(shown, {}, { list: [] })[:people]).to include(hurt: false)
+          expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include(*keys)
+          menu = lambda do
+            tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+            suite.style_menus(tb, Queue.new, ['battle'], {}, battle: suite.battle_state(shown, {}, { list: [] }))
+            tree = tb.build
+            sub = tree.each.find { |c| c.props[:key] == 'battle-people-menu' }
+            [sub, sub.each.select { |c| c.type == :button }.to_h { |c| [c.props[:key], c.props.values_at(:checked, :disabled)] }]
+          end
+          sub, buttons = menu.()
+          expect(sub.props).to include(menu: 'submenu', label: 'Players along the top')
+          expect(buttons).to eq('battle-group' => [true, false], 'battle-room' => [false, false], 'battle-group-hurt' => [false, false],
+                                'battle-people-left' => [false, false], 'battle-people-center' => [true, false], 'battle-people-right' => [false, false])
+          suite.settings.merge!('battle-group' => false, 'battle-group-hurt' => true, 'battle-group-align' => 'left')
+          expect(menu.()[1]).to include('battle-group' => [false, false], 'battle-group-hurt' => [true, true], 'battle-people-left' => [true, true], 'battle-people-center' => [false, true])
+          suite.settings.merge!('battle-group-hurt' => false, 'battle-group-align' => 'left')
+          suite.part_reset('battle')
+          expect(suite.settings.values_at('battle-group-hurt', 'battle-group-align')).to eq([true, 'center'])
+        ensure
+          suite.settings.merge!(was)
+        end
+
+        it 'is in the test too, so you can see it with no group' do
+          suite.settings['battle-group-hurt'] = true
+          test = suite.battle_test_group
+          expect(test.map { |pc| pc[:hurt] }).to eq([{}, { 'rightArm' => [2, 0], 'nsys' => [1, 0] }, { 'leftLeg' => [3, 0], 'chest' => [0, 2] }, nil])
+          expect(test[1][:marks].map { |mk| mk[:icon] }).to eq(%w[bolt.stun drop.debuff])
+          layers = drawn([foe('1')], w: 900, group: test, people: both)
+          expect(words(layers)).to include('R arm 2, ', 'nerves 1', 'L leg 3, ', 'chest scar 2')
+          suite.settings['battle-group-hurt'] = false
+          expect(suite.battle_test_group.flat_map(&:keys)).not_to include(:hurt, :marks)
+        ensure
+          suite.settings['battle-group-hurt'] = true
+        end
       end
 
       it 'lets your own characters tell each other their health, and drops what is old, half written or gone' do
@@ -10690,7 +10948,13 @@ RSpec.describe 'lode.lic' do
         l = stage(foes(9), w: 400)
         shown = l.count { |ly| ly[:key].to_s.start_with?('tgt_') }
         expect(shown).to be_between(2, 4)
-        expect(words(l)).to include("+#{9 - shown} more")
+        expect(words(l)).to include("+#{9 - shown} more creatures") # (by name, so it is not read as more of the players over it)
+        expect(words(stage(foes(9), w: 400, fixed: fixed(size: 48), doll: { side: 'left', debuffs: true, buffs: true, hurt: true }, bars: nil))).to include(/\A\+\d+ more(?: creatures)?\z/)
+        one = stage(foes(shown + 1), w: 400)
+        expect(words(one)).to include('+1 more creature')
+        tight = []
+        suite.battle_fixed(tight, src, { fixed: fixed(size: 48, fit: false), names: true, health: 'numbers', hits: {} }, foes(9), [], { w: 70, h: 200, top: 14, px: 14, under: 33, used: 0 })
+        expect(tight.filter_map { |ly| ly[:text] }).to include(/\A\+\d+ more\z/) # no room for the word
         expect(l.find { |ly| ly[:key] == 'tgt_1' }).not_to be_nil
         expect(l.find { |ly| ly[:key] == 'tgt_9' }).to be_nil
         spots, out = suite.battle_fixed_spots([*foes(3), foe('r', slot: 3, relic: true)], 2)
@@ -10730,7 +10994,7 @@ RSpec.describe 'lode.lic' do
         expect(suite.battle_fixed_drawn).to eq((500 - 8) / suite::BATTLE_FIXED_COLS) # no wider than leaves four places side by side
         expect(suite::BATTLE_FIXED_COLS).to eq(4)
         expect(narrow.count { |ly| ly[:key].to_s.start_with?('tgt_') }).to eq(4)
-        expect(words(narrow)).to include('+2 more')
+        expect(words(narrow)).to include('+2 more creatures')
         stage(foes(6), fixed: fixed(fit: true), w: 500, h: 500, hazards: [])
         kept = suite.battle_fixed_drawn
         expect(kept).to eq(((500 * (1 - suite::BATTLE_HAZARDS)) - 12).floor / suite::BATTLE_FIXED_COLS) # the hazards keep their room, there or not

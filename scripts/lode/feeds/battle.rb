@@ -277,8 +277,9 @@ module Lode
       BattleArt.face_left
       look[:turned] = BattleArt.left_count
     end
-    look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true }
-    look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
+    look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true, hurt: settings['battle-group-hurt'] != false,
+                      align: BATTLE_GROUP_ALIGNS.key?(settings['battle-group-align']) ? settings['battle-group-align'] : DEFAULT_SETTINGS['battle-group-align'] }
+    look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].values_at(:group, :room).any?
     look[:group] += [battle_hider] if look[:group] && !look[:test] && battle_hider? # (whoever the row is for: it is nobody you can name)
     return look.merge(battle_test_now) if look[:test]
 
@@ -324,8 +325,10 @@ module Lode
   end
 
   # What the right-click menu sets: the switches, and those with a list of their own.
-  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-fixed-fit] + BATTLE_PICKS.keys).freeze
+  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
+                   'battle-group-align' => BATTLE_GROUP_ALIGNS }.freeze
+  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-fixed-fit battle-group-hurt] +
+                 BATTLE_PICKS.keys).freeze
 
   def self.battle_set(key, value)
     return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }

@@ -225,7 +225,7 @@ module Lode
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
                   # (what is chosen, also while the part has no room for it)
                   picks: BATTLE_PICKS.except('battle-health').to_h do |key, names|
-                    [key, [names.key?(settings[key]) ? settings[key] : names.keys.first,
+                    [key, [names.key?(settings[key]) ? settings[key] : (names.key?(DEFAULT_SETTINGS[key]) ? DEFAULT_SETTINGS[key] : names.keys.first),
                            names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
                   end,
                   doll_size: battle_doll_size, doll_drawn: battle_doll_drawn,
@@ -235,9 +235,9 @@ module Lode
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
                   doll: [['battle-doll-debuffs', 'Your statuses over it, your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
+                  people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
+                           ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead, counted in the heading', now[:dead] != false, :battle_set],
-                             ['battle-group', 'Your group along the top', now.dig(:people, :group) == true, :battle_set],
-                             ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true, :battle_set],
                              ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
@@ -348,6 +348,13 @@ module Lode
             face, faces = fight[:picks]['battle-face']
             side, sides = fight[:picks]['battle-doll']
             form, forms = fight[:picks]['battle-formation']
+            group(key: 'battle-people-menu', menu: :submenu, label: 'Players along the top') do
+              none = fight[:people].first(2).none? { |_, _, on,| on }
+              fight[:people].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: key == 'battle-group-hurt' && none, on: { activate: go }) }
+              divider(key: 'battle-people-d1')
+              edge, edges = fight[:picks]['battle-group-align']
+              BATTLE_GROUP_ALIGNS.each { |k, text| button(key: "battle-people-#{k}", label: text, indicator: :radio, checked: edge == k, disabled: none, on: { activate: edges[k] }) }
+            end
             group(key: 'battle-form-menu', menu: :submenu, label: 'Creature formation') do
               composite(key: 'battle-form-pic', width: BATTLE_FORM_PIC[0], height: BATTLE_FORM_PIC[1], scale: 1, layers: fight[:form_pic])
               BATTLE_FORMATIONS.each { |k, text| button(key: "battle-form-#{k}", label: text, indicator: :radio, checked: form == k, on: { activate: forms[k] }) }

@@ -15,6 +15,8 @@ module Lode
   def self.battle_tick(events)
     shown = part_shown?(model && model[:l6], 'battle')
     return if shown == (@battle_heard == true)
+
+    shown ? relic_start(events) : relic_stop
     return @battle_heard = shown unless defined?(Lich::Gemstone::Combat::Tracker)
 
     tracker = Lich::Gemstone::Combat::Tracker
@@ -28,6 +30,7 @@ module Lode
   end
 
   def self.battle_stop
+    relic_stop
     Lich::Gemstone::Combat::Tracker.off(BATTLE_HEARS) if @battle_heard && defined?(Lich::Gemstone::Combat::Tracker)
     @battle_heard = nil
   end
@@ -72,6 +75,82 @@ module Lode
     end
   end
 
+  # --- a lich's phylactery ----------------------------------------------------------
+  # It stays behind when the lich falls and has to be smashed before the lich
+  # rises again. The game sends it as an item and LOOK says nothing of its state,
+  # so the blows are counted: each tells how hard it was, and the last that the
+  # barrier is gone.
+  RELIC_HEARS = 'lode_phylactery'.freeze
+  RELIC_ID = /<a exist="(\d+)" noun="phylactery">/
+  RELIC_ART = 'gnarled_bone_phylactery'.freeze # and _2, _3 and _4 as it breaks
+  RELIC_SAYS = ['whole', 'barrier cracked', 'barrier nearly gone', 'breaking'].freeze
+  RELIC_LAST_MS = 1500 # how long the broken one stays up: the game takes it away at once
+  RELIC_RISES_MS = 30_500 # from the lich's fall until it rises: 30.5 to 30.8 seconds in the logs
+  RELIC_MOST = 20
+
+  def self.relic_start(events)
+    DownstreamHook.add(RELIC_HEARS, proc { |text|
+      relic_hear(text, events) rescue nil # an error here must not cost a line of the game
+      text
+    }) rescue nil
+  end
+
+  def self.relic_stop = (DownstreamHook.remove(RELIC_HEARS) rescue nil)
+
+  def self.relic_hear(text, events)
+    return unless text.to_s.include?('noun="phylactery"')
+
+    text.each_line do |line|
+      struck = line.include?('barrier appears around the object') # crimson, or crystal blue from a frostborne lich
+      gone = struck ? line.include?('then fades away entirely') : line.include?('begins to crack, then crumbles')
+      back = line.include?('shudders and moves seemingly of its own volition')
+      fell = line.include?('grasps at the') && line.include?('and collapses to the')
+      next unless (struck || gone || back || fell) && (id = line[RELIC_ID, 1])
+
+      battle_lock.synchronize do
+        # The lich rises with it: the same one is whole when it falls again.
+        @relics ||= {}
+        @relics.delete(id) if back || fell
+        next if back
+
+        seen = @relics[id] ||= { blows: 0, room: relic_room }
+        seen[:fell] = battle_now if fell
+        seen[:blows] += 1 if struck
+        seen[:broke] ||= battle_now if gone
+        @relics.shift while @relics.size > RELIC_MOST
+      end
+      events << [:battle]
+    end
+  end
+
+  def self.relic_room = (XMLData.room_count rescue nil)
+
+  # Those in the room, and one just broken for a moment after.
+  def self.relics_now
+    here = ((GameObj.loot rescue nil) || []).select { |item| item.noun.to_s == 'phylactery' }.to_h { |item| [item.id.to_s, item.name.to_s] }
+    now = battle_now
+    battle_lock.synchronize do
+      seen = @relics ||= {}
+      just = seen.select { |_, one| one[:broke] && one[:room] == relic_room && now < one[:broke] + RELIC_LAST_MS }.keys
+      here.keys.reject { |id| seen.dig(id, :broke) }.union(just).map { |id| relic_entry(id, here[id] || 'gnarled bone phylactery', seen[id]) }
+    end
+  end
+
+  def self.relic_entry(id, name, seen)
+    stage = seen.nil? ? 0 : (seen[:broke] ? 3 : seen[:blows].clamp(0, 2))
+    art = [stage.zero? ? RELIC_ART : "#{RELIC_ART}_#{stage + 1}", RELIC_ART].find { |one| BattleArt.all.key?(one) }
+    { id: id, name: name, full: name, noun: 'phylactery', art: art, grow: 0.7, statuses: [RELIC_SAYS[stage]], badges: [], badge_lich: [], hp: nil,
+      target: false, dead: false, relic: true, rises: relic_rises(seen) }
+  end
+
+  # Whole seconds until the lich rises; nil once broken, overdue, or when its fall was not seen.
+  def self.relic_rises(seen)
+    return if seen.nil? || seen[:broke] || seen[:fell].nil?
+
+    left = ((seen[:fell] + RELIC_RISES_MS - battle_now) / 1000.0).ceil
+    left if left.positive?
+  end
+
   # Which picture a creature has, and how large it is drawn; looked up once a name.
   def self.battle_kind(id, name)
     unless BattleArt.all.equal?(@battle_kinds_art) # other pictures since
@@ -108,10 +187,10 @@ module Lode
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].value?(true)
     return look.merge(battle_test_now) if look[:test]
 
-    list = battle_order((creatures || {})[:list] || [])
+    list = battle_order(((creatures || {})[:list] || []) + relics_now)
     list = list.reject { |cr| cr[:dead] } unless look[:dead]
     noun = (creatures || {})[:names] == 'noun'
-    list = list.map { |cr| cr.merge(battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
+    list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
     look.merge(list: list, hits: battle_hits_now)
   end
 
@@ -138,7 +217,7 @@ module Lode
   # goes to the game.
   BATTLE_TEST_STATUSES = [%w[stunned], %w[prone webbed], [], %w[flying], %w[rooted poisoned burning]].freeze
 
-  def self.battle_test_arts = BattleArt.all.keys.sort
+  def self.battle_test_arts = BattleArt.all.keys.grep_v(/\A#{RELIC_ART}_\d\z/).sort
 
   def self.battle_test_set(on)
     @battle_test = on ? battle_now : nil

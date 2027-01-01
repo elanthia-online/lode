@@ -111,9 +111,13 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.2.0
+  Version: 1.3.0
 
   Recently changed:
+    v1.3.0 (2026-12-31)
+      - feat: BATTLE shows the phylactery a lich leaves behind. Its picture cracks as you
+        strike it, and under it are the seconds until the lich rises, in gold for the last ten.
+        GET PICTURES in BATTLE brings the new pictures.
     v1.2.0 (2026-12-31)
       - feat: LODE can be played without a mouse. Alt+K turns on a keyboard cursor: Tab
         and the arrows step through every button and row, Enter presses, the Menu

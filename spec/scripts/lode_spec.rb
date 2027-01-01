@@ -8444,6 +8444,116 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'a phylactery in BATTLE' do
+    let(:base) { 'gnarled_bone_phylactery' }
+    let(:arts) { ['', '_2', '_3', '_4'].to_h { |e| ["#{base}#{e}", ["#{base}#{e}.png", 198, 196]] } }
+    let(:events) { [] }
+    let(:link) { '<a exist="77" noun="phylactery">gnarled bone phylactery</a>' }
+    let(:loot) { [Struct.new(:id, :noun, :name).new('77', 'phylactery', 'ancient gnarled bone phylactery')] }
+    let(:blow) { "As you strike at the #{link} with your <a exist=\"5\" noun=\"mace\">somnis spiked mace</a>, a crimson barrier appears around the object to absorb the blow.  The barrier appears to falter moderately" }
+
+    before do
+      allow(suite::BattleArt).to receive(:all).and_return(arts)
+      stub_const('GameObj', double(loot: loot))
+      allow(suite).to receive(:relic_room).and_return(4)
+      allow(suite).to receive(:battle_now) { @now }
+      @now = 1_000
+      suite.instance_variable_set(:@relics, nil)
+    end
+
+    after { suite.instance_variable_set(:@relics, nil) }
+
+    def stage = suite.relics_now.map { |one| one[:art] }
+
+    it 'changes with each blow, shows the break for a moment, and is gone' do
+      expect(stage).to eq([base])
+      seen = 3.times.map { suite.relic_hear("#{blow}.\r\n", events).then { stage } }
+      expect(seen).to eq([["#{base}_2"], ["#{base}_3"], ["#{base}_3"]])
+      suite.relic_hear("#{blow}, then fades away entirely.\r\nAn #{link} begins to crack, then crumbles completely with a flash of crimson flame.\r\n", events)
+      loot.clear
+      expect(stage).to eq(["#{base}_4"])
+      expect(events.uniq).to eq([[:battle]])
+      @now += 1_500
+      expect(stage).to eq([])
+    end
+
+    it 'does not bring a broken one along to another room, or back while the game still lists it' do
+      suite.relic_hear("#{blow}, then fades away entirely.\n", events)
+      allow(suite).to receive(:relic_room).and_return(5)
+      expect(stage).to eq([])
+    end
+
+    describe 'its countdown' do
+      let(:fall) { "Flames flare within the <pushBold/><a exist=\"7\" noun=\"lich\">infernal lich's</a><popBold/> eyes as he grasps at the #{link} hanging around his neck and collapses to the ground." }
+
+      def rises = suite.relics_now.map { |one| one[:rises] }
+
+      it 'runs from the fall until the lich would rise, through the blows, and stops when it breaks' do
+        suite.relic_hear(fall, events)
+        seen = [0, 1_000, 29_500, 30_499].map { |ms| (@now = 1_000 + ms) && rises }
+        expect(seen).to eq([[31], [30], [1], [1]])
+        @now = 31_500
+        expect(rises).to eq([nil])
+        @now = 5_000
+        suite.relic_hear(blow, events)
+        expect([stage, rises]).to eq([["#{base}_2"], [27]])
+        suite.relic_hear("#{blow}, then fades away entirely.", events)
+        expect(rises).to eq([nil])
+      end
+
+      it 'starts over, and whole, with a second fall, and has no number for a fall that was not seen' do
+        suite.relic_hear(blow, events)
+        expect(rises).to eq([nil])
+        suite.relic_hear(fall, events)
+        expect([stage, rises]).to eq([[base], [31]])
+      end
+
+      it 'is under the picture, in gold for the last ten seconds' do
+        allow(suite).to receive(:part_read?).and_return(true)
+        suite.relic_hear(fall, events)
+        looks = [1_000, 21_500].map do |now|
+          @now = now
+          layers = suite.l6_part_layers('battle', { battle: suite.battle_state({}, { list: [] }) }, spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png'), 600, 200)
+          layers.find { |ly| ly[:text].to_s.start_with?('rises') }.values_at(:text, :foreground)
+        end
+        expect(looks).to eq([['rises in 31s', suite::VALUE], ['rises in 10s', suite::GOLD]])
+      end
+    end
+
+    it 'is whole again once the lich has risen with it' do
+      2.times { suite.relic_hear(blow, events) }
+      expect(stage).to eq(["#{base}_3"])
+      suite.relic_hear("An #{link} shudders and moves seemingly of its own volition toward the chest of an infernal lich.", events)
+      expect(stage).to eq([base])
+    end
+
+    it 'counts a frostborne lich the same, and the blows of someone else' do
+      suite.relic_hear("A sheen of ice forms a glossy rime over each of the frostborne lich's eyes as he grasps at the #{link} hanging around his neck and collapses to the floor.", events)
+      expect(suite.relics_now.map { |one| one[:rises] }).to eq([31])
+      blue = blow.sub('a crimson barrier', 'a crystal blue barrier')
+      suite.relic_hear(blue, events)
+      suite.relic_hear("As Someone strikes mightily at the #{link} with his sledgehammer, a crystal blue barrier appears around the object to absorb the blow.  The barrier appears to falter substantially.", events)
+      expect(stage).to eq(["#{base}_3"])
+      suite.relic_hear("An #{link} begins to crack, then crumbles completely with a pulse of crystal blue light.", events)
+      expect(stage).to eq(["#{base}_4"])
+    end
+
+    it 'counts nothing for a bare hand, a list of the room, or its rattling by a corpse' do
+      ["You move to strike at the #{link} with your bare hand, but are deflected by some unseen force!", "You also see an #{link}.", "The #{link} near a frostborne lich rattles as the corpse suddenly becomes encased in ice, driving you back!"].each { |line| suite.relic_hear(line, events) }
+      expect([stage, events]).to eq([[base], []])
+    end
+
+    it 'is drawn among the creatures, with its state in the tip, and a click does nothing' do
+      suite.relic_hear(blow, events)
+      allow(suite).to receive(:part_read?).and_return(true)
+      state = suite.battle_state({}, { list: [] })
+      layers = suite.l6_part_layers('battle', { battle: state }, spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png'), 600, 200)
+      expect(layers.filter_map { |ly| ly[:src] }).to include("/data/creatures/#{base}_2.png")
+      region = layers.find { |ly| ly[:kind] == :region && ly[:key] == 'battle_77' }
+      expect(region).to include(label: 'ancient gnarled bone phylactery: smash it before the lich rises again - barrier cracked', activates: false)
+    end
+  end
+
   describe 'the BATTLE part' do
     let(:src) { spec.art.merge(prefix: '/data/', pics: '/pics/', dot: '/data/dot.png') }
     let(:arts) { { 'niveous_giant_warg' => ['niveous_giant_warg.png', 360, 300], 'gigas_shield_maiden' => ['gigas_shield-maiden.png', 200, 360] } }
@@ -8855,7 +8965,7 @@ RSpec.describe 'lode.lic' do
 
       def me(name, hp, pcs: [1])
         stub_const('Lode::Char', double(name: name, health: hp[0], max_health: hp[1]))
-        stub_const('Lode::GameObj', double(pcs: pcs))
+        stub_const('Lode::GameObj', double(loot: [], pcs: pcs))
         suite.instance_variable_set(:@group_told, nil)
       end
 

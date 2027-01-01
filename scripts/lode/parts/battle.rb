@@ -341,11 +341,12 @@ module Lode
     battle_under(l, cr, bt, at)
     tip = "#{cr[:dead] ? 'loot' : 'target'} #{cr[:full] || cr[:name]}"
     tip = "your target: #{cr[:full] || cr[:name]}" if cr[:target] && !cr[:dead]
+    tip = "#{cr[:full]}: smash it before the lich rises again" if cr[:relic]
     says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
     tip += " - #{says}" unless says.empty?
     tip += " - #{cr[:hp][0]}/#{cr[:hp][1]} health" if cr[:hp] && !cr[:dead]
-    key = bt[:test] ? "battle_#{cr[:id]}" : "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}"
-    l << { kind: :region, key: key, x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip(tip, 200), activates: !bt[:test] }
+    key = bt[:test] || cr[:relic] ? "battle_#{cr[:id]}" : "#{cr[:dead] ? 'loot' : 'tgt'}_#{cr[:id]}"
+    l << { kind: :region, key: key, x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip(tip, 200), activates: !(bt[:test] || cr[:relic]) }
     { id: cr[:id], hp: cr[:hp], layers: l, box: box, pic: pic }
   end
 
@@ -461,8 +462,9 @@ module Lode
       l << { kind: :rectangle, mode: :fill, x: x, y: y, w: (bw * frac).round(1), h: BATTLE_BAR, color: hp_color(frac) } if frac.positive?
     end
     says = cr[:dead] ? 'dead' : battle_hp(cr[:hp], bt[:health])
+    says = "rises in #{cr[:rises]}s" if cr[:rises]
     ty = y + BATTLE_BAR + 1
-    label(l, at[:x], ty, at[:w], row_px, clip_w(says, at[:w] - 2, BODY_SIZE), cr[:dead] ? CAPTION : VALUE, align: :center, size: BODY_SIZE) if says
+    label(l, at[:x], ty, at[:w], row_px, clip_w(says, at[:w] - 2, BODY_SIZE), cr[:dead] ? CAPTION : (cr[:rises].to_i.between?(1, 10) ? GOLD : VALUE), align: :center, size: BODY_SIZE) if says
     return if bt[:names] == false
 
     label(l, at[:x], ty + row_px, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:dead] ? CAPTION : (cr[:target] ? GOLD : VALUE), align: :center,

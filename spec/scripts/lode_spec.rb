@@ -8975,7 +8975,7 @@ RSpec.describe 'lode.lic' do
        'Area         Health per Round         Bandaged         Can Tend?         Tend Time',
        '----------------------------------------------------------------------------------',
        "<d cmd='tend Somebody back'>Back</d>                 1                   No               Yes                3s   ",
-       "<d cmd='tend Somebody right arm'>Right Arm</d>            4                   Yes              No                 27s  \r\n",
+       "<d cmd='tend Somebody right arm'>Right arm</d>         0 of 4                2010s          \r\n", # bandaged, as the game writes it
        'Abdomen              12                  No               No                 -',
        'Tail                 2                   No               Yes                3s',
        '',
@@ -8986,7 +8986,7 @@ RSpec.describe 'lode.lic' do
        '<prompt time="1798749992">&gt;</prompt>']
     end
     let(:rows) do
-      { 'back' => { rate: 1, bandaged: false, tend: true, time: '3s' }, 'rightArm' => { rate: 4, bandaged: true, tend: false, time: '27s' },
+      { 'back' => { rate: 1, bandaged: false, tend: true, time: '3s' }, 'rightArm' => { rate: 0, bandaged: true, tend: false, time: nil },
         'abdomen' => { rate: 12, bandaged: false, tend: false, time: '-' } }
     end
     let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_news @bleed_block @bleed_heard @bleed_read] }
@@ -9004,6 +9004,17 @@ RSpec.describe 'lode.lic' do
     describe 'read from a HEALTH' do
       it 'takes each row of the table: how fast it bleeds, whether it is bandaged, whether you can tend it, and how long that takes' do
         expect(suite.bleed_read(health)).to eq(rows) # (a line of the room between them, and an area LODE does not know, are passed over)
+      end
+
+      it 'reads a bandaged wound as the game writes it: what still bleeds of what did, a time, and nothing after' do
+        table = ->(row) { ['<output class="mono"/>', 'Bleeding:', health[6], health[7], row, '', '     Maximum Health Points:   235       235'] }
+        bound = "<d cmd='tend Somebody right arm'>Right arm</d>         0 of 3                2010s          "
+        expect(suite.bleed_read(table.(bound))).to eq('rightArm' => { rate: 0, bandaged: true, tend: false, time: nil })
+        expect(suite.bleed_read(table.('Right arm         1 of 3                2010s'))).to eq('rightArm' => { rate: 1, bandaged: true, tend: false, time: nil })
+        expect(suite.bleed_read(table.('Right arm            3                   No               Yes                3s   '))).to eq('rightArm' => { rate: 3, bandaged: false, tend: true, time: '3s' })
+        expect(suite.bleed_read(table.('Right arm            4                   Yes              No                 27s'))['rightArm']).to include(bandaged: true, tend: false, time: '27s')
+        expect(suite.bleed_read(table.('Right arm         0 of 3'))).to eq({}) # not a row: nothing says whether it is bandaged
+        expect(suite.bleed_read(table.('Right arm         0 of 3                soon'))).to eq({})
       end
 
       it 'knows a HEALTH with no table (nothing bleeds) from lines that are no HEALTH' do
@@ -9219,7 +9230,9 @@ RSpec.describe 'lode.lic' do
         expect(suite.doll_act('rightEye', m)).to eq([nil, 'right eye - first aid cannot tend it'])
         expect(suite.doll_act('nsys', m.merge(bleed: nil))).to eq([nil, 'nerves - first aid cannot tend it'])
         again = m.merge(bleed: { 'rightArm' => rows['rightArm'].merge(tend: true) }) # the game says a bandaged one can be tended again
-        expect(suite.doll_act('rightArm', again)).to eq(['tend my right arm', 'tend right arm - bandaged, takes 27s'])
+        expect(suite.doll_act('rightArm', again)).to eq(['tend my right arm', 'tend right arm - bandaged'])
+        seeping = m.merge(bleed: { 'rightArm' => rows['rightArm'].merge(rate: 1) }) # bandaged, and the bleeding only less
+        expect(suite.doll_act('rightArm', seeping)).to eq([nil, 'right arm - bandaged, bleeding 1 a round'])
         expect(suite.doll_act('back', m.merge(bleed: {}))).to eq([nil, 'back - not bleeding, so there is nothing to tend'])
       end
 

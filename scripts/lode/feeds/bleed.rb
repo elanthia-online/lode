@@ -13,7 +13,8 @@ module Lode
   BLEED_SHUTS = '<output class=""/>'
   BLEED_TABLE = 'Bleeding:'
   # Back                 1                   No               Yes                3s
-  BLEED_ROW = %r{\A(?:<d cmd=[^>]*>)?([A-Z][A-Za-z ]*?)(?:</d>)?\s{2,}(\d+)\s+(Yes|No)\s+(Yes|No)\s+(\S+)\z}
+  # Right arm         0 of 3                2010s              (bandaged: what still bleeds of what did, a time, and no more)
+  BLEED_ROW = %r{\A(?:<d cmd=[^>]*>)?([A-Z][A-Za-z ]*?)(?:</d>)?\s{2,}(\d+)(?: of \d+)?\s+(Yes|No|\d+s)(?:\s+(Yes|No)(?:\s+(\S+))?)?\z}
   BLEED_ENDS = /Maximum Health Points:/ # every HEALTH has it, after the table
   # A wound was tended, or its bandage came off ("... come loose and you begin to bleed again."): ask again.
   BLEED_NEWS = /\A(?:After some effort you manage to (?:stop|reduce) the bleeding|The bandages on your [a-z ]+ come loose)/
@@ -37,7 +38,7 @@ module Lode
     lines.drop(from + 1).each_with_object({}) do |line, rows| # (nothing after the table looks like one of its rows)
       area, rate, bandaged, tend, time = line.match(BLEED_ROW)&.captures
       key = area && BODY.find { |_, (name, *)| name == area.downcase }&.first
-      rows[key] = { rate: rate.to_i, bandaged: bandaged == 'Yes', tend: tend == 'Yes', time: time } if key
+      rows[key] = { rate: rate.to_i, bandaged: bandaged != 'No', tend: tend == 'Yes', time: time } if key
     end
   end
 
@@ -140,7 +141,8 @@ module Lode
   def self.bleed_words(row)
     return nil unless row
 
-    row[:bandaged] ? 'bandaged' : "bleeding #{row[:rate]} a round"
+    still = "bleeding #{row[:rate]} a round"
+    row[:bandaged] ? ['bandaged', (still if row[:rate].positive?)].compact.join(', ') : still
   end
 
   # What a click on an area of the doll does.
@@ -158,7 +160,7 @@ module Lode
       if !TEND_AREAS.include?(area) then [nil, "#{name} - first aid cannot tend it"]
       elsif known.nil? then ["tend my #{name}", "tend #{name}"] # no HEALTH read yet: the game says whether it bleeds
       elsif row.nil? then [nil, "#{name} - not bleeding, so there is nothing to tend"]
-      elsif row[:tend] then ["tend my #{name}", "tend #{name} - #{state}, takes #{row[:time]}"]
+      elsif row[:tend] then ["tend my #{name}", "tend #{name} - #{state}#{", takes #{row[:time]}" if row[:time]}"]
       else [nil, "#{name} - #{state}#{', beyond your first aid' unless row[:bandaged]}"]
       end
     else [nil, [name, state].compact.join(' - ')]

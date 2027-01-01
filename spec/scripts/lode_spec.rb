@@ -9716,6 +9716,14 @@ RSpec.describe 'lode.lic' do
           expect(names.({ status: 'hidden', badges: ['unseen.hidden'] }, %w[Hidden Hiding])).to eq(%w[hidden])
           expect(names.({ status: 'calmed', badges: ['moon.calmed'] }, %w[Calm])).to eq(%w[calmed])
           expect(names.({}, %w[Confused Confusion])).to eq(%w[Confused])
+          # The room's own word for what they tell under another name.
+          expect(names.({ status: 'held', badges: ['chain.held'] }, %w[Bind])).to eq(%w[held])
+          expect(names.({ status: 'bound', badges: ['chain.held'] }, %w[Bind])).to eq(%w[bound])
+          expect(names.({ status: 'unconscious', badges: ['zzz.sleep'] }, %w[Sleep])).to eq(%w[unconscious])
+          expect(names.({ status: 'sleeping', badges: ['zzz.sleep'] }, %w[Sleep])).to eq(%w[sleeping])
+          expect(names.({ status: 'lying down', badges: ['down.prone'] }, %w[Prone])).to eq(['lying down'])
+          expect(names.({ status: 'held', badges: ['chain.held'] }, %w[Sleep Bind Dazed])).to eq(%w[held Sleep Dazed]) # and nothing else of theirs
+          expect(suite.group_same?({ icon: 'bang.debuff', name: 'held' }, { icon: 'zzz.debuff', name: 'Bind' })).to be(false) # another picture
           expect(names.({}, ['Crippled - Legs', 'Crippled - Right Limb', 'Crippled - Legs'])).to eq(['Crippled - Legs', 'Crippled - Right Limb'])
           expect(names.({}, ['Crippled', 'Crippled - Legs'])).to eq(['Crippled', 'Crippled - Legs']) # a name of several words is itself alone
           expect(suite.group_same?({ icon: 'bang.debuff', name: 'Web' }, { icon: 'bang.debuff', name: 'Webbed' })).to be(true)

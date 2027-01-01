@@ -12,6 +12,8 @@ module Lode
   GROUP_STALE = 60 # not shown when it is older
   GROUP_ASK = 60 # seconds between two quiet GROUPs, while Lich does not know the group
   GROUP_STATUS_MOST = 12 # statuses told, and read
+  # The room's word for a condition, where the name its own LODE tells is no form of that word.
+  GROUP_SAME_WORDS = { 'held' => 'bind', 'bound' => 'bind', 'unconscious' => 'sleep', 'lying down' => 'prone' }.freeze
   GROUP_STATUS_NAME = /\A[A-Za-z][A-Za-z0-9' ()-]{0,39}\z/.freeze # an effect's name, and nothing else
   GROUP_TOLD = %i[dead posture hidden debuff].freeze # the effects that are told: how you are, not your spells
   # A posture's picture by the name your effects give it (the debuffs have DEBUFF_GLYPHS).
@@ -135,12 +137,13 @@ module Lode
     marks.each_with_object([]) { |mk, kept| kept << mk unless kept.any? { |one| group_same?(one, mk) } }.first(GROUP_STATUS_MOST + 1) # (the room's, and as many as are told)
   end
 
-  # Whether two of them are one condition: the same picture, and the same name, or one word in
-  # two forms (stunned and Stunned, calmed and Calm, hidden and Hiding, Confused and Confusion).
+  # Whether two of them are one condition: the same picture, and the same name, one word in
+  # two forms (stunned and Stunned, calmed and Calm, hidden and Hiding, Confused and Confusion),
+  # or the room's own word for it (held and Bind, unconscious and Sleep).
   def self.group_same?(one, other)
     return false unless one[:icon].split('.').first == other[:icon].split('.').first
 
-    names = [one, other].map { |mk| mk[:name].to_s.downcase }
+    names = [one, other].map { |mk| mk[:name].to_s.downcase }.map { |name| GROUP_SAME_WORDS[name] || name }
     return true if names.uniq.size == 1
     return false if names.any? { |name| name.match?(/[^a-z]/) } # (Crippled - Legs is not Crippled - Right Limb)
 

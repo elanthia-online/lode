@@ -147,6 +147,8 @@ RSpec.describe 'lode.lic' do
   let(:spec) { LodeSpec }
   let(:suite) { LodeSpec.suite }
 
+  before { allow(suite).to receive(:battle_rt).and_return({}) } # (no roundtime under BATTLE's doll, unless an example has one)
+
   describe 'source' do
     it 'keeps the header within the repository scan window' do
       head = LodeSpec::SOURCE.byteslice(0, 20_000)
@@ -8739,18 +8741,21 @@ RSpec.describe 'lode.lic' do
         [[:resolution, ->(line) { line =~ /\A\s+AS: / }], [:damage, ->(line) { (n = line[/(\d+) points? of damage/, 1]) && { damage: n.to_i } }],
          [:attack, ->(line) { { name: :attack, target: { id: 7 } } if line.start_with?('You swing') }]]
       end
-      let(:kept) { %i[@own_filters @filters_failed @relic_heard @battle_heard] }
+      let(:kept) { %i[@own_filters @filters_failed @relic_heard @battle_heard @acts_heard @acts @act] }
 
       around do |example|
         was = %i[filter_spam combat_filter_mode flare_filter_mode flare_patterns].to_h { |name| [name, filters.public_send(name)] }
         saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
         model = suite.model
+        asked = suite.settings.slice('battle-doll', 'battle-doll-actions')
+        suite.settings['battle-doll-actions'] = '0' # (the lines of your actions listen too: an example asks for them)
         kept.each { |name| suite.instance_variable_set(name, nil) }
         example.run
       ensure
         was.each { |name, value| filters.public_send("#{name}=", value) }
         saved.each { |name, value| suite.instance_variable_set(name, value) }
         suite.model = model
+        %w[battle-doll battle-doll-actions].each { |key| asked.key?(key) ? suite.settings[key] = asked[key] : suite.settings.delete(key) }
       end
 
       before do
@@ -8770,7 +8775,7 @@ RSpec.describe 'lode.lic' do
       # LODE's start, and then BATTLE coming up: the order the two hooks are added in.
       def start(mode, battle: true)
         hooks.list.each { |name| hooks.remove(name) }
-        %i[@own_filters @relic_heard @relics].each { |name| suite.instance_variable_set(name, nil) }
+        %i[@own_filters @relic_heard @relics @acts_heard @acts @act].each { |name| suite.instance_variable_set(name, nil) }
         filters.combat_filter_mode = mode
         suite.filters_tick
         suite.battle_tick(events) if battle
@@ -8816,6 +8821,35 @@ RSpec.describe 'lode.lic' do
         expect(hooks.list).to include(suite::RELIC_HEARS) # Lich takes a hook away when it raises
       end
 
+      it 'hears what you did whatever COMBAT hides, ahead of the filters, and hands every line on as it came' do
+        suite.settings.merge!('battle-doll' => 'right', 'battle-doll-actions' => '3')
+        seen = %w[off all you numbers damage].to_h do |mode|
+          start(mode, battle: false)
+          alone = sent(fight)
+          start(mode)
+          names = hooks.send(:ordered_hook_names)
+          expect(names.index(suite::ACTS_HEARS)).to be < names.index(suite::FILTER_HOOK)
+          expect(hooks._hook_persist[suite::ACTS_HEARS]).to be(false)
+          with = sent(fight)
+          [mode, [with == alone, with.join.include?('AS: +853'), suite.acts_now.map { |act| act.values_at(:kind, :who, :text, :secs) }]]
+        end
+        did = [['as', 'lich', '102', 5]]
+        expect(seen).to eq('off' => [true, true, did], 'all' => [true, false, did], 'you' => [true, false, did], 'numbers' => [true, true, did], 'damage' => [true, false, did])
+        start('off')
+        allow(suite).to receive(:acts_hear).and_raise(StandardError, 'no')
+        expect(fight.map { |line| hooks.run(line) }).to eq(fight) # an error in here costs no line
+        suite.settings['battle-doll-actions'] = '0'
+        suite.battle_tick(events)
+        expect(hooks.list).not_to include(suite::ACTS_HEARS)
+        expect(suite.acts_now).to eq([]) # and what was done is forgotten with it
+        suite.settings['battle-doll-actions'] = '3'
+        suite.battle_tick(events)
+        suite.battle_tick(events)
+        expect(hooks.list.count(suite::ACTS_HEARS)).to eq(1)
+        suite.battle_stop
+        expect(hooks.list).not_to include(suite::ACTS_HEARS)
+      end
+
       it 'listens while BATTLE is only read on the simple page, behind another tab, and no longer than that' do
         tabbed = { l6: { rects: { 'room' => [0, 0, 300, 200] }, tabs: [{ ids: %w[room battle], on: 'room' }] } }
         was = suite.settings.slice('simple-page', 'simple-open')
@@ -8836,6 +8870,183 @@ RSpec.describe 'lode.lic' do
       ensure
         %w[simple-page simple-open].each { |key| was.key?(key) ? suite.settings[key] = was[key] : suite.settings.delete(key) }
       end
+    end
+  end
+
+  describe 'what you did last, read from the game\'s own lines' do
+    let(:events) { [] }
+    let(:prompt) { '<prompt time="1798062238">&gt;</prompt>' }
+    let(:warg) { '<pushBold/>a <a exist="101" noun="warg">niveous giant warg</a><popBold/>' }
+    let(:kept) { %i[@acts @act @act_ready @acts_n @acts_heard @acts_types] }
+
+    around do |example|
+      saved = kept.to_h { |name| [name, suite.instance_variable_get(name)] }
+      asked = suite.settings.slice('battle-doll', 'battle-doll-actions', 'simple-page')
+      kept.each { |name| suite.instance_variable_set(name, nil) }
+      suite.settings.merge!('battle-doll' => 'right', 'battle-doll-actions' => '5')
+      suite.settings.delete('simple-page')
+      example.run
+    ensure
+      saved.each { |name, value| suite.instance_variable_set(name, value) }
+      %w[battle-doll battle-doll-actions simple-page].each { |key| asked.key?(key) ? suite.settings[key] = asked[key] : suite.settings.delete(key) }
+    end
+
+    before do
+      types = { 'Spirit Shield' => 'defense', 'Bravery' => 'offense', 'Locate Person' => 'utility', 'Fire Spirit' => 'attack' }
+      stub_const('Spell', Module.new.tap { |m| m.define_singleton_method(:[]) { |name| types.key?(name) ? Struct.new(:type).new(types[name]) : nil } })
+    end
+
+    # One block of the game's lines, closed by its prompt.
+    def hear(*lines) = [*lines, prompt].each { |line| suite.acts_hear("#{line}\r\n", events) }
+    def did = suite.acts_now.map { |act| act.values_at(:kind, :who, :text, :secs) }
+    def last = did.first
+
+    it 'reads an attack as what it rolled, its target and all the damage it did' do
+      hear("You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +341 with AvD: +35 + d100 roll: +60 = +266', '   ... and hit for 90 points of damage!', '   Hard blow to the chest.',
+           '   ... 28 points of damage!', 'Roundtime: 5 sec.', 'Roundtime changed to 3 seconds.')
+      expect(last).to eq(['as', 'warg', '118', 3]) # (haste: the roundtime you have)
+      expect(suite.acts_now.first).to include(tip: 'You swing a spiked mace at a niveous giant warg!', soft: false, n: 1)
+      expect(events).to eq([[:battle]]) # drawn at once
+      hear("You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +541 with AvD: +35 + d100 roll: +6 = +12', '   A clean miss.', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', 'miss', 5])
+      hear("You attempt to punch #{warg}!", '  UAF: 542 vs UDF: 479 = 1.131 * MM: 119 + d100: 2 = 136', '   ... and hit for 12 points of damage!', 'Roundtime: 4 sec.')
+      expect(last).to eq(['uaf', 'warg', '12', 4])
+      expect(did.size).to eq(3)
+      expect(suite.acts_now.map { |act| act[:n] }).to eq([3, 2, 1]) # the newest first
+    end
+
+    it 'reads a maneuver by its SMR roll, and counts every creature it struck' do
+      ooze = '<pushBold/>a <a exist="102" noun="ooze">sanguine ooze</a><popBold/>'
+      hear('You extend your hands towards the ground, and the earth rises to ensnare your foes!', "Living earth erupts around #{warg}!", '[SMR result: 109 (Open d100: 34)]', '   ... 10 points of damage!',
+           "Living earth erupts around #{ooze}!", '[SMR result: 159 (Open d100: 84)]', '   ... 25 points of damage!', "Living earth erupts around #{warg}!", 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['smr', 'warg +1', '35', 3])
+      expect(suite.acts_now.first[:soft]).to be(true) # cast roundtime
+      hear("You attempt to trip #{warg}!", '[SMR result: 86 (Open d100: 16)]', 'The giant warg evades the attack with ease!', 'Roundtime: 3 sec.')
+      expect(last).to eq(['smr', 'warg', nil, 3])
+    end
+
+    it 'reads a spell that rolled CS as warded, as having taken hold, or by its damage' do
+      cast = ["You gesture at #{warg}.", '  CS: +448 - TD: +363 + CvA: +10 + d100: +3 == +98']
+      hear(*cast, '  Warded off!', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cs', 'warg', 'warded', 3])
+      hear(*cast, '  Warding failed!', 'The giant warg is held in place.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cs', 'warg', 'hit', 3])
+      hear(*cast, '  Warding failed!', '   ... 64 points of damage!', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cs', 'warg', '64', 3])
+    end
+
+    it 'takes a weapon\'s flare for part of the swing: its damage is counted, and a blow that was parried is a miss' do
+      flare = [' ** Your <a exist="9" noun="mace">spiked mace</a> glows brightly for a moment! **', ' [SMR result: 210 (Open d100: 95, Bonus: 45)]', '   ... 60 points of damage!']
+      hear("You swing a spiked mace at #{warg}!", *flare, '  AS: +512 vs DS: +341 with AvD: +35 + d100 roll: +60 = +266', '   ... and hit for 40 points of damage!', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', '100', 5])
+      hear("You swing a spiked mace at #{warg}!", *flare.first(2), '   The giant warg is unaffected.', 'At the last moment, the giant warg parries the blow!', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', 'miss', 5])
+      hear("You swing a spiked mace at #{warg}!", *flare, 'The giant warg falls dead.', 'Roundtime: 5 sec.') # the flare was the death of it
+      expect(last).to eq(['as', 'warg', '60', 5])
+    end
+
+    it 'leaves out what a creature did to you, also in the lines of your own action' do
+      claw = ["<pushBold/>A <a exist=\"101\" noun=\"warg\">niveous giant warg</a><popBold/> claws at you!", '  AS: +400 vs DS: +341 with AvD: +35 + d100 roll: +60 = +154', '   ... and hit for 20 points of damage!']
+      hear(*claw)
+      expect(did).to eq([]) # nothing of yours, and no roundtime
+      hear(*claw, "You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +341 with AvD: +35 + d100 roll: +60 = +266', '   ... and hit for 30 points of damage!', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', '30', 5])
+      # Knocked down: the roundtime is yours, the roll was not. (Your posture's icons come ahead of the line.)
+      hear('<indicator id="IconPRONE" visible="y"/><pushBold/>A <a exist="103" noun="shield-maiden">gigas shield-maiden</a><popBold/> raises her targe and charges headlong towards you!',
+           '[SMR result: 116 (Open d100: 94, Penalty: 3)]', 'Your size significantly hinders your defense!', 'Roundtime: 10 sec.')
+      expect(last).to eq(['hard', nil, '10s', 10])
+    end
+
+    it 'names the room\'s creatures only where your action does: the room\'s own list is not part of it' do
+      room = "<component id='room objs'>  You also see <pushBold/>a <a exist=\"200\" noun=\"golem\">gorefrost golem</a><popBold/> and #{warg}.</component>"
+      hear(room, "You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +341 with AvD: +35 + d100 roll: +60 = +266', '   ... and hit for 30 points of damage!', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', '30', 5])
+      hear(room, 'Flowing with deadly grace, you smoothly reverse the direction of your blade and slash again!', '  AS: +512 vs DS: +541 with AvD: +35 + d100 roll: +6 = +12', '   A clean miss.', 'Roundtime: 1 sec.')
+      expect(last).to eq(['as', nil, 'miss', 1]) # nobody named: no name
+    end
+
+    it 'reads a wound cured, bandaged or taken over as a heal, and whom it was for' do
+      hear('You concentrate.', 'Your chest feels better.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['heal', 'you', nil, 3])
+      hear('You begin to do your best to bandage your wound.', 'After some effort you manage to stop the bleeding.', 'Roundtime: 3 sec.')
+      expect(last).to eq(['heal', 'you', nil, 3])
+      hear("You begin to do your best to bandage Somebody's wounded chest.", 'Roundtime: 12 sec.')
+      expect(last).to eq(['heal', 'Somebody', nil, 12])
+      # A transfer gives no roundtime and is listed all the same; one after another, they are one line.
+      focus = 'You focus on <a exist="-5" noun="Somebody">Somebody</a> and narrow your concentration, reaching out to him with your mind.'
+      count = did.size
+      hear(focus, "Somebody's right leg wound gradually fades, forming on your right leg instead.")
+      expect(last).to eq(['heal', 'Somebody', nil, nil])
+      hear(focus, "Somebody's abdomen scar gradually fades, forming on your abdomen instead.")
+      hear(focus, 'You infuse Somebody with your own strength, and he loses some of his pallor.')
+      expect(did.size).to eq(count + 1)
+      expect(suite.acts_now.first[:n]).to eq(count + 3)
+      hear(focus, 'Nothing happens.  Somebody does not appear to be suffering from a lack of blood.')
+      expect(did.size).to eq(count + 1) # nothing was done
+    end
+
+    it 'reads a spell of defense or offense as a buff, at the player it was cast at or at you' do
+      ready = "<spell exist='spell'>Spirit Shield</spell>"
+      hear(ready)
+      expect(did).to eq([])
+      hear('<spell>None</spell>You gesture at <a exist="-5" noun="Somebody">Somebody</a>.', 'A dully illuminated mantle protects Somebody.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['buff', 'Somebody', nil, 3])
+      hear(ready)
+      hear('<spell>None</spell>', 'You gesture.', 'A dully illuminated mantle protects you.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['buff', 'you', nil, 3])
+      hear("<spell exist='spell'>Bravery</spell>")
+      hear('<spell>None</spell>You gesture.', 'Cast Roundtime 3 Seconds.')
+      expect(last[0]).to eq('buff')
+      hear("<spell exist='spell'>Locate Person</spell>")
+      hear('<spell>None</spell>You gesture.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cast', nil, '3s', 3]) # any other spell: the blue hourglass
+      hear('You gesture.', 'Cast Roundtime 3 Seconds.') # (nothing was ready: the one before is not counted again)
+      expect(last).to eq(['cast', nil, '3s', 3])
+      hear("<spell exist='spell'>A Spell Lich Has Not Heard Of</spell>")
+      hear('<spell>None</spell>You gesture.', 'Cast Roundtime 3 Seconds.')
+      expect(last).to eq(['cast', nil, '3s', 3])
+    end
+
+    it 'shows anything else that gave roundtime as an hourglass, and nothing for what gave none' do
+      hear("You search #{warg}.", 'It had nothing of interest.', 'Roundtime: 3 sec.')
+      expect(last).to eq(['hard', nil, '3s', 3])
+      expect(suite.acts_now.first[:tip]).to eq('You search a niveous giant warg.')
+      hear('You glance around.', 'Obvious paths: north')
+      hear('Somebody just arrived.')
+      expect(did.size).to eq(1)
+      suite.acts_hear("Roundtime: 2 sec.\r\n#{prompt}\r\nYou stand back up.\r\nRoundtime: 1 sec.\r\n#{prompt}\r\n", events) # several lines at once
+      expect(did.first(2)).to eq([['hard', nil, '1s', 1], ['hard', nil, '2s', 2]])
+    end
+
+    it 'keeps the last five, shows as many as are asked for, and gives up on a block with no end' do
+      7.times { |i| hear("You search #{warg}.", "Roundtime: #{i + 1} sec.") }
+      expect(suite.acts_now.map { |act| act[:secs] }).to eq([7, 6, 5, 4, 3])
+      expect(suite::ACTS_MOST).to eq(suite::ACT_LINES.keys.map(&:to_i).max)
+      suite.settings['battle-doll-actions'] = '2'
+      expect(suite.acts_now.map { |act| act[:secs] }).to eq([7, 6])
+      expect([suite.acts_lines, suite.acts_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })]).to eq([2, true])
+      suite.settings['battle-doll-actions'] = 'many'
+      expect(suite.acts_lines).to eq(3) # not one of them: as LODE starts
+      suite.settings['battle-doll-actions'] = '0'
+      expect([suite.acts_lines, suite.acts_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })]).to eq([0, false])
+      suite.settings['battle-doll-actions'] = '3'
+      expect(suite.acts_wanted?({ rects: { 'room' => [0, 0, 600, 200] } })).to be(false) # BATTLE is not showing
+      suite.settings['battle-doll'] = 'off'
+      expect(suite.acts_wanted?({ rects: { 'battle' => [0, 0, 600, 200] } })).to be(false) # no doll to show them under
+      suite.settings['battle-doll'] = 'right'
+      before = suite.acts_now
+      (suite::ACTS_BLOCK + 5).times { suite.acts_hear("A line of a block that does not end.\r\n", events) }
+      hear('Roundtime: 9 sec.')
+      expect(suite.acts_now.first[:secs]).to eq(9) # (the lines after the cut are a block of their own)
+      expect(suite.acts_now.drop(1)).to eq(before.first(2))
+    end
+
+    it 'has one of each for BATTLE\'s test, and looks a spell up in Lich\'s list once' do
+      expect(suite.acts_test.map { |act| act[:kind] }).to eq(%w[as cs heal buff hard])
+      suite.settings['battle-doll-actions'] = '2'
+      expect(suite.acts_test.size).to eq(2)
+      expect(Spell).to receive(:[]).with('Spirit Shield').once.and_call_original
+      expect([suite.acts_spell_type('Spirit Shield'), suite.acts_spell_type('Spirit Shield'), suite.acts_spell_type(nil), suite.acts_spell_type('')]).to eq(['defense', 'defense', nil, nil])
     end
   end
 
@@ -11551,27 +11762,28 @@ RSpec.describe 'lode.lic' do
       def figure(layers) = layers.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
       def rings(layers, key) = layers.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?("#{key}_") }
 
-      it 'stands it at the left from the heading down: your statuses over it, your debuffs at its left, your buffs at its right, the creatures beside the column' do
+      it 'stands it at the left from the heading down: your statuses and debuffs at its left, your buffs at its right, the creatures beside the column' do
         l = stage([foe('1'), foe('2')], doll: doll)
         body = figure(l)
         middle = body[:x] + (body[:w] / 2)
         line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
         expect(pictures(l).map { |ly| ly[:x] }.min).to be > line[:x]
         expect(l.select { |ly| ly[:key].to_s.start_with?('tgt_') }.map { |ly| ly[:x1] }.min).to be > line[:x]
-        over = rings(l, 'bfs')
         bad = rings(l, 'bfd')
         good = rings(l, 'bfb')
-        expect(over.map { |ly| ly[:label] }).to eq(['Kneeling'])
-        expect((over[0][:x1] + over[0][:x2]) / 2).to be_within(3).of(middle) # over its head, as a creature's are
-        expect(over[0][:y2] - over[0][:y1]).to eq(suite::BATTLE_STATUS)
-        expect(bad.map { |ly| ly[:label] }).to eq(['Stunned: 5 seconds left'])
+        expect(rings(l, 'bfs')).to be_empty # no row of their own over the doll: its head is right under the heading
+        expect(bad.map { |ly| ly[:label] }).to eq(['Kneeling', 'Stunned: 5 seconds left']) # your statuses first
+        expect(body[:y]).to be <= suite.title_px + 6
         expect(bad.map { |ly| ly[:x2] }.max).to be < middle - 40
         expect(good.map { |ly| ly[:x1] }.min).to be > middle + 40
         expect(good.map { |ly| ly[:x1] }.min - bad.map { |ly| ly[:x2] }.max).to be_between(94, 100) # the doll between them
-        expect([*bad, *good].map { |ly| ly[:y1] }.min).to be >= over[0][:y2]
+        expect([*bad, *good].map { |ly| ly[:y1] }.min).to eq(suite.title_px)
         expect(good.map { |ly| [ly[:x2] - ly[:x1], ly[:y2] - ly[:y1]] }.uniq).to eq([[suite::BATTLE_FX + 4] * 2])
         expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(1) # one column, as the debuffs have: the rest are a number
-        expect(good[1].values_at(:x1, :y1)).to eq([good[0][:x1], good[0][:y1] + suite::BATTLE_FX + 6])
+        expect(good[1][:x1]).to eq(good[0][:x1])
+        expect(good.each_cons(2).map { |a, b| b[:y1] - a[:y2] }.min).to be >= 0 # down the doll's side, none over another
+        expect(good.size).to eq(7)
+        expect(good.map { |ly| ly[:y2] }.max).to be <= body[:y] + body[:h] + 2
         expect(good.last).to include(key: 'bfb_more')
         expect(good.map { |ly| ly[:y2] }.max).to be <= 300
         expect(good.map { |ly| ly[:x2] }.max).to be <= line[:x]
@@ -11636,19 +11848,18 @@ RSpec.describe 'lode.lic' do
       it 'makes the doll smaller in a low part, then lets the bars go, then the statuses and debuffs, and the doll last' do
         plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h, src) } }
         tall = plan.(500)
-        expect(tall).to include(zoom: 1.0, status: suite::BATTLE_STATUS, fx: suite::BATTLE_FX, dcols: 1, bcols: 1, per: 7) # one column at each side
+        expect(tall).to include(zoom: 1.0, fx: suite::BATTLE_FX, dcols: 1, bcols: 1, per: 7) # one column at each side
+        expect(tall).not_to have_key(:status) # no row over the doll: the statuses head the debuffs' column
         expect(tall[:bars].size).to eq(7)
-        less = plan.(300)
+        less = plan.(270)
         expect(less[:zoom]).to be_between(0.5, 0.95)
         expect([less[:bars].size, less[:dcols], less[:bcols]]).to eq([7, 1, 1])
-        low = plan.(200)
+        low = plan.(170)
         expect(low).to include(bars: nil, dcols: 1, bcols: 1)
         expect(low[:zoom]).to be > less[:zoom] # without the bars the doll has the height
-        expect(low[:status]).to be_positive
-        expect(plan.(110)).to include(bars: nil, status: 0, dcols: 0, bcols: 1) # (the room at the doll's left stays: the doll is in the middle)
         expect(plan.(90)).to be_nil
-        expect(plan.(500, debuffs: false, buffs: false)).to include(status: 0, dcols: 0, bcols: 0, w: 94 + 4 + (2 * suite.battle_doll_over(me, src))) # the picture's own margins
-        expect(plan.(500, buffs: false)).to include(status: suite::BATTLE_STATUS, dcols: 1, bcols: 0)
+        expect(plan.(500, debuffs: false, buffs: false)).to include(dcols: 0, bcols: 0, w: 94 + 4 + (2 * suite.battle_doll_over(me, src))) # the picture's own margins
+        expect(plan.(500, buffs: false)).to include(dcols: 1, bcols: 0)
         # (what it holds never depends on how many effects there are)
         expect(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me.merge(suite: {}), 700, 300, src) }).to eq(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me, 700, 300, src) })
         allow(suite).to receive(:text_mode?).and_return(true) # text only: lines over and under the doll, the buffs first to go
@@ -11908,14 +12119,14 @@ RSpec.describe 'lode.lic' do
 
       it 'sizes your statuses and your effects with the doll: larger beside a larger one, smaller beside a smaller' do
         plan = ->(size) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', size: size) }, me, 1400, 900, src) } }
-        expect(plan.(100).values_at(:status, :fx)).to eq([22, 20])
-        expect(plan.(200).values_at(:status, :fx)).to eq([44, 40])
-        expect(plan.(300).values_at(:status, :fx)).to eq([suite::BATTLE_STATUS_PX[1], suite::BATTLE_FX_PX[1]]) # the most they get
-        expect(plan.(50).values_at(:status, :fx)).to eq([suite::BATTLE_STATUS_PX[0], suite::BATTLE_FX_PX[0]]) # and the least
-        expect(plan.(200)[:per]).to be_between(7, 8) # as many down the doll's side at any size
+        expect(plan.(100)[:fx]).to eq(20)
+        expect(plan.(200)[:fx]).to eq(40)
+        expect(plan.(300)[:fx]).to eq(suite::BATTLE_FX_PX[1]) # the most they get
+        expect(plan.(50)[:fx]).to eq(suite::BATTLE_FX_PX[0]) # and the least
+        expect([100, 125, 150, 200].map { |size| plan.(size)[:per] }).to eq([7, 7, 7, 7]) # as many down the doll's side at any size from its own up
         l = stage([foe('1')], doll: doll('left', size: 200), w: 1400, h: 900)
         expect(rings(l, 'bfb').map { |ly| ly[:x2] - ly[:x1] }.uniq).to eq([44])
-        expect(rings(l, 'bfs').map { |ly| ly[:y2] - ly[:y1] }.uniq).to eq([44])
+        expect(rings(l, 'bfd').map { |ly| ly[:y2] - ly[:y1] }.uniq).to eq([44]) # your statuses as large as the rest
         pic = l.find { |ly| ly[:kind] == :image && ly[:w] == 40 && ly[:h] == 40 }
         expect(pic).not_to be_nil # an effect's picture at that size
       end
@@ -11928,7 +12139,7 @@ RSpec.describe 'lode.lic' do
         big = plan.(200)
         expect(big).to include(zoom: 2.0, w: (94 * 2) + 4 + (2 * ((suite::BATTLE_FX * 2) + 6)))
         expect(plan.(900)[:zoom]).to eq(3.0) # no more than the most there is
-        expect(plan.(200, h: 300)[:zoom]).to be_between(1.0, 1.4) # too low for that: what fits under your statuses
+        expect(plan.(200, h: 300)[:zoom]).to be_within(0.02).of((300 - suite.title_px - 2) / 170.0) # too low for that: what fits under the heading
         expect(plan.(300, w: 500, h: 900)[:w]).to be <= 250 # the creatures keep half the part
         expect(plan.(300, w: 300, h: 900)[:w]).to be <= 300 - 1 - ((suite::BATTLE_SLOT * 2) + 8) # and two places
         l = stage([foe('1')], doll: doll('left', size: 200), w: 900, h: 700)
@@ -12002,11 +12213,11 @@ RSpec.describe 'lode.lic' do
         more = l.find { |ly| ly[:key] == 'bfb_more' }
         shown = rings(l, 'bfb').size - 1
         expect(more[:label]).to start_with("+#{9 - shown} more: Ward #{shown + 1}")
-        over = []
-        suite.battle_statuses(over, src, fx.first(2) * 3, { x: 2, y: 15, w: 60, mid: 40, size: 22 })
-        expect(over.select { |ly| ly[:kind] == :region }.map { |ly| ly[:key] }).to eq(%w[bfs_0 bfs_more])
-        expect(over.last[:label]).to start_with('+5 more: Kneeling, Stunned')
-        expect(over.select { |ly| ly[:kind] == :region }.map { |ly| ly[:x2] }.max).to be <= 62
+        many = me.merge(suite: me[:suite].merge(effects: fx.first(2) * 6)) # more statuses and debuffs than their column holds
+        crowd = rings(suite.l6_part_layers('battle', many.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', doll: doll }), src, 700, 300), 'bfd')
+        expect(crowd.last).to include(key: 'bfd_more')
+        expect(crowd.last[:label]).to start_with("+#{12 - (crowd.size - 1)} more: ")
+        expect(crowd.first(2).map { |ly| ly[:label] }).to eq(%w[Kneeling Kneeling]) # the statuses are the first to have a place
         allow(suite).to receive(:text_mode?).and_return(true)
         text = stage([foe('1')], doll: doll, w: 900, h: 400)
         expect(words(text)).to include('Stunned', 'Kneeling', 'Ward 1')
@@ -12033,6 +12244,138 @@ RSpec.describe 'lode.lic' do
               end
             end
           end
+        end
+      end
+
+      describe 'the ring under its feet and the lines of what you did' do
+        let(:hard) { { clock: true, total: 5, start_ms: 1000, end_ms: 6000 } }
+        let(:cast) { { clock: true, total: 3, start_ms: 1000, end_ms: 4000 } }
+        let(:did) do
+          [{ n: 4, kind: 'as', who: 'warg', text: '118', secs: 3, tip: 'You swing a spiked mace at a giant warg!' },
+           { n: 3, kind: 'cs', who: 'ooze', text: 'warded', secs: 3, soft: true, tip: 'You gesture at a sanguine ooze.' },
+           { n: 2, kind: 'heal', who: 'Somebody', secs: nil, tip: 'You focus on Somebody.' },
+           { n: 1, kind: 'hard', text: '3s', secs: 3, tip: 'You search the warg.' }]
+        end
+
+        def ringed(layers, name) = layers.select { |ly| ly[:kind] == :image && ly[:src].to_s.end_with?(name) }
+        def said(layers) = layers.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('act_') }
+
+        it 'draws your roundtime as a red ring on the ground, the doll standing in it, and the cast roundtime blue inside it' do
+          l = stage([foe('1')], doll: doll('right', ring: true), ring: { hard: hard, cast: cast }, h: 420)
+          body = figure(l)
+          tracks = ringed(l, suite::RtArt.track_name)
+          lit = ringed(l, suite::RtArt.lit_name)
+          expect(tracks.map { |ly| ly[:tint] }).to eq([suite::RT_TINT[:hard], suite::RT_TINT[:cast]])
+          expect(tracks.map { |ly| l.index(ly) }.max).to be < l.index(body) # under the doll, not over its feet
+          outer, inner = tracks
+          expect([outer[:w], outer[:h]]).to eq([79, 22]) # most of the doll's width, flat on the ground
+          expect(inner[:w]).to be < outer[:w]
+          expect(inner[:x]).to be > outer[:x]
+          expect(outer[:x] + (outer[:w] / 2.0)).to be_within(1).of(body[:x] + (body[:w] / 2.0)) # in the middle under it
+          expect(outer[:y]).to be < body[:y] + body[:h] # behind the feet...
+          expect(outer[:y] + outer[:h]).to be > body[:y] + body[:h] # ...and out in front of them
+          sweeps = lit.select { |ly| ly[:sweep] }
+          expect(sweeps.map { |ly| [ly[:sweep], ly[:shown_until]] }).to eq([[{ start: 1000, end: 6000 }, 6000], [{ start: 1000, end: 4000 }, 4000]])
+          # As one ends, it is whole for a moment: ready.
+          expect((lit - sweeps).map { |ly| [ly[:shown_from], ly[:shown_until]] }).to eq([[6000, 6000 + suite::BATTLE_RING_DONE_MS], [4000, 4000 + suite::BATTLE_RING_DONE_MS]])
+          counts = l.select { |ly| ly[:countdown] }
+          expect(counts.map { |ly| [ly[:text], ly[:countdown], ly[:shown_until], ly[:align]] }).to eq([['5', { end: 6000 }, 6000, :center], ['3', { end: 4000 }, 4000, :center]])
+          ends = [outer[:x], outer[:x] + outer[:w]]
+          counts.zip(ends) do |ly, x| # on its two ends
+            expect(ly[:x] + (ly[:w] / 2.0)).to be_within(1.5).of(x)
+            expect(ly[:y] + (ly[:h] / 2.0)).to be_within(1.5).of(outer[:y] + (outer[:h] / 2.0))
+          end
+          line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+          expect((tracks + counts).map { |ly| ly[:x] }.min).to be > line[:x]
+          expect(l.find { |ly| ly[:key] == 'mine_ring' }).to include(label: 'Your roundtime, and your cast roundtime inside it')
+        end
+
+        it 'is a faint ring while you have no roundtime, lit by steps where the browser cannot turn it, and gone with its switch' do
+          idle = stage([foe('1')], doll: doll('right', ring: true), ring: { hard: { secs: 0, step: 0, total: 5 }, cast: { secs: 0, step: 0, total: 0 } }, h: 420)
+          expect(ringed(idle, suite::RtArt.track_name).size).to eq(2)
+          expect(ringed(idle, suite::RtArt.lit_name)).to be_empty
+          expect(idle.count { |ly| ly[:countdown] }).to eq(0)
+          steps = stage([foe('1')], doll: doll('right', ring: true), ring: { hard: { secs: 2, step: 20, total: 5 } }, h: 420) # (cast roundtime off in ROUNDTIME)
+          expect(ringed(steps, suite::RtArt.track_name).size).to eq(1)
+          expect(ringed(steps, suite::RtArt.dial_name(20)).map { |ly| ly[:tint] }).to eq([suite::RT_TINT[:hard]])
+          expect(words(steps)).to include('2')
+          off = stage([foe('1')], doll: doll('right'), ring: { hard: hard }, h: 420)
+          expect(ringed(off, suite::RtArt.track_name)).to be_empty
+          expect(off.find { |ly| ly[:key] == 'mine_ring' }).to be_nil
+          # The ring is a picture: text only, your roundtime is in the compact bars.
+          allow(suite).to receive(:text_mode?).and_return(true)
+          expect(ringed(stage([foe('1')], doll: doll('right', ring: true), ring: { hard: hard }, h: 420), suite::RtArt.track_name)).to be_empty
+        end
+
+        it 'lists what you did between the feet and the bars, the newest first and the older ones fainter' do
+          l = stage([foe('1')], doll: doll('right', ring: true, acts: 3, bars: true), ring: { hard: hard }, acts: did, bars: 100, h: 460)
+          body = figure(l)
+          lines = said(l)
+          expect(lines.map { |ly| ly[:label] }).to eq(['You swing a spiked mace at a giant warg! - 3 seconds of roundtime', 'You gesture at a sanguine ooze. - 3 seconds of cast roundtime', 'You focus on Somebody.'])
+          expect(lines.map { |ly| ly[:y2] - ly[:y1] }.uniq).to eq([suite::ROW - 1])
+          expect(lines.map { |ly| ly[:y1] }).to eq(lines.map { |ly| ly[:y1] }.sort)
+          expect(lines.first[:y1]).to be >= body[:y] + body[:h]
+          bars = l.select { |ly| ly[:key].to_s.start_with?('mine_') && ly[:key] != 'mine_ring' }
+          expect(lines.last[:y2]).to be < bars.map { |ly| ly[:y1] }.min
+          texts = l.select { |ly| ly[:kind] == :label && ly[:y] >= lines.first[:y1] && ly[:y] <= lines.last[:y1] }
+          expect(texts.map { |ly| ly[:text] }).to eq(['AS - warg', ' - 118', 'CS - ooze', ' - warded', 'Heal - Somebody'])
+          expect(texts.map { |ly| ly[:foreground][:a] }).to eq([1.0, 1.0, 0.8, 0.8, 0.64])
+          expect(texts[1]).to include(emphasis: :strong, foreground: include(suite::BATTLE_INK.slice(:r, :g, :b))) # the damage, as over a creature
+          expect(texts[1][:x]).to be > texts[0][:x]
+          expect(texts.map { |ly| ly[:foreground].slice(:r, :g, :b) }.values_at(0, 2, 4).uniq.size).to eq(3) # each kind its own color
+        end
+
+        it 'shows anything else that gave roundtime as its hourglass and the seconds, red, or blue for a spell' do
+          list = [did.last, { n: 0, kind: 'cast', text: '3s', secs: 3, soft: true, tip: 'You gesture.' }]
+          l = stage([foe('1')], doll: doll('right', acts: 2), acts: list, h: 420)
+          glass = l.select { |ly| ly[:kind] == :image && ly[:src].to_s =~ /(hard|cast)_rt/ }
+          expect(glass.map { |ly| ly[:src][/(hard|cast)_rt/] }).to eq(%w[hard_rt cast_rt])
+          expect(glass.map { |ly| [ly[:w], ly[:h]] }.uniq).to eq([[suite::ROW - 1, suite::ROW - 1]])
+          expect(glass.map { |ly| ly[:opacity] }).to eq([1.0, 0.8])
+          expect(words(l)).to include('3s')
+          expect(said(l).map { |ly| ly[:label] }).to eq(['You search the warg. - 3 seconds of roundtime', 'You gesture. - 3 seconds of cast roundtime'])
+          allow(suite).to receive(:text_mode?).and_return(true)
+          plain = stage([foe('1')], doll: doll('right', acts: 2), acts: list, h: 420)
+          expect(words(plain)).to include('RT - 3s', 'Cast - 3s')
+          expect(plain.count { |ly| ly[:kind] == :image && ly[:src].to_s =~ /_rt/ }).to eq(0)
+        end
+
+        it 'keeps the room of its lines whether or not you have done anything, so the bars stay where they are' do
+          bars = ->(l) { l.select { |ly| ly[:key].to_s.start_with?('mine_') && ly[:key] != 'mine_ring' }.map { |ly| ly[:y1] }.min }
+          draw = ->(list, lines) { stage([foe('1')], doll: doll('right', acts: lines, bars: true), acts: list, bars: 100, h: 460) }
+          none = bars.(draw.([], 0))
+          expect(bars.(draw.([], 3))).to eq(none + (3 * suite::ROW) + 1)
+          expect(bars.(draw.(did, 3))).to eq(none + (3 * suite::ROW) + 1)
+          expect(bars.(draw.(did.first(1), 5))).to eq(none + (5 * suite::ROW) + 1)
+          expect(said(draw.(did, 0))).to be_empty
+          expect(said(draw.(did, 2)).size).to eq(2) # no more lines than asked for
+          expect(said(draw.(did, 5)).size).to eq(4)
+          long = draw.([did.first.merge(who: 'shield-maiden of the frozen north +2')], 1)
+          shown = long.find { |ly| ly[:text].to_s.start_with?('AS - ') }
+          expect(shown[:text]).to end_with('..')
+          expect(shown[:x] + suite.text_w(shown[:text], suite::BODY_SIZE) + suite.text_w(' - 118', suite::BODY_SIZE, strong: true)).to be <= long.find { |ly| ly[:key] == 'act_0' }[:x2]
+        end
+
+        it 'gives the doll its size where the column has the room, and in a low part lets the lines go before the bars' do
+          plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('right', { bars: true, acts: 3, ring: true }.merge(more)), bars: 100 }, me, 700, h, src) } }
+          tall = plan.(560)
+          expect(tall).to include(zoom: 1.0, acts: 3)
+          expect(tall[:low]).to be_positive
+          expect(tall[:ring]).to eq({})
+          need = suite.title_px + 2 + 170 + suite.battle_ring_box(1.0)[2] + (3 * suite::ROW) + 1 + tall[:low]
+          expect(plan.(need)).to include(zoom: 1.0, acts: 3) # exactly the room: nothing is made smaller for them
+          tight = plan.(need - 30)
+          expect(tight[:acts]).to eq(3)
+          expect(tight[:zoom]).to be < 1.0 # the doll gives first, down to its smallest
+          expect(tight[:low]).to be_positive
+          low = (200..need).map { |h| plan.(h) }.find { |one| one && one[:acts].zero? && one[:low].positive? }
+          expect(low).to include(zoom: be >= suite::BATTLE_DOLL_LEAST) # then the lines go, and the bars stay under the doll
+          expect(plan.(560, acts: 0)).to include(acts: 0, zoom: 1.0)
+          expect(plan.(560, ring: false)[:ring]).to be_nil
+          allow(suite).to receive(:text_mode?).and_return(true)
+          words = plan.(560)
+          expect(words).to include(acts: 3)
+          expect(words[:ring]).to be_nil
         end
       end
     end
@@ -12243,6 +12586,45 @@ RSpec.describe 'lode.lic' do
 
       before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
 
+      it 'has the ring as a switch and the lines as a choice of none to five: in the doll\'s menu, in SETTINGS and among what a reset puts back' do
+        was = suite.settings.slice('battle-doll-ring', 'battle-doll-actions')
+        press = lambda do |key|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          btn = tree.each.find { |c| c.props[:key] == key }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [btn.props[:checked], btn.props[:disabled] == true, btn.props[:label], (events.pop(true).last(2) unless events.empty?)]
+        end
+        expect(suite::DEFAULT_SETTINGS.values_at('battle-doll-ring', 'battle-doll-actions')).to eq([true, '3'])
+        expect(suite::PART_SWITCHES['battle']).to include('battle-doll-ring' => 'true', 'battle-doll-actions' => '3')
+        expect(suite::ACT_LINES.keys).to eq(%w[0 1 2 3 4 5])
+        suite.settings.merge!('battle-doll' => 'right', 'battle-doll-ring' => true, 'battle-doll-actions' => '3')
+        expect(press.('battle-doll-ring')).to eq([true, false, 'Your roundtime as a ring under its feet', ['battle-doll-ring', false]])
+        expect(press.('battle-doll-acts-3')).to eq([true, false, 'The last 3', %w[battle-doll-actions 3]])
+        expect(press.('battle-doll-acts-0')).to eq([false, false, 'None', %w[battle-doll-actions 0]])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll-actions', '5'])
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll-actions', '9']) # not one of them
+        suite.dialog_handle([:dialog, :battle_set, 'battle-doll-ring', false])
+        expect(suite.settings.values_at('battle-doll-ring', 'battle-doll-actions')).to eq([false, '5'])
+        state = suite.battle_state(shown, { list: [] })
+        expect(state[:doll]).to include(ring: false, acts: 5)
+        expect(state).not_to have_key(:ring) # the roundtime is not read for a ring that is off
+        expect(state[:acts]).to eq([])
+        expect(press.('battle-doll-acts-5')[0]).to be(true)
+        suite.settings.merge!('battle-doll-ring' => true, 'battle-doll-actions' => '0')
+        state = suite.battle_state(shown, { list: [] })
+        expect(state).to include(ring: {})
+        expect(state).not_to have_key(:acts)
+        suite.settings['battle-doll'] = 'off'
+        expect(press.('battle-doll-ring')[1]).to be(true) # nothing to switch without the doll
+        page = suite.settings_sections.inspect
+        expect(page).to include('key: "battle-doll-ring"', 'key: "battle-doll-actions"', 'The last 3')
+      ensure
+        %w[battle-doll-ring battle-doll-actions].each { |key| was.key?(key) ? suite.settings[key] = was[key] : suite.settings.delete(key) }
+      end
+
       it 'starts with the doll at the right, where the creatures face it as they are drawn, and the bars along the bottom' do
         expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['right', 100, true, true, true, true, 'right', 'bottom', false, false])
         suite.settings['battle-doll'] = suite::DEFAULT_SETTINGS['battle-doll']
@@ -12256,7 +12638,7 @@ RSpec.describe 'lode.lic' do
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll-buffs', false])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'doll'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
-        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100, ring: true, acts: 3)
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'middle'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-face', 'up'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', true])
@@ -12287,7 +12669,7 @@ RSpec.describe 'lode.lic' do
         suite.settings.merge!('battle-doll' => 'right', 'battle-doll-hurt-only' => false, 'battle-bars-place' => 'doll')
         expect(press.('battle-doll-right')[0]).to be(true)
         expect(press.('battle-doll-hurt-only')).to eq([false, false, 'Eyes, BACK and NERVES only where you are hurt', ['battle-doll-hurt-only', true]])
-        expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your statuses over it, your debuffs at its left', ['battle-doll-debuffs', false]])
+        expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your statuses and debuffs at its left', ['battle-doll-debuffs', false]])
         expect(press.('battle-doll-hits')).to eq([true, false, 'The damage you take, as numbers over it', ['battle-doll-hits', false]])
         expect(press.('battle-bars-doll')).to eq([true, false, 'Under your doll (plain bars)', %w[battle-bars-place doll]])
         suite.settings['battle-bars'] = false
@@ -13536,6 +13918,7 @@ RSpec.describe 'lode.lic' do
         end
 
         it 'is one of the places of your bars, and reads the roundtimes only while it is the one' do
+          allow(suite).to receive(:battle_rt).and_call_original
           suite.settings.merge!('battle-doll' => 'left', 'battle-bars' => true, 'rt-cast' => true)
           suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'compact'])
           state = suite.battle_state(shown, { list: [] })

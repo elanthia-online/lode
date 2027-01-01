@@ -105,10 +105,12 @@ module Lode
     'battle-fixed-fit'       => true, # a creature as large as its row has room for, in place of the size
     'battle-doll'            => 'right', # BATTLE_DOLL_SIDES: the pictures face right, so nothing is made for it there
     'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
-    'battle-doll-debuffs'    => true, # your statuses over it, your debuffs at its left
+    'battle-doll-debuffs'    => true, # your statuses and debuffs at its left
     'battle-doll-buffs'      => true, # your buffs at its right
     'battle-doll-hurt-only'  => true,
     'battle-doll-hits'       => true, # the damage you take, over it
+    'battle-doll-ring'       => true, # your roundtime as a ring under its feet
+    'battle-doll-actions'    => '3', # ACT_LINES: how many of your last actions are listed under it
     'battle-map'             => false, # the map behind the creatures
     'battle-map-opacity'     => 30, # percent, BATTLE_MAP_OPACITY
     'battle-map-clicks'      => 'creatures', # BATTLE_MAP_CLICKS

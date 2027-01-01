@@ -240,8 +240,9 @@ module Lode
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
                   doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
-                  doll: [['battle-doll-debuffs', 'Your statuses over it, your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
-                         ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] }.push(['doll-bleed', 'The wounds that bleed or are bandaged, marked (on DOLL too)', settings['doll-bleed'] != false, flip.('doll-bleed', settings['doll-bleed'] != false, :doll_set)]),
+                  doll: [['battle-doll-debuffs', 'Your statuses and debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'],
+                         ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it'],
+                         ['battle-doll-ring', 'Your roundtime as a ring under its feet']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] }.push(['doll-bleed', 'The wounds that bleed or are bandaged, marked (on DOLL too)', settings['doll-bleed'] != false, flip.('doll-bleed', settings['doll-bleed'] != false, :doll_set)]),
                   click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',
                   clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :doll_click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
                   people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
@@ -406,6 +407,10 @@ module Lode
               end
               divider(key: 'battle-doll-d1')
               fight[:doll].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: side == 'off', on: { activate: go }) }
+              group(key: 'battle-doll-acts-menu', menu: :submenu, label: 'What you did last, in lines under its feet') do
+                lines, ways = fight[:picks]['battle-doll-actions']
+                ACT_LINES.each { |k, text| button(key: "battle-doll-acts-#{k}", label: text, indicator: :radio, checked: lines == k, disabled: side == 'off', on: { activate: ways[k] }) }
+              end
               group(key: 'battle-doll-click-menu', menu: :submenu, label: 'A click on a wound (on DOLL too)') do
                 DOLL_CLICKS.each { |k, text| button(key: "battle-doll-click-#{k}", label: text, indicator: :radio, checked: fight[:click] == k, disabled: side == 'off', on: { activate: fight[:clicks][k] }) }
               end

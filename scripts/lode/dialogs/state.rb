@@ -224,9 +224,11 @@ module Lode
       pick.('battle-face', 'The creatures face', BATTLE_FACES.merge('left' => battle_left_label(BATTLE_FACES['left']))),
       pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES.merge('left' => battle_left_label(BATTLE_DOLL_SIDES['left']))),
       { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
-      yes_no.('battle-doll-debuffs', 'Your statuses over the doll and your debuffs at its left'), yes_no.('battle-doll-buffs', 'Your buffs at its right'),
+      yes_no.('battle-doll-debuffs', 'Your statuses and your debuffs in a column at the doll\'s left'), yes_no.('battle-doll-buffs', 'Your buffs at its right'),
       yes_no.('battle-doll-hurt-only', 'Eyes, BACK and NERVES on it only where you have a wound or a scar'),
       yes_no.('battle-doll-hits', 'The damage you take, as numbers over the doll'),
+      yes_no.('battle-doll-ring', 'Your roundtime as a ring under the doll\'s feet (red; your cast roundtime blue, inside it)'),
+      pick.('battle-doll-actions', 'What you did last, in lines under the doll\'s feet', ACT_LINES),
       pick.('battle-bars-place', 'Where your bars go', BATTLE_BARS_PLACES),
       yes_no.('doll-hurt-only', 'Show the eyes, BACK and NERVES only where you have a wound or a scar'),
       yes_no.('doll-bleed', 'Mark the wounds that bleed (a drop) and those that are bandaged (a cross); LODE asks HEALTH quietly while you bleed'),
@@ -345,11 +347,16 @@ module Lode
                 'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
                 'the next ones go out from there, in columns when there is more than one row. Filling their rows, a creature is as tall as a row has room for ' \
                 'and no wider than leaves four places side by side; with that off they have the size you give, and are drawn smaller only where the rows do not fit the height.'],
-               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits')],
-                'Your injury doll at one side, from the heading down, with your statuses over it, your debuffs at its left and your buffs at its right, all sized with it. The creatures face it. ' \
-                'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it your bars go first, then the statuses and debuffs, then the buffs: ' \
+               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits'), f.('battle-doll-ring'), f.('battle-doll-actions')],
+                'Your injury doll at one side, from the heading down, with your statuses and debuffs in a column at its left and your buffs at its right, all sized with it. The creatures face it. ' \
+                'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it the lines of what you did go first, then your bars, then the statuses and debuffs, then the buffs: ' \
                 'make BATTLE taller for a larger doll and all the rest. A click on a wound tends it, or cures it for an Empath, as on DOLL, and a wound that bleeds or is bandaged is marked as there. ' \
                 'The damage you take rises over it as a red number, twice the size of a creature\'s and up twice as long: it is what your health fell by, whatever took it. ' \
+                'Under its feet your roundtime is a ring on the ground: red, lit for what is left of it, with your cast roundtime a blue ring inside it and the seconds left under its ends. ' \
+                'Between the feet and your bars is a line for each of the last things you did, the newest first: an attack as what it rolled, its target and all the damage it did ' \
+                '(AS - warg - 118, and CS, UAF and SMR likewise), Heal and whom for a wound cured, taken over or bandaged, Buff and whom for a spell of defense or offense cast at a player or at yourself, ' \
+                'and for anything else that gave you roundtime an hourglass with its seconds, red, or blue for a spell. Point at a line for what the game said. ' \
+                'LODE reads them from the game\'s own lines while they show and sends nothing. The lines keep their room under the doll, so it is drawn smaller in a part with no room to spare: fewer lines, or None, give it back. ' \
                 "The pictures are drawn facing right, so the doll is at the right unless you move it. With the doll at the left, or the creatures facing left, LODE draws each picture again the other way round, " \
                 "once, into data/lode/#{BattleArt::LEFT} (as large again as the pictures: the choice says how large before you make it, and the menu asks). That folder can be deleted while nothing faces left."],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],

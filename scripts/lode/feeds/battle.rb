@@ -16,6 +16,7 @@ module Lode
     relic_tick(events, part_read?(model && model[:l6], 'battle'))
     shown = part_shown?(model && model[:l6], 'battle')
     battle_you_tick(events, shown)
+    acts_tick(events)
     return if shown == (@battle_heard == true)
     return @battle_heard = shown unless defined?(Lich::Gemstone::Combat::Tracker)
 
@@ -31,6 +32,7 @@ module Lode
 
   def self.battle_stop
     relic_stop
+    acts_stop
     Lich::Gemstone::Combat::Tracker.off(BATTLE_HEARS) if @battle_heard && defined?(Lich::Gemstone::Combat::Tracker)
     @battle_heard = nil
   end
@@ -315,6 +317,14 @@ module Lode
         # The bonus chips are BATTLE's own here: each on or off apart from the BARS part's.
         look[:chips] = (exp_bonuses || []).reject { |key,| look[:bars_off].include?(key) }
       end
+      unless simple?
+        # Under its feet: your roundtime as a ring, and what you did last. Each has its room whether
+        # or not there is anything to show in it, so nothing moves as they come and go.
+        look[:doll][:ring] = settings['battle-doll-ring'] != false
+        look[:ring] = battle_rt if look[:doll][:ring]
+        look[:doll][:acts] = acts_lines
+        look[:acts] = look[:test] ? acts_test : acts_now if acts_lines.positive?
+      end
     end
     if look[:doll] && battle_you_wanted?
       you = look[:test] ? battle_test_you : { hits: battle_you_hits_now, max: (Char.max_health.to_i rescue 0) }
@@ -403,8 +413,8 @@ module Lode
 
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-dead' => BATTLE_DEADS, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
-                   'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
+                   'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS, 'battle-doll-actions' => ACT_LINES }.freeze
+  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-doll-ring battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
                  BATTLE_PICKS.keys).freeze
 
   # What is done with the dead, whatever an earlier LODE saved there (a switch: yes counted them).

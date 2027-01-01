@@ -213,7 +213,7 @@ module Lode
       yes_no.('creature-hp-max', 'HP: maximum (300; with current, 150/300)'),
       yes_no.('creature-hp-percent', 'HP: percent (50%)'),
       yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health in the bar', BATTLE_HP_SHOWS),
-      yes_no.('battle-dead', 'Count the dead in the heading, by noun (they take no place; click one to loot it)'),
+      pick.('battle-dead', 'Dead creatures (a click loots one)', BATTLE_DEADS),
       pick.('battle-formation', 'Formation', BATTLE_FORMATIONS),
       pick.('battle-justify', 'Dynamic: where the creatures stand', BATTLE_JUSTIFIES.transform_values { |text| text.sub(/\ADynamic: they stand /, '').capitalize }),
       yes_no.('battle-fixed-fit', 'Fixed: creatures as large as their rows have room for'),

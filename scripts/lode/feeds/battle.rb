@@ -295,7 +295,7 @@ module Lode
     return nil unless part_read?(l6, 'battle')
 
     look = { names: settings['battle-names'] != false, health: BATTLE_HP_SHOWS.key?(settings['battle-health']) ? settings['battle-health'] : 'numbers',
-             dead: settings['battle-dead'] != false, test: battle_test?, art: CreatureArt.view }
+             dead: battle_dead_show == 'off' ? false : battle_dead_show, test: battle_test?, art: CreatureArt.view }
     look.merge!(hazards: (creatures || {})[:hazards].to_a, hazard_test: hazard_test?) if settings['battle-hazards'] == true
     look[:bars] = battle_bars_size if settings['battle-bars'] == true
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
@@ -337,7 +337,7 @@ module Lode
     list = list.reject { |cr| cr[:dead] } unless look[:dead]
     noun = (creatures || {})[:names] == 'noun'
     list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
-    list = look[:fixed] ? battle_slots(list) : list.tap { @battle_slots = nil }
+    list = look[:fixed] ? battle_slots(list, dead: battle_dead_stands?(look)) : list.tap { @battle_slots = nil }
     look.merge(list: list, hits: battle_hits_now)
   end
 
@@ -386,8 +386,9 @@ module Lode
 
   # The fixed formation's places: each living creature keeps the one it took, the first
   # free one counted from you, until it dies or goes. (Another room has other creatures.)
-  def self.battle_slots(list)
-    living = list.reject { |cr| cr[:dead] }.map { |cr| cr[:id] }
+  # dead: the dead stand where they fell, so they keep theirs until they are gone.
+  def self.battle_slots(list, dead: false)
+    living = list.reject { |cr| cr[:dead] && !dead }.map { |cr| cr[:id] }
     held = (@battle_slots || {}).slice(*living)
     living.each do |id|
       next if held.key?(id)
@@ -401,10 +402,18 @@ module Lode
   end
 
   # What the right-click menu sets: the switches, and those with a list of their own.
-  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
+  BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-dead' => BATTLE_DEADS, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
                    'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
+  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt battle-map battle-map-plates] +
                  BATTLE_PICKS.keys).freeze
+
+  # What is done with the dead, whatever an earlier LODE saved there (a switch: yes counted them).
+  def self.battle_dead_show
+    was = settings['battle-dead']
+    return 'off' if was == false
+
+    BATTLE_DEADS.key?(was) ? was : 'count'
+  end
 
   def self.battle_set(key, value)
     return unless BATTLE_KEYS.include?(key) || BATTLE_BAR_SHOWS.any? { |_, (own, _)| own == key }

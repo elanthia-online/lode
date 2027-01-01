@@ -84,7 +84,7 @@ module Lode
     'bar-scroll'             => true,
     'battle-names'           => true,
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
-    'battle-dead'            => true,
+    'battle-dead'            => 'count', # BATTLE_DEADS
     'battle-hazards'         => false,
     'battle-group'           => false,
     'battle-room'            => false, # everyone else in the room too

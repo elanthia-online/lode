@@ -231,7 +231,7 @@ module Lode
                   map: { on: settings['battle-map'] == true, flip: flip.('battle-map', settings['battle-map'] == true, :battle_set), opacity: battle_map_opacity,
                          plates: settings['battle-map-plates'] != false, flip_plates: flip.('battle-map-plates', settings['battle-map-plates'] != false, :battle_set),
                          steps: [1, -1].to_h { |way| [way, @style_procs[[id, :map, way]] ||= proc { @style_queue << [:dialog, :battle_map_step, way] }] } },
-                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn, left_ask: battle_left_ask,
+                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn, left_ask: battle_left_ask, dead: battle_dead_show,
                   fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
                   fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
                   fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
@@ -240,7 +240,7 @@ module Lode
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
                   people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
                            ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
-                  switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead, counted in the heading', now[:dead] != false, :battle_set],
+                  switches: [['battle-names', 'Names', now[:names] != false, :battle_set],
                              ['battle-hazards', 'Hazards too, before the creatures', !now[:hazards].nil?, :battle_set],
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
@@ -348,6 +348,10 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
+            group(key: 'battle-dead-menu', menu: :submenu, label: 'Dead creatures') do
+              _, ways = fight[:picks]['battle-dead']
+              BATTLE_DEADS.each { |k, text| button(key: "battle-dead-#{k}", label: text, indicator: :radio, checked: fight[:dead] == k, on: { activate: ways[k] }) }
+            end
             face, faces = fight[:picks]['battle-face']
             side, sides = fight[:picks]['battle-doll']
             form, forms = fight[:picks]['battle-formation']

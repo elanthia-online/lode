@@ -48,6 +48,7 @@ module Lode
       %w[icon-art hot-tint hot-magic-tint].each { |k| s.delete(k) } # one set of pictures, one color switch
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
+      s['battle-dead'] = s['battle-dead'] ? 'count' : 'off' if [true, false].include?(s['battle-dead']) # 1.2.0 had a switch there
       DEFAULT_SETTINGS.each { |k, v| s[k] = v if s[k].nil? }
       split_bar_groups(s)
       # 100% became Fira Code at 12 in v1.15.0 (older sizes were for smaller text).

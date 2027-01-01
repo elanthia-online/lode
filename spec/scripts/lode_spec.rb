@@ -10534,6 +10534,184 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    describe 'with the dead where they stood' do
+      def heading(layers) = layers.select { |ly| ly[:y].to_i < suite.title_px - 1 && ly[:text] }.map { |ly| ly[:text] }
+      def corpse(id, more = {}) = foe(id, { dead: true, hp: nil, statuses: ['dead'], target: true }.merge(more))
+
+      around do |example|
+        was = suite.settings.slice('battle-dead', 'battle-formation')
+        example.run
+      ensure
+        suite.settings.merge!('battle-dead' => was['battle-dead'], 'battle-formation' => was['battle-formation'])
+      end
+
+      it 'leaves them in their place greyed out, with a skull, the word under them, and a click that loots' do
+        l = drawn([foe('1'), corpse('2')], dead: 'greyed')
+        alive, gone = pictures(l)
+        expect([alive[:opacity], gone[:opacity]]).to eq([1.0, suite::BATTLE_DEAD_FADE])
+        expect(gone[:x]).to be > alive[:x] # in the place it had
+        expect(heading(l)).to eq(['BATTLE']) # greyed alone: the heading does not count them
+        own = l.select { |ly| ly[:x].to_i >= 300 && ly[:kind] != :region }
+        expect(own.filter_map { |ly| ly[:text] }).to eq(['dead', 'niveous giant warg'])
+        expect(own.select { |ly| ly[:text] }.map { |ly| ly[:foreground] }.uniq).to eq([suite::CAPTION]) # the name no longer gold, though it was your target
+        expect(own.count { |ly| ly[:kind] == :marker }).to eq(0) # and no target ring
+        expect(own.select { |ly| ly[:kind] == :rectangle && [suite.hp_color(1.0), suite.hp_color(0.0)].include?(ly[:color]) }).to be_empty # no health bar
+        expect(own.count { |ly| ly[:kind] == :image && ly[:src].to_s.include?('status/') }).to eq(1) # the skull over it
+        expect(l.find { |ly| ly[:key] == 'dead_2' }).to include(kind: :region, activates: true, label: 'dead: loot niveous giant warg')
+        expect(l.map { |ly| ly[:key] }.compact).to contain_exactly('tgt_1', 'dead_2')
+        plain = drawn([foe('1'), corpse('2', target: false)], dead: 'greyed')
+        expect(l).to eq(plain) # nothing of it says it was your target
+        up = drawn([foe('1'), corpse('2', target: false, statuses: %w[dead flying])], dead: 'greyed')
+        expect(pictures(up).last.values_at(:y, :h)).to eq(gone.values_at(:y, :h)) # and one that flew lies on the floor
+      end
+
+      it 'does both when both are asked: greyed out there, and counted in the heading, each with a key of its own' do
+        l = drawn([foe('1'), corpse('2'), corpse('3')], dead: 'both')
+        expect(pictures(l).map { |ly| ly[:opacity] }).to eq([1.0, suite::BATTLE_DEAD_FADE, suite::BATTLE_DEAD_FADE])
+        expect(heading(l)).to eq(['BATTLE', 'warg x2'])
+        keys = l.map { |ly| ly[:key] }.compact
+        expect(keys).to contain_exactly('tgt_1', 'dead_2', 'dead_3', 'loot_2')
+      end
+
+      it 'is as it was where they are counted, and shows nothing of them where that is asked' do
+        [true, nil, 'count'].each do |way|
+          l = drawn([foe('1'), corpse('2')], dead: way)
+          expect([pictures(l).size, heading(l)]).to eq([1, ['BATTLE', 'warg x1']]), way.inspect
+        end
+        [false, 'off'].each do |way|
+          l = drawn([foe('1'), corpse('2')], dead: way)
+          expect([pictures(l).size, heading(l)]).to eq([1, ['BATTLE']]), way.inspect
+        end
+        expect(words(drawn([corpse('2')], dead: 'greyed'))).not_to include('No creatures') # it is there
+        expect(words(drawn([corpse('2')], dead: 'off'))).to include('No creatures')
+      end
+
+      it 'says dead under it in words too, and not among its statuses' do
+        allow(suite).to receive(:text_mode?).and_return(true)
+        says = words(drawn([corpse('2', statuses: %w[dead prone])], dead: 'greyed'))
+        expect(says).to include('dead', 'niveous giant warg')
+        expect(says.grep(/prone/)).to be_empty
+      end
+
+      it 'lets the dead go first where the part has no room for everyone' do
+        list = [corpse('d1'), corpse('d2')] + Array.new(30) { |i| foe(i.to_s) }
+        l = drawn(list, dead: 'greyed', w: 400)
+        keys = l.map { |ly| ly[:key] }.compact
+        shown = keys.count { |k| k.start_with?('tgt_') }
+        expect(shown).to be < 30
+        expect(keys.grep(/\Adead_/)).to be_empty
+        expect(words(l)).to include("+#{32 - shown} more")
+        few = drawn([corpse('d1'), foe('1'), foe('2')], dead: 'greyed', w: 600).map { |ly| ly[:key] }.compact
+        expect(few).to eq(%w[dead_d1 tgt_1 tgt_2]) # with room they keep the order they came in
+        expect(suite.battle_drawn([foe('1'), corpse('2'), foe('3', relic: true)], 1).map { |cr| cr[:id] }).to eq(['3']) # a phylactery before all
+        expect(suite.battle_drawn([corpse('2'), foe('1'), foe('3')], 2).map { |cr| cr[:id] }).to eq(%w[1 3])
+      end
+
+      it 'keeps a crowd with its dead under what a page holds, and inside the part' do
+        list = Array.new(60) { |i| i % 3 == 0 ? corpse(i.to_s) : foe(i.to_s, statuses: %w[stunned], badges: ['bolt.stun'], badge_lich: ['stun']) }
+        [[600, 200], [1400, 320], [160, 110]].each do |w, h|
+          l = drawn(list, dead: 'both', w: w, h: h)
+          expect(l.size).to be <= suite::LAYER_LIMIT
+          expect(l.reject { |ly| ly[:kind] == :region }.all? { |ly| ly[:x] >= 0 && ly[:y] >= 0 && ly[:x] + ly[:w].to_i <= w + 1 }).to be(true), "#{w}x#{h}"
+          expect(l.map { |ly| ly[:key] }.compact.tally.values.max).to eq(1)
+        end
+      end
+
+      it 'loots the one that was clicked' do
+        sent = []
+        allow(suite).to receive(:put) { |line| sent << line }
+        suite.handle_region('dead_4711')
+        suite.handle_region('loot_12')
+        expect(sent).to eq(['loot #4711', 'loot #12'])
+      end
+
+      it 'reads the choice from its setting, and an earlier LODE\'s switch as counted or not shown' do
+        allow(suite).to receive(:creature_record).and_return(nil)
+        plain = ->(id, more = {}) { foe(id, more).except(:art, :grow) }
+        seen = lambda do |value|
+          suite.settings['battle-dead'] = value
+          state = suite.battle_state(shown, { list: [plain.('1'), plain.('2', dead: true)], names: 'full' })
+          [suite.battle_dead_show, state[:dead], state[:list].map { |cr| cr[:id] }]
+        end
+        expect(seen.('count')).to eq(['count', 'count', %w[1 2]])
+        expect(seen.('greyed')).to eq(['greyed', 'greyed', %w[1 2]])
+        expect(seen.('both')).to eq(['both', 'both', %w[1 2]])
+        expect(seen.('off')).to eq(['off', false, %w[1]])
+        expect(seen.(true)).to eq(['count', 'count', %w[1 2]])
+        expect(seen.(false)).to eq(['off', false, %w[1]])
+        expect(seen.(nil)).to eq(['count', 'count', %w[1 2]])
+        expect(seen.('buried')).to eq(['count', 'count', %w[1 2]])
+        expect(suite::DEFAULT_SETTINGS['battle-dead']).to eq('count')
+        suite.dialog_handle([:dialog, :battle_set, 'battle-dead', 'greyed'])
+        expect(suite.settings['battle-dead']).to eq('greyed')
+        suite.dialog_handle([:dialog, :battle_set, 'battle-dead', true]) # (what the switch sent)
+        expect(suite.settings['battle-dead']).to eq('greyed')
+      end
+
+      it 'turns the switch an earlier LODE saved into the choice, once, when the settings are read' do
+        was = suite.instance_variable_get(:@settings)
+        read = lambda do |saved|
+          stub_const('Lode::CharSettings', { settings: saved })
+          suite.instance_variable_set(:@settings, nil)
+          suite.settings['battle-dead']
+        end
+        expect(read.({ 'battle-dead' => true })).to eq('count')
+        expect(read.({ 'battle-dead' => false })).to eq('off')
+        expect(read.({ 'battle-dead' => 'both' })).to eq('both')
+        expect(read.({})).to eq('count')
+      ensure
+        suite.instance_variable_set(:@settings, was)
+      end
+
+      it 'keeps a dead one\'s place in the fixed formation while it stands there, and frees it where it does not' do
+        suite.instance_variable_set(:@battle_slots, nil)
+        slots = ->(list, **how) { suite.battle_slots(list, **how).to_h { |cr| [cr[:id], cr[:slot]] } }
+        expect(slots.([foe('a'), foe('b'), foe('c')])).to eq('a' => 0, 'b' => 1, 'c' => 2)
+        expect(slots.([foe('a', dead: true), foe('b'), foe('c')], dead: true)).to eq('a' => 0, 'b' => 1, 'c' => 2)
+        expect(slots.([foe('a', dead: true), foe('b'), foe('c'), foe('d')], dead: true)).to eq('a' => 0, 'b' => 1, 'c' => 2, 'd' => 3)
+        expect(slots.([foe('a', dead: true), foe('b'), foe('c'), foe('e')])).to eq('a' => nil, 'b' => 1, 'c' => 2, 'e' => 0)
+        allow(suite).to receive(:creature_record).and_return(nil)
+        suite.settings.merge!('battle-formation' => 'fixed', 'battle-dead' => 'both')
+        suite.instance_variable_set(:@battle_slots, nil)
+        state = suite.battle_state(shown, { list: [foe('a', dead: true).except(:art, :grow), foe('b').except(:art, :grow)], names: 'full' })
+        expect(state[:list].map { |cr| cr[:slot] }).to eq([0, 1])
+        suite.settings['battle-dead'] = 'count'
+        suite.instance_variable_set(:@battle_slots, nil)
+        state = suite.battle_state(shown, { list: [foe('a', dead: true).except(:art, :grow), foe('b').except(:art, :grow)], names: 'full' })
+        expect(state[:list].map { |cr| cr[:slot] }).to eq([nil, 0])
+      ensure
+        suite.instance_variable_set(:@battle_slots, nil)
+      end
+
+      it 'is four choices in a menu of its own and in SETTINGS, and goes back to counted with the part' do
+        press = lambda do |key|
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          menu = tree.each.find { |c| c.props[:key] == 'battle-dead-menu' }
+          btn = menu.each.find { |c| c.props[:key] == key }
+          tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+          [menu.props[:label], btn.props[:indicator].to_s, btn.props[:checked], btn.props[:label], (events.pop(true).last(2) unless events.empty?)]
+        end
+        suite.settings['battle-dead'] = 'count'
+        expect(press.('battle-dead-count')).to eq(['Dead creatures', 'radio', true, 'Counted in the heading', %w[battle-dead count]])
+        expect(press.('battle-dead-greyed')).to eq(['Dead creatures', 'radio', false, 'Greyed out where they stand', %w[battle-dead greyed]])
+        expect(press.('battle-dead-both')).to eq(['Dead creatures', 'radio', false, 'Greyed out, and counted in the heading', %w[battle-dead both]])
+        expect(press.('battle-dead-off')).to eq(['Dead creatures', 'radio', false, 'Not shown', %w[battle-dead off]])
+        suite.settings['battle-dead'] = false # an earlier LODE's switch, off
+        expect(%w[count greyed both off].map { |k| press.("battle-dead-#{k}")[2] }).to eq([false, false, false, true])
+        suite.settings['battle-dead'] = 'both'
+        expect(%w[count greyed both off].map { |k| press.("battle-dead-#{k}")[2] }).to eq([false, false, true, false])
+        field = suite.dialog_settings_fields.find { |f| f[:key] == 'battle-dead' }
+        expect(field).to include(type: :select)
+        expect(field[:options].map { |o| o[:value] }).to eq(%w[count greyed both off])
+        allow(suite).to receive(:msg)
+        suite.part_reset('battle')
+        expect(suite.settings['battle-dead']).to eq('count')
+      end
+    end
+
     describe 'with the health inside the bar' do
       def bar_of(layers, frac) = layers.find { |ly| ly[:kind] == :rectangle && ly[:color] == suite.hp_color(frac) }
       def inside(layers, bar) = layers.select { |ly| ly[:kind] == :label && ly[:y] == bar[:y] && ly[:h] == bar[:h] }

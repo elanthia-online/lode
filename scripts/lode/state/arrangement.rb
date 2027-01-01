@@ -710,7 +710,7 @@ module Lode
       settings['treasure-names'] = settings['treasure-names'] == 'noun' ? 'full' : 'noun'
       save_settings
     when /\Atgt_(\d+)\z/ then put "target ##{Regexp.last_match(1)}"
-    when /\Aloot_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
+    when /\A(?:loot|dead)_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
     when /\Aexit_(\w+)\z/
       dir = Regexp.last_match(1)
       put dir if EXIT_LABEL.key?(dir)

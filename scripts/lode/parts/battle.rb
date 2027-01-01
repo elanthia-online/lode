@@ -29,8 +29,11 @@ module Lode
   BATTLE_HAZARDS = 0.25 # the most of the width hazards take from the creatures
   BATTLE_HAZARD_GROW = 0.375 # their size, of the tallest creature's
   BATTLE_HAZARD_MOST = 64 # and the largest they get: they are what the room has, the creatures what you fight
+  BATTLE_DEAD_FADE = 0.3 # how much of a dead creature's picture is left
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_FACES = { 'right' => 'Creatures face right', 'left' => 'Creatures face left' }.freeze
+  # The dead: counted in the heading, left where they stood as a faded picture, both, or neither.
+  BATTLE_DEADS = { 'count' => 'Counted in the heading', 'greyed' => 'Greyed out where they stand', 'both' => 'Greyed out, and counted in the heading', 'off' => 'Not shown' }.freeze
   BATTLE_FORMATIONS = { 'dynamic' => 'Dynamic: the creatures are sized to fill the part', 'fixed' => 'Fixed: one size, and each keeps its place' }.freeze
   # Where the creatures of the dynamic formation stand in the room they have, while they do not fill it.
   BATTLE_JUSTIFIES = { 'left' => 'Dynamic: they stand at the left', 'center' => 'Dynamic: they stand in the middle', 'right' => 'Dynamic: they stand at the right' }.freeze
@@ -218,11 +221,12 @@ module Lode
   end
 
   # Those drawn when there are more than places: the first that came, but a
-  # phylactery is never the one left out, since it is the one with a deadline.
+  # phylactery is never the one left out, since it is the one with a deadline,
+  # and the dead that still stand there go before anything living does.
   def self.battle_drawn(list, shown)
-    return list.first(shown) unless list.drop(shown).any? { |cr| cr[:relic] }
+    return list.first(shown) unless list.size > shown && list.any? { |cr| cr[:relic] || cr[:dead] }
 
-    list.each_with_index.sort_by { |cr, i| [cr[:relic] ? 0 : 1, i] }.first(shown).sort_by(&:last).map(&:first)
+    list.each_with_index.sort_by { |cr, i| [cr[:relic] ? 0 : (cr[:dead] ? 2 : 1), i] }.first(shown).sort_by(&:last).map(&:first)
   end
 
   # A creature's name in width pixels: it loses its first words, never the last, which says what it is.
@@ -243,6 +247,7 @@ module Lode
     whole = h
     section(l, 0, 'BATTLE', w: w)
     fallen, list = (bt[:list] || []).partition { |cr| cr[:dead] }
+    list = bt[:list] || [] if battle_dead_stands?(bt)
     in_window('battle') do
       battle_fallen(l, src, fallen, bt, w - battle_get(l, src, bt[:art], w))
       side = battle_side_plan(bt, m, w, h, src)
@@ -258,7 +263,7 @@ module Lode
       field = []
       Thread.current[:lode_plate] = back && back[:plate]
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
-                   { w: wide, h: h, used: l.size + battle_map_size(back), strip: back ? back[:high] : 0, none: fallen.empty? || bt[:dead] == false })
+                   { w: wide, h: h, used: l.size + battle_map_size(back), strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
       field = shift(field, x0, 0)
       next l.concat(field) unless back
 
@@ -485,13 +490,17 @@ module Lode
     [spots, list.size - spots.compact.size]
   end
 
+  # What a look says of the dead (a look that says nothing counts them, as the first BATTLE did).
+  def self.battle_dead_counted?(bt) = ![false, 'off', 'greyed'].include?(bt[:dead])
+  def self.battle_dead_stands?(bt) = %w[greyed both].include?(bt[:dead])
+
   # A creature's noun: what the heading counts the dead by.
   def self.battle_noun(cr) = (cr[:noun].to_s.empty? ? cr[:name].to_s.split.last : cr[:noun]).to_s.downcase
 
   # In the heading, up to right: the dead by noun, each with how many there are.
   # A click loots one of that noun. Those there is no room for are a number.
   def self.battle_fallen(l, src, fallen, bt, right)
-    return if fallen.empty? || bt[:dead] == false
+    return if fallen.empty? || !battle_dead_counted?(bt)
 
     x = no_titles? ? 4 : text_w('BATTLE', CAP_SIZE, strong: true).ceil + 14
     high = title_px - 2
@@ -823,6 +832,10 @@ module Lode
     box, pic = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
     battle_under(l, cr, bt, at)
     tip = "#{cr[:target] ? 'your target:' : 'target'} #{cr[:full] || cr[:name]}"
+    if cr[:dead] # (one left where it stood: a click loots it)
+      l << { kind: :region, key: bt[:test] ? "battle_#{cr[:id]}" : "dead_#{cr[:id]}", x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip("dead: loot #{cr[:full] || cr[:name]}", 200), activates: !bt[:test] }
+      return { id: cr[:id], hp: nil, layers: l, box: box, pic: pic }
+    end
     if cr[:relic]
       # (the simple page reads the seconds from under it already)
       left = ", in #{cr[:rises]} #{cr[:rises] == 1 ? 'second' : 'seconds'}" if cr[:rises] && !bt[:whole]
@@ -877,7 +890,7 @@ module Lode
   def self.battle_picture(l, src, cr, at, mid)
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
     _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
-    up = (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
+    up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
     room = (at[:wide] || at[:w]) - 4 # (in the fixed formation a place can be narrower than its picture)
     ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
     pw = ph * iw / ih
@@ -889,14 +902,14 @@ module Lode
     if src[:dot]
       sh = [(pw * 0.13).round, 6].max
       sy = at[:floor] + [sh / 2, 2].min - sh # under a large picture it lies on the floor line, clear of the health bar
-      l << { kind: :image, src: src[:dot], x: [mid - (pw * 0.42).round, 0].max, y: [sy, 0].max, w: (pw * 0.84).round, h: sh, tint: rgb(0, 0, 0), opacity: 0.55 }
-      if cr[:target]
+      l << { kind: :image, src: src[:dot], x: [mid - (pw * 0.42).round, 0].max, y: [sy, 0].max, w: (pw * 0.84).round, h: sh, tint: rgb(0, 0, 0), opacity: cr[:dead] ? 0.25 : 0.55 }
+      if cr[:target] && !cr[:dead]
         l << { kind: :marker, shape: :ring, x: [mid - (pw * 0.46).round, 0].max, y: [sy - 1, 0].max, w: (pw * 0.92).round, h: sh + 2, line_width: 2,
                color: mono? ? MONO_INK : GOLD }
       end
     end
     pic = art ? { src: BattleArt.url(src, art, left: at[:left]) } : (StatusArt.image(src, 'creature') if src[:pics])
-    l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: 1.0, **pic } if pic
+    l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, **pic } if pic
     layer = l.size - 1 if pic
     battle_badges(l, src, cr, at, mid, y)
     [[x, y, pw, ph], layer]
@@ -911,7 +924,7 @@ module Lode
   # Its statuses, in the middle over its head: as large as chosen while they
   # fit, on as many lines as there is room for.
   def self.battle_badges(l, src, cr, at, mid, head)
-    all = cr[:badges] || []
+    all = cr[:dead] ? creature_marks(%w[dead]) : cr[:badges] || []
     return if all.empty?
 
     room_h = head - at[:top] - 1
@@ -921,7 +934,7 @@ module Lode
     return if per.zero? || places.zero?
 
     lines = (places + per - 1) / per
-    liches = cr[:badge_lich] || []
+    liches = cr[:dead] ? creature_liches(%w[dead]) : cr[:badge_lich] || []
     places.times do |j|
       row = j / per
       across = row < lines - 1 ? per : places - (per * (lines - 1))
@@ -935,7 +948,7 @@ module Lode
 
   # Text only: its statuses in words, the last line just over its health.
   def self.battle_words(l, cr, at)
-    says = (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ')
+    says = cr[:dead] ? '' : (cr[:statuses] || []).map { |s| s.to_s.tr('_', ' ') }.join(', ') # (dead is said under it)
     lines = says.empty? ? [] : wrap_words(says, at[:w] - 8, BODY_SIZE).first([(at[:floor] - at[:top]) / row_px, 0].max)
     y = at[:floor] - (row_px * lines.size) - 2
     lines.each_with_index do |t, i|
@@ -950,7 +963,10 @@ module Lode
   def self.battle_under(l, cr, bt, at)
     y = at[:floor] + 3
     high = battle_bar_h
-    if cr[:rises]
+    if cr[:dead]
+      battle_plate(l, at[:x], y, at[:w], high, 'dead')
+      label(l, at[:x], y, at[:w], high, 'dead', CAPTION, align: :center, size: BODY_SIZE)
+    elsif cr[:rises]
       battle_plate(l, at[:x], y, at[:w], high, battle_rises(cr[:rises], at[:w] - 2))
       label(l, at[:x], y, at[:w], high, battle_rises(cr[:rises], at[:w] - 2), cr[:rises].to_i.between?(1, 10) ? GOLD : VALUE, align: :center, size: BODY_SIZE)
     elsif cr[:hp] && cr[:hp][1].to_i.positive?
@@ -959,8 +975,9 @@ module Lode
     end
     return if bt[:names] == false
 
-    battle_plate(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), strong: cr[:target] == true)
-    label(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:target] ? GOLD : VALUE, align: :center, size: BODY_SIZE, strong: cr[:target] == true)
+    mine = cr[:target] == true && !cr[:dead]
+    battle_plate(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), strong: mine)
+    label(l, at[:x], y + high + 1, at[:w], row_px, battle_name(cr[:name], at[:w] - 6), cr[:dead] ? CAPTION : (mine ? GOLD : VALUE), align: :center, size: BODY_SIZE, strong: mine)
   end
 
   # A health bar w wide with says in its middle: dark on the fill, light past

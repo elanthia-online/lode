@@ -138,7 +138,7 @@ kbd{font:bold .9em Consolas,monospace;color:#ffedc6;background:#1b140b;border:1p
 
 /* Get the art */
 .art-title{margin-top:56px}
-#get-art{scroll-margin-top:90px}
+#get-art{scroll-margin-top:24px}
 #get .two p{margin:0 0 14px}
 #get .two ol,.byhand ol{margin:0 0 14px;padding-left:24px;font:16px/1.6 Arial,sans-serif;color:#d8d2c8}
 .byhand{margin:22px 0 30px;border:1px solid #6d5230;border-radius:5px;padding:0 18px;font:16px/1.55 Arial,sans-serif}
@@ -159,7 +159,7 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 .area h3{text-align:center;margin:0}
 .count{text-align:center;max-width:none;margin:2px 0 18px;font-size:15px;color:#c3bbae}
 .more{text-align:center;max-width:none;margin:22px 0 0;font-size:15px;color:#c3bbae}
-.beasts li{scroll-margin-top:90px}
+.beasts li{scroll-margin-top:5px}
 .beasts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px}
 .beasts figure{height:100%;display:flex;flex-direction:column}
 .beasts img{width:100%;max-width:240px;height:auto;aspect-ratio:1;object-fit:contain;object-position:50% 100%;margin:0 auto 12px}

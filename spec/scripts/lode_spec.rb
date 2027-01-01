@@ -3614,6 +3614,19 @@ RSpec.describe 'lode.lic' do
         expect(left('you', sparks, '   ... 20 points of damage!')).to eq([sparks])
       end
 
+      it 'hides a death without its line where the line is switched off' do
+        was = suite.settings['death-lines']
+        expect(suite::DEFAULT_SETTINGS['death-lines']).to be(true)
+        expect(suite::L6_OPTION_KEYS).to include('death-lines')
+        expect(suite.l6_option_on?('death-lines')).to be(true)
+        suite.settings['death-lines'] = false
+        expect(left('you', club, "#{troll} collapses to the ground, dead.", spam: true)).to eq(club)
+        expect(said).to eq([])
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('death-lines')
+      ensure
+        suite.settings['death-lines'] = was
+      end
+
       it 'says a creature that dies of its attack on you as every other death' do
         dies = "#{troll} collapses to the ground, dead."
         expect(left('you', club, dies, spam: true)).to eq(club)
@@ -8964,6 +8977,47 @@ RSpec.describe 'lode.lic' do
       expect(suite.acts_now.first).not_to have_key(:cast)
     end
 
+    it 'names what else gave roundtime by the game\'s own line: Hide, Search, an item, a spell, or its verb' do
+      named = -> { suite.acts_now.first.values_at(:kind, :name, :text) }
+      hear('You attempt to blend with the surroundings, and feel confident that no one has noticed your doing so.', 'Roundtime: 10 sec.', 'Roundtime changed to 4 seconds.')
+      expect(named.call).to eq(['hard', 'Hide', '4s'])
+      hear("You search the #{warg.sub(/\Aa /, '')}.", 'Roundtime: 3 sec.')
+      expect(named.call).to eq(['hard', 'Search', '3s'])
+      hear('You forage briefly and manage to find a sprig of wild lilac!', 'Roundtime: 8 sec.')
+      expect(named.call).to eq(['hard', 'Forage', '8s'])
+      hear('You waggle with intent, but the fragments resist, trembling violently.', 'Roundtime: 5 sec.')
+      expect(named.call).to eq(['hard', 'Waggle', '5s']) # no name of its own: the verb
+      hear('You are stunned for 2 rounds!', 'Roundtime: 10 sec.')
+      expect(named.call).to eq(['hard', 'Stunned', '10s'])
+      hear('You feel a little better.', 'Roundtime: 5 sec.') # names nothing you did: the hourglass
+      expect(named.call).to eq(['hard', nil, '5s'])
+      hear('Activating a black panther pin.', '  1d100: 32 + Modifiers: 407 == 439', 'You blend into invisibility among the surroundings.', 'Cast Roundtime 3 Seconds.', 'Roundtime: 3 sec.', 'Roundtime changed to 1 second.')
+      expect(named.call).to eq(['hard', 'Item', '1s / 3s'])
+      hear("You gesture at #{warg}.", 'A wall of force slams into the warg!', 'Cast Roundtime 3 Seconds.')
+      expect(named.call).to eq(['cast', 'Cast - warg', '3s'])
+      hear("<spell exist='spell'>Locate Person</spell>", 'You gesture.', 'Cast Roundtime 3 Seconds.')
+      expect(named.call).to eq(['cast', 'Locate Person', '3s'])
+      hear('You healed <a exist="-9" noun="Somebody">Somebody</a> of some minor cuts and bruises on his right arm along with 12 hitpoints.', 'Roundtime: 3 sec.')
+      expect(last.first(2)).to eq(%w[heal Somebody])
+    end
+
+    it 'reads an attack that never came to a roll: evaded, parried, blocked, of no effect, or the creature gone' do
+      hear("You punch with a leaf-bladed katar at #{warg}!", "By amazing chance, #{warg} evades the attack!", 'Roundtime: 5 sec.', 'Roundtime changed to 1 second.')
+      expect(last).to eq(['atk', 'warg', 'evade', 1])
+      hear("You swing a spiked mace at #{warg}!", "With extreme effort, #{warg} parries the attack with a claw!", 'Roundtime: 5 sec.')
+      expect(last).to eq(['atk', 'warg', 'parry', 5])
+      hear("You swing a spiked mace at #{warg}!", "#{warg} blocks the attack with a shield!", 'Roundtime: 5 sec.')
+      expect(last).to eq(['atk', 'warg', 'block', 5])
+      hear("You swing a closed fist at #{warg}, but it has no effect!", 'Roundtime: 3 sec.')
+      expect(last).to eq(['atk', 'warg', 'no effect', 3])
+      hear("Just as you move to strike, the #{warg.sub(/\A<pushBold\/>a /, '<pushBold/>')} shimmers and fades away, leaving you swinging at air.", 'Roundtime: 5 sec.')
+      expect(last).to eq(['atk', 'warg', 'evade', 5])
+      hear("You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +541 with AvD: +35 + d100 roll: +6 = +12', '   A clean miss.', 'Roundtime: 5 sec.')
+      expect(last).to eq(['as', 'warg', 'miss', 5]) # with a roll it is what it rolled, as ever
+      hear("You glance at #{warg}.", 'Roundtime: 1 sec.')
+      expect(last.first).to eq('hard') # not every line with "at" is an attack
+    end
+
     it 'reads a maneuver by its SMR roll, and counts every creature it struck' do
       ooze = '<pushBold/>a <a exist="102" noun="ooze">sanguine ooze</a><popBold/>'
       hear('You extend your hands towards the ground, and the earth rises to ensnare your foes!', "Living earth erupts around #{warg}!", '[SMR result: 109 (Open d100: 34)]', '   ... 10 points of damage!',
@@ -12509,6 +12563,17 @@ RSpec.describe 'lode.lic' do
           expect(texts[1]).to include(emphasis: :strong, foreground: include(suite::BATTLE_INK.slice(:r, :g, :b))) # the damage, as over a creature
           expect(texts[1][:x]).to be > texts[0][:x]
           expect(texts.map { |ly| ly[:foreground].slice(:r, :g, :b) }.values_at(0, 2, 4).uniq.size).to eq(3) # each kind its own color
+        end
+
+        it 'shows a named action as its name and its seconds, and an attack that rolled nothing as Atk' do
+          list = [{ n: 9, kind: 'hard', name: 'Hide', text: '4s', secs: 4, soft: false, tip: 'You attempt to blend with the surroundings.' },
+                  { n: 8, kind: 'atk', who: 'warg', text: 'evade', secs: 1, soft: false, tip: 'You punch at a warg!' },
+                  { n: 7, kind: 'hard', name: 'Item', text: '1s / 3s', secs: 1, cast: 3, soft: false, tip: nil }]
+          l = stage([foe('1')], doll: doll('right', acts: 3), acts: list, h: 420)
+          expect(l.count { |ly| ly[:kind] == :image && ly[:src].to_s =~ /(hard|cast)_rt/ }).to eq(0) # words, not hourglasses
+          expect(words(l)).to include('Hide', ' - 4s', 'Atk - warg', ' - evade', 'Item', ' - 1s / 3s')
+          expect(said(l).map { |ly| ly[:label] }.first).to eq('You attempt to blend with the surroundings. - 4 seconds of roundtime')
+          expect(suite::BATTLE_ACT_INK.keys).to include('atk')
         end
 
         it 'shows both hourglasses for what gave roundtime and cast roundtime at once: the red with its seconds, then the blue with its own' do

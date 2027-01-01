@@ -7,7 +7,10 @@
 #   CS - warg - 64      a spell that rolled CS
 #   Heal - Somebody     a wound cured, taken over or bandaged
 #   Buff - Somebody     a spell of defense or offense cast at a player, or at you
-#   (hourglass) 3s      anything else with roundtime; the blue one for cast roundtime, and both where it gave both
+#   Atk - warg - evade  an attack that never came to a roll: evaded, parried, blocked, or of no effect
+#   Hide - 4s           anything else, by a short name: from the game's own line (ACTS_NAMED), or its verb
+#   Cast - warg - 3s    a spell at a creature that rolled nothing; else the spell's own name
+#   (hourglass) 3s      what has no name; the blue one for cast roundtime, and both where it gave both
 module Lode
   ACTS_HEARS = 'lode_actions'
   ACTS_FIRST = 100 # its place among Lich's hooks: ahead of the filter, which hides the fight
@@ -34,13 +37,31 @@ module Lode
   ACTS_AT_YOU = /\byou[!.,]?(?:\s|\z)/ # a creature's line that is about you: its attack, not yours
   # Yours: "Your chest feels better." (CURE), "You begin to do your best to bandage your wound." (TEND),
   # and for another: "... to bandage Somebody's wounded chest."
-  ACTS_HEAL = /\A(?:Your [a-z ]+ feels? better\.|You feel a lot better\.|You begin to do your best to bandage (?:your wound|([A-Z][a-z]+)'s wounded))/
+  ACTS_HEAL = /\A(?:Your [a-z ]+ feels? better\.|You feel a lot better\.|You begin to do your best to bandage (?:your wound|([A-Z][a-z]+)'s wounded)|You healed ([A-Z][a-z]+) of )/
   # A wound taken over, or blood given, has no roundtime and is yours all the same:
   # "Somebody's abdomen scar gradually fades, forming on your abdomen instead."
   ACTS_TAKEN = /\A(?:([A-Z][a-z]+)'s [a-z ]+ gradually fades?, forming on your |You infuse ([A-Z][a-z]+) with your own strength)/
   ACTS_BUFF = /defen|offens/ # a spell's type in Lich's list
+  # An attack of yours: "You swing a mace at a warg!", "You punch with a katar at a warg!", "You swing a closed
+  # fist at a warg, but it has no effect!". Where it is evaded, parried or blocked the game rolls nothing.
+  ACTS_SWING = /\AYou (?!gesture|channel|point|wave|nod|glance|look|peer|smile|grin|search)[a-z]+ (?:[\w'-]+ ){0,12}at /
+  # ...and the ones the creature was gone from before you struck: no line of yours at all.
+  ACTS_GONE = /\A(?:Just as you move to strike|As you move to attack|With preternatural speed, .+ as you move to attack|Effortlessly anticipating your move)|is flying far out of your reach!|as you try to attack /
+  ACTS_OUTCOMES = [[/no effect/, 'no effect'], [/out of your reach/, 'no reach'], [/parr(?:y|ies)/, 'parry'], [/\bblocks?\b|fend off/, 'block'],
+                   [/evades?|dodges?|bounds to safety|fades away|disperses|shrinks away|steps aside/, 'evade']].freeze
+  # What else gave roundtime, by the game's first line of it to you. From the logs: the commonest of them.
+  ACTS_NAMED = [[/\AYou attempt to blend with the surroundings/, 'Hide'],
+                [/\AYou (?:search|discard) .*(?:\.|useless equipment)|\AYou (?:intently search|search around|put your head to the|sift through|don't find anything)/, 'Search'],
+                [/\AYou (?:forage|spy .+ and recover)/, 'Forage'], [/\AYou gather the remaining/, 'Gather'], [/\AYou (?:skinned|botched|cut away)/, 'Skin'],
+                [/\AYou (?:pull yourself|walk|climb|slowly make your way|step onto|pace along|struggle|swim|wade)/, 'Move'],
+                [/\AYou (?:sense (?:a faint aura|that|the item|nothing)|think that you could probably|carefully inspect)/, 'Assess'],
+                [/\AYou are (?:still )?stunned|\AYou are startled/, 'Stunned'], [/\AYou (?:are knocked|fall to the ground|are thrown)/, 'Knocked down'],
+                [/\AYou go limp/, 'Unconscious'], [/\AYou roll around on the ground/, 'Roll'], [/\AYou (?:stand|struggle to stand)/, 'Stand'],
+                [/\AYou (?:kneel|sit|lie|crouch)/, 'Posture'], [/\AYou leap from hiding/, 'Ambush'], [/\AYou withdraw, disengaging/, 'Disengage']].freeze
+  # Lines to you that name nothing you did: no verb is taken from them.
+  ACTS_NO_VERB = %w[are feel hear suddenly blend twinge think were can't don't cannot try come do have notice see fall go hear stumble become find remain seem].freeze
   ACTS_ROLLS = %w[as cs uaf smr].freeze
-  ACTS_NAMES = { 'as' => 'AS', 'cs' => 'CS', 'uaf' => 'UAF', 'smr' => 'SMR', 'heal' => 'Heal', 'buff' => 'Buff', 'hard' => 'Roundtime', 'cast' => 'Cast roundtime' }.freeze
+  ACTS_NAMES = { 'as' => 'AS', 'cs' => 'CS', 'uaf' => 'UAF', 'smr' => 'SMR', 'atk' => 'Atk', 'heal' => 'Heal', 'buff' => 'Buff', 'hard' => 'Roundtime', 'cast' => 'Cast roundtime' }.freeze
 
   # How many of them show under the doll (battle-doll-actions).
   def self.acts_lines = ACT_LINES.key?(settings['battle-doll-actions'].to_s) ? settings['battle-doll-actions'].to_i : DEFAULT_SETTINGS['battle-doll-actions'].to_i
@@ -124,11 +145,16 @@ module Lode
     end
     if (m = plain.match(ACTS_HARD)) then act[:hard] = (m[1] || m[2]).to_i
     elsif (m = plain.match(ACTS_CAST)) then act[:cast] = m[1].to_i
-    elsif (m = plain.match(ACTS_HEAL)) then act[:heal] = m[1] || act[:who] || true
+    elsif (m = plain.match(ACTS_HEAL)) then act[:heal] = m[1] || m[2] || act[:who] || true
     elsif (m = plain.match(ACTS_TAKEN)) then act[:heal] = act[:free] = m[1] || m[2]
     end
     return if act[:theirs]
 
+    act[:item] = true if plain.start_with?('Activating ')
+    act[:named] ||= ACTS_NAMED.find { |shape, _| plain.match?(shape) }&.last
+    act[:gone] = true if plain.match?(ACTS_GONE)
+    act[:swing] = true if plain.match?(ACTS_SWING) && raw.match?(ACTS_FOE)
+    act[:out] ||= ACTS_OUTCOMES.find { |shape, _| plain.match?(shape) }&.last if (act[:swing] || act[:gone]) && !act[:roll]
     flared = act[:flared]
     act[:flared] = plain.start_with?('**')
     if (m = plain.match(ACTS_ROLL))
@@ -138,7 +164,7 @@ module Lode
     elsif (m = plain.match(ACTS_DAMAGE)) then act[:dmg] += m[1].to_i if act[:roll]
     elsif plain.start_with?('Warding failed') then act[:warded] = false
     end
-    raw.scan(ACTS_FOE) { |id, noun| act[:foes] << [id, noun] unless act[:foes].any? { |was, _| was == id } } if act[:you] || act[:roll]
+    raw.scan(ACTS_FOE) { |id, noun| act[:foes] << [id, noun] unless act[:foes].any? { |was, _| was == id } } if act[:you] || act[:roll] || act[:gone]
   end
 
   # The action a block was: nil for one that gave no roundtime.
@@ -166,7 +192,25 @@ module Lode
     return base.merge(kind: 'heal', who: act[:heal] == true ? 'you' : act[:heal]) if act[:heal]
     return base.merge(kind: 'buff', who: act[:who] || 'you') if act[:cast] && acts_spell_type(act[:spell]).to_s.match?(ACTS_BUFF)
 
+    noun = act[:foes].first&.last
+    return base.merge(kind: 'atk', who: noun, text: act[:out] || 'miss') if act[:hard] && ((act[:swing] && noun) || act[:gone])
+
+    time = both.empty? ? "#{secs}s" : "#{secs}s / #{act[:cast]}s"
+    name = acts_name(act, noun)
+    return base.merge(kind: act[:hard] ? 'hard' : 'cast', name: name, text: time) if name
+
     base.merge(kind: act[:hard] ? 'hard' : 'cast', text: "#{secs}s")
+  end
+
+  # A short name for what gave the roundtime, or nil: an item set off, a spell (at a creature, or by its
+  # name), one of ACTS_NAMED, or the verb of the game's line to you ("You waggle..." is Waggle).
+  def self.acts_name(act, noun)
+    return 'Item' if act[:item]
+    return act[:named] if act[:named]
+    return noun ? "Cast - #{noun}" : (act[:spell].to_s.empty? ? 'Cast' : act[:spell].to_s) if act[:cast] && act[:you].to_s.match?(/\AYou (?:gesture|channel|intone|trace|utter|make a complex gesture)/)
+
+    verb = act[:you].to_s[/\AYou ([a-z']+)/, 1]
+    verb && !ACTS_NO_VERB.include?(verb) ? verb.capitalize : nil
   end
 
   # A spell's type as Lich's list has it ("defense", "attack", "utility"), looked up once a name.

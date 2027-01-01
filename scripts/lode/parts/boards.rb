@@ -745,7 +745,8 @@ module Lode
          'Those three drawn with a picture before each line; the wheel scrolls them (no select, find or links there)'],
         ['story-split', 'Scrolling back splits the window', 'The lines you scrolled to above, the live ones below'],
         ['story-times', 'The time of each line', 'Each line in the story windows shows when it came'],
-        ['story-prompt', 'The game\'s > prompt', 'The prompt after each reply, with its status (R> in roundtime), as Saga shows it']
+        ['story-prompt', 'The game\'s > prompt', 'The prompt after each reply, with its status (R> in roundtime), as Saga shows it'],
+        ['death-lines', 'A line for each death the spam filter hides', 'NOUN DIES in place of a creature\'s death; off, the death is only hidden']
       ]],
       ['LINKS', [
         ['links', 'Clickable links and object menus', 'Alt+L too: off, linked text is plain and runs nothing'],

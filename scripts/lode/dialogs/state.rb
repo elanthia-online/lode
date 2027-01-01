@@ -303,7 +303,7 @@ module Lode
               'Logging in by itself waits 10 seconds, with a way to stop it, and never happens after you quit, when the account logs in somewhere else, or when the game shuts down or drops you for being idle. ' \
               'Your hunting scripts do not start again by themselves.' },
       { name: 'Story', about: 'The main window with the game\'s text.',
-        fields: [f.('links', 'Clickable links (Alt+L switches them)'), f.('story-times', 'Show the time of each line'),
+        fields: [f.('links', 'Clickable links (Alt+L switches them)'), f.('story-times', 'Show the time of each line'), f.('death-lines', 'A line (NOUN DIES) for each death the spam filter hides'),
                  f.('story-prompt', 'Show the game\'s > prompt (R> in roundtime)'), f.('toasts', 'Pop up a note for highlights set to notify')],
         more: [['Links', [f.('link-colors', 'Keep link colors while links are off'), f.('link-underline', 'Always underline links'),
                           f.('url-links', 'Web addresses open in your browser')]],

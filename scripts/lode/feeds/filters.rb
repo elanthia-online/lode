@@ -1064,6 +1064,9 @@ module LodeFilters
     spell_falloff_patterns.any? { |pattern| matcher.call(pattern) }
   end
 
+  # Whether a death the spam filter hides is said in a line of LODE's own (death-lines).
+  def self.death_lines? = (Lode.settings['death-lines'] != false rescue true)
+
   def extract_noun_from_line(line)
     xml_nouns = line.scan(/noun="([^"]+)"/i).flatten
     return xml_nouns.last if xml_nouns.any?

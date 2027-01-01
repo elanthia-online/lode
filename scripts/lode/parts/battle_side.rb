@@ -48,7 +48,7 @@ module Lode
   BATTLE_RING_IN = 0.62 # the cast roundtime's ring inside it
   BATTLE_RING_DONE_MS = 450 # it lights up whole for that long as a roundtime ends
   BATTLE_ACT_FADE = [1.0, 0.8, 0.64, 0.52, 0.42].freeze # the older, the fainter
-  BATTLE_ACT_INK = { 'as' => rgb(255, 172, 135), 'uaf' => rgb(255, 172, 135), 'smr' => rgb(255, 172, 135), 'cs' => rgb(146, 214, 255),
+  BATTLE_ACT_INK = { 'as' => rgb(255, 172, 135), 'atk' => rgb(255, 172, 135), 'uaf' => rgb(255, 172, 135), 'smr' => rgb(255, 172, 135), 'cs' => rgb(146, 214, 255),
                      'heal' => rgb(150, 226, 160), 'buff' => rgb(232, 200, 120), 'hard' => rgb(255, 172, 135), 'cast' => rgb(146, 214, 255) }.freeze
 
   # A line of effects, text only.
@@ -289,7 +289,7 @@ module Lode
   # One of them in its box: the kind and whom it was for at the left, what came of it at the right.
   def self.battle_act_line(l, src, act, at)
     last = act[:text].to_s
-    if %w[hard cast].include?(act[:kind])
+    if %w[hard cast].include?(act[:kind]) && !act[:name]
       size = at[:h] - 1
       if src[:pics] && !text_mode?
         pic = StatusArt.image(src, RT_ART[act[:kind].to_sym], ink: rt_tint(act[:kind].to_sym))
@@ -308,7 +308,7 @@ module Lode
       return label(l, at[:x], at[:y], at[:w], at[:h], words, at[:ink], size: BODY_SIZE)
     end
     tail = last.empty? ? 0 : text_w(" - #{last}", BODY_SIZE, strong: true).ceil + 1
-    head = [ACTS_NAMES[act[:kind]], act[:who]].compact.join(' - ')
+    head = act[:name] || [ACTS_NAMES[act[:kind]], act[:who]].compact.join(' - ')
     head = clip_w(head, at[:w] - tail, BODY_SIZE)
     label(l, at[:x], at[:y], at[:w] - tail, at[:h], head, at[:ink], size: BODY_SIZE)
     return if last.empty?

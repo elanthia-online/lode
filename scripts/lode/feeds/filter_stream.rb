@@ -323,7 +323,7 @@ def LodeFilters.downstream_proc
           if LodeFilters.filter_spam
             death_noun = LodeFilters.extract_noun_from_line(line)
             if death_noun && death_noun.downcase != Char.name.downcase
-              respond "#{death_noun} dies {?}".upcase.center(45)
+              respond "#{death_noun} dies {?}".upcase.center(45) if LodeFilters.death_lines?
               next nil
             end
           end
@@ -474,7 +474,7 @@ def LodeFilters.downstream_proc
     if LodeFilters.combat_death_line?(line)
       death_noun = LodeFilters.extract_noun_from_line(line)
       if death_noun && death_noun.downcase != Char.name.downcase
-        respond "#{death_noun} dies {?}".upcase.center(45)
+        respond "#{death_noun} dies {?}".upcase.center(45) if LodeFilters.death_lines?
         next nil
       end
     end

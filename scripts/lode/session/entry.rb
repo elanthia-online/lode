@@ -197,6 +197,7 @@ module Lode
     'story-native'           => true,
     'feed-pictures'          => true,
     'story-times'            => false,
+    'death-lines'            => true, # NOUN DIES for each death the spam filter takes out of the story
     'story-hazards'          => 'auto',
     'story-hazard-names'     => true,
     'story-hazard-size'      => 180,
@@ -294,14 +295,14 @@ module Lode
   DOLL_POINTS = {
     'head'      => [530, 50],
     'neck'      => [530, 225],
-    'chest'     => [520, 330],
-    'abdomen'   => [525, 425],
-    'rightArm'  => [372, 430],
-    'leftArm'   => [688, 430],
+    'chest'     => [522, 360],
+    'abdomen'   => [525, 455],
+    'rightArm'  => [368, 450],
+    'leftArm'   => [692, 450],
     'rightHand' => [300, 715],
     'leftHand'  => [752, 715],
-    'rightLeg'  => [482, 790],
-    'leftLeg'   => [580, 790],
+    'rightLeg'  => [478, 880],
+    'leftLeg'   => [584, 880],
     'rightFoot' => [466, 1415],
     'leftFoot'  => [596, 1415]
   }.freeze

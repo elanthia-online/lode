@@ -93,6 +93,7 @@ module Lode
     'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES
     'battle-face'            => 'right', # BATTLE_FACES; with your doll there, they face it
     'battle-doll'            => 'off', # BATTLE_DOLL_SIDES
+    'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
     'battle-doll-debuffs'    => true, # your statuses and debuffs over it
     'battle-doll-buffs'      => true, # your buffs under it
     'battle-doll-hurt-only'  => true,

@@ -215,6 +215,7 @@ module Lode
       yes_no.('battle-names', 'Names under the creatures'), pick.('battle-health', 'Health in the bar', BATTLE_HP_SHOWS),
       yes_no.('battle-dead', 'Count the dead in the heading, by noun (they take no place; click one to loot it)'),
       pick.('battle-face', 'The creatures face', BATTLE_FACES), pick.('battle-doll', 'Your injury doll', BATTLE_DOLL_SIDES),
+      { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
       yes_no.('battle-doll-debuffs', 'Your statuses and debuffs over the doll'), yes_no.('battle-doll-buffs', 'Your buffs under the doll'),
       yes_no.('battle-doll-hurt-only', 'Eyes, BACK and NERVES on it only where you have a wound or a scar'),
       pick.('battle-bars-place', 'Where your bars go', BATTLE_BARS_PLACES),
@@ -318,9 +319,10 @@ module Lode
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
         fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards'), f.('battle-group'), f.('battle-room')],
-        more: [['Your doll', [f.('battle-doll'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
+        more: [['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
                 'Your injury doll at one side, from the heading down, with your statuses and debuffs over it and your buffs under it. The creatures face it. ' \
-                'In a low part the buffs go first, then your bars, then the debuffs: make BATTLE taller for all of it. A click on the doll cures that area, as on DOLL.'],
+                'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it the buffs go first, then your bars, then the debuffs: ' \
+                'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL.'],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \
                 'Under your doll they are plain bars with the numbers inside, and the size does not count.']],

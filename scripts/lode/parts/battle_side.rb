@@ -9,7 +9,9 @@ module Lode
   # nothing in it moves as they come and go.
   BATTLE_DOLL_SIDES = { 'off' => 'No doll', 'left' => 'Your doll at the left', 'right' => 'Your doll at the right' }.freeze
   BATTLE_BARS_PLACES = { 'bottom' => 'Along the bottom', 'doll' => 'Under your doll (plain bars)' }.freeze
-  BATTLE_DOLL_ZOOM = [0.45, 1.0].freeze # how small and how large the doll gets there
+  BATTLE_DOLL_SIZE = [50, 300].freeze # percent of its own size, as asked for
+  BATTLE_DOLL_STEP = 25 # from the right-click menu
+  BATTLE_DOLL_LEAST = 0.45 # as small as it gets where the part is too low for the size asked
   BATTLE_SIDE_W = 116 # the least the column is wide: five effects, or a bar with its words in it
   BATTLE_FX = 16 # an effect's picture there
   BATTLE_FX_ROWS = 4 # the most rows of buffs
@@ -21,8 +23,10 @@ module Lode
   # Your bars for the column: the BARS part's rows, as plain bars.
   def self.battle_side_rows(m, bt) = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))
 
-  # What the column holds in a part w by h; nil when there is none. Too low for
-  # it all, the buffs go first, then the bars, then the debuffs: the doll is last.
+  # What the column holds in a part w by h; nil when there is none. The doll is
+  # the size asked for where there is room, smaller where the part is too low
+  # or too narrow. Too low for it all at its smallest, the buffs go first, then
+  # the bars, then the debuffs: the doll is last.
   # @return [Hash, nil] its width, the doll's zoom, the heights of the debuffs and the bars, the rows of buffs
   def self.battle_side_plan(bt, m, w, h)
     want = bt[:doll]
@@ -33,13 +37,17 @@ module Lode
     room = h - title_px - 2
     bars, scale = want[:bars] && bt[:bars] ? battle_side_rows(m, bt) : [[], 1.0]
     high = { buffs: want[:buffs] ? row + 2 : 0, bars: bars.empty? ? 0 : (bars.size * BATTLE_SIDE_BAR) + 2, debuffs: want[:debuffs] ? (row * (text_mode? ? 2 : 1)) + 2 : 0 }
-    least = own_h * BATTLE_DOLL_ZOOM[0]
+    least = own_h * BATTLE_DOLL_LEAST
     high.each_key { |what| high[what] = 0 if room - high.values.sum < least }
     return nil if room - high.values.sum < least
 
-    zoom = ((room - high.values.sum) / own_h.to_f).clamp(*BATTLE_DOLL_ZOOM)
+    # The creatures come first: two places stay theirs, and half the part.
+    most = [w - 1 - (((text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT) * 2) + 8), [w / 2, wide_px(BATTLE_SIDE_W)].max].min
+    return nil if most < wide_px(BATTLE_SIDE_W)
+
+    asked = (want[:size] || 100).to_i.clamp(*BATTLE_DOLL_SIZE) / 100.0
+    zoom = [(room - high.values.sum) / own_h.to_f, (most - 4) / own_w.to_f, asked].min
     wide = [(own_w * zoom).ceil + 4, wide_px(BATTLE_SIDE_W)].max
-    return nil if w - wide - 1 < ((text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT) * 2) + 8 # the creatures come first
 
     rows = high[:buffs].zero? ? 0 : ((room - high[:debuffs] - high[:bars] - (own_h * zoom).ceil) / row).clamp(1, BATTLE_FX_ROWS)
     { w: wide, zoom: zoom, left: want[:side] != 'right', hurt: want[:hurt] == true, debuffs: high[:debuffs], bars: (bars unless high[:bars].zero?), scale: scale, buffs: rows }

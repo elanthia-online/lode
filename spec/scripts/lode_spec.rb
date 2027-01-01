@@ -10188,6 +10188,83 @@ RSpec.describe 'lode.lic' do
         expect(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me.merge(suite: {}), 700, 300) }).to eq(suite.in_window('battle') { suite.battle_side_plan({ doll: doll }, me, 700, 300) })
       end
 
+      it 'draws the doll at the size asked for, larger or smaller, and no larger than the part has room for' do
+        plan = ->(size, w: 900, h: 700, **more) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { size: size }.merge(more)) }, me, w, h) } }
+        expect(plan.(100)).to include(zoom: 1.0, w: suite::BATTLE_SIDE_W)
+        expect(plan.(nil)[:zoom]).to eq(1.0)
+        expect(plan.(50)).to include(zoom: 0.5, w: suite::BATTLE_SIDE_W)
+        big = plan.(200)
+        expect(big).to include(zoom: 2.0, w: (94 * 2) + 4)
+        expect(plan.(900)[:zoom]).to eq(3.0) # no more than the most there is
+        expect(plan.(200, h: 300)[:zoom]).to be_between(1.0, 1.4) # too low for that: what fits over the buffs and under the debuffs
+        expect(plan.(300, w: 500, h: 900)[:w]).to be <= 250 # the creatures keep half the part
+        expect(plan.(300, w: 300, h: 900)[:w]).to be <= 300 - 1 - ((suite::BATTLE_SLOT * 2) + 8) # and two places
+        l = stage([foe('1')], doll: doll('left', size: 200), w: 900, h: 700)
+        body = figure(l)
+        usual = figure(stage([foe('1')], doll: doll, w: 900, h: 700))
+        expect(body[:h]).to be_within(2).of(usual[:h] * 2)
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        expect(line[:x]).to eq(big[:w])
+        expect(pictures(l).map { |ly| ly[:x] }.min).to be > line[:x]
+        arm = l.find { |ly| ly[:key] == 'rightArm' }
+        expect(arm[:x2] - arm[:x1]).to eq(24) # its areas grow with it
+        expect(suite.battle_doll_drawn).to eq(100) # (the last one drawn)
+      end
+
+      it 'is made larger and smaller from the menu, on whole steps, and Smaller starts from the size that is seen' do
+        was = %w[battle-doll battle-doll-size].to_h { |k| [k, suite.settings[k]] }
+        allow(suite).to receive(:save_settings)
+        suite.settings.merge!('battle-doll' => 'left', 'battle-doll-size' => 100)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to include(size: 100)
+        suite.instance_variable_set(:@battle_doll_drawn, 100)
+        suite.dialog_handle([:dialog, :battle_doll_step, 1])
+        expect(suite.settings['battle-doll-size']).to eq(125)
+        suite.settings['battle-doll-size'] = 290
+        suite.dialog_handle([:dialog, :battle_doll_step, 1])
+        suite.dialog_handle([:dialog, :battle_doll_step, 1])
+        expect(suite.settings['battle-doll-size']).to eq(300)
+        suite.instance_variable_set(:@battle_doll_drawn, 61) # a low part: it is asked at 300 and seen at 61
+        suite.dialog_handle([:dialog, :battle_doll_step, -1])
+        expect(suite.settings['battle-doll-size']).to eq(50)
+        suite.dialog_handle([:dialog, :battle_doll_step, -1])
+        expect(suite.settings['battle-doll-size']).to eq(50)
+        suite.settings['battle-doll-size'] = 4000
+        expect(suite.battle_doll_size).to eq(300)
+      ensure
+        suite.settings.merge!(was)
+        suite.instance_variable_set(:@battle_doll_drawn, nil)
+      end
+
+      it 'says in the menu what size it is, and when the part has no room for a larger one' do
+        was = %w[battle-doll battle-doll-size].to_h { |k| [k, suite.settings[k]] }
+        allow(suite::BattleArt).to receive(:face_left)
+        pair = lambda do |drawn|
+          suite.instance_variable_set(:@battle_doll_drawn, drawn)
+          events = Queue.new
+          tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+          suite.style_menus(tb, events, ['battle'], {}, battle: suite.battle_state(shown, { list: [] }))
+          tree = tb.build
+          %w[battle-doll-up battle-doll-down].map do |key|
+            btn = tree.each.find { |c| c.props[:key] == key }
+            tb.instance_variable_get(:@bindings).find { |(cid, _), _| cid == btn.cid }.last.call
+            [btn.props[:label], btn.props[:disabled] == true, events.pop(true)]
+          end
+        end
+        suite.settings.merge!('battle-doll' => 'left', 'battle-doll-size' => 150)
+        expect(pair.(150)).to eq([['Larger (now 150%)', false, [:dialog, :battle_doll_step, 1]], ['Smaller', false, [:dialog, :battle_doll_step, -1]]])
+        expect(pair.(61).map { |one| one.first(2) }).to eq([['Larger (now 61%: BATTLE has no room for more)', true], ['Smaller', false]])
+        expect(pair.(45).map { |one| one[1] }).to eq([true, true])
+        suite.settings['battle-doll-size'] = 300
+        expect(pair.(300).map { |one| one[1] }).to eq([true, false])
+        suite.settings['battle-doll-size'] = 50
+        expect(pair.(50).map { |one| one[1] }).to eq([false, true])
+        suite.settings['battle-doll'] = 'off'
+        expect(pair.(61).map { |one| one.first(2) }).to eq([['Larger (now 50%)', true], ['Smaller', true]]) # no doll: nothing to size
+      ensure
+        suite.settings.merge!(was)
+        suite.instance_variable_set(:@battle_doll_drawn, nil)
+      end
+
       it 'counts the effects it has no place for, names them in the tip, and lists them as text in the text look' do
         l = stage([foe('1')], doll: doll, h: 260)
         more = l.find { |ly| ly[:key] == 'bfb_more' }
@@ -10208,7 +10285,7 @@ RSpec.describe 'lode.lic' do
           [[60, 28], [200, 120], [300, 200], [700, 300], [1000, 200], [1900, 900]].each do |w, h|
             [1.0, 3.0].each do |font|
               %w[left right].each do |side|
-                l = suite.with_font(font) { stage(many, w: w, h: h, hits: hits, dead: true, doll: doll(side, bars: true), bars: 100, hazards: %w[web web cloud], group: [{ name: 'Adventurer', hp: [10, 20], group: true }], people: { group: true }) }
+                l = suite.with_font(font) { stage(many, w: w, h: h, hits: hits, dead: true, doll: doll(side, bars: true, size: side == 'left' ? 100 : 300), bars: 100, hazards: %w[web web cloud], group: [{ name: 'Adventurer', hp: [10, 20], group: true }], people: { group: true }) }
                 name = "#{mode} #{w}x#{h} #{font} #{side}"
                 expect(l.size).to be <= suite::LAYER_LIMIT, name
                 l.each do |ly|
@@ -10331,7 +10408,7 @@ RSpec.describe 'lode.lic' do
     end
 
     describe 'its doll, facing and bars as settings' do
-      let(:keys) { %w[battle-doll battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-face battle-bars-place battle-bars doll-hurt-only] }
+      let(:keys) { %w[battle-doll battle-doll-size battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-face battle-bars-place battle-bars doll-hurt-only] }
 
       around do |example|
         was = keys.to_h { |k| [k, suite.settings[k]] }
@@ -10343,7 +10420,7 @@ RSpec.describe 'lode.lic' do
       before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
 
       it 'starts without the doll, the creatures as they are drawn, the bars along the bottom' do
-        expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['off', true, true, true, 'right', 'bottom', false, false])
+        expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['off', 100, true, true, true, 'right', 'bottom', false, false])
       end
 
       it 'takes each from the right-click menu, and only what is on its list' do
@@ -10351,7 +10428,7 @@ RSpec.describe 'lode.lic' do
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll-buffs', false])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'doll'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
-        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, hurt: true)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, hurt: true, size: 100)
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'middle'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-face', 'up'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', true])
@@ -10405,11 +10482,11 @@ RSpec.describe 'lode.lic' do
         pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], ([*sec[:fields]] + Array(sec[:more]).flat_map { |_, list, _| list }).map { |f| f[:key] }] }
         expect(pages['Battle']).to include(*(keys - %w[doll-hurt-only]))
         expect(pages['Doll']).to include('doll-hurt-only')
-        suite.settings.merge!('battle-doll' => 'left', 'battle-face' => 'left', 'battle-bars-place' => 'doll', 'battle-doll-hurt-only' => false, 'doll-hurt-only' => true)
+        suite.settings.merge!('battle-doll' => 'left', 'battle-face' => 'left', 'battle-bars-place' => 'doll', 'battle-doll-hurt-only' => false, 'doll-hurt-only' => true, 'battle-doll-size' => 175)
         expect(suite.part_resets).to include('battle', 'doll')
         suite.part_reset('battle')
         suite.part_reset('doll')
-        expect(suite.settings.values_at(*keys)).to eq(['off', true, true, true, 'right', 'bottom', false, false])
+        expect(suite.settings.values_at(*keys)).to eq(['off', 100, true, true, true, 'right', 'bottom', false, false])
       end
 
       it 'offers the same for the DOLL part: its eyes, BACK and NERVES only where you are hurt' do

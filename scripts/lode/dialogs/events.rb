@@ -129,6 +129,7 @@ module Lode
     return hazard_names_set(args[0]) if action == :hazard_names
     return battle_set(args[0].to_s, args[1]) if action == :battle_set
     return battle_bars_step(args[0]) if action == :battle_bars_step
+    return battle_doll_step(args[0]) if action == :battle_doll_step
     return battle_test_set(args[0]) if action == :battle_test
     return CreatureArt.start if action == :creature_art
     return creature_hp_set(args[0].to_s, args[1]) if action == :creature_hp

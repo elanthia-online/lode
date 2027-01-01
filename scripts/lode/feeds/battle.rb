@@ -262,7 +262,7 @@ module Lode
     look[:face] = BATTLE_FACES.key?(settings['battle-face']) ? settings['battle-face'] : 'right'
     if BATTLE_DOLL_SIDES.key?(settings['battle-doll']) && settings['battle-doll'] != 'off'
       look[:doll] = { side: settings['battle-doll'], debuffs: settings['battle-doll-debuffs'] != false, buffs: settings['battle-doll-buffs'] != false,
-                      bars: settings['battle-bars-place'] == 'doll', hurt: settings['battle-doll-hurt-only'] != false }
+                      bars: settings['battle-bars-place'] == 'doll', hurt: settings['battle-doll-hurt-only'] != false, size: battle_doll_size }
     end
     # The pictures the other way round are made here, the first time they are wanted; the page follows as they come.
     if look[:face] == 'left' || look.dig(:doll, :side) == 'left'
@@ -300,6 +300,21 @@ module Lode
     step = BATTLE_BARS_STEP
     now = battle_bars_size
     settings['battle-bars-size'] = (way.positive? ? (now / step + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_BARS_SIZE)
+    save_settings
+  end
+
+  def self.battle_doll_size = (settings['battle-doll-size'] || 100).to_i.clamp(*BATTLE_DOLL_SIZE)
+
+  # The size the doll was last drawn at, in percent: less than asked where the part has no room for it. nil: not drawn.
+  def self.battle_doll_drawn = @battle_doll_drawn
+
+  # The right-click menu's larger and smaller, on whole steps. Smaller starts
+  # from the size that is seen, so every click shows.
+  def self.battle_doll_step(way)
+    step = BATTLE_DOLL_STEP
+    now = battle_doll_size
+    now = [now, battle_doll_drawn].min if way.negative? && battle_doll_drawn
+    settings['battle-doll-size'] = (way.positive? ? ((now / step) + 1) * step : ((now - 1) / step) * step).clamp(*BATTLE_DOLL_SIZE)
     save_settings
   end
 

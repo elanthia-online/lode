@@ -228,6 +228,8 @@ module Lode
                     [key, [names.key?(settings[key]) ? settings[key] : names.keys.first,
                            names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
                   end,
+                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn,
+                  doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
                   doll: [['battle-doll-debuffs', 'Your statuses and debuffs over it'], ['battle-doll-buffs', 'Your buffs under it'],
                          ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] },
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead, counted in the heading', now[:dead] != false, :battle_set],
@@ -349,6 +351,14 @@ module Lode
               BATTLE_DOLL_SIDES.each { |k, text| button(key: "battle-doll-#{k}", label: text, indicator: :radio, checked: side == k, on: { activate: sides[k] }) }
               divider(key: 'battle-doll-d1')
               fight[:doll].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: side == 'off', on: { activate: go }) }
+              divider(key: 'battle-doll-d2')
+              # Its size: what is asked, and what is drawn where the part has no room for that.
+              size = fight[:doll_size]
+              seen = side == 'off' ? nil : fight[:doll_drawn]
+              tight = seen ? seen < size : false
+              button(key: 'battle-doll-up', label: tight ? "Larger (now #{seen}%: BATTLE has no room for more)" : "Larger (now #{size}%)",
+                     disabled: side == 'off' || tight || size >= BATTLE_DOLL_SIZE[1], on: { activate: fight[:doll_steps][1] })
+              button(key: 'battle-doll-down', label: 'Smaller', disabled: side == 'off' || [size, seen || size].min <= BATTLE_DOLL_SIZE[0], on: { activate: fight[:doll_steps][-1] })
             end
             group(key: 'battle-bars-menu', menu: :submenu, label: 'Your bars') do
               size = fight[:bars]

@@ -195,6 +195,7 @@ module Lode
         h -= battle_bars(l, src, m, bt, w, h)
         side = battle_side_plan(bt.merge(doll: bt[:doll]&.merge(bars: false)), m, w, h)
       end
+      @battle_doll_drawn = side && (side[:zoom] * 100).round unless bt[:whole] # (for its menu: the size it has room for)
       x0, wide = battle_side(l, src, m, side, w, h)
       field = []
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list, { w: wide, h: h, used: l.size, none: fallen.empty? || bt[:dead] == false })

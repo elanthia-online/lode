@@ -9101,12 +9101,14 @@ RSpec.describe 'lode.lic' do
       hear("You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +341 with AvD: +35 + d100 roll: +60 = +266', '   ... and hit for 90 points of damage!', '   Hard blow to the chest.',
            '   ... 28 points of damage!', 'Roundtime: 5 sec.', 'Roundtime changed to 3 seconds.')
       expect(last).to eq(['as', 'warg', '118', 3]) # (haste: the roundtime you have)
+      expect(suite.acts_now.first).to include(own: '512', total: '+266') # your AS, and what the roll came to
       expect(suite.acts_now.first).to include(tip: 'You swing a spiked mace at a niveous giant warg!', soft: false, n: 1)
       expect(events).to eq([[:battle]]) # drawn at once
       hear("You swing a spiked mace at #{warg}!", '  AS: +512 vs DS: +541 with AvD: +35 + d100 roll: +6 = +12', '   A clean miss.', 'Roundtime: 5 sec.')
       expect(last).to eq(['as', 'warg', 'miss', 5])
       hear("You attempt to punch #{warg}!", '  UAF: 542 vs UDF: 479 = 1.131 * MM: 119 + d100: 2 = 136', '   ... and hit for 12 points of damage!', 'Roundtime: 4 sec.')
       expect(last).to eq(['uaf', 'warg', '12', 4])
+      expect(suite.acts_now.first).to include(own: '542', total: '136')
       expect(did.size).to eq(3)
       expect(suite.acts_now.map { |act| act[:n] }).to eq([3, 2, 1]) # the newest first
     end
@@ -9171,6 +9173,33 @@ RSpec.describe 'lode.lic' do
       expect(suite.acts_now.first[:soft]).to be(true) # cast roundtime
       hear("You attempt to trip #{warg}!", '[SMR result: 86 (Open d100: 16)]', 'The giant warg evades the attack with ease!', 'Roundtime: 3 sec.')
       expect(last).to eq(['smr', 'warg', nil, 3])
+      expect(suite.acts_now.first).to include(own: '86')
+      expect(suite.acts_now.first).not_to include(:total) # an SMR's result is all it has
+      hear("You gesture at #{warg}.", '  CS: +448 - TD: +363 + CvA: +10 + d100: +3 == +98', 'Warded off!', 'Cast Roundtime 3 Seconds.')
+      expect(suite.acts_now.first).to include(kind: 'cs', own: '448', total: '+98')
+      hear("You swing a spiked mace at #{warg}!", ' ** Your <a exist="9" noun="mace">spiked mace</a> glows brightly for a moment! **', ' [SMR result: 210 (Open d100: 95, Bonus: 45)]',
+           '   ... 60 points of damage!', 'The giant warg parries the blow.', 'Roundtime: 5 sec.')
+      expect(suite.acts_now.first).to include(kind: 'as')
+      expect(suite.acts_now.first).not_to include(:own) # (the flare's own roll is not your AS)
+    end
+
+    it 'says your own number and what the roll came to where the line has the room, and is as before where it has not' do
+      at = { x: 0, y: 0, h: suite::ROW, ink: suite::VALUE, faint: 1.0 }
+      draw = lambda do |act, w|
+        l = []
+        suite.battle_act_line(l, spec.art, act, at.merge(w: w))
+        l.map { |ly| ly[:text] }
+      end
+      swing = { kind: 'as', who: 'thrall', text: '500', own: '750', total: '+226' }
+      expect(draw.(swing, 400)).to eq(['AS 750 = +226 - thrall', ' - 500'])
+      expect(draw.(swing, 150)).to eq(['AS - thrall', ' - 500']) # no room: as it was
+      expect(draw.(swing.merge(kind: 'cs', text: 'warded'), 400)).to eq(['CS 750 = +226 - thrall', ' - warded'])
+      expect(draw.({ kind: 'smr', who: 'thrall', text: '35', own: '259' }, 400)).to eq(['SMR 259 - thrall', ' - 35'])
+      expect(draw.({ kind: 'smr', who: 'thrall', own: '86' }, 400)).to eq(['SMR 86 - thrall'])
+      expect(draw.(swing.except(:own, :total), 400)).to eq(['AS - thrall', ' - 500'])
+      wide = suite.text_w('AS 750 = +226 - thrall', suite::BODY_SIZE).ceil + suite.text_w(' - 500', suite::BODY_SIZE, strong: true).ceil + 1
+      expect(draw.(swing, wide).first).to eq('AS 750 = +226 - thrall')
+      expect(draw.(swing, wide - 1).first).to eq('AS - thrall')
     end
 
     it 'reads a spell that rolled CS as warded, as having taken hold, or by its damage' do

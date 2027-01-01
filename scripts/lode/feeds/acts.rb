@@ -22,6 +22,9 @@ module Lode
   #   UAF: 542 vs UDF: 479 = 1.131 * MM: 119 + d100: 2 = 136
   # [SMR result: 259 (Open d100: 117)]
   ACTS_ROLL = /\A(?:(AS|CS|UAF): [+-]?\d|\[(SMR) result: \d)/
+  # Your own number in it, and what the roll came to: 512 and +266, 562 and +260, 542 and 136; an SMR's result alone.
+  ACTS_ROLL_OWN = /\A(?:(?:AS|CS|UAF): [+-]?(\d+)|\[SMR result: (-?\d+))/
+  ACTS_ROLL_END = /==? ([+-]?\d+)\s*\z/
   #   ... and hit for 28 points of damage!        ... 15 points of damage!
   ACTS_DAMAGE = /\A\.\.\. (?:and hits? for )?(\d+) points? of damage!/
   # Roundtime: 5 sec.   then, with haste:   Roundtime changed to 3 seconds.
@@ -160,7 +163,12 @@ module Lode
     if (m = plain.match(ACTS_ROLL))
       # A weapon's flare rolls for itself ahead of the swing's own roll; with the blow parried, or the flare the death of it, it is the only one.
       roll = flared && m[2] ? 'flare' : (m[1] || m[2]).downcase
-      act[:roll] = roll if act[:roll].nil? || (%w[smr flare].include?(act[:roll]) && m[1])
+      if act[:roll].nil? || (%w[smr flare].include?(act[:roll]) && m[1])
+        act[:roll] = roll
+        own = plain.match(ACTS_ROLL_OWN)
+        act[:own] = roll == 'flare' ? nil : own && (own[1] || own[2]) # (a flare's own roll is not your AS)
+        act[:total] = m[1] ? plain[ACTS_ROLL_END, 1] : nil
+      end
     elsif (m = plain.match(ACTS_DAMAGE)) then act[:dmg] += m[1].to_i if act[:roll]
     elsif plain.start_with?('Warding failed') then act[:warded] = false
     end
@@ -187,7 +195,7 @@ module Lode
              elsif kind == 'smr' then nil
              else 'miss'
              end
-      return base.merge(kind: kind, who: who, text: text)
+      return base.merge({ kind: kind, who: who, text: text, own: act[:own], total: act[:total] }.compact)
     end
     return base.merge(kind: 'heal', who: act[:heal] == true ? 'you' : act[:heal]) if act[:heal]
     return base.merge(kind: 'buff', who: act[:who] || 'you') if act[:cast] && acts_spell_type(act[:spell]).to_s.match?(ACTS_BUFF)
@@ -230,8 +238,8 @@ module Lode
 
   # What BATTLE's test shows there: one of each.
   def self.acts_test
-    [{ n: 5, kind: 'as', who: 'warg', text: '118', secs: 5, tip: 'You swing a mace at a giant warg!' },
-     { n: 4, kind: 'cs', who: 'berserker', text: '64', secs: 3, tip: 'You gesture at a gigas berserker.' },
+    [{ n: 5, kind: 'as', who: 'warg', text: '118', own: '512', total: '+266', secs: 5, tip: 'You swing a mace at a giant warg!' },
+     { n: 4, kind: 'cs', who: 'berserker', text: '64', own: '562', total: '+260', secs: 3, tip: 'You gesture at a gigas berserker.' },
      { n: 3, kind: 'heal', who: 'Somebody', secs: 3, tip: 'You begin to do your best to bandage a wound.' },
      { n: 2, kind: 'buff', who: 'you', secs: 3, tip: 'You gesture.' },
      { n: 1, kind: 'hard', text: '3s', secs: 3, tip: 'You search the warg.' }].first(acts_lines)

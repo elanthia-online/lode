@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maps of Elanthia: LODE for GemStone IV</title>
+<meta name="description" content="187 redrawn maps of GemStone IV: every town with its surroundings, and the guilds, halls, hunting grounds and festivals, in full.">
+<link rel="icon" type="image/png" href="lode_icon.png">
+<style>
+*{box-sizing:border-box}body{background:#000;color:#f5ebd5;margin:0;font:16px/1.55 Georgia,serif;--gold:#e7ba70;--line:#47351e}main,header,footer{width:min(1140px,91%);margin:auto}header,nav,footer,.controls,.brand,.title,.tray{display:flex;align-items:center;gap:22px}header,footer{justify-content:space-between;padding:18px 0}header{border-bottom:1px solid var(--line)}a{color:inherit;text-decoration:none}a:hover,button:hover{color:var(--gold)}.brand{font:bold 25px Georgia;letter-spacing:5px;gap:10px}.brand img{width:34px;height:34px}nav,footer,.controls,button,select,small,p,.tray{font:15px/1.5 Arial,sans-serif;color:#d0ccc7}nav{gap:30px}
+.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:26px 3% 32px;gap:3%}.hero img{width:100%;display:block;max-width:490px;margin:auto}.eyebrow,small{font:bold 12px Arial;letter-spacing:3px;text-transform:uppercase;color:var(--gold)}.eyebrow{display:flex;align-items:center;gap:14px}.eyebrow:before{content:'';width:42px;border-top:1px solid}
+h1,h2,h3{font-weight:normal;margin:0}h1{font-size:clamp(60px,7.8vw,110px);letter-spacing:.055em;line-height:1.08;margin:12px 0 22px;color:#ffedc6;background:linear-gradient(#fff9eb 24%,#dfaa57);background-clip:text;-webkit-text-fill-color:transparent}h1 i{display:block;font-size:.5em;letter-spacing:-.03em;color:white}
+p{font-size:18px;line-height:1.6;max-width:460px;margin:0 0 28px}.tray{gap:5px;flex-wrap:wrap}.tray img{width:44px;height:44px;margin:0;border:1px solid #81643a;border-radius:4px;padding:1px}.tray span{font-size:13px;color:#baaa90;margin-left:8px}
+section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.title:before{content:'';flex:1;height:1px;background:linear-gradient(90deg,transparent,#8c6838)}.title:after{transform:scaleX(-1)}h2{font-size:clamp(28px,3.2vw,42px);display:flex;align-items:center;gap:18px}h2:before,h2:after{content:'';width:7px;height:7px;border:1px solid var(--gold);transform:rotate(45deg);box-shadow:inset 0 0 0 2px black;background:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}figure{margin:0;text-align:center;font-size:17px}figure img{width:100%;height:auto;display:block;margin:auto auto 12px}.moves img{padding:4%;border:1px solid #503b24;border-radius:5px;background:radial-gradient(#231809,black 74%)}.magic{grid-template-columns:repeat(4,1fr);gap:32px}.magic img{max-width:225px}.magic small{display:block;margin-bottom:8px;letter-spacing:2px}.races{grid-template-columns:repeat(3,1fr);row-gap:30px}.controls{justify-content:center;flex-wrap:wrap;gap:8px}button,select{cursor:pointer;padding:8px 14px;border:1px solid #624c2d;background:#100d08;border-radius:4px}button[aria-pressed=true]{background:var(--gold);color:black}select{appearance:none;padding-right:34px;background:#100d08 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1L6 6L11 1' fill='none' stroke='%23e7ba70'/%3E%3C/svg%3E") no-repeat right 12px center}
+#panel{max-width:990px;margin:22px auto 0}#panel svg{display:block;width:100%}text{font-family:Label;fill:#fff5df;paint-order:stroke;stroke:#100b0a;stroke-width:1.7;stroke-linejoin:round}text.num{font-family:Value;fill:white}footer{border-top:1px solid var(--line)}.hair img{aspect-ratio:1.04;object-fit:contain}.hair figure{font-size:16px}.hair{row-gap:32px}
+@media(max-width:900px){nav{gap:15px}.grid{grid-template-columns:repeat(3,1fr)}.magic,.races{grid-template-columns:repeat(2,1fr)}.tray span{width:100%;margin:3px 0}.hero{padding-inline:0}.tray img:nth-child(7){display:none}}
+@media(max-width:700px){header{flex-direction:column;gap:12px}nav{flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:14px}.hero{display:flex;flex-direction:column;text-align:center;gap:20px}.eyebrow,.tray{justify-content:center}.eyebrow:before{display:none}h1 i{display:inline;font-size:.49em;vertical-align:middle}h1{font-size:13vw;margin:10px 0}p{font-size:16px;margin:0 auto 18px}.hero>img{max-width:350px}.grid{gap:20px 10px}figure,.hair figure{font-size:15px}section{padding:18px 0 35px}.magic small{letter-spacing:1px}.controls select{width:100%}button{font-size:14px;padding:7px}.title,h2{gap:10px}footer{font-size:13px}}
+</style>
+<link rel="stylesheet" href="lode.css?v=99cb73e0">
+<style>
+/* Maps */
+.beast-head{padding:34px 0 20px;text-align:center}
+.beast-head h1{font-size:clamp(44px,7vw,84px);margin:0 0 12px}
+main .lead.small{font-size:16px;margin-bottom:18px}
+.jump{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.jump a{padding:9px 15px;border:1px solid #8c6838;border-radius:4px;background:#100d08}
+.jump span{color:var(--gold);margin-left:5px}
+nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-offset:5px}
+.region{padding:30px 0 34px}
+.region h3{text-align:center;margin:34px 0 16px}
+.maps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px 20px}
+.maps.wide{display:flex;flex-wrap:wrap;justify-content:center}
+.maps.wide li{flex:0 1 540px;max-width:100%}
+.map{display:flex;flex-direction:column;height:100%;text-align:center;text-decoration:none;color:#f5ebd5;line-height:1.3;scroll-margin-top:12px}
+.map img{width:100%;height:auto;border:1px solid #503b24;border-radius:5px;margin-bottom:10px;background:#1b1d22}
+.maps:not(.wide) .map img{aspect-ratio:1;object-fit:contain}
+.map small{letter-spacing:1px;padding-top:4px}
+.wide .name{font-size:22px}
+.map:hover img,.map:focus-visible img{border-color:var(--gold)}
+#view{padding:0;border:0;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;background:#1b1d22;color:#f5ebd5}
+html:has(#view[open]){overflow:hidden}
+#view[open]{display:flex;flex-direction:column}
+#view .bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#000;border-bottom:1px solid var(--line,#47351e)}
+#view h2{flex:1;min-width:0;display:block;font-size:20px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#view h2:before,#view h2:after{content:none}
+#view button,#view .bar a{font:16px/1 Georgia,serif;color:#f5ebd5;background:#100d08;border:1px solid #8c6838;border-radius:4px;padding:9px 13px;cursor:pointer;text-decoration:none;white-space:nowrap}
+#view button:hover,#view .bar a:hover{border-color:#ffe2ad}
+#view output{min-width:52px;text-align:center}
+#pane{flex:1;overflow:auto;cursor:grab;overscroll-behavior:contain;display:flex}
+#pane.held{cursor:grabbing;user-select:none}
+#pane img{display:block;flex:none;margin:auto;max-width:none}
+#said{padding:30px;margin:auto}
+@media(max-width:900px){.maps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.maps{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px}#view .bar{flex-wrap:wrap}#view h2{flex:0 0 100%}#view .bar{gap:6px;padding:8px}#view button,#view .bar a{padding:9px 10px;font-size:15px}#view output{min-width:42px}}
+</style></head><body>
+<a class="skip" href="#main">Skip to content</a>
+<header id="top"><a href="./" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav aria-label="Sections"><a href="./#what">What it is</a><a href="./#demo">Demo</a><a href="./#parts">Every part</a><a href="./#yours">Make it yours</a><a href="./#access">Accessibility</a><a href="./#art">Art</a><a href="creatures.html">Creatures</a><a href="maps.html" aria-current="page">Maps</a><a href="./#get">Get it</a></nav></header>
+<main id="main" tabindex="-1">
+<section class="beast-head"><h1>Maps</h1>
+<p class="lead">187 maps of Elanthia, redrawn in one style. Each town is on one map with its surroundings, and the guilds, halls, hunting grounds and festivals have maps of their own. Pick one to see it in full.</p>
+<p class="lead small">They keep the shape of the maps players have used for years. In LODE you can follow yourself on them and click a room to go there: <a class="u" href="./#get-maps">how to get them</a>.</p>
+<nav class="jump" aria-label="Regions"><a href="#icemule">Icemule Trace <span>28</span></a><a href="#landing">Wehnimer's Landing <span>44</span></a><a href="#illistim">Ta'Illistim <span>15</span></a><a href="#vaalor">Ta'Vaalor and the other Elven Nations <span>14</span></a><a href="#zul">Zul Logoth <span>8</span></a><a href="#solhaven">Solhaven <span>8</span></a><a href="#rest">River's Rest <span>9</span></a><a href="#teras">Teras Isle <span>9</span></a><a href="#mist-harbor">Isle of the Four Winds <span>10</span></a><a href="#krakens-fall">Kraken's Fall <span>8</span></a><a href="#festivals">Festivals and quests <span>28</span></a><a href="#elsewhere">Everywhere else <span>6</span></a></nav></section>
+<section class="region" id="icemule" data-of="Icemule Trace"><div class="title"><h2>Icemule Trace</h2></div>
+<p class="lead">The snowbound north, from the town gates to the Hinterwilds.</p>
+<ul class="maps wide">
+<li><a class="map" id="imt-icemule-environs" href="maps/imt-icemule-environs.png?v=0b79f5" data-w="5940" data-h="6440"><img loading="lazy" src="maps/imt-icemule-environs.webp?v=a55b22" width="900" height="976" alt=""><span class="name">Icemule Trace and Environs</span><small>1,400 rooms</small></a></li>
+<li><a class="map" id="imt-hinterwilds" href="maps/imt-hinterwilds.png?v=4bcbc6" data-w="1660" data-h="2267"><img loading="lazy" src="maps/imt-hinterwilds.webp?v=2d9851" width="900" height="1229" alt=""><span class="name">Hinterwilds</span><small>235 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="imt-den-of-rot-map" href="maps/imt-den-of-rot-map.png?v=539510" data-w="1180" data-h="1046"><img loading="lazy" src="maps/imt-den-of-rot-map.webp?v=b7f1ab" width="480" height="425" alt=""><span class="name">Den of Rot</span><small>46 rooms</small></a></li>
+<li><a class="map" id="imt-dyers-tent" href="maps/imt-dyers-tent.png?v=c28c6a" data-w="1140" data-h="1909"><img loading="lazy" src="maps/imt-dyers-tent.webp?v=d74f0e" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>6 rooms</small></a></li>
+<li><a class="map" id="imt-glaoveln" href="maps/imt-glaoveln.png?v=baa999" data-w="1260" data-h="2614"><img loading="lazy" src="maps/imt-glaoveln.webp?v=44ed25" width="480" height="480" alt=""><span class="name">Glaoveln and the City of Glaeve</span><small>173 rooms</small></a></li>
+<li><a class="map" id="imt-pinefartradingpost" href="maps/imt-pinefartradingpost.png?v=bad52a" data-w="1140" data-h="882"><img loading="lazy" src="maps/imt-pinefartradingpost.webp?v=2b6365" width="480" height="371" alt=""><span class="name">Pinefar Trading Post</span><small>21 rooms</small></a></li>
+<li><a class="map" id="imt-the-rift" href="maps/imt-the-rift.png?v=d1df87" data-w="1500" data-h="1370"><img loading="lazy" src="maps/imt-the-rift.webp?v=b2d5a0" width="480" height="438" alt=""><span class="name">The Rift</span><small>202 rooms</small></a></li>
+<li><a class="map" id="imt-the-scatter" href="maps/imt-the-scatter.png?v=87799e" data-w="1100" data-h="900"><img loading="lazy" src="maps/imt-the-scatter.webp?v=716a4a" width="480" height="393" alt=""><span class="name">The Scatter</span><small>30 rooms</small></a></li>
+<li><a class="map" id="imt-reim" href="maps/imt-reim.png?v=ffafdf" data-w="1260" data-h="2581"><img loading="lazy" src="maps/imt-reim.webp?v=2503a2" width="480" height="480" alt=""><span class="name">The Settlement of Reim</span><small>234 rooms</small></a></li>
+<li><a class="map" id="imt-stoutstreetarmory" href="maps/imt-stoutstreetarmory.png?v=313154" data-w="1180" data-h="625"><img loading="lazy" src="maps/imt-stoutstreetarmory.webp?v=7f8b9f" width="480" height="254" alt=""><span class="name">Stout Street Armory</span><small>5 rooms</small></a></li>
+<li><a class="map" id="imt-temple" href="maps/imt-temple.png?v=549b7d" data-w="1180" data-h="1258"><img loading="lazy" src="maps/imt-temple.webp?v=0bc2c8" width="480" height="480" alt=""><span class="name">Temple</span><small>30 rooms</small></a></li>
+<li><a class="map" id="imt-town-walls-map" href="maps/imt-town-walls-map.png?v=eaa1e6" data-w="1140" data-h="1016"><img loading="lazy" src="maps/imt-town-walls-map.webp?v=560f33" width="480" height="428" alt=""><span class="name">Town Walls</span><small>51 rooms</small></a></li>
+<li><a class="map" id="imt-underground" href="maps/imt-underground.png?v=73039f" data-w="2180" data-h="1987"><img loading="lazy" src="maps/imt-underground.webp?v=438d39" width="480" height="438" alt=""><span class="name">Underground</span><small>205 rooms</small></a></li>
+<li><a class="map" id="imt-vardar-hollow-map" href="maps/imt-vardar-hollow-map.png?v=cc4478" data-w="1140" data-h="1210"><img loading="lazy" src="maps/imt-vardar-hollow-map.webp?v=c6ba6b" width="480" height="480" alt=""><span class="name">Vardar Hollow</span><small>36 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="imt-cleric-guild" href="maps/imt-cleric-guild.png?v=9f0d2c" data-w="1180" data-h="1067"><img loading="lazy" src="maps/imt-cleric-guild.webp?v=c830d0" width="480" height="434" alt=""><span class="name">Cleric Guild</span><small>32 rooms</small></a></li>
+<li><a class="map" id="imt-empath-guild" href="maps/imt-empath-guild.png?v=9a604b" data-w="1140" data-h="926"><img loading="lazy" src="maps/imt-empath-guild.webp?v=57e303" width="480" height="390" alt=""><span class="name">Empath Guild</span><small>24 rooms</small></a></li>
+<li><a class="map" id="imt-rangerguild-v2" href="maps/imt-rangerguild-v2.png?v=244ca1" data-w="1140" data-h="898"><img loading="lazy" src="maps/imt-rangerguild-v2.webp?v=2442bb" width="480" height="378" alt=""><span class="name">Ranger Guild</span><small>13 rooms</small></a></li>
+<li><a class="map" id="imt-rogue-guild" href="maps/imt-rogue-guild.png?v=aa46db" data-w="1140" data-h="889"><img loading="lazy" src="maps/imt-rogue-guild.webp?v=6af853" width="480" height="374" alt=""><span class="name">Rogue Guild</span><small>23 rooms</small></a></li>
+<li><a class="map" id="imt-sorcerer-guild" href="maps/imt-sorcerer-guild.png?v=2886ef" data-w="1220" data-h="1078"><img loading="lazy" src="maps/imt-sorcerer-guild.webp?v=4312de" width="480" height="424" alt=""><span class="name">Sorcerer Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="imt-wizard-guild" href="maps/imt-wizard-guild.png?v=0ec12b" data-w="1180" data-h="1036"><img loading="lazy" src="maps/imt-wizard-guild.webp?v=4bffe4" width="480" height="421" alt=""><span class="name">Wizard Guild</span><small>36 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="imt-beacon-hall" href="maps/imt-beacon-hall.png?v=41c4ca" data-w="1340" data-h="659"><img loading="lazy" src="maps/imt-beacon-hall.webp?v=ebc4d3" width="480" height="236" alt=""><span class="name">Beacon Hall Annex</span><small>6 rooms</small></a></li>
+<li><a class="map" id="imt-clovertooth-hall" href="maps/imt-clovertooth-hall.png?v=f0e6cb" data-w="1180" data-h="1871"><img loading="lazy" src="maps/imt-clovertooth-hall.webp?v=a2913b" width="480" height="480" alt=""><span class="name">Clovertooth Hall</span><small>80 rooms</small></a></li>
+<li><a class="map" id="imt-whitehaven2" href="maps/imt-whitehaven2.png?v=f5ab10" data-w="1380" data-h="1219"><img loading="lazy" src="maps/imt-whitehaven2.webp?v=7472b8" width="480" height="424" alt=""><span class="name">House White Haven (Map #1)</span><small>42 rooms</small></a></li>
+<li><a class="map" id="imt-mho-icicle" href="maps/imt-mho-icicle.png?v=42f955" data-w="1180" data-h="1018"><img loading="lazy" src="maps/imt-mho-icicle.webp?v=d6010c" width="480" height="414" alt=""><span class="name">ICICLE</span><small>10 rooms</small></a></li>
+<li><a class="map" id="imt-pro-hall" href="maps/imt-pro-hall.png?v=69bd83" data-w="1180" data-h="899"><img loading="lazy" src="maps/imt-pro-hall.webp?v=be8b4d" width="480" height="366" alt=""><span class="name">Icemule Hall (PRO Hall)</span><small>12 rooms</small></a></li>
+<li><a class="map" id="imt-homes" href="maps/imt-homes.png?v=532133" data-w="1260" data-h="1602"><img loading="lazy" src="maps/imt-homes.webp?v=d364e8" width="480" height="480" alt=""><span class="name">Neighborhoods of Icemule Trace and Pinefar</span><small>144 rooms</small></a></li>
+<li><a class="map" id="imt-silvermule-gaming-hall" href="maps/imt-silvermule-gaming-hall.png?v=b8a15e" data-w="1180" data-h="1596"><img loading="lazy" src="maps/imt-silvermule-gaming-hall.webp?v=06dd2b" width="480" height="480" alt=""><span class="name">Silvermule Gaming Hall</span><small>55 rooms</small></a></li>
+<li><a class="map" id="imt-twilight-cavern" href="maps/imt-twilight-cavern.png?v=63680c" data-w="1220" data-h="870"><img loading="lazy" src="maps/imt-twilight-cavern.webp?v=978b60" width="480" height="342" alt=""><span class="name">Twilight Hall Annex</span><small>5 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="landing" data-of="Wehnimer's Landing"><div class="title"><h2>Wehnimer's Landing</h2></div>
+<p class="lead">The frontier town, its caverns and the wilds around it.</p>
+<ul class="maps wide">
+<li><a class="map" id="wl-wehnimers-environs" href="maps/wl-wehnimers-environs.png?v=b0b518" data-w="8320" data-h="6480"><img loading="lazy" src="maps/wl-wehnimers-environs.webp?v=893442" width="900" height="701" alt=""><span class="name">Wehnimer's Landing and Environs</span><small>3,407 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="wl-broken" href="maps/wl-broken.png?v=196f7d" data-w="1860" data-h="2664"><img loading="lazy" src="maps/wl-broken.webp?v=79c05a" width="480" height="480" alt=""><span class="name">Broken Lands</span><small>158 rooms</small></a></li>
+<li><a class="map" id="wl-burrow-way" href="maps/wl-burrow-way.png?v=ee3690" data-w="1540" data-h="1347"><img loading="lazy" src="maps/wl-burrow-way.webp?v=0a0557" width="480" height="420" alt=""><span class="name">Burrow Way</span><small>83 rooms</small></a></li>
+<li><a class="map" id="wl-catacombs" href="maps/wl-catacombs.png?v=0ca046" data-w="1820" data-h="2415"><img loading="lazy" src="maps/wl-catacombs.webp?v=95ef2e" width="480" height="480" alt=""><span class="name">Catacombs</span><small>210 rooms</small></a></li>
+<li><a class="map" id="wl-graveyard" href="maps/wl-graveyard.png?v=f5708d" data-w="1380" data-h="2288"><img loading="lazy" src="maps/wl-graveyard.webp?v=e8ef85" width="480" height="480" alt=""><span class="name">Graveyard</span><small>137 rooms</small></a></li>
+<li><a class="map" id="warcamp" href="maps/warcamp.png?v=50f174" data-w="1180" data-h="697"><img loading="lazy" src="maps/warcamp.webp?v=4107ea" width="480" height="284" alt=""><span class="name">Grimswarm Warcamp</span><small>16 rooms</small></a></li>
+<li><a class="map" id="wl-bazaar" href="maps/wl-bazaar.png?v=2ce9b3" data-w="1180" data-h="837"><img loading="lazy" src="maps/wl-bazaar.webp?v=74393e" width="480" height="340" alt=""><span class="name">Landing Bazaar</span><small>14 rooms</small></a></li>
+<li><a class="map" id="wl-lichs-landing" href="maps/wl-lichs-landing.png?v=3439e7" data-w="1580" data-h="1674"><img loading="lazy" src="maps/wl-lichs-landing.webp?v=481702" width="480" height="480" alt=""><span class="name">Lich's Landing</span><small>150 rooms</small></a></li>
+<li><a class="map" id="wl-museum" href="maps/wl-museum.png?v=1e8f4d" data-w="1180" data-h="2535"><img loading="lazy" src="maps/wl-museum.webp?v=6462ba" width="480" height="480" alt=""><span class="name">Museum</span><small>53 rooms</small></a></li>
+<li><a class="map" id="wl-dyers-tent" href="maps/wl-dyers-tent.png?v=6d67de" data-w="1180" data-h="1942"><img loading="lazy" src="maps/wl-dyers-tent.webp?v=e9e23c" width="480" height="480" alt=""><span class="name">Reignbeau Caverns (Dyer's Tent)</span><small>12 rooms</small></a></li>
+<li><a class="map" id="sanctummap-eiadh" href="maps/sanctummap-eiadh.png?v=df0f92" data-w="1140" data-h="1548"><img loading="lazy" src="maps/sanctummap-eiadh.webp?v=6db2c5" width="480" height="480" alt=""><span class="name">Sanctum of Scales</span><small>75 rooms</small></a></li>
+<li><a class="map" id="wl-stone-baths" href="maps/wl-stone-baths.png?v=38aa47" data-w="1140" data-h="1606"><img loading="lazy" src="maps/wl-stone-baths.webp?v=f5dcc0" width="480" height="480" alt=""><span class="name">Stone Baths</span><small>30 rooms</small></a></li>
+<li><a class="map" id="wl-swale" href="maps/wl-swale.png?v=4d38b7" data-w="1260" data-h="1496"><img loading="lazy" src="maps/wl-swale.webp?v=4937a4" width="480" height="480" alt=""><span class="name">The Swale</span><small>114 rooms</small></a></li>
+<li><a class="map" id="wl-talador" href="maps/wl-talador.png?v=72351a" data-w="2100" data-h="1734"><img loading="lazy" src="maps/wl-talador.webp?v=4fd74a" width="480" height="396" alt=""><span class="name">Talador and its Hunting Grounds</span><small>212 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="wl-cleric-guild" href="maps/wl-cleric-guild.png?v=2a0183" data-w="1300" data-h="938"><img loading="lazy" src="maps/wl-cleric-guild.webp?v=2c1c73" width="480" height="346" alt=""><span class="name">Cleric Guild</span><small>34 rooms</small></a></li>
+<li><a class="map" id="wl-empath-guild" href="maps/wl-empath-guild.png?v=4cebaf" data-w="1260" data-h="1027"><img loading="lazy" src="maps/wl-empath-guild.webp?v=dc035d" width="480" height="391" alt=""><span class="name">Empath Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="wl-rogue-guild" href="maps/wl-rogue-guild.png?v=863316" data-w="1140" data-h="1263"><img loading="lazy" src="maps/wl-rogue-guild.webp?v=7e9af2" width="480" height="480" alt=""><span class="name">Rogue Guild</span><small>57 rooms</small></a></li>
+<li><a class="map" id="wl-sorcerer-guild" href="maps/wl-sorcerer-guild.png?v=73f84b" data-w="1340" data-h="1004"><img loading="lazy" src="maps/wl-sorcerer-guild.webp?v=aff423" width="480" height="360" alt=""><span class="name">Sorcerer Guild</span><small>27 rooms</small></a></li>
+<li><a class="map" id="wl-wizard-guild" href="maps/wl-wizard-guild.png?v=d66024" data-w="1260" data-h="1160"><img loading="lazy" src="maps/wl-wizard-guild.webp?v=3c5dc8" width="480" height="442" alt=""><span class="name">Wizard Guild</span><small>34 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="wl-argent-aspis" href="maps/wl-argent-aspis.png?v=e58ea9" data-w="1260" data-h="2001"><img loading="lazy" src="maps/wl-argent-aspis.webp?v=5c4baf" width="480" height="480" alt=""><span class="name">Argent Aspis</span><small>62 rooms</small></a></li>
+<li><a class="map" id="wl-ord-an-dragan-map-5120-0901" href="maps/wl-ord-an-dragan-map-5120-0901.png?v=ca1cae" data-w="1180" data-h="1098"><img loading="lazy" src="maps/wl-ord-an-dragan-map-5120-0901.webp?v=c0ac07" width="480" height="447" alt=""><span class="name">Baile Dragan</span><small>10 rooms</small></a></li>
+<li><a class="map" id="wl-beacon-hall" href="maps/wl-beacon-hall.png?v=eb4913" data-w="1180" data-h="745"><img loading="lazy" src="maps/wl-beacon-hall.webp?v=20c9d9" width="480" height="303" alt=""><span class="name">Beacon Hall Annex</span><small>5 rooms</small></a></li>
+<li><a class="map" id="wl-black-hand" href="maps/wl-black-hand.png?v=858c36" data-w="1180" data-h="960"><img loading="lazy" src="maps/wl-black-hand.webp?v=209dc7" width="480" height="391" alt=""><span class="name">Black Hand Trading Company</span><small>9 rooms</small></a></li>
+<li><a class="map" id="wl-black-wolves-manor" href="maps/wl-black-wolves-manor.png?v=7ab705" data-w="1140" data-h="978"><img loading="lazy" src="maps/wl-black-wolves-manor.webp?v=443557" width="480" height="412" alt=""><span class="name">Black Wolves</span><small>11 rooms</small></a></li>
+<li><a class="map" id="ebonstone-manor" href="maps/ebonstone-manor.png?v=a322f6" data-w="1180" data-h="1069"><img loading="lazy" src="maps/ebonstone-manor.webp?v=663f75" width="480" height="435" alt=""><span class="name">Ebonstone Manor</span><small>13 rooms</small></a></li>
+<li><a class="map" id="wl-faendrylenclave" href="maps/wl-faendrylenclave.png?v=c093a4" data-w="1380" data-h="1134"><img loading="lazy" src="maps/wl-faendrylenclave.webp?v=89f837" width="480" height="394" alt=""><span class="name">Faendryl Enclave</span><small>11 rooms</small></a></li>
+<li><a class="map" id="wl-hearthstone-manor" href="maps/wl-hearthstone-manor.png?v=71de2d" data-w="1220" data-h="1433"><img loading="lazy" src="maps/wl-hearthstone-manor.webp?v=4df088" width="480" height="480" alt=""><span class="name">Hearthstone Manor</span><small>21 rooms</small></a></li>
+<li><a class="map" id="wl-heldenhall" href="maps/wl-heldenhall.png?v=3eb598" data-w="1180" data-h="2075"><img loading="lazy" src="maps/wl-heldenhall.webp?v=68b62a" width="480" height="480" alt=""><span class="name">Helden Hall</span><small>66 rooms</small></a></li>
+<li><a class="map" id="wl-brigatta" href="maps/wl-brigatta.png?v=e372d6" data-w="1180" data-h="1377"><img loading="lazy" src="maps/wl-brigatta.webp?v=6013ed" width="480" height="480" alt=""><span class="name">House Brigatta (Map 2)</span><small>26 rooms</small></a></li>
+<li><a class="map" id="wl-house-onoir" href="maps/wl-house-onoir.png?v=bb93ba" data-w="1180" data-h="1284"><img loading="lazy" src="maps/wl-house-onoir.webp?v=152256" width="480" height="480" alt=""><span class="name">House Daingneach Onoir</span><small>12 rooms</small></a></li>
+<li><a class="map" id="wl-house-phoenix" href="maps/wl-house-phoenix.png?v=a7b8ec" data-w="1180" data-h="2198"><img loading="lazy" src="maps/wl-house-phoenix.webp?v=ae5bef" width="480" height="480" alt=""><span class="name">House Of The Rising Phoenix</span><small>52 rooms</small></a></li>
+<li><a class="map" id="wl-house-paupers" href="maps/wl-house-paupers.png?v=4ca48d" data-w="1140" data-h="1394"><img loading="lazy" src="maps/wl-house-paupers.webp?v=d678c9" width="480" height="480" alt=""><span class="name">House Paupers</span><small>48 rooms</small></a></li>
+<li><a class="map" id="wl-house-sovyn" href="maps/wl-house-sovyn.png?v=f11592" data-w="1260" data-h="2293"><img loading="lazy" src="maps/wl-house-sovyn.webp?v=2e576c" width="480" height="480" alt=""><span class="name">House Sovyn</span><small>61 rooms</small></a></li>
+<li><a class="map" id="wl-sylvanfair" href="maps/wl-sylvanfair.png?v=ed9cf5" data-w="1140" data-h="1537"><img loading="lazy" src="maps/wl-sylvanfair.webp?v=c91ca4" width="480" height="480" alt=""><span class="name">House Sylvanfair</span><small>42 rooms</small></a></li>
+<li><a class="map" id="wl-house-arcane" href="maps/wl-house-arcane.png?v=6b206d" data-w="1140" data-h="1450"><img loading="lazy" src="maps/wl-house-arcane.webp?v=1811fa" width="480" height="480" alt=""><span class="name">House of the Arcane Masters</span><small>38 rooms</small></a></li>
+<li><a class="map" id="wl-moot-hall" href="maps/wl-moot-hall.png?v=624109" data-w="1340" data-h="1754"><img loading="lazy" src="maps/wl-moot-hall.webp?v=ca909d" width="480" height="480" alt=""><span class="name">Moot Hall</span><small>50 rooms</small></a></li>
+<li><a class="map" id="wl-homes-1" href="maps/wl-homes-1.png?v=392104" data-w="1580" data-h="1633"><img loading="lazy" src="maps/wl-homes-1.webp?v=85578a" width="480" height="480" alt=""><span class="name">Neighborhoods of Wehnimer's Landing #1</span><small>188 rooms</small></a></li>
+<li><a class="map" id="wl-homes-2" href="maps/wl-homes-2.png?v=def9e7" data-w="1580" data-h="1979"><img loading="lazy" src="maps/wl-homes-2.webp?v=039108" width="480" height="480" alt=""><span class="name">Neighborhoods of Wehnimer's Landing #2</span><small>212 rooms</small></a></li>
+<li><a class="map" id="wo-obsidian-tower" href="maps/wo-obsidian-tower.png?v=206735" data-w="1460" data-h="1902"><img loading="lazy" src="maps/wo-obsidian-tower.webp?v=f726b3" width="480" height="480" alt=""><span class="name">Obsidian Tower</span><small>60 rooms</small></a></li>
+<li><a class="map" id="wl-sphere-and-scythe" href="maps/wl-sphere-and-scythe.png?v=167547" data-w="1260" data-h="825"><img loading="lazy" src="maps/wl-sphere-and-scythe.webp?v=cc0fd0" width="480" height="314" alt=""><span class="name">Order of the Sphere and Scythe</span><small>10 rooms</small></a></li>
+<li><a class="map" id="wl-rone-academy" href="maps/wl-rone-academy.png?v=8227cc" data-w="1740" data-h="1195"><img loading="lazy" src="maps/wl-rone-academy.webp?v=52a900" width="480" height="330" alt=""><span class="name">Rone Academy</span><small>65 rooms</small></a></li>
+<li><a class="map" id="wl-silvergate-inn" href="maps/wl-silvergate-inn.png?v=4b1021" data-w="1420" data-h="1782"><img loading="lazy" src="maps/wl-silvergate-inn.webp?v=ce72ef" width="480" height="480" alt=""><span class="name">Silvergate Inn</span><small>67 rooms</small></a></li>
+<li><a class="map" id="wl-twilight-hall" href="maps/wl-twilight-hall.png?v=19b205" data-w="1180" data-h="1682"><img loading="lazy" src="maps/wl-twilight-hall.webp?v=373870" width="480" height="480" alt=""><span class="name">Twilight Hall</span><small>52 rooms</small></a></li>
+<li><a class="map" id="wl-willow-hall" href="maps/wl-willow-hall.png?v=050e3e" data-w="1140" data-h="1721"><img loading="lazy" src="maps/wl-willow-hall.webp?v=e332a8" width="480" height="480" alt=""><span class="name">Willow Hall</span><small>61 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="illistim" data-of="Ta'Illistim"><div class="title"><h2>Ta'Illistim</h2></div>
+<p class="lead">The Shining City, Cysaegir, Sylvarraend, Gyldemar and Old Ta'Faendryl.</p>
+<ul class="maps wide">
+<li><a class="map" id="en-ta-illistim-environs" href="maps/en-ta-illistim-environs.png?v=9a141c" data-w="8980" data-h="7709"><img loading="lazy" src="maps/en-ta-illistim-environs.webp?v=b2af63" width="900" height="773" alt=""><span class="name">Ta'Illistim and Environs</span><small>2,397 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="en-ta-illistim-buildings" href="maps/en-ta-illistim-buildings.png?v=f935ad" data-w="1180" data-h="2106"><img loading="lazy" src="maps/en-ta-illistim-buildings.webp?v=2398cb" width="480" height="480" alt=""><span class="name">Buildings</span><small>111 rooms</small></a></li>
+<li><a class="map" id="en-cysaegir-dyers-tent" href="maps/en-cysaegir-dyers-tent.png?v=fc91c2" data-w="1140" data-h="1648"><img loading="lazy" src="maps/en-cysaegir-dyers-tent.webp?v=03bd25" width="480" height="480" alt=""><span class="name">Cysaegir, Dyer's Tent</span><small>7 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-dyers-tent" href="maps/en-ta-illistim-dyers-tent.png?v=5b7e53" data-w="1180" data-h="1976"><img loading="lazy" src="maps/en-ta-illistim-dyers-tent.webp?v=35aafe" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>12 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-embassies" href="maps/en-ta-illistim-embassies.png?v=b288fe" data-w="1180" data-h="2853"><img loading="lazy" src="maps/en-ta-illistim-embassies.webp?v=0e1b27" width="480" height="480" alt=""><span class="name">Embassies</span><small>91 rooms</small></a></li>
+<li><a class="map" id="ti-royal-arboretum" href="maps/ti-royal-arboretum.png?v=ab0850" data-w="1220" data-h="978"><img loading="lazy" src="maps/ti-royal-arboretum.webp?v=a2c533" width="480" height="385" alt=""><span class="name">Ta'Illistim: Royal Arboretum</span><small>14 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="en-cleric-guild" href="maps/en-cleric-guild.png?v=70c926" data-w="1180" data-h="962"><img loading="lazy" src="maps/en-cleric-guild.webp?v=0f33d6" width="480" height="391" alt=""><span class="name">Cleric Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="ti-empaths-guild" href="maps/ti-empaths-guild.png?v=33e0ba" data-w="1140" data-h="1076"><img loading="lazy" src="maps/ti-empaths-guild.webp?v=730a48" width="480" height="453" alt=""><span class="name">Empath Guild</span><small>36 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-rangerguild-v2" href="maps/en-ta-illistim-rangerguild-v2.png?v=ff7541" data-w="1180" data-h="859"><img loading="lazy" src="maps/en-ta-illistim-rangerguild-v2.webp?v=2c43ff" width="480" height="349" alt=""><span class="name">Ranger Guild</span><small>12 rooms</small></a></li>
+<li><a class="map" id="en-illistim-rogue-guild" href="maps/en-illistim-rogue-guild.png?v=d34ea7" data-w="1140" data-h="1090"><img loading="lazy" src="maps/en-illistim-rogue-guild.webp?v=e098da" width="480" height="459" alt=""><span class="name">Rogue Guild</span><small>53 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-sorcerer-guild" href="maps/en-ta-illistim-sorcerer-guild.png?v=06398e" data-w="1180" data-h="1007"><img loading="lazy" src="maps/en-ta-illistim-sorcerer-guild.webp?v=b3af49" width="480" height="410" alt=""><span class="name">Sorcerer Guild</span><small>27 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-warrior-guild-v2" href="maps/en-ta-illistim-warrior-guild-v2.png?v=a141aa" data-w="1180" data-h="1374"><img loading="lazy" src="maps/en-ta-illistim-warrior-guild-v2.webp?v=b2a976" width="480" height="480" alt=""><span class="name">Warrior Guild</span><small>46 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-wizard-guild" href="maps/en-ta-illistim-wizard-guild.png?v=6d5c47" data-w="1140" data-h="1379"><img loading="lazy" src="maps/en-ta-illistim-wizard-guild.webp?v=cc872d" width="480" height="480" alt=""><span class="name">Wizard Guild</span><small>48 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="en-ta-illistim-illithien-aerie-mho" href="maps/en-ta-illistim-illithien-aerie-mho.png?v=bd9d9a" data-w="1180" data-h="1138"><img loading="lazy" src="maps/en-ta-illistim-illithien-aerie-mho.webp?v=2e4f78" width="480" height="463" alt=""><span class="name">Illithien Aerie</span><small>10 rooms</small></a></li>
+<li><a class="map" id="en-ta-illistim-isharn-enclave" href="maps/en-ta-illistim-isharn-enclave.png?v=9127d3" data-w="1180" data-h="684"><img loading="lazy" src="maps/en-ta-illistim-isharn-enclave.webp?v=558b57" width="480" height="278" alt=""><span class="name">Isharn Enclave</span><small>3 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="vaalor" data-of="Ta'Vaalor"><div class="title"><h2>Ta'Vaalor and the other Elven Nations</h2></div>
+<p class="lead">The fortress city and its hunting grounds, and the southern ports.</p>
+<ul class="maps wide">
+<li><a class="map" id="en-ta-vaalor-environs" href="maps/en-ta-vaalor-environs.png?v=004033" data-w="4620" data-h="4009"><img loading="lazy" src="maps/en-ta-vaalor-environs.webp?v=63bfea" width="900" height="781" alt=""><span class="name">Ta'Vaalor and Environs</span><small>1,178 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="en-ta-vaalor-dyers-tent" href="maps/en-ta-vaalor-dyers-tent.png?v=2340c6" data-w="1180" data-h="1651"><img loading="lazy" src="maps/en-ta-vaalor-dyers-tent.webp?v=7e03d7" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>10 rooms</small></a></li>
+<li><a class="map" id="nyessem" href="maps/nyessem.png?v=3ce8b0" data-w="1180" data-h="1934"><img loading="lazy" src="maps/nyessem.webp?v=72f015" width="480" height="480" alt=""><span class="name">Nyessem</span><small>70 rooms</small></a></li>
+<li><a class="map" id="en-nalfein" href="maps/en-nalfein.png?v=ee5222" data-w="1260" data-h="1347"><img loading="lazy" src="maps/en-nalfein.webp?v=a94f6b" width="480" height="480" alt=""><span class="name">Ta'Nalfein and Nielira Harbor</span><small>98 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="en-vaalor-bard-guild" href="maps/en-vaalor-bard-guild.png?v=1032ce" data-w="1180" data-h="1228"><img loading="lazy" src="maps/en-vaalor-bard-guild.webp?v=b2fa10" width="480" height="480" alt=""><span class="name">Bard Guild</span><small>30 rooms</small></a></li>
+<li><a class="map" id="en-ta-vaalor-cleric-guild" href="maps/en-ta-vaalor-cleric-guild.png?v=1ca692" data-w="1180" data-h="1097"><img loading="lazy" src="maps/en-ta-vaalor-cleric-guild.webp?v=b87aba" width="480" height="446" alt=""><span class="name">Cleric Guild</span><small>34 rooms</small></a></li>
+<li><a class="map" id="en-ta-vaalor-empath-guild" href="maps/en-ta-vaalor-empath-guild.png?v=214c86" data-w="1140" data-h="763"><img loading="lazy" src="maps/en-ta-vaalor-empath-guild.webp?v=e4b72e" width="480" height="321" alt=""><span class="name">Empath Guild</span><small>33 rooms</small></a></li>
+<li><a class="map" id="en-vaalor-rogue-guild" href="maps/en-vaalor-rogue-guild.png?v=c4d64d" data-w="1180" data-h="1074"><img loading="lazy" src="maps/en-vaalor-rogue-guild.webp?v=6d3524" width="480" height="437" alt=""><span class="name">Rogue Guild</span><small>43 rooms</small></a></li>
+<li><a class="map" id="en-ta-vaalor-sorcerer-guild" href="maps/en-ta-vaalor-sorcerer-guild.png?v=4c1128" data-w="1140" data-h="986"><img loading="lazy" src="maps/en-ta-vaalor-sorcerer-guild.webp?v=64edb4" width="480" height="415" alt=""><span class="name">Sorcerer Guild</span><small>28 rooms</small></a></li>
+<li><a class="map" id="en-ta-vaalor-wizard-guild" href="maps/en-ta-vaalor-wizard-guild.png?v=a172f7" data-w="1140" data-h="1026"><img loading="lazy" src="maps/en-ta-vaalor-wizard-guild.webp?v=e1a91c" width="480" height="432" alt=""><span class="name">Wizard Guild</span><small>26 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="en-ta-vaalor-dancing-dahcre" href="maps/en-ta-vaalor-dancing-dahcre.png?v=c69f5f" data-w="1140" data-h="1137"><img loading="lazy" src="maps/en-ta-vaalor-dancing-dahcre.webp?v=83007c" width="480" height="479" alt=""><span class="name">Dancing Dahcre</span><small>27 rooms</small></a></li>
+<li><a class="map" id="en-vo-homes" href="maps/en-vo-homes.png?v=8cb497" data-w="1700" data-h="1394"><img loading="lazy" src="maps/en-vo-homes.webp?v=80789a" width="480" height="394" alt=""><span class="name">Neighborhood of Elven Nations and Solhaven</span><small>77 rooms</small></a></li>
+<li><a class="map" id="en-twilighthallannex" href="maps/en-twilighthallannex.png?v=acc555" data-w="1340" data-h="742"><img loading="lazy" src="maps/en-twilighthallannex.webp?v=7820c3" width="480" height="266" alt=""><span class="name">Twilight Hall Annex</span><small>5 rooms</small></a></li>
+<li><a class="map" id="en-ta-vaalor-wyverns-keep" href="maps/en-ta-vaalor-wyverns-keep.png?v=9ec32c" data-w="1140" data-h="1185"><img loading="lazy" src="maps/en-ta-vaalor-wyverns-keep.webp?v=043e31" width="480" height="480" alt=""><span class="name">Wyvern Keep</span><small>22 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="zul" data-of="Zul Logoth"><div class="title"><h2>Zul Logoth</h2></div>
+<p class="lead">The dwarven city under the Dragonspine, and its tunnels.</p>
+<ul class="maps wide">
+<li><a class="map" id="en-zul-logoth-environs" href="maps/en-zul-logoth-environs.png?v=d6f81c" data-w="5380" data-h="3493"><img loading="lazy" src="maps/en-zul-logoth-environs.webp?v=5a79dc" width="900" height="584" alt=""><span class="name">Zul Logoth and Environs</span><small>979 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="en-zul-dyers-tent" href="maps/en-zul-dyers-tent.png?v=15ffb5" data-w="1180" data-h="1049"><img loading="lazy" src="maps/en-zul-dyers-tent.webp?v=9cc6ff" width="480" height="427" alt=""><span class="name">Dyer's Tent</span><small>7 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="en-zul-logoth-cleric-guild" href="maps/en-zul-logoth-cleric-guild.png?v=5a9a8c" data-w="1140" data-h="844"><img loading="lazy" src="maps/en-zul-logoth-cleric-guild.webp?v=0a771c" width="480" height="355" alt=""><span class="name">Cleric Guild</span><small>21 rooms</small></a></li>
+<li><a class="map" id="en-zul-logoth-rangerguild-v2" href="maps/en-zul-logoth-rangerguild-v2.png?v=643ccd" data-w="1180" data-h="796"><img loading="lazy" src="maps/en-zul-logoth-rangerguild-v2.webp?v=49123a" width="480" height="324" alt=""><span class="name">Ranger Guild</span><small>11 rooms</small></a></li>
+<li><a class="map" id="en-zul-logoth-rogue" href="maps/en-zul-logoth-rogue.png?v=4c17cc" data-w="1140" data-h="1163"><img loading="lazy" src="maps/en-zul-logoth-rogue.webp?v=2a2d19" width="480" height="480" alt=""><span class="name">Rogue Guild</span><small>44 rooms</small></a></li>
+<li><a class="map" id="en-zul-sorcerer-guild" href="maps/en-zul-sorcerer-guild.png?v=d43a40" data-w="1180" data-h="985"><img loading="lazy" src="maps/en-zul-sorcerer-guild.webp?v=5b4502" width="480" height="401" alt=""><span class="name">Sorcerer Guild</span><small>26 rooms</small></a></li>
+<li><a class="map" id="en-zul-logoth-warriorguild" href="maps/en-zul-logoth-warriorguild.png?v=ec8611" data-w="1180" data-h="1160"><img loading="lazy" src="maps/en-zul-logoth-warriorguild.webp?v=9ea697" width="480" height="472" alt=""><span class="name">Warrior Guild</span><small>45 rooms</small></a></li>
+<li><a class="map" id="en-zul-wizard-guild" href="maps/en-zul-wizard-guild.png?v=7c5004" data-w="1180" data-h="986"><img loading="lazy" src="maps/en-zul-wizard-guild.webp?v=3da009" width="480" height="401" alt=""><span class="name">Wizard Guild</span><small>24 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="solhaven" data-of="Solhaven"><div class="title"><h2>Solhaven</h2></div>
+<p class="lead">Vornavis, the coast and the marshes.</p>
+<ul class="maps wide">
+<li><a class="map" id="vo-solhaven-environs" href="maps/vo-solhaven-environs.png?v=5be290" data-w="6460" data-h="4620"><img loading="lazy" src="maps/vo-solhaven-environs.webp?v=cc1986" width="900" height="644" alt=""><span class="name">Solhaven and Environs</span><small>1,500 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="vo-dyers-tent" href="maps/vo-dyers-tent.png?v=51a4b9" data-w="1180" data-h="1638"><img loading="lazy" src="maps/vo-dyers-tent.webp?v=e651cf" width="480" height="480" alt=""><span class="name">Solhaven Dyer's Tent</span><small>12 rooms</small></a></li>
+<li><a class="map" id="vo-warehouse-lockers" href="maps/vo-warehouse-lockers.png?v=c404be" data-w="1180" data-h="1265"><img loading="lazy" src="maps/vo-warehouse-lockers.webp?v=543963" width="480" height="480" alt=""><span class="name">Solhaven Lockers</span><small>44 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="vo-cleric-guild" href="maps/vo-cleric-guild.png?v=4376c8" data-w="1180" data-h="1049"><img loading="lazy" src="maps/vo-cleric-guild.webp?v=5e21ae" width="480" height="427" alt=""><span class="name">Cleric Guild</span><small>33 rooms</small></a></li>
+<li><a class="map" id="vo-rangerguild" href="maps/vo-rangerguild.png?v=e4d109" data-w="1140" data-h="1314"><img loading="lazy" src="maps/vo-rangerguild.webp?v=716015" width="480" height="480" alt=""><span class="name">Ranger Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="vo-rogue-guild" href="maps/vo-rogue-guild.png?v=15082e" data-w="1180" data-h="1343"><img loading="lazy" src="maps/vo-rogue-guild.webp?v=bc8a62" width="480" height="480" alt=""><span class="name">Rogue Guild</span><small>42 rooms</small></a></li>
+<li><a class="map" id="vo-sorcerer-guild" href="maps/vo-sorcerer-guild.png?v=9cb6f5" data-w="1140" data-h="1017"><img loading="lazy" src="maps/vo-sorcerer-guild.webp?v=16ea69" width="480" height="428" alt=""><span class="name">Sorcerer Guild</span><small>26 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="vo-cairnfang-manor" href="maps/vo-cairnfang-manor.png?v=e7a0a9" data-w="1340" data-h="1362"><img loading="lazy" src="maps/vo-cairnfang-manor.webp?v=023ea1" width="480" height="480" alt=""><span class="name">Cairnfang Manor</span><small>70 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="rest" data-of="River's Rest"><div class="title"><h2>River's Rest</h2></div>
+<p class="lead">The free town on the Tempest.</p>
+<ul class="maps wide">
+<li><a class="map" id="rr-rivers-rest-environs" href="maps/rr-rivers-rest-environs.png?v=ac9a6b" data-w="3700" data-h="5941"><img loading="lazy" src="maps/rr-rivers-rest-environs.webp?v=483a6f" width="900" height="1445" alt=""><span class="name">River's Rest and Environs</span><small>1,023 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="rr-dyers-tent" href="maps/rr-dyers-tent.png?v=fa2ee0" data-w="1140" data-h="1727"><img loading="lazy" src="maps/rr-dyers-tent.webp?v=00a5ed" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>10 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="rr-cleric-guild" href="maps/rr-cleric-guild.png?v=b1a886" data-w="1180" data-h="1009"><img loading="lazy" src="maps/rr-cleric-guild.webp?v=233963" width="480" height="410" alt=""><span class="name">Cleric Guild</span><small>28 rooms</small></a></li>
+<li><a class="map" id="rr-empath-guild" href="maps/rr-empath-guild.png?v=4a5525" data-w="1180" data-h="988"><img loading="lazy" src="maps/rr-empath-guild.webp?v=a1870e" width="480" height="402" alt=""><span class="name">Empath Guild</span><small>24 rooms</small></a></li>
+<li><a class="map" id="rr-rangerguild" href="maps/rr-rangerguild.png?v=4eda8a" data-w="1180" data-h="973"><img loading="lazy" src="maps/rr-rangerguild.webp?v=751a11" width="480" height="396" alt=""><span class="name">Ranger Guild</span><small>15 rooms</small></a></li>
+<li><a class="map" id="rr-rogue-guild" href="maps/rr-rogue-guild.png?v=07c11d" data-w="1180" data-h="1343"><img loading="lazy" src="maps/rr-rogue-guild.webp?v=42108c" width="480" height="480" alt=""><span class="name">Rogue Guild</span><small>43 rooms</small></a></li>
+<li><a class="map" id="rr-sorcerer-guild" href="maps/rr-sorcerer-guild.png?v=f7b4bc" data-w="1220" data-h="937"><img loading="lazy" src="maps/rr-sorcerer-guild.webp?v=117591" width="480" height="369" alt=""><span class="name">Sorcerer Guild</span><small>24 rooms</small></a></li>
+<li><a class="map" id="rr-wizard-guild" href="maps/rr-wizard-guild.png?v=55c117" data-w="1180" data-h="1008"><img loading="lazy" src="maps/rr-wizard-guild.webp?v=2ba39a" width="480" height="410" alt=""><span class="name">Wizard Guild</span><small>25 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="rr-beacon-hall" href="maps/rr-beacon-hall.png?v=7d41f0" data-w="1300" data-h="1232"><img loading="lazy" src="maps/rr-beacon-hall.webp?v=47bb98" width="480" height="455" alt=""><span class="name">Beacon Hall Archive</span><small>40 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="teras" data-of="Teras Isle"><div class="title"><h2>Teras Isle</h2></div>
+<p class="lead">Kharam-Dzu, the volcano and the glaes caverns.</p>
+<ul class="maps wide">
+<li><a class="map" id="ti-teras-environs" href="maps/ti-teras-environs.png?v=42bede" data-w="3240" data-h="5640"><img loading="lazy" src="maps/ti-teras-environs.webp?v=42f1e6" width="900" height="1567" alt=""><span class="name">Teras Isle and Environs</span><small>768 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="ti-adventurers-rest" href="maps/ti-adventurers-rest.png?v=68e7b5" data-w="1260" data-h="1153"><img loading="lazy" src="maps/ti-adventurers-rest.webp?v=8bb8af" width="480" height="439" alt=""><span class="name">Adventurer's Rest</span><small>26 rooms</small></a></li>
+<li><a class="map" id="ti-dyers-tent" href="maps/ti-dyers-tent.png?v=ee49c0" data-w="1140" data-h="1678"><img loading="lazy" src="maps/ti-dyers-tent.webp?v=90dfa5" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>7 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="ti-cleric-guild" href="maps/ti-cleric-guild.png?v=6abde2" data-w="1180" data-h="1199"><img loading="lazy" src="maps/ti-cleric-guild.webp?v=94883c" width="480" height="480" alt=""><span class="name">Cleric Guild</span><small>33 rooms</small></a></li>
+<li><a class="map" id="teras-empath-guild" href="maps/teras-empath-guild.png?v=7af32d" data-w="1140" data-h="1019"><img loading="lazy" src="maps/teras-empath-guild.webp?v=f66c26" width="480" height="429" alt=""><span class="name">Empath Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="ti-rogue-guild" href="maps/ti-rogue-guild.png?v=2e683a" data-w="1180" data-h="990"><img loading="lazy" src="maps/ti-rogue-guild.webp?v=0c942a" width="480" height="403" alt=""><span class="name">Rogue Guild</span><small>30 rooms</small></a></li>
+<li><a class="map" id="ti-sorcerer-guild" href="maps/ti-sorcerer-guild.png?v=64ef07" data-w="1140" data-h="1038"><img loading="lazy" src="maps/ti-sorcerer-guild.webp?v=e2e092" width="480" height="437" alt=""><span class="name">Sorcerer Guild</span><small>26 rooms</small></a></li>
+<li><a class="map" id="ti-wizard-guild" href="maps/ti-wizard-guild.png?v=d8815c" data-w="1180" data-h="1048"><img loading="lazy" src="maps/ti-wizard-guild.webp?v=73af23" width="480" height="426" alt=""><span class="name">Wizard Guild</span><small>26 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="ti-rr-homes" href="maps/ti-rr-homes.png?v=a94783" data-w="1620" data-h="1680"><img loading="lazy" src="maps/ti-rr-homes.webp?v=934cae" width="480" height="480" alt=""><span class="name">Neighborhoods of Teras Isle and River's Rest</span><small>182 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="mist-harbor" data-of="Isle of the Four Winds"><div class="title"><h2>Isle of the Four Winds</h2></div>
+<p class="lead">Mist Harbor and the isle around it.</p>
+<ul class="maps wide">
+<li><a class="map" id="ifw-mist-harbor-environs" href="maps/ifw-mist-harbor-environs.png?v=e9f577" data-w="6480" data-h="3520"><img loading="lazy" src="maps/ifw-mist-harbor-environs.webp?v=d62f18" width="900" height="489" alt=""><span class="name">Mist Harbor and Environs</span><small>966 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="ifw-dyers-tent" href="maps/ifw-dyers-tent.png?v=4f1444" data-w="1180" data-h="1760"><img loading="lazy" src="maps/ifw-dyers-tent.webp?v=d4b430" width="480" height="480" alt=""><span class="name">Dyer's Tent</span><small>12 rooms</small></a></li>
+<li><a class="map" id="ifw-iyo-village" href="maps/ifw-iyo-village.png?v=460679" data-w="1260" data-h="1074"><img loading="lazy" src="maps/ifw-iyo-village.webp?v=9d84ae" width="480" height="409" alt=""><span class="name">Iyo Village</span><small>29 rooms</small></a></li>
+<li><a class="map" id="ifw-library" href="maps/ifw-library.png?v=dd8ca8" data-w="1140" data-h="665"><img loading="lazy" src="maps/ifw-library.webp?v=355350" width="480" height="280" alt=""><span class="name">Mist Harbor Public Library</span><small>5 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="ifw-cleric-guild" href="maps/ifw-cleric-guild.png?v=b3fda4" data-w="1140" data-h="996"><img loading="lazy" src="maps/ifw-cleric-guild.webp?v=7bbeb4" width="480" height="419" alt=""><span class="name">Cleric Guild</span><small>25 rooms</small></a></li>
+<li><a class="map" id="ifw-empath-guild" href="maps/ifw-empath-guild.png?v=b54880" data-w="1180" data-h="882"><img loading="lazy" src="maps/ifw-empath-guild.webp?v=1e6cc4" width="480" height="359" alt=""><span class="name">Empath Guild</span><small>24 rooms</small></a></li>
+<li><a class="map" id="ifw-rogue-guild" href="maps/ifw-rogue-guild.png?v=f891b6" data-w="1140" data-h="1129"><img loading="lazy" src="maps/ifw-rogue-guild.webp?v=1f0bf0" width="480" height="475" alt=""><span class="name">Rogue Guild</span><small>41 rooms</small></a></li>
+<li><a class="map" id="fwi-sorcerer-guild" href="maps/fwi-sorcerer-guild.png?v=9e97c6" data-w="1300" data-h="1365"><img loading="lazy" src="maps/fwi-sorcerer-guild.webp?v=c65d01" width="480" height="480" alt=""><span class="name">Sorcerer Guild</span><small>37 rooms</small></a></li>
+<li><a class="map" id="ifw-warrior-guild" href="maps/ifw-warrior-guild.png?v=dc5ef5" data-w="1180" data-h="1484"><img loading="lazy" src="maps/ifw-warrior-guild.webp?v=cd3a2c" width="480" height="480" alt=""><span class="name">Warrior Guild</span><small>46 rooms</small></a></li>
+<li><a class="map" id="ifw-wizard-guild" href="maps/ifw-wizard-guild.png?v=a2cc66" data-w="1140" data-h="2026"><img loading="lazy" src="maps/ifw-wizard-guild.webp?v=eb1d32" width="480" height="480" alt=""><span class="name">Wizard Guild</span><small>38 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="krakens-fall" data-of="Kraken's Fall"><div class="title"><h2>Kraken's Fall</h2></div>
+<p class="lead">The pirate island, the Atoll and the open sea.</p>
+<ul class="maps wide">
+<li><a class="map" id="kf-krakens-fall-environs" href="maps/kf-krakens-fall-environs.png?v=92a7a1" data-w="1580" data-h="3228"><img loading="lazy" src="maps/kf-krakens-fall-environs.webp?v=06fffb" width="900" height="1839" alt=""><span class="name">Kraken's Fall and the Atoll</span><small>304 rooms</small></a></li>
+<li><a class="map" id="sailors-grief" href="maps/sailors-grief.png?v=cdf40d" data-w="1980" data-h="1714"><img loading="lazy" src="maps/sailors-grief.webp?v=6638bb" width="900" height="779" alt=""><span class="name">Sailor's Grief</span><small>166 rooms</small></a></li>
+</ul>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="osa-briskers-cove" href="maps/osa-briskers-cove.png?v=e26571" data-w="1180" data-h="1630"><img loading="lazy" src="maps/osa-briskers-cove.webp?v=d4cbc9" width="480" height="480" alt=""><span class="name">Brisker's Cove</span><small>64 rooms</small></a></li>
+<li><a class="map" id="kf-inking-den" href="maps/kf-inking-den.png?v=492229" data-w="1220" data-h="1091"><img loading="lazy" src="maps/kf-inking-den.webp?v=75bd71" width="480" height="429" alt=""><span class="name">Inking Den</span><small>53 rooms</small></a></li>
+<li><a class="map" id="nereids-cradle" href="maps/nereids-cradle.png?v=9044d3" data-w="1140" data-h="1095"><img loading="lazy" src="maps/nereids-cradle.webp?v=b747ed" width="480" height="461" alt=""><span class="name">Nereid's Cradle</span><small>37 rooms</small></a></li>
+<li><a class="map" id="osa-ships" href="maps/osa-ships.png?v=1a5917" data-w="1180" data-h="1602"><img loading="lazy" src="maps/osa-ships.webp?v=0d4e2e" width="480" height="480" alt=""><span class="name">Vessels and Warships</span><small>94 rooms</small></a></li>
+</ul>
+<h3>Guilds</h3>
+<ul class="maps">
+<li><a class="map" id="kf-wizardguild" href="maps/kf-wizardguild.png?v=86aa4c" data-w="1180" data-h="1161"><img loading="lazy" src="maps/kf-wizardguild.webp?v=e23bd7" width="480" height="472" alt=""><span class="name">Wizard Guild</span><small>27 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="mho-hand-of-the-arkati" href="maps/mho-hand-of-the-arkati.png?v=75fe7b" data-w="1180" data-h="858"><img loading="lazy" src="maps/mho-hand-of-the-arkati.webp?v=671259" width="480" height="349" alt=""><span class="name">Hand of the Arkati</span><small>11 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="festivals"><div class="title"><h2>Festivals and quests</h2></div>
+<p class="lead">Places that come and go.</p>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="quest-black-swan-castle" href="maps/quest-black-swan-castle.png?v=1c509a" data-w="1660" data-h="1635"><img loading="lazy" src="maps/quest-black-swan-castle.webp?v=29f514" width="480" height="473" alt=""><span class="name">Black Swan Castle</span><small>124 rooms</small></a></li>
+<li><a class="map" id="fest-briarmoon-cove" href="maps/fest-briarmoon-cove.png?v=1e7ece" data-w="1180" data-h="1344"><img loading="lazy" src="maps/fest-briarmoon-cove.webp?v=55ce47" width="480" height="480" alt=""><span class="name">Briarmoon Cove</span><small>84 rooms</small></a></li>
+<li><a class="map" id="fest-carnival-of-freaks" href="maps/fest-carnival-of-freaks.png?v=40975d" data-w="1140" data-h="1103"><img loading="lazy" src="maps/fest-carnival-of-freaks.webp?v=665ea4" width="480" height="464" alt=""><span class="name">Carnival of Freaks</span><small>42 rooms</small></a></li>
+<li><a class="map" id="fest-duskruin" href="maps/fest-duskruin.png?v=83d258" data-w="1460" data-h="2690"><img loading="lazy" src="maps/fest-duskruin.webp?v=50f51b" width="480" height="480" alt=""><span class="name">Duskruin</span><small>274 rooms</small></a></li>
+<li><a class="map" id="fest-naidem" href="maps/fest-naidem.png?v=49587e" data-w="2460" data-h="3109"><img loading="lazy" src="maps/fest-naidem.webp?v=b42e52" width="480" height="480" alt=""><span class="name">Ebon Gate, Naidem 2022 - Part 1</span><small>459 rooms</small></a></li>
+<li><a class="map" id="fest-ebon-gate-caligos-isle" href="maps/fest-ebon-gate-caligos-isle.png?v=0629ea" data-w="1420" data-h="2621"><img loading="lazy" src="maps/fest-ebon-gate-caligos-isle.webp?v=46356a" width="480" height="480" alt=""><span class="name">Ebon Gate/Caligos Isle 5119</span><small>366 rooms</small></a></li>
+<li><a class="map" id="fest-ebon-gate" href="maps/fest-ebon-gate.png?v=63a2e9" data-w="1980" data-h="2128"><img loading="lazy" src="maps/fest-ebon-gate.webp?v=3cb5f1" width="480" height="480" alt=""><span class="name">Ebon Gate: Feywrot Mire</span><small>226 rooms</small></a></li>
+<li><a class="map" id="fest-lumnea" href="maps/fest-lumnea.png?v=a0e51e" data-w="1180" data-h="1360"><img loading="lazy" src="maps/fest-lumnea.webp?v=22ffaa" width="480" height="480" alt=""><span class="name">Festival of Lumnea</span><small>72 rooms</small></a></li>
+<li><a class="map" id="fest-festival-of-the-fallen" href="maps/fest-festival-of-the-fallen.png?v=7adf1c" data-w="1180" data-h="1293"><img loading="lazy" src="maps/fest-festival-of-the-fallen.webp?v=54ae17" width="480" height="480" alt=""><span class="name">Festival of the Fallen</span><small>69 rooms</small></a></li>
+<li><a class="map" id="flotilla" href="maps/flotilla.png?v=ca8b61" data-w="1140" data-h="1721"><img loading="lazy" src="maps/flotilla.webp?v=748f5f" width="480" height="480" alt=""><span class="name">The Flotilla</span><small>116 rooms</small></a></li>
+<li><a class="map" id="fest-midsummers-night" href="maps/fest-midsummers-night.png?v=c25988" data-w="1180" data-h="1225"><img loading="lazy" src="maps/fest-midsummers-night.webp?v=1dc546" width="480" height="480" alt=""><span class="name">Four Winds Festival</span><small>66 rooms</small></a></li>
+<li><a class="map" id="fest-foxhunt" href="maps/fest-foxhunt.png?v=957afd" data-w="1140" data-h="1017"><img loading="lazy" src="maps/fest-foxhunt.webp?v=1cd602" width="480" height="428" alt=""><span class="name">Fox Hunt</span><small>40 rooms</small></a></li>
+<li><a class="map" id="fest-picklefest" href="maps/fest-picklefest.png?v=b38191" data-w="1180" data-h="1019"><img loading="lazy" src="maps/fest-picklefest.webp?v=31dbd8" width="480" height="415" alt=""><span class="name">Grounds of Picklefest</span><small>32 rooms</small></a></li>
+<li><a class="map" id="fest-highman-games" href="maps/fest-highman-games.png?v=dcb470" data-w="1340" data-h="1344"><img loading="lazy" src="maps/fest-highman-games.webp?v=9d8ad6" width="480" height="480" alt=""><span class="name">Highman Games</span><small>115 rooms</small></a></li>
+<li><a class="map" id="fest-iyo-glade" href="maps/fest-iyo-glade.png?v=0d07a9" data-w="1180" data-h="1107"><img loading="lazy" src="maps/fest-iyo-glade.webp?v=6b2faf" width="480" height="450" alt=""><span class="name">Iyo Glade</span><small>64 rooms</small></a></li>
+<li><a class="map" id="fest-pixiehunt" href="maps/fest-pixiehunt.png?v=683a3d" data-w="1140" data-h="756"><img loading="lazy" src="maps/fest-pixiehunt.webp?v=ffeb29" width="480" height="318" alt=""><span class="name">Pixie Hunt</span><small>36 rooms</small></a></li>
+<li><a class="map" id="fest-rings-of-lumnis-2022" href="maps/fest-rings-of-lumnis-2022.png?v=51d887" data-w="1140" data-h="1911"><img loading="lazy" src="maps/fest-rings-of-lumnis-2022.webp?v=b33fac" width="480" height="480" alt=""><span class="name">Rings of Lumnis</span><small>116 rooms</small></a></li>
+<li><a class="map" id="fest-albatross" href="maps/fest-albatross.png?v=b55754" data-w="1140" data-h="1739"><img loading="lazy" src="maps/fest-albatross.webp?v=2bfe53" width="480" height="480" alt=""><span class="name">The Riverboat Albatross</span><small>56 rooms</small></a></li>
+<li><a class="map" id="sablecross-1200-911" href="maps/sablecross-1200-911.png?v=9a32f4" data-w="1180" data-h="1286"><img loading="lazy" src="maps/sablecross-1200-911.webp?v=1dc36c" width="480" height="480" alt=""><span class="name">Sablecross</span><small>73 rooms</small></a></li>
+<li><a class="map" id="2sleeping-drake-harbor-and-bericsaba-market" href="maps/2sleeping-drake-harbor-and-bericsaba-market.png?v=f951b0" data-w="1620" data-h="1377"><img loading="lazy" src="maps/2sleeping-drake-harbor-and-bericsaba-market.webp?v=3e3b89" width="480" height="408" alt=""><span class="name">Sleeping Drake Harbor and Bericsaba Market</span><small>93 rooms</small></a></li>
+<li><a class="map" id="fest-spitfire" href="maps/fest-spitfire.png?v=4b096b" data-w="1140" data-h="1343"><img loading="lazy" src="maps/fest-spitfire.webp?v=faf1a3" width="480" height="480" alt=""><span class="name">Spitfire</span><small>128 rooms</small></a></li>
+<li><a class="map" id="quest-troubled-waters" href="maps/quest-troubled-waters.png?v=a09adf" data-w="1140" data-h="1145"><img loading="lazy" src="maps/quest-troubled-waters.webp?v=af2ed5" width="480" height="480" alt=""><span class="name">Troubled Waters</span><small>35 rooms</small></a></li>
+<li><a class="map" id="fest-valley-of-gold" href="maps/fest-valley-of-gold.png?v=c6682f" data-w="1180" data-h="962"><img loading="lazy" src="maps/fest-valley-of-gold.webp?v=12495c" width="480" height="391" alt=""><span class="name">Valley of Gold</span><small>35 rooms</small></a></li>
+<li><a class="map" id="fest-white-star" href="maps/fest-white-star.png?v=c32a90" data-w="1180" data-h="947"><img loading="lazy" src="maps/fest-white-star.webp?v=fccd88" width="480" height="385" alt=""><span class="name">White Star</span><small>43 rooms</small></a></li>
+<li><a class="map" id="fest-windfellows" href="maps/fest-windfellows.png?v=cd4e79" data-w="1140" data-h="1479"><img loading="lazy" src="maps/fest-windfellows.webp?v=6c1618" width="480" height="480" alt=""><span class="name">Windfellow's Retreat</span><small>67 rooms</small></a></li>
+<li><a class="map" id="fest-yuvi-qorit" href="maps/fest-yuvi-qorit.png?v=4a5ffa" data-w="1140" data-h="796"><img loading="lazy" src="maps/fest-yuvi-qorit.webp?v=0ff0fa" width="480" height="335" alt=""><span class="name">Yuvi Qorit Oasis</span><small>18 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="quest-night-at-the-academy" href="maps/quest-night-at-the-academy.png?v=29949a" data-w="1180" data-h="2102"><img loading="lazy" src="maps/quest-night-at-the-academy.webp?v=f6b7bc" width="480" height="480" alt=""><span class="name">Night at the Academy</span><small>93 rooms</small></a></li>
+<li><a class="map" id="fest-rumor-woods" href="maps/fest-rumor-woods.png?v=512ba5" data-w="1660" data-h="2010"><img loading="lazy" src="maps/fest-rumor-woods.webp?v=d24815" width="480" height="480" alt=""><span class="name">Summit Academy and Sylinar's Spire</span><small>271 rooms</small></a></li>
+</ul>
+</section>
+<section class="region" id="elsewhere"><div class="title"><h2>Everywhere else</h2></div>
+<p class="lead">Guilds, halls and planes that belong to no one town.</p>
+<h3>Places</h3>
+<ul class="maps">
+<li><a class="map" id="adventurers-guild" href="maps/adventurers-guild.png?v=43ac92" data-w="1260" data-h="1863"><img loading="lazy" src="maps/adventurers-guild.webp?v=b11eb5" width="480" height="480" alt=""><span class="name">Adventurer's Guild</span><small>47 rooms</small></a></li>
+<li><a class="map" id="society-voln" href="maps/society-voln.png?v=66346f" data-w="1420" data-h="1262"><img loading="lazy" src="maps/society-voln.webp?v=d9d574" width="480" height="427" alt=""><span class="name">The Brotherhood of Voln</span><small>90 rooms</small></a></li>
+<li><a class="map" id="confluence" href="maps/confluence.png?v=223554" data-w="1180" data-h="1254"><img loading="lazy" src="maps/confluence.webp?v=93e730" width="480" height="480" alt=""><span class="name">The Elemental Confluence</span><small>53 rooms</small></a></li>
+<li><a class="map" id="journeys-end" href="maps/journeys-end.png?v=ca58c4" data-w="1140" data-h="961"><img loading="lazy" src="maps/journeys-end.webp?v=4c007f" width="480" height="405" alt=""><span class="name">Journey's End</span><small>11 rooms</small></a></li>
+<li><a class="map" id="warrior-guilds" href="maps/warrior-guilds.png?v=019716" data-w="1740" data-h="2237"><img loading="lazy" src="maps/warrior-guilds.webp?v=b5b951" width="480" height="480" alt=""><span class="name">Warrior Guilds</span><small>239 rooms</small></a></li>
+</ul>
+<h3>Houses and halls</h3>
+<ul class="maps">
+<li><a class="map" id="premium-halls" href="maps/premium-halls.png?v=239d00" data-w="1780" data-h="1637"><img loading="lazy" src="maps/premium-halls.webp?v=5815b2" width="480" height="441" alt=""><span class="name">Premium Halls of Elanthia</span><small>107 rooms</small></a></li>
+</ul>
+</section>
+</main>
+<dialog id="view" aria-labelledby="vname"><div class="bar"><h2 id="vname"></h2><button type="button" id="out" aria-label="Zoom out">&minus;</button><output id="pct" aria-live="polite"></output><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="fit">Fit</button><a id="file" target="_blank" rel="noopener">Open image</a><button type="button" id="shut">Close</button></div><div id="pane" tabindex="0" role="region" aria-label="The map. Scroll, drag or use the arrow keys to move, plus and minus to zoom."></div></dialog>
+<script src="maps.js?v=e01a70"></script>
+<footer>
+<div class="legal">
+<h2>Disclaimer</h2>
+<p>LODE is a free, independently developed fan project for GemStone IV. It is not affiliated with, endorsed by, sponsored by, or officially supported by Simutronics Corporation.</p>
+<p>GemStone® is a registered trademark of Simutronics Corporation. GemStone IV is © 1987–2026 Simutronics Corporation. All rights reserved.</p>
+<p>The redrawn maps follow maps that players have drawn and shared over the years, and Lich's map database. They were redrawn with the help of AI. The work of finding and mapping these places is theirs, and each map names the maker of the one it follows, where that map did. Among them are Aenternoll L'Draggor, Aethor Whiteaxe, Aircaly, Alastir, Alefist Slagbeich, Allereli Lissina Faendryl, Alosaka, Antalya and Strathe duBane, Arenglae Amalathia, Arianiss Winterfox, Astru, Athias, Avrey Trent, Brokk, Chaddeaux Doire, Dirvy Aerilithren, Dirvy Britbane, Durakar Al'Yari, EK, Elysia M'aire-Snowmane, Gibreficul, Jymamon, JW, Kaldonis Harvest-Moon, Kizalia, Lady Eiadh Rythaen, Lasentra, Levihathan Exainder, Lilanna, Lord Aeryck Arkhannan, Lord Kamter Versten, Lord Tsoran deArgonoth, Maetriks Ta'Mori, Melvin, Mice Squeaks, Milquetoast, Mnar Akurion, Mourne Luthenes, Nihrvanah Tarsonath Vaalor, Rendai, Rollandio Zakrat, Rozy (Rosalio), Saerika Warinah Faendryl, Sebastus, Seomanthe Bartley-Olberath, Sordal, Takyukien, Talinvor, Tara, Tillmen, Tysong Horibu, Whirlin N'Harren, Xecoya, Xeraphina, Yntryg Nayolan and Zuzana. If a name is missing or wrong, or you would rather not have your map followed, <a class="u" href="https://github.com/elanthia-online/lode/issues">please tell us</a>.</p>
+<p>All artwork created for LODE is AI-generated under human creative direction and inspired by the world, creatures, races, professions, spells, and combat mechanics of GemStone IV. These illustrations are unofficial artistic interpretations and do not represent official game artwork.</p>
+<p>All trademarks, copyrighted materials, and intellectual property remain the property of their respective owners.</p>
+</div>
+<a href="./">LODE home</a><a href="#top">Back to top</a></footer>
+</body></html>
+

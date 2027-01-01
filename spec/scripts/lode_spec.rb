@@ -10483,16 +10483,16 @@ RSpec.describe 'lode.lic' do
       it 'makes the doll smaller in a low part, then lets the bars go, then the statuses and debuffs, and the doll last' do
         plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h) } }
         tall = plan.(500)
-        expect(tall).to include(zoom: 1.0, status: suite::BATTLE_STATUS, fx: suite::BATTLE_FX, dcols: 1, bcols: 2, per: 7)
+        expect(tall).to include(zoom: 1.0, status: suite::BATTLE_STATUS, fx: suite::BATTLE_FX, dcols: 2, bcols: 2, per: 7) # as many at each side
         expect(tall[:bars].size).to eq(7)
         less = plan.(300)
         expect(less[:zoom]).to be_between(0.5, 0.95)
-        expect([less[:bars].size, less[:dcols], less[:bcols]]).to eq([7, 1, 2])
+        expect([less[:bars].size, less[:dcols], less[:bcols]]).to eq([7, 2, 2])
         low = plan.(200)
-        expect(low).to include(bars: nil, dcols: 1, bcols: 2)
+        expect(low).to include(bars: nil, dcols: 2, bcols: 2)
         expect(low[:zoom]).to be > less[:zoom] # without the bars the doll has the height
         expect(low[:status]).to be_positive
-        expect(plan.(110)).to include(bars: nil, status: 0, dcols: 0, bcols: 3) # (the column is never narrower: the width they left is the buffs')
+        expect(plan.(110)).to include(bars: nil, status: 0, dcols: 0, bcols: 2) # (the room at the doll's left stays: the doll is in the middle)
         expect(plan.(90)).to be_nil
         expect(plan.(500, debuffs: false, buffs: false)).to include(status: 0, dcols: 0, bcols: 0, w: suite::BATTLE_SIDE_W)
         expect(plan.(500, buffs: false)).to include(status: suite::BATTLE_STATUS, dcols: 1, bcols: 0)
@@ -10503,6 +10503,31 @@ RSpec.describe 'lode.lic' do
         expect(plan.(500)[:debuffs]).to be_positive
         expect(plan.(110)).to include(buffs: 0, bars: nil, debuffs: 0)
         expect(plan.(90)).to be_nil
+      end
+
+      it 'keeps the doll in the middle of its column, whatever stands beside it' do
+        mid = lambda do |l|
+          body = figure(l)
+          line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+          [body[:x] + (body[:w] / 2.0), line[:x] / 2.0]
+        end
+        [{}, { buffs: false }, { debuffs: false }, { debuffs: false, buffs: false }, { size: 175 }, { bars: true }].each do |more|
+          at, middle = mid.(stage([foe('1')], doll: doll('left', more), bars: 100, w: 900, h: 600))
+          expect(at).to be_within(1).of(middle), more.inspect
+        end
+        l = stage([foe('1')], doll: doll('right'), w: 900, h: 600) # at the right as well
+        line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+        body = figure(l)
+        expect(body[:x] + (body[:w] / 2.0)).to be_within(1).of((line[:x] + 900) / 2.0)
+        # (as many columns at its left as at its right; the debuffs are in the one next to it while they fit there)
+        many = (1..9).map { |i| { name: "Curse #{i}", icon: 'skull.debuff', color: :debuff, time: ' ', tip: "Curse #{i}" } }
+        with = ->(list) { suite.l6_part_layers('battle', me.merge(suite: me[:suite].merge(effects: list), battle: { list: [foe('1')], hits: {}, doll: doll }), src, 900, 600) }
+        few = rings(with.(many.first(3)), 'bfd')
+        expect([few.size, few.map { |ly| ly[:x1] }.uniq.size, few.map { |ly| ly[:y1] }.uniq.size]).to eq([3, 1, 3]) # one under the other
+        l = with.(many)
+        expect(rings(l, 'bfd').map { |ly| ly[:x1] }.uniq.size).to eq(2) # more than one column holds: the next one out
+        expect(rings(l, 'bfd').map { |ly| ly[:x2] }.max).to be < mid.(l)[1] - 47 # all of them at the doll's left
+        expect(rings(l, 'bfd').size).to eq(9)
       end
 
       it 'sizes your statuses and your effects with the doll: larger beside a larger one, smaller beside a smaller' do
@@ -10521,12 +10546,12 @@ RSpec.describe 'lode.lic' do
 
       it 'draws the doll at the size asked for, larger or smaller, and no larger than the part has room for' do
         plan = ->(size, w: 900, h: 700, **more) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { size: size }.merge(more)) }, me, w, h) } }
-        expect(plan.(100)).to include(zoom: 1.0, w: 94 + 4 + (3 * (suite::BATTLE_FX + 6)))
+        expect(plan.(100)).to include(zoom: 1.0, w: 94 + 4 + (4 * (suite::BATTLE_FX + 6)))
         expect(plan.(nil)[:zoom]).to eq(1.0)
-        expect(plan.(50)).to include(zoom: 0.5, w: suite::BATTLE_SIDE_W)
+        expect(plan.(50)).to include(zoom: 0.5, w: 47 + 4 + (4 * (suite::BATTLE_FX_PX[0] + 6)))
         big = plan.(200)
-        expect(big).to include(zoom: 2.0, w: (94 * 2) + 4 + (3 * ((suite::BATTLE_FX * 2) + 6)))
-        expect(plan.(900)[:zoom]).to eq(3.0) # no more than the most there is
+        expect(big).to include(zoom: 2.0, w: (94 * 2) + 4 + (4 * ((suite::BATTLE_FX * 2) + 6)))
+        expect(plan.(900, w: 1100)[:zoom]).to eq(3.0) # no more than the most there is
         expect(plan.(200, h: 300)[:zoom]).to be_between(1.0, 1.4) # too low for that: what fits under your statuses
         expect(plan.(300, w: 500, h: 900)[:w]).to be <= 250 # the creatures keep half the part
         expect(plan.(300, w: 300, h: 900)[:w]).to be <= 300 - 1 - ((suite::BATTLE_SLOT * 2) + 8) # and two places
@@ -11227,7 +11252,7 @@ RSpec.describe 'lode.lic' do
         expect(pictures(l).map { |ly| ly[:x] }.min).to be > line
       end
 
-      it 'stands right under the doll, and gives the width it has to spare to more columns of your buffs' do
+      it 'stands right under the doll, its gap under the doll\'s middle, and gives the width it has to spare to more columns of your buffs' do
         fx = (1..30).map { |i| { name: "Ward #{i}", icon: 'shield.buff', color: :buff, time: ' ', tip: "Ward #{i}" } }
         doll = { side: 'left', debuffs: true, buffs: true, bars: true, compact: true, hurt: true }
         stage = ->(more = {}) { suite.l6_part_layers('battle', me.merge(suite: me[:suite].merge(effects: fx), battle: { list: [foe('1')], hits: {}, bars: 100, doll: doll, rt: idle }.merge(more)), src, 700, 600) }
@@ -11235,7 +11260,13 @@ RSpec.describe 'lode.lic' do
         good = l.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('bfb_') }
         body = l.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
         top = cells(l)['health'][:y1]
-        expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(3) # one more than beside plain bars: the two bars a row are wider than the doll and its effects
+        expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(2)
+        gap = (cells(l)['health'][:x2] + cells(l)['stamina'][:x1]) / 2.0
+        expect(body[:x] + (body[:w] / 2.0)).to be_within(1.5).of(gap) # the feet are over the gap between the two bars a row
+        wide = stage.(bars: 150) # larger bars are wider than the doll and its effects: more columns at each side
+        expect(wide.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('bfb_') }.map { |ly| ly[:x1] }.uniq.size).to eq(4)
+        feet = wide.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
+        expect(feet[:x] + (feet[:w] / 2.0)).to be_within(1.5).of((cells(wide)['health'][:x2] + cells(wide)['stamina'][:x1]) / 2.0)
         expect(good.map { |ly| ly[:y2] }.max).to be <= top
         expect(top - (body[:y] + body[:h])).to be_between(-1, 6)
         expect(good.last[:label]).to start_with('+')

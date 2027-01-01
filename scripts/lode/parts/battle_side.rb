@@ -31,7 +31,9 @@ module Lode
   BATTLE_STATUS_PX = [16, 52].freeze # ...and the least and the most it gets as the doll does
   BATTLE_FX = 20 # an effect's picture beside the doll, likewise
   BATTLE_FX_PX = [14, 48].freeze
-  BATTLE_FX_COLS = { debuffs: 1, buffs: 2 }.freeze # their columns; width the column has to spare is more columns of buffs
+  # Their columns. Each side of the doll has room for as many as the other, so the doll stands in
+  # the middle of the column (over the gap of the compact bars); width to spare is more columns.
+  BATTLE_FX_COLS = { debuffs: 1, buffs: 2 }.freeze
   BATTLE_FX_ROWS = 4 # the most lines of buffs, text only
   BATTLE_SIDE_BAR = 15 # one of your bars there, with the gap under it
 
@@ -82,19 +84,20 @@ module Lode
     bad = want[:debuffs] ? true : false
     buffs = want[:buffs] ? true : false
     [[bad, buffs, fit[:under]], [bad, buffs, 0], [false, buffs, 0], [false, false, 0]].uniq.each do |over, good, low|
-      cols = (over ? BATTLE_FX_COLS[:debuffs] : 0) + (good ? BATTLE_FX_COLS[:buffs] : 0)
+      each = [over ? BATTLE_FX_COLS[:debuffs] : 0, good ? BATTLE_FX_COLS[:buffs] : 0].max
       fits = lambda do |z|
-        (over ? battle_status_px(z) + 4 : 0) + (own_h * z).ceil + low <= fit[:room] && (own_w * z).ceil + 4 + (cols * (battle_fx_px(z) + 6)) <= fit[:most]
+        (over ? battle_status_px(z) + 4 : 0) + (own_h * z).ceil + low <= fit[:room] && (own_w * z).ceil + 4 + (each * 2 * (battle_fx_px(z) + 6)) <= fit[:most]
       end
       next unless fits.(BATTLE_DOLL_LEAST)
 
       zoom = asked
       zoom = (0...24).inject([BATTLE_DOLL_LEAST, asked]) { |(lo, hi), _| fits.((lo + hi) / 2) ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2] }.first unless fits.(asked)
       cell = battle_fx_px(zoom) + 6
-      need = (own_w * zoom).ceil + 4 + (cols * cell)
+      need = (own_w * zoom).ceil + 4 + (each * 2 * cell)
       wide = [need, wide_px(BATTLE_SIDE_W), low.zero? ? 0 : fit[:grid_w]].max
+      cols = each + ((wide - need) / (cell * 2))
       return { w: wide, zoom: zoom, low: low, status: over ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: [(own_h * zoom).floor / cell, 1].max,
-               dcols: over ? BATTLE_FX_COLS[:debuffs] : 0, bcols: good ? BATTLE_FX_COLS[:buffs] + ((wide - need) / cell) : 0, debuffs: 0, buffs: 0 }
+               dcols: over ? cols : 0, bcols: good ? cols : 0, debuffs: 0, buffs: 0 }
     end
     nil
   end
@@ -143,19 +146,22 @@ module Lode
   end
 
   # With pictures: your statuses over the doll, your debuffs at its left, your buffs at its right.
+  # The doll is in the middle of the column whatever stands beside it; the debuffs are in as
+  # few columns as hold them, next to it.
   # @return [Integer] where the doll ends
   def self.battle_side_pictures(l, src, m, side, x)
     over, rest = (m.dig(:suite, :effects) || []).partition { |fx| BATTLE_STATUSES.include?(fx[:color]) }
     bad, good = rest.partition { |fx| fx[:color] == :debuff }
     cell = side[:fx] + 6
     own_w = (L6_NATURAL['doll'][0] * side[:zoom]).ceil
-    dx = x + ((side[:w] - own_w - ((side[:dcols] + side[:bcols]) * cell)) / 2) + (side[:dcols] * cell)
+    dx = x + ((side[:w] - own_w) / 2)
     y = title_px
     if side[:status].positive?
       battle_statuses(l, src, over, { x: x + 2, y: y + 1, w: side[:w] - 4, mid: dx + (own_w / 2), size: side[:status] })
       y += side[:status] + 4
     end
-    battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: side[:dcols], per: side[:per], size: side[:fx], step: -cell }) if side[:dcols].positive?
+    dcols = (bad.size.to_f / side[:per]).ceil.clamp(1, [side[:dcols], 1].max)
+    battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: dcols, per: side[:per], size: side[:fx], step: -cell }) if side[:dcols].positive?
     battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: side[:bcols], per: side[:per], size: side[:fx], step: cell }) if side[:bcols].positive?
     battle_side_doll(l, src, m, side, dx, y)
   end

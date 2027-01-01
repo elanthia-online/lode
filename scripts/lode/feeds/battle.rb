@@ -139,7 +139,7 @@ module Lode
   def self.relic_entry(id, name, seen)
     stage = seen.nil? ? 0 : (seen[:broke] ? 3 : seen[:blows].clamp(0, 2))
     art = [stage.zero? ? RELIC_ART : "#{RELIC_ART}_#{stage + 1}", RELIC_ART].find { |one| BattleArt.all.key?(one) }
-    { id: id, name: name, full: name, noun: 'phylactery', art: art, grow: 0.7, statuses: [RELIC_SAYS[stage]], badges: [], badge_lich: [], hp: nil,
+    { id: id, name: name, full: name, noun: 'phylactery', art: art, **battle_size(RELIC_ART, nil), statuses: [RELIC_SAYS[stage]], badges: [], badge_lich: [], hp: nil,
       target: false, dead: false, relic: true, rises: relic_rises(seen) }
   end
 
@@ -159,8 +159,22 @@ module Lode
     end
     (@battle_kinds ||= {})[name] ||= begin
       kind = creature_record(id)&.then { |rec| rec.respond_to?(:template) ? rec.template : nil }
-      { art: BattleArt.find(kind&.name, name), grow: battle_grow(kind.respond_to?(:height) ? kind.height : nil, kind&.max_hp) }.freeze
+      { art: (art = BattleArt.find(kind&.name, name)), **battle_size(art, kind) }.freeze
     end
+  end
+
+  # These are drawn by the height of the one that brings them: whose, and how much of it.
+  # The phylactery is a third of its lich; its picture has room for the barrier too.
+  BATTLE_LIKE = { 'wooden_doll' => ['darkly inked fetish master', 0.5], 'treekin_sapling' => ['treekin druid', 0.75], RELIC_ART => ['lich', 0.44] }.freeze
+
+  def self.battle_template(name) = (Lich::Gemstone::CreatureTemplate[name] rescue nil)
+
+  # @return [Hash] grow: how large it is drawn, like: what its height follows, if anything
+  def self.battle_size(art, kind, max_hp = kind&.max_hp)
+    name, share = BATTLE_LIKE[art.to_s.sub(/\A(#{RELIC_ART})_\d\z/o, '\1')]
+    return { grow: battle_grow(kind.respond_to?(:height) ? kind.height : nil, max_hp) } unless name
+
+    { grow: 1.0, like: { art: BattleArt.find(name), share: share, **battle_size(nil, battle_template(name)) }.freeze }
   end
 
   # Everyone keeps a place in the order they came; a new room starts over.
@@ -236,13 +250,13 @@ module Lode
     start = @battle_test + (set * BATTLE_TEST_SECONDS * 1000)
     list = arts.each_with_index.map do |art, i|
       name = art ? art.tr('_', ' ') : 'creature'
-      kind = art && (Lich::Gemstone::CreatureTemplate[name] rescue nil)
+      kind = art && battle_template(name)
       max = kind&.max_hp.to_i.positive? ? kind.max_hp : 600
       hits = battle_test_hits(set, i, max, start)
       left = max - hits.sum { |hit| hit[:at] <= now ? hit[:amount] : 0 }
       words = BATTLE_TEST_STATUSES[i % BATTLE_TEST_STATUSES.size]
       dead = left <= 0
-      { id: "t#{i}", name: name, full: name, art: art, grow: battle_grow(kind&.height, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
+      { id: "t#{i}", name: name, full: name, art: art, **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
         badge_lich: dead ? [] : creature_liches(words), hp: [[left, 0].max, max], target: i.zero?, dead: dead, up: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_HIT_MS > now } }
     end
     { list: list.map { |cr| cr.except(:up) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }

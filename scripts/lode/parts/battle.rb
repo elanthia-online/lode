@@ -392,9 +392,9 @@ module Lode
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
     _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
     up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
-    ph = at[:tall] * (art ? cr[:grow] || 1.0 : 0.45) * (up ? 0.88 : 1.0)
-    pw = ph * iw / ih
     room = at[:w] - 4
+    ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
+    pw = ph * iw / ih
     ph, pw = ph * room / pw, room if pw > room
     ph = [ph.round, 8].max
     pw = [pw.round, 8].max
@@ -414,6 +414,12 @@ module Lode
     layer = l.size - 1 if pic
     battle_badges(l, src, cr, at, mid, y)
     [[x, y, pw, ph], layer]
+  end
+
+  # Its share of the height another creature would have in the same place.
+  def self.battle_like(like, tall, room)
+    _, iw, ih = BattleArt.all[like[:art]] || [nil, 1, 1]
+    [tall * like[:grow], room * ih / iw.to_f].min * like[:share]
   end
 
   # Its statuses, in the middle over its head: as large as chosen while they

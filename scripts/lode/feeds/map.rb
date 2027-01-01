@@ -12,6 +12,7 @@ module LodeMap
     'follow' => true, 'keep_centered' => true, 'expanded_canvas' => true, 'dark_mode' => false, 'opacity' => 1.0,
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
     'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room',
+    'exit_compass' => false, # the rooms your compass moves lead to, lit on the map
     'show_uid' => false # the room's unique number in the heading, after Lich's
   }.freeze
   # ;map's settings names, for the first run.
@@ -587,7 +588,7 @@ module LodeMap
             dark: s['dark_mode'] ? true : false, dynamic: s['dynamic_indicator_size'] ? true : false,
             global: s['global_scale_enabled'] ? true : false, scale: scale_for(@map), opacity: s['opacity'].to_f,
             on_top: (detached? ? s['window_on_top'] : suite['on-top']) ? true : false, diag: @diag ? true : false,
-            exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
+            compass: s['exit_compass'] ? true : false, exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
             note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
       return m unless full
 
@@ -605,6 +606,7 @@ module LodeMap
       when :dark then flip.('dark_mode')
       when :scrollbars then flip.('hide_scrollbars')
       when :show_uid then flip.('show_uid')
+      when :compass then flip.('exit_compass')
       when :dynamic then flip.('dynamic_indicator_size')
       when :global_scale then flip.('global_scale_enabled'); request_center
       when :scale then set_scale(arg)

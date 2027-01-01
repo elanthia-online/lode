@@ -111,7 +111,8 @@ module Lode
     exits = mv[:exits] || {}
     (exits[:tips] || []).each_with_index { |(x1, y1, x2, y2, words), i| l << { kind: :region, key: "map_exit_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: words } }
     (exits[:dots] || []).each { |x, y, c| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 3, h: 3, color: c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT } }
-    (exits[:rooms] || []).each { |square| map_exit_room(l, *square, mv[:zoom].to_f) }
+    (exits[:compass] || []).each { |x, y, w, h, number| map_exit_room(l, x, y, w, h, GOLD, number, mv[:zoom].to_f) }
+    (exits[:rooms] || []).each { |x, y, w, h, c, number| map_exit_room(l, x, y, w, h, MAP_EXIT_COLORS[c], number, mv[:zoom].to_f) }
     { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
       (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
     end
@@ -131,13 +132,10 @@ module Lode
     trim(l)
   end
 
-  # A room one of your exits leads to: filled in its colour with a frame
-  # round it, and the number printed on it (a shop's) written again.
+  # A room one of your exits leads to: filled in its colour (no frame round it: the room
+  # itself is lit), and the number printed on it (a shop's) written again.
   def self.map_exit_room(l, x, y, w, h, color, number, zoom)
-    e = LodeMap::EXIT_EDGE
-    fx, fy = [x - e, y - e].map { |v| [v, 0].max }
-    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_COLORS[color] }
-    l << { kind: :rectangle, mode: :stroke, x: fx, y: fy, w: x + w + e - fx, h: y + h + e - fy, line_width: 2, color: MAP_EXIT_COLORS[color] }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: color }
     size = 13 * zoom
     label(l, x, y, w, h, number.to_s, MAP_EXIT_BACK, align: :center, size: size, strong: true, fixed: true) if number && size >= 6
   end
@@ -385,6 +383,7 @@ module Lode
             waiting.('(printed on this map)')
           end
         end
+        check.('compass', 'Compass: the rooms north, south, east... of you, in yellow', mn[:compass], :compass)
         check.('dark', 'Dark Mode', mn[:dark], :dark)
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)

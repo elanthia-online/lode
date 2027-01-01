@@ -4404,11 +4404,29 @@ RSpec.describe 'lode.lic' do
       mv = { src: '/a.png', offset: [0, 0], size: [400, 300], opacity: 1.0, zoom: 1.0, exits: view }
       paint = suite::MAP_EXIT_COLORS[view[:rooms][0][4]]
       layers = suite.map_layers(mv)
-      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, w: 20, h: 20, color: paint),
-                                hash_including(kind: :rectangle, mode: :stroke, x: 186, y: 86, w: 28, h: 28, color: paint))
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, w: 20, h: 20, color: paint))
+      expect(layers.count { |ly| ly[:kind] == :rectangle && ly[:mode] == :stroke }).to eq(0) # no frame round it: the room itself is lit
+      expect(view[:dots]).not_to be_empty # and the dots along its way stay
       expect(layers.filter_map { |l| l[:text] }).to include('7', 'go cave')
       small = suite.map_layers(mv.merge(zoom: 0.33, exits: view(scale: 0.33))) # too small to read: no number
       expect(small.filter_map { |l| l[:text] }).not_to include('7')
+    end
+
+    it 'lights the rooms your compass moves lead to in the one soft yellow, where that is asked' do
+      expect(map::DEFAULTS['exit_compass']).to be(false)
+      expect(view).not_to have_key(:compass)
+      settings['exit_compass'] = true
+      expect(view[:compass]).to eq([[90, 10, 20, 20, nil]]) # north of you; the cave is a go, in its own colour
+      mv = { src: '/a.png', offset: [0, 0], size: [400, 300], opacity: 1.0, zoom: 1.0, exits: view }
+      layers = suite.map_layers(mv)
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 90, y: 10, w: 20, h: 20, color: suite::GOLD))
+      expect(layers).to include(hash_including(kind: :rectangle, mode: :fill, x: 190, y: 90, color: suite::MAP_EXIT_COLORS[view[:rooms][0][4]]))
+      expect(layers.filter_map { |l| l[:text] }).to include('go cave')
+      expect(view(rooms[2])[:compass]).to eq([[90, 90, 20, 20, nil]]) # from the hill: south
+      allow(map).to receive_messages(save: nil, notes: {})
+      map.menu_action(:compass)
+      expect(settings['exit_compass']).to be(false)
+      expect(map.menu_state(rooms[0])).to include(compass: false)
     end
 
     it 'keeps the labels off each other and the ring at every zoom' do

@@ -136,6 +136,14 @@ kbd{font:bold .9em Consolas,monospace;color:#ffedc6;background:#1b140b;border:1p
 #battle-told p{font:inherit}
 #battle-told li{margin:6px 0}
 
+/* Get the art */
+.art-title{margin-top:56px}
+#get-art{scroll-margin-top:90px}
+#get .two p{margin:0 0 14px}
+#get .two ol,.byhand ol{margin:0 0 14px;padding-left:24px;font:16px/1.6 Arial,sans-serif;color:#d8d2c8}
+.byhand{margin:22px 0 30px;border:1px solid #6d5230;border-radius:5px;padding:0 18px;font:16px/1.55 Arial,sans-serif}
+.byhand summary{cursor:pointer;padding:12px 0;color:#ffe2ad}
+.byhand p{max-width:none;margin:0 0 12px}
 /* Creatures by region */
 .beast-head{padding:34px 0 20px;text-align:center}
 .beast-head h1{font-size:clamp(44px,7vw,84px);margin:0 0 12px}
@@ -143,12 +151,15 @@ main .lead.small{font-size:16px;margin-bottom:18px}
 main .lead.small em.v{margin:0 6px 0 0}
 .jump{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 .jump a{padding:9px 15px;border:1px solid #8c6838;border-radius:4px;background:#100d08}
+.jump p{flex:0 0 100%;max-width:none;margin:12px 0 0;font-size:18px;color:#ffe2ad;text-align:center}
 .jump span{color:var(--gold);margin-left:5px}
 nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-offset:5px}
 .region{padding:30px 0 34px}
 .area{margin-bottom:46px}
 .area h3{text-align:center;margin:0}
 .count{text-align:center;max-width:none;margin:2px 0 18px;font-size:15px;color:#c3bbae}
+.more{text-align:center;max-width:none;margin:22px 0 0;font-size:15px;color:#c3bbae}
+.beasts li{scroll-margin-top:90px}
 .beasts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px}
 .beasts figure{height:100%;display:flex;flex-direction:column}
 .beasts img{width:100%;max-width:240px;height:auto;aspect-ratio:1;object-fit:contain;object-position:50% 100%;margin:0 auto 12px}

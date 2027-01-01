@@ -33,7 +33,7 @@ module Lode
   BATTLE_FX_PX = [14, 48].freeze
   # Their columns. Each side of the doll has room for as many as the other, so the doll stands in
   # the middle of the column (over the gap of the compact bars); width to spare is more columns.
-  BATTLE_FX_COLS = { debuffs: 1, buffs: 2 }.freeze
+  BATTLE_FX_COLS = { debuffs: 1, buffs: 1 }.freeze
   BATTLE_FX_ROWS = 4 # the most lines of buffs, text only
   BATTLE_SIDE_BAR = 15 # one of your bars there, with the gap under it
 
@@ -71,7 +71,7 @@ module Lode
     return nil unless plan
 
     plan.merge(left: want[:side] != 'right', hurt: want[:hurt] == true, bars: (bars unless plan[:low].zero? || bars.empty?), scale: scale,
-               grid: (grid unless plan[:low].zero? || grid.empty?), gz: gz, off: bt[:bars_off], rt: bt[:rt], chips: bt[:chips])
+               grid: (grid unless plan[:low].zero? || grid.empty?), gz: gz, off: bt[:bars_off], rt: bt[:rt], chips: bt[:chips], you: bt[:you])
   end
 
   # With pictures: the largest doll, up to the size asked, that fits with your
@@ -146,8 +146,8 @@ module Lode
   end
 
   # With pictures: your statuses over the doll, your debuffs at its left, your buffs at its right.
-  # The doll is in the middle of the column whatever stands beside it; the debuffs are in as
-  # few columns as hold them, next to it.
+  # The doll is in the middle of the column whatever stands beside it; the debuffs and the
+  # buffs are each in as few columns as hold them, next to it.
   # @return [Integer] where the doll ends
   def self.battle_side_pictures(l, src, m, side, x)
     over, rest = (m.dig(:suite, :effects) || []).partition { |fx| BATTLE_STATUSES.include?(fx[:color]) }
@@ -162,7 +162,8 @@ module Lode
     end
     dcols = (bad.size.to_f / side[:per]).ceil.clamp(1, [side[:dcols], 1].max)
     battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: dcols, per: side[:per], size: side[:fx], step: -cell }) if side[:dcols].positive?
-    battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: side[:bcols], per: side[:per], size: side[:fx], step: cell }) if side[:bcols].positive?
+    bcols = (good.size.to_f / side[:per]).ceil.clamp(1, [side[:bcols], 1].max)
+    battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: bcols, per: side[:per], size: side[:fx], step: cell }) if side[:bcols].positive?
     battle_side_doll(l, src, m, side, dx, y)
   end
 
@@ -188,7 +189,9 @@ module Lode
     own_h = L6_NATURAL['doll'][1]
     drawn = []
     body = figure_layers(drawn, m, src, nerves_top: true, hurt_only: side[:hurt])
-    l.concat(zoomed(shift(drawn, 0, L6_DOLL_DY), zoom, x, y))
+    doll = zoomed(shift(drawn, 0, L6_DOLL_DY), zoom, x, y)
+    l.concat(doll)
+    battle_you_hits(l, doll, side[:you], [x.round, y, (L6_NATURAL['doll'][0] * zoom).ceil, (own_h * zoom).ceil]) if side[:you]
     reach = [6 * zoom, 4].max # (an area stays large enough to click on a small doll)
     body.each do |area, (name, cx, cy)|
       ax = x + (cx * zoom)
@@ -196,6 +199,19 @@ module Lode
       l << { kind: :region, key: area, x1: [(ax - reach).round, 0].max, y1: [(ay - reach).round, 0].max, x2: (ax + reach).round, y2: (ay + reach).round, label: "cure #{name}", activates: true }
     end
     y + (own_h * zoom).ceil
+  end
+
+  # The damage you take, as a creature's is drawn over it: the doll red for a
+  # moment and the number rising over it, up twice as long. doll: its layers.
+  def self.battle_you_hits(l, doll, you, box)
+    hits = you[:hits].last(BATTLE_YOU_MOST)
+    return if hits.empty?
+
+    body = doll.select { |ly| ly[:kind] == :image && ly[:src] }.max_by { |ly| ly[:h] }
+    reds = body ? battle_flashes(hits).last(2) : []
+    reds.each { |ms| l << body.slice(:x, :y, :w, :h, :src).merge(kind: :image, opacity: 0.8, tint: rgb(255, 70, 60), shown_from: ms, shown_until: ms + BATTLE_FLASH_MS) }
+    plan = battle_plan({ BATTLE_YOU => hits }, [], BATTLE_YOU_LAYERS - reds.size)
+    battle_hits(l, plan[:hits][BATTLE_YOU] || [], box, title_px, plan, [0, you[:max].to_i], ms: BATTLE_YOU_MS)
   end
 
   # Your bars under the doll: plain ones, the name and the value inside each.

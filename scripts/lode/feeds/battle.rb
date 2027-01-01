@@ -15,6 +15,7 @@ module Lode
   def self.battle_tick(events)
     relic_tick(events, part_read?(model && model[:l6], 'battle'))
     shown = part_shown?(model && model[:l6], 'battle')
+    battle_you_tick(events, shown)
     return if shown == (@battle_heard == true)
     return @battle_heard = shown unless defined?(Lich::Gemstone::Combat::Tracker)
 
@@ -71,6 +72,36 @@ module Lode
       @battle_due = false
       (@battle_hits ||= []).reject! { |hit| hit[:at] + BATTLE_HIT_MS <= now }
       @battle_hits.group_by { |hit| hit[:id] }
+    end
+  end
+
+  # --- the damage you take -------------------------------------------------------
+  # The tracker tells of creatures only, so a hit on you is your own health
+  # falling: whatever took it, and as much as it fell since the last look.
+  def self.battle_you_tick(events, shown)
+    hp = (Char.health.to_i rescue nil)
+    was = @battle_you_hp
+    @battle_you_hp = hp
+    return unless shown && was && hp && hp < was && settings['battle-doll-hits'] != false
+
+    battle_lock.synchronize do
+      list = (@battle_you_hits ||= [])
+      now = battle_now
+      list.reject! { |hit| hit[:at] + BATTLE_YOU_MS <= now }
+      @battle_n = @battle_n.to_i + 1
+      at = [now, list.last ? list.last[:at] + BATTLE_HIT_GAP : 0].max
+      list << { id: BATTLE_YOU, n: @battle_n, amount: was - hp, at: at, red: battle_red?(BATTLE_YOU, at, now) }.freeze
+      events << [:battle] unless @battle_due
+      @battle_due = true
+    end
+  end
+
+  # The hits on you still up.
+  def self.battle_you_hits_now
+    now = battle_now
+    battle_lock.synchronize do
+      (@battle_you_hits ||= []).reject! { |hit| hit[:at] + BATTLE_YOU_MS <= now }
+      @battle_you_hits.dup
     end
   end
 
@@ -272,6 +303,10 @@ module Lode
         look[:chips] = (exp_bonuses || []).reject { |key,| look[:bars_off].include?(key) }
       end
     end
+    if look[:doll] && settings['battle-doll-hits'] != false
+      you = look[:test] ? battle_test_you : { hits: battle_you_hits_now, max: (Char.max_health.to_i rescue 0) }
+      look[:you] = you unless you[:hits].empty?
+    end
     # The pictures the other way round are made here, the first time they are wanted; the page follows as they come.
     if look[:face] == 'left' || look.dig(:doll, :side) == 'left'
       BattleArt.face_left
@@ -281,6 +316,8 @@ module Lode
                       align: BATTLE_GROUP_ALIGNS.key?(settings['battle-group-align']) ? settings['battle-group-align'] : DEFAULT_SETTINGS['battle-group-align'] }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].values_at(:group, :room).any?
     look[:group] += [battle_hider] if look[:group] && !look[:test] && battle_hider? # (whoever the row is for: it is nobody you can name)
+    # Your group alone, and you have none: no row, and its room is the creatures'. (With the room's players too, their place is kept.)
+    look.delete(:group) if look[:group] && look[:group].empty? && !look[:people][:room]
     return look.merge(battle_test_now) if look[:test]
 
     list = battle_order(((creatures || {})[:list] || []) + relics_now)
@@ -327,7 +364,7 @@ module Lode
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-formation' => BATTLE_FORMATIONS, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
                    'battle-group-align' => BATTLE_GROUP_ALIGNS }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-fixed-fit battle-group-hurt] +
+  BATTLE_KEYS = (%w[battle-names battle-dead battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-fixed-fit battle-group-hurt] +
                  BATTLE_PICKS.keys).freeze
 
   def self.battle_set(key, value)
@@ -418,6 +455,15 @@ module Lode
         badge_lich: dead ? [] : creature_liches(words), hp: [[left, 0].max, max], target: i.zero?, dead: dead, up: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_HIT_MS > now } }
     end
     { list: list.map { |cr| cr.except(:up) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }
+  end
+
+  # The test's hits on you: two in each set, a light one and a hard one.
+  def self.battle_test_you
+    now = battle_now
+    set = (now - @battle_test) / (BATTLE_TEST_SECONDS * 1000)
+    start = @battle_test + (set * BATTLE_TEST_SECONDS * 1000)
+    hits = [[18, 1200], [64, 4200]].each_with_index.map { |(amount, ms), k| { id: BATTLE_YOU, n: k, amount: amount, at: start + ms, red: true } }
+    { hits: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_YOU_MS > now }, max: 300 }
   end
 
   # The hits of one of its creatures: the same each time it is asked. The second is killed.

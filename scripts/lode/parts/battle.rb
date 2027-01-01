@@ -26,9 +26,9 @@ module Lode
   BATTLE_BARS_STEP = 25 # from the right-click menu
   BATTLE_BARS_LEAST = 0.6 # as small as they get where there is no room
   BATTLE_KEEP = 32 # and the picture height they leave the creatures
-  BATTLE_HAZARDS = 0.4 # the most of the width hazards take from the creatures
-  BATTLE_HAZARD_GROW = 0.75 # their size, of the tallest creature's
-  BATTLE_HAZARD_MOST = 128 # and the largest they get, so a tall part is not all cloud
+  BATTLE_HAZARDS = 0.25 # the most of the width hazards take from the creatures
+  BATTLE_HAZARD_GROW = 0.375 # their size, of the tallest creature's
+  BATTLE_HAZARD_MOST = 64 # and the largest they get: they are what the room has, the creatures what you fight
   BATTLE_HP_SHOWS = { 'numbers' => 'Health as numbers (412/603)', 'percent' => 'Health as percent (68%)', 'both' => 'Health as both (412/603 68%)' }.freeze
   BATTLE_FACES = { 'right' => 'Creatures face right', 'left' => 'Creatures face left' }.freeze
   BATTLE_FORMATIONS = { 'dynamic' => 'Dynamic: the creatures are sized to fill the part', 'fixed' => 'Fixed: one size, and each keeps its place' }.freeze
@@ -45,6 +45,10 @@ module Lode
 
   # A hit's number: how long it is up, how far it rises (of the picture), its steps.
   BATTLE_HIT_MS = 1800
+  BATTLE_YOU = 'you'.freeze # the hits on you, among the creatures'
+  BATTLE_YOU_MS = BATTLE_HIT_MS * 2 # a number over your doll is up twice as long as one over a creature
+  BATTLE_YOU_MOST = 4 # as many of them at once, the newest
+  BATTLE_YOU_LAYERS = 96 # and the layers they may take: fewer steps and shadows where they would take more
   BATTLE_HIT_RISE = 0.3
   BATTLE_HIT_STEPS = 10
   # A creature struck turns red this long, and not again within the second, so nothing flashes fast.
@@ -240,29 +244,33 @@ module Lode
 
     floor = [h - under, top + 16].max # a part too low for it all shows the top of it
     tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
-    # The hazards take the right end; the creatures stay in the middle as long as they keep clear of them.
-    room = [w, 16].max - battle_hazards(l, src, hazards, bt, { w: w, top: top, floor: floor, tall: tall, h: h }, alone: list.empty?)
+    # The hazards stand before the creatures, at the end you are at; the creatures stay in the middle as long as they keep clear of them.
+    left = bt[:face] == 'left'
+    near = []
+    taken = battle_hazards(near, src, hazards, bt, { w: w, top: top, floor: floor, tall: tall, h: h, left: left }, alone: list.empty?)
+    l.concat(left ? near : shift(near, [w, 16].max - taken, 0))
     return if list.empty?
 
+    from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     least = words ? BATTLE_SLOT_TEXT : BATTLE_SLOT
     spare = bt[:whole] ? Float::INFINITY : LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size
-    shown, wide, = battle_places(list.size, room, tall, least)
+    shown, wide, = battle_places(list.size, room - from, tall, least)
     line = []
     loop do
-      x0 = [(w - (wide * shown)) / 2, room - (wide * shown)].min.clamp(0, w)
+      x0 = ((w - (wide * shown)) / 2).clamp(from, [room - (wide * shown), from].max)
       line = battle_drawn(list, shown).each_with_index.map do |cr, i|
-        battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px, left: bt[:face] == 'left' })
+        battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px, left: left })
       end
       break if line.sum { |one| one[:layers].size } <= spare
 
       sum = 0
       shown = [line.take_while { |one| (sum += one[:layers].size) <= spare }.size, shown - 1].min
-      _, wide, = battle_places(shown, room, tall, least)
+      _, wide, = battle_places(shown, room - from, tall, least)
     end
     battle_effects(l, line, bt[:hits] || {}, top, spare - line.sum { |one| one[:layers].size })
     more = list.size - shown
-    mw = [wide_px(60), room].min
-    label(l, [room - 4 - mw, 0].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
+    mw = [wide_px(60), room - from].min
+    label(l, [room - 4 - mw, from].max, top, mw, row_px, "+#{more} more", CAPTION, align: :end, size: BODY_SIZE) if more.positive?
   end
 
   # --- the fixed formation -------------------------------------------------------
@@ -278,13 +286,13 @@ module Lode
     @battle_fixed_drawn = size
     floor = [h - under, top + 16].max
     left = bt[:face] == 'left'
-    # The hazards stand at the far end, so the creatures are the ones next to you.
-    far = []
-    taken = battle_hazards(far, src, hazards, bt, { w: w, top: [floor - size - over, top].max, floor: floor, tall: size, h: h }, alone: list.empty?)
-    l.concat(left || list.empty? ? far : shift(far, taken - [w, 16].max, 0))
+    # The hazards stand before the creatures, at your end: a stack beside the first place.
+    near = []
+    taken = battle_hazards(near, src, hazards, bt, { w: w, top: top, floor: floor, tall: size, h: h, left: left }, alone: list.empty?)
+    l.concat(left ? near : shift(near, [w, 16].max - taken, 0))
     return if list.empty?
 
-    from, room = left ? [0, [w, 16].max - taken] : [taken, [w, 16].max]
+    from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     ends = [size, step].max # the first one's picture starts at the edge, however close they stand
     cols = [((room - from - 8 - ends) / step) + 1, 1].max
     spots, left_off = battle_fixed_spots(list, cols * rows)
@@ -560,8 +568,8 @@ module Lode
     line = [row_px, size].max
     if all.empty?
       # Their place is kept while nobody is there, so nothing under it moves when somebody comes.
-      label(l, 4, top + ((line - row_px) / 2), w - 8, row_px, bt.dig(:people, :room) ? 'No players' : 'No one in your group', CAPTION,
-            align: { 'left' => :start, 'right' => :end }[side] || :center, size: BODY_SIZE)
+      # (The room's players, that is: your group alone has no row while you have none.)
+      label(l, 4, top + ((line - row_px) / 2), w - 8, row_px, 'No players', CAPTION, align: { 'left' => :start, 'right' => :end }[side] || :center, size: BODY_SIZE)
       return tall + 2
     end
     cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
@@ -660,39 +668,73 @@ module Lode
     items.each_with_index.sort_by { |(_, _, kind, rank), i| [kind == :wound ? 0 : 1, -rank, i] }.map(&:first)
   end
 
-  # The room's hazards at the right end, on the creatures' floor line, the first
-  # one outermost: a picture with its name under it, x2 for two of a kind.
+  # The room's hazards before the creatures, at the end you are at: small
+  # pictures one over the other, each with its name under it (x2 for two of a
+  # kind), the last on the creatures' floor line. Those the height has no room
+  # for start another stack, as far as the hazards' share of the width goes;
+  # the rest are a number over the last stack. Drawn from 0: the caller puts
+  # them at their end (at[:left]: the left one, so the first stack is the leftmost).
   # alone: there are no creatures to leave room for.
   # @return [Integer] how much of the width they take
   def self.battle_hazards(l, src, names, bt, at, alone: false)
     return 0 if names.empty? || (!alone && at[:w] < 48) # the creatures come first
 
     most = [alone ? at[:w] - 8 : (at[:w] * BATTLE_HAZARDS).floor, 16].max
-    least = text_mode? ? BATTLE_SLOT_TEXT : BATTLE_SLOT
-    shown = names.first([HAZARD_CORNER_MOST, [most / least, 1].max].min)
-    size = [(at[:tall] * BATTLE_HAZARD_GROW).round, BATTLE_HAZARD_MOST].min
-    wide = [most / shown.size, [size + 8, wide_px(BATTLE_SLOT_TEXT)].max].min
+    pics = src[:pics] && !text_mode? ? true : false
+    size = pics ? [(at[:tall] * BATTLE_HAZARD_GROW).round, BATTLE_HAZARD_MOST].min : 0
+    wide = [most, [size + 8, wide_px(BATTLE_SLOT_TEXT)].max].min
     size = [size, wide - 4].min
-    shown.each_with_index { |(name, count), i| battle_hazard(l, src, name, count, bt, at, at[:w] - 4 - (wide * (i + 1)), wide, size) }
-    more = names.drop(shown.size).sum(&:last)
-    taken = [(wide * shown.size) + 4, at[:w]].min
-    label(l, at[:w] - taken, at[:top], taken - 4, row_px, clip_w("+#{more} more #{more == 1 ? 'hazard' : 'hazards'}", taken - 4, BODY_SIZE), CAPTION, align: :end, size: BODY_SIZE) if more.positive?
-    taken
+    says = names.map { |name, count| battle_hazard_says(name, count, bt, wide) }
+    line = battle_bar_h + 1
+    tall = size + 5 + ([says.map(&:size).max, 1].max * line)
+    rows = [1 + ((at[:floor] - size - at[:top]) / tall), 1].max
+    cols = (names.size.to_f / rows).ceil.clamp(1, [most / wide, 1].max)
+    slots = rows * cols
+    starts = ->(count) { at[:floor] - size - (tall * (count - 1)) } # where a stack of so many starts
+    shown = [names.size, slots].min
+    # The number of the rest has the room over the last stack, or else that stack's top place.
+    shown -= 1 if names.size > slots && slots > 1 && starts.(rows) - row_px - 1 < at[:top]
+    stacks = names.first(shown).each_slice(rows).to_a
+    cols = stacks.size
+    stacks.each_with_index do |stack, c|
+      x = 2 + (wide * (at[:left] ? c : cols - 1 - c))
+      stack.each_with_index do |(name, count), r|
+        i = (c * rows) + r
+        battle_hazard(l, src, [name, count, says[i], i], { x: x, y: starts.(stack.size - r), w: wide, size: size, tall: tall, pics: pics })
+      end
+    end
+    battle_hazards_more(l, names.drop(shown), { x: at[:left] ? 2 + (wide * (cols - 1)) : 2, y: [starts.(stacks.last.size) - row_px - 1, at[:top]].max, w: wide })
+    [(wide * cols) + 4, at[:w]].min
   end
 
-  def self.battle_hazard(l, src, name, count, bt, at, x, wide, size)
-    x = [x, 0].max
-    l << { kind: :image, x: x + ((wide - size) / 2), y: [at[:floor] - size, at[:top]].max, w: size, h: size, **hazard_corner_image(src, hazard_arts(name)) } if src[:pics] && !text_mode?
+  # Those there is no place for, as a number: their names in its tip.
+  def self.battle_hazards_more(l, rest, at)
+    more = rest.sum(&:last)
+    return unless more.positive?
+
+    says = ["+#{more} more #{more == 1 ? 'hazard' : 'hazards'}", "+#{more} more"].find { |text| text_w(text, BODY_SIZE) <= at[:w] - 2 } || "+#{more}"
+    label(l, at[:x], at[:y], at[:w], row_px, says, CAPTION, align: :center, size: BODY_SIZE)
+    l << { kind: :region, key: 'haz_more', x1: at[:x], y1: at[:y], x2: at[:x] + at[:w], y2: at[:y] + row_px, label: clip("+#{more} more #{more == 1 ? 'hazard' : 'hazards'}: #{rest.map(&:first).join(', ')}", 200) }
+  end
+
+  # A hazard's name in the lines its stack has room for: all of it on two, or
+  # its last words on one; without names only how many there are.
+  def self.battle_hazard_says(name, count, bt, wide)
     full = "#{name[0].to_s.upcase}#{name[1..]}#{" x#{count}" if count > 1}"
-    named = bt[:names] != false || text_mode?
-    says = if named
-             lines = wrap_words(full, wide - 6, BODY_SIZE)
-             lines.size > (bt[:names] == false ? 1 : 2) ? [hazard_plate_name(name, count, wide)] : lines
-           else
-             count > 1 ? ["x#{count}"] : []
-           end
-    says.each_with_index { |t, i| label(l, x, at[:floor] + 3 + ((battle_bar_h + 1) * i), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE) }
-    l << { kind: :region, key: "tip_haz_#{x}", x1: x, y1: at[:top], x2: x + wide, y2: at[:h], label: clip("#{full} (hazard)", 200) }
+    return count > 1 ? ["x#{count}"] : [] unless bt[:names] != false || text_mode?
+
+    lines = wrap_words(full, wide - 6, BODY_SIZE)
+    lines.size > (bt[:names] == false ? 1 : 2) ? [hazard_plate_name(name, count, wide)] : lines
+  end
+
+  # One of them (its name, how many, its lines, its number) in its place of the stack.
+  def self.battle_hazard(l, src, hazard, at)
+    name, count, says, i = hazard
+    x, y, wide, size = at.values_at(:x, :y, :w, :size)
+    l << { kind: :image, x: x + ((wide - size) / 2), y: y, w: size, h: size, **hazard_corner_image(src, hazard_arts(name)) } if at[:pics]
+    says.each_with_index { |t, k| label(l, x, y + size + 3 + ((battle_bar_h + 1) * k), wide, row_px, clip_w(t, wide - 2, BODY_SIZE), VALUE, align: :center, size: BODY_SIZE) }
+    full = "#{name[0].to_s.upcase}#{name[1..]}#{" x#{count}" if count > 1}"
+    l << { kind: :region, key: "tip_haz_#{i}", x1: x, y1: y, x2: x + wide, y2: y + at[:tall] - 1, label: clip("#{full} (hazard)", 200) }
   end
 
   # HAZARDS' test, here: every picture there is, by name, in the creatures' place until it is over.
@@ -891,7 +933,8 @@ module Lode
   # The damage, on its body: each number rises and is gone, by the browser's
   # clock, so the page is not drawn again for it. A larger share of its health
   # is a larger number; several at once stand beside each other. plan: battle_plan.
-  def self.battle_hits(l, hits, box, top, plan, health)
+  # ms: how long a number is up.
+  def self.battle_hits(l, hits, box, top, plan, health, ms: BATTLE_HIT_MS)
     x, y, w, h = box
     steps = plan[:steps]
     hits.each do |hit|
@@ -907,7 +950,7 @@ module Lode
         done = steps == 1 ? 0.5 : k / (steps - 1.0)
         cy = [from - (h * BATTLE_HIT_RISE * (1 - ((1 - done)**2))).round, top].max
         solid = steps > 4 && k >= steps - 2 ? [0.7, 0.35][k - steps + 2] : 1.0
-        clock = battle_clock(hit[:at], k, steps)
+        clock = battle_clock(hit[:at], k, steps, ms)
         [[-1, 1, rgb(0, 0, 0, solid)], [1, 1, rgb(0, 0, 0, solid)], [0, 0, BATTLE_INK.merge(a: solid)]].last(1 + plan[:shadows]).each do |dx, dy, color|
           label(l, [cx + dx, 0].max, cy + dy, tw, th, text, color, align: :center, size: size, strong: true)
           l.last.merge!(clock)
@@ -917,12 +960,12 @@ module Lode
   end
 
   # The step's times: quick ones at first, the last whole one stays to be read, then two short ones as it fades.
-  def self.battle_clock(at, step, steps)
+  def self.battle_clock(at, step, steps, ms = BATTLE_HIT_MS)
     return {} unless rt_clock?
-    return { shown_from: at, shown_until: at + BATTLE_HIT_MS } if steps == 1
+    return { shown_from: at, shown_until: at + ms } if steps == 1
 
-    ends = if steps > 4 then Array.new(steps - 3) { |i| 60 * (i + 1) } + [BATTLE_HIT_MS - 240, BATTLE_HIT_MS - 120, BATTLE_HIT_MS]
-           else Array.new(steps - 1) { |i| 90 * (i + 1) } + [BATTLE_HIT_MS]
+    ends = if steps > 4 then Array.new(steps - 3) { |i| 60 * (i + 1) } + [ms - 240, ms - 120, ms]
+           else Array.new(steps - 1) { |i| 90 * (i + 1) } + [ms]
            end
     { shown_from: at + (step.zero? ? 0 : ends[step - 1]), shown_until: at + ends[step] }
   end

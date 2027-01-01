@@ -104,6 +104,7 @@ module Lode
     'battle-doll-debuffs'    => true, # your statuses over it, your debuffs at its left
     'battle-doll-buffs'      => true, # your buffs at its right
     'battle-doll-hurt-only'  => true,
+    'battle-doll-hits'       => true, # the damage you take, over it
     'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
     'battle-bar-mana'        => true,
     'battle-bar-stamina'     => true,

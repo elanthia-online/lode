@@ -9142,16 +9142,49 @@ RSpec.describe 'lode.lic' do
       def clouds(layers) = layers.select { |ly| ly[:kind] == :image && ly[:src].to_s =~ /hazard/ }
       def tips(layers) = layers.select { |ly| ly[:key].to_s.start_with?('tip_haz_') }
 
-      it 'gives them the right end, on the floor line, clear of the creatures, by name and x2' do
+      it 'stands them before the creatures at the end you are at, small and one over the other, the last on the floor line, by name and x2' do
         layers = hazy(['roiling gas cloud', 'roiling gas cloud', 'frigid cyclone'])
         expect(tips(layers).map { |r| r[:label] }).to eq(['Roiling gas cloud x2 (hazard)', 'Frigid cyclone (hazard)'])
         expect(tips(layers).none? { |r| r[:activates] }).to be(true)
-        expect(tips(layers).map { |r| r[:x2] }.max).to be > 580
+        expect(tips(layers).map { |r| r[:x2] }.max).to be > 580 # they face right: you are at the right
         creatures = layers.select { |ly| ly[:key].to_s.start_with?('tgt_') }
         expect(creatures.map { |r| r[:x2] }.max).to be <= tips(layers).map { |r| r[:x1] }.min
+        first, last = clouds(layers)
         expect(clouds(layers).size).to eq(2)
-        expect(clouds(layers).map { |ly| ly[:y] + ly[:h] }.uniq.size).to eq(1)
+        expect(first[:x]).to eq(last[:x]) # one stack
+        expect(last[:y]).to be >= first[:y] + first[:h] + suite.row_px # the second under the first one's name
+        expect(last[:y] + last[:h]).to eq(pictures(layers).map { |ly| ly[:y] + ly[:h] }.max) # on the creatures' floor line
+        expect(clouds(layers).map { |ly| ly[:h] }.max).to be <= suite::BATTLE_HAZARD_MOST
+        expect(tips(layers).each_cons(2).all? { |a, b| a[:y2] < b[:y1] }).to be(true) # a tip each, none over another
+        expect(tips(layers).map { |r| r[:key] }.uniq.size).to eq(2)
         expect(words(layers).join(' ')).to include('gas cloud x2', 'Frigid cyclone')
+        left = hazy(['roiling gas cloud', 'frigid cyclone'], face: 'left') # facing left: at the left end, the creatures after them
+        expect(tips(left).map { |r| r[:x1] }.min).to be < 8
+        expect(left.select { |ly| ly[:key].to_s.start_with?('tgt_') }.map { |r| r[:x1] }.min).to be >= tips(left).map { |r| r[:x2] }.max
+      end
+
+      it 'starts another stack where the height holds no more, within their share of the width, and counts the rest' do
+        names = ['gas cloud', 'web', 'fire cloud', 'frigid cyclone', 'black void', 'sandstorm', 'swarm', 'ice patch', 'quicksand', 'tar pit', 'lava flow']
+        wide = hazy(names, w: 1400, h: 320)
+        stacks = clouds(wide).map { |ly| ly[:x] }.uniq
+        expect(stacks.size).to be > 1
+        expect(clouds(wide).map { |ly| ly[:x] }.min).to be >= 1400 * (1 - suite::BATTLE_HAZARDS) - 4
+        expect(clouds(wide).group_by { |ly| ly[:x] }.values.map(&:size).max).to be > 1 # each of them a stack
+        expect(clouds(wide).first[:x]).to eq(stacks.max) # the first stack is the one nearest you
+        more = wide.find { |ly| ly[:key] == 'haz_more' }
+        expect(clouds(wide).size + more[:label][/\d+/].to_i).to eq(11)
+        expect(more[:label]).to include('more hazards: ').and end_with('lava flow')
+        expect(clouds(wide).none? { |ly| ly[:y] < more[:y2] && ly[:y] + ly[:h] > more[:y1] && ly[:x] < more[:x2] && ly[:x] + ly[:w] > more[:x1] }).to be(true) # clear of the pictures
+        expect(hazy(names.first(2), w: 1400, h: 320).find { |ly| ly[:key] == 'haz_more' }).to be_nil
+        counted = 0
+        (150..330).step(10).each do |h| # whatever the height: the number has the room over the stack, or a place of it
+          l = hazy(names, h: h)
+          rest = l.find { |ly| ly[:key] == 'haz_more' } or next
+          counted += 1
+          expect(clouds(l).none? { |ly| ly[:y] < rest[:y2] && ly[:y] + ly[:h] > rest[:y1] && ly[:x] < rest[:x2] && ly[:x] + ly[:w] > rest[:x1] }).to be(true), "h #{h}"
+          expect(clouds(l).size + rest[:label][/\d+/].to_i).to eq(11), "h #{h}"
+        end
+        expect(counted).to be > 10
       end
 
       it 'leaves the creatures in the middle while there is room' do
@@ -9173,7 +9206,7 @@ RSpec.describe 'lode.lic' do
             end
           end
         end
-        expect(words(hazy(names))).to include(/\+\d more hazards?/)
+        expect(words(hazy(names))).to include(/\A\+\d( more)?/)
       end
 
       it 'says so when there are no creatures, and still shows them' do
@@ -9301,8 +9334,23 @@ RSpec.describe 'lode.lic' do
         expect(words(none)).to include('No players')
         expect(at.(none)).to eq(at.(one))
         expect(at.(none)[1]).to be > at.(drawn([foe('1')]))[1]
-        expect(words(drawn([foe('1')], group: [], people: { group: true, room: false }))).to include('No one in your group')
         expect(words(drawn([], group: [], people: { group: false, room: true }))).to include('No players', 'No creatures')
+      end
+
+      it 'has no row for your group alone while you have none: its room is the creatures\'' do
+        stub_const('LodeFilters', double(hidden_player_detected: false))
+        stub_const('Char', double(name: 'Tester'))
+        allow(suite).to receive(:group_nouns).and_return([])
+        was = %w[battle-group battle-room].to_h { |k| [k, suite.settings[k]] }
+        suite.settings.merge!('battle-group' => true, 'battle-room' => false)
+        alone = suite.battle_state(shown, {}, { list: [{ name: 'Passer' }] })
+        expect(alone).not_to have_key(:group)
+        expect(alone[:people]).to include(group: true, room: false)
+        expect(drawn([foe('1')], people: alone[:people])).to eq(drawn([foe('1')])) # nothing of it drawn, no room taken
+        suite.settings['battle-room'] = true # with the room's players too, the place is kept
+        expect(suite.battle_state(shown, {}, { list: [] })[:group]).to eq([])
+      ensure
+        suite.settings.merge!(was)
       end
 
       it 'says that someone is hiding when the room does, after whoever it shows' do
@@ -9464,7 +9512,7 @@ RSpec.describe 'lode.lic' do
           expect(mid.first[0] - 0).to be_within(10).of(900 - mid.last[1]) # as far from one edge as from the other
           expect([left, mid, right].map { |c| c[1][0] - c[0][0] }.uniq.size).to eq(1) # the same cells, moved
           expect(at.('up')).to eq(mid) # (nothing it knows: the middle)
-          empty = ->(side) { drawn([foe('1')], w: 900, group: [], people: both.merge(align: side)).find { |ly| ly[:text] == 'No one in your group' }[:align] }
+          empty = ->(side) { drawn([foe('1')], w: 900, group: [], people: both.merge(align: side)).find { |ly| ly[:text] == 'No players' }[:align] }
           expect([empty.('left'), empty.('center'), empty.('right')]).to eq(%i[start center end])
           doll = { side: 'left', debuffs: true, buffs: true, hurt: true } # beside your doll: in the creatures' room, not over the doll
           layers = suite.l6_part_layers('battle', spec.busy_model.merge(wounds: {}, battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', doll: doll, group: two, people: both.merge(align: 'left') }), src, 900, 300)
@@ -10417,9 +10465,9 @@ RSpec.describe 'lode.lic' do
         expect(good.map { |ly| ly[:x1] }.min - bad.map { |ly| ly[:x2] }.max).to be_between(94, 100) # the doll between them
         expect([*bad, *good].map { |ly| ly[:y1] }.min).to be >= over[0][:y2]
         expect(good.map { |ly| [ly[:x2] - ly[:x1], ly[:y2] - ly[:y1]] }.uniq).to eq([[suite::BATTLE_FX + 4] * 2])
-        expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(2) # two columns, filled a row at a time from the doll
-        expect(good[0][:x1]).to be < good[1][:x1]
-        expect(good[2].values_at(:x1, :y1)).to eq([good[0][:x1], good[0][:y1] + suite::BATTLE_FX + 6])
+        expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(1) # one column, as the debuffs have: the rest are a number
+        expect(good[1].values_at(:x1, :y1)).to eq([good[0][:x1], good[0][:y1] + suite::BATTLE_FX + 6])
+        expect(good.last).to include(key: 'bfb_more')
         expect(good.map { |ly| ly[:y2] }.max).to be <= 300
         expect(good.map { |ly| ly[:x2] }.max).to be <= line[:x]
         expect(good.first[:label]).to eq('Ward 1: ends at 1:00:00 PM')
@@ -10483,16 +10531,16 @@ RSpec.describe 'lode.lic' do
       it 'makes the doll smaller in a low part, then lets the bars go, then the statuses and debuffs, and the doll last' do
         plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h) } }
         tall = plan.(500)
-        expect(tall).to include(zoom: 1.0, status: suite::BATTLE_STATUS, fx: suite::BATTLE_FX, dcols: 2, bcols: 2, per: 7) # as many at each side
+        expect(tall).to include(zoom: 1.0, status: suite::BATTLE_STATUS, fx: suite::BATTLE_FX, dcols: 1, bcols: 1, per: 7) # one column at each side
         expect(tall[:bars].size).to eq(7)
         less = plan.(300)
         expect(less[:zoom]).to be_between(0.5, 0.95)
-        expect([less[:bars].size, less[:dcols], less[:bcols]]).to eq([7, 2, 2])
+        expect([less[:bars].size, less[:dcols], less[:bcols]]).to eq([7, 1, 1])
         low = plan.(200)
-        expect(low).to include(bars: nil, dcols: 2, bcols: 2)
+        expect(low).to include(bars: nil, dcols: 1, bcols: 1)
         expect(low[:zoom]).to be > less[:zoom] # without the bars the doll has the height
         expect(low[:status]).to be_positive
-        expect(plan.(110)).to include(bars: nil, status: 0, dcols: 0, bcols: 2) # (the room at the doll's left stays: the doll is in the middle)
+        expect(plan.(110)).to include(bars: nil, status: 0, dcols: 0, bcols: 1) # (the room at the doll's left stays: the doll is in the middle)
         expect(plan.(90)).to be_nil
         expect(plan.(500, debuffs: false, buffs: false)).to include(status: 0, dcols: 0, bcols: 0, w: suite::BATTLE_SIDE_W)
         expect(plan.(500, buffs: false)).to include(status: suite::BATTLE_STATUS, dcols: 1, bcols: 0)
@@ -10503,6 +10551,116 @@ RSpec.describe 'lode.lic' do
         expect(plan.(500)[:debuffs]).to be_positive
         expect(plan.(110)).to include(buffs: 0, bars: nil, debuffs: 0)
         expect(plan.(90)).to be_nil
+      end
+
+      describe 'and the damage you take' do
+        let(:at) { 1_800_000_000_000 }
+        let(:you) { { hits: [{ id: suite::BATTLE_YOU, n: 0, amount: 118, at: at, red: true }, { id: suite::BATTLE_YOU, n: 1, amount: 9, at: at + 130, red: false }], max: 300 } }
+
+        before { allow(suite).to receive(:rt_clock?).and_return(true) }
+
+        it 'rises over the doll as a creature\'s does over it, the doll red for a moment, and stays twice as long' do
+          l = stage([foe('1')], doll: doll, you: you, hits: { '1' => [{ id: '1', n: 2, amount: 40, at: at, red: true }] })
+          line = l.find { |ly| ly[:kind] == :rectangle && ly[:w] == 1 && ly[:color] == suite::EDGE_DIM }
+          body = figure(l)
+          steps = l.select { |ly| ly[:text] == '118' && ly[:foreground][:r] == suite::BATTLE_INK[:r] }
+          expect(steps.size).to eq(suite::BATTLE_HIT_STEPS)
+          expect(steps.first[:shown_from]).to eq(at)
+          expect(steps.last[:shown_until]).to eq(at + (suite::BATTLE_HIT_MS * 2))
+          expect(steps.each_cons(2).all? { |a, b| a[:shown_until] == b[:shown_from] && b[:y] <= a[:y] }).to be(true)
+          expect(steps).to all(satisfy { |ly| ly[:x] + ly[:w] <= line[:x] && ly[:y].between?(body[:y] - ly[:h], body[:y] + body[:h]) })
+          expect(steps.first[:font_size]).to be > l.find { |ly| ly[:text] == '9' }[:font_size] # a larger share of your health, a larger number
+          hardy = stage([foe('1')], doll: doll, you: you.merge(max: 6000)) # the same blow is less of more health
+          expect(hardy.find { |ly| ly[:text] == '118' }[:font_size]).to be < steps.first[:font_size]
+          red = l.select { |ly| ly[:kind] == :image && ly[:tint] && ly[:src] == body[:src] }
+          expect(red.map { |ly| ly.values_at(:x, :y, :w, :h, :shown_from, :shown_until) }).to eq([[*body.values_at(:x, :y, :w, :h), at, at + suite::BATTLE_FLASH_MS]])
+          theirs = l.select { |ly| ly[:text] == '40' && ly[:foreground][:r] == suite::BATTLE_INK[:r] }
+          expect(theirs.last[:shown_until]).to eq(at + suite::BATTLE_HIT_MS) # a creature's as before
+          expect(theirs.map { |ly| ly[:x] }.min).to be > line[:x]
+          expect(stage([foe('1')], doll: doll).count { |ly| ly[:text] == '118' }).to eq(0)
+          expect(stage([foe('1')], you: you).count { |ly| ly[:text] == '118' }).to eq(0) # no doll, nothing to draw them over
+        end
+
+        it 'draws only the newest few, in no more layers than it may take, and as plain numbers where the browser has no clock' do
+          many = { hits: (0...9).map { |n| { id: suite::BATTLE_YOU, n: n, amount: 10 + n, at: at + (130 * n), red: n.zero? } }, max: 300 }
+          l = stage([foe('1')], doll: doll, you: many)
+          plain = stage([foe('1')], doll: doll)
+          expect(l.size - plain.size).to be <= suite::BATTLE_YOU_LAYERS
+          expect(l.filter_map { |ly| ly[:text] } & (10..18).map(&:to_s)).to eq(%w[15 16 17 18])
+          allow(suite).to receive(:rt_clock?).and_return(false)
+          still = stage([foe('1')], doll: doll, you: you)
+          expect(still.select { |ly| ly[:text] == '118' }).not_to be_empty
+          expect(still.select { |ly| %w[118 9].include?(ly[:text]) }.none? { |ly| ly.key?(:shown_from) || ly.key?(:shown_until) }).to be(true)
+          expect(still.count { |ly| ly[:kind] == :image && ly[:tint] && ly[:src] == figure(still)[:src] }).to eq(0)
+        end
+
+        it 'is your health falling: as much as it fell, while the part shows and the numbers are wanted' do
+          class_double('Lich::Gemstone::Combat::Tracker', on: 'x', off: nil, enabled?: true, enable!: nil).as_stubbed_const
+          hp = 300
+          stub_const('Char', double(max_health: 300).tap { |c| allow(c).to receive(:health) { hp } })
+          was = suite.model
+          %i[@battle_you_hp @battle_you_hits].each { |iv| suite.instance_variable_set(iv, nil) }
+          suite.battle_hits_now
+          events = Queue.new
+          suite.model = { l6: shown }
+          suite.battle_tick(events) # the first look: nothing to fall from
+          hp = 262
+          suite.battle_tick(events)
+          hp = 270 # healed: no hit
+          suite.battle_tick(events)
+          hits = suite.battle_you_hits_now
+          expect(hits.map { |hit| hit.values_at(:id, :amount, :red) }).to eq([[suite::BATTLE_YOU, 38, true]])
+          expect(events.size).to eq(1)
+          expect(events.pop).to eq([:battle])
+          suite.settings['battle-doll-hits'] = false
+          hp = 200
+          suite.battle_tick(events)
+          suite.settings['battle-doll-hits'] = true
+          suite.model = { l6: { rects: {} } } # the part is not there
+          hp = 150
+          suite.battle_tick(events)
+          suite.model = { l6: shown }
+          suite.battle_tick(events) # back: it falls from where it is now
+          expect(suite.battle_you_hits_now.size).to eq(1)
+          hp = 120
+          suite.battle_tick(events)
+          expect(suite.battle_you_hits_now.map { |hit| hit[:amount] }).to eq([38, 30])
+          landed = hits[0][:at]
+          allow(suite).to receive(:battle_now).and_return(landed + suite::BATTLE_HIT_MS + 10)
+          expect(suite.battle_you_hits_now.size).to eq(2) # up when a creature's would be gone
+          allow(suite).to receive(:battle_now).and_return(landed + (suite::BATTLE_HIT_MS * 2))
+          expect(suite.battle_you_hits_now.map { |hit| hit[:amount] }).to eq([30])
+        ensure
+          suite.model = was
+          suite.settings.delete('battle-doll-hits')
+          %i[@battle_you_hp @battle_you_hits @battle_heard].each { |iv| suite.instance_variable_set(iv, nil) }
+        end
+
+        it 'goes to the part with your doll, and is a switch of the doll\'s' do
+          stub_const('Char', double(name: 'Tester', health: 280, max_health: 300))
+          allow(suite).to receive_messages(save_settings: nil, group_nouns: [])
+          allow(suite::BattleArt).to receive(:face_left)
+          was = %w[battle-doll battle-doll-hits].to_h { |k| [k, suite.settings[k]] }
+          suite.instance_variable_set(:@battle_you_hits, [{ id: suite::BATTLE_YOU, n: 1, amount: 20, at: suite.battle_now, red: true }])
+          suite.settings.merge!('battle-doll' => 'left', 'battle-doll-hits' => true)
+          expect(suite.battle_state(shown, { list: [] })[:you]).to include(max: 300, hits: [include(amount: 20)])
+          suite.dialog_handle([:dialog, :battle_set, 'battle-doll-hits', false])
+          expect(suite.settings['battle-doll-hits']).to be(false)
+          expect(suite.battle_state(shown, { list: [] })).not_to have_key(:you)
+          suite.settings.merge!('battle-doll' => 'off', 'battle-doll-hits' => true)
+          expect(suite.battle_state(shown, { list: [] })).not_to have_key(:you)
+          suite.settings['battle-doll'] = 'left'
+          suite.instance_variable_set(:@battle_you_hits, [])
+          expect(suite.battle_state(shown, { list: [] })).not_to have_key(:you) # none up: the part is as without them
+          suite.battle_test_set(true) # the test shows two of its own each round
+          start = suite.instance_variable_get(:@battle_test)
+          allow(suite).to receive(:battle_now).and_return(start + 1300)
+          expect(suite.battle_state(shown, { list: [] })[:you]).to include(max: 300, hits: [include(id: suite::BATTLE_YOU, amount: 18, at: start + 1200)])
+        ensure
+          suite.battle_test_set(false)
+          suite.settings.merge!(was)
+          suite.instance_variable_set(:@battle_you_hits, nil)
+        end
       end
 
       it 'keeps the doll in the middle of its column, whatever stands beside it' do
@@ -10524,10 +10682,10 @@ RSpec.describe 'lode.lic' do
         with = ->(list) { suite.l6_part_layers('battle', me.merge(suite: me[:suite].merge(effects: list), battle: { list: [foe('1')], hits: {}, doll: doll }), src, 900, 600) }
         few = rings(with.(many.first(3)), 'bfd')
         expect([few.size, few.map { |ly| ly[:x1] }.uniq.size, few.map { |ly| ly[:y1] }.uniq.size]).to eq([3, 1, 3]) # one under the other
-        l = with.(many)
-        expect(rings(l, 'bfd').map { |ly| ly[:x1] }.uniq.size).to eq(2) # more than one column holds: the next one out
+        l = with.(many) # more than the column holds: the rest are a number (the next column out is only for a column wider than the doll needs)
+        expect(rings(l, 'bfd').map { |ly| ly[:x1] }.uniq.size).to eq(1)
+        expect(rings(l, 'bfd').last[:label]).to start_with('+3 more')
         expect(rings(l, 'bfd').map { |ly| ly[:x2] }.max).to be < mid.(l)[1] - 47 # all of them at the doll's left
-        expect(rings(l, 'bfd').size).to eq(9)
       end
 
       it 'sizes your statuses and your effects with the doll: larger beside a larger one, smaller beside a smaller' do
@@ -10546,12 +10704,12 @@ RSpec.describe 'lode.lic' do
 
       it 'draws the doll at the size asked for, larger or smaller, and no larger than the part has room for' do
         plan = ->(size, w: 900, h: 700, **more) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { size: size }.merge(more)) }, me, w, h) } }
-        expect(plan.(100)).to include(zoom: 1.0, w: 94 + 4 + (4 * (suite::BATTLE_FX + 6)))
+        expect(plan.(100)).to include(zoom: 1.0, w: 94 + 4 + (2 * (suite::BATTLE_FX + 6)))
         expect(plan.(nil)[:zoom]).to eq(1.0)
-        expect(plan.(50)).to include(zoom: 0.5, w: 47 + 4 + (4 * (suite::BATTLE_FX_PX[0] + 6)))
+        expect(plan.(50)).to include(zoom: 0.5, w: suite::BATTLE_SIDE_W)
         big = plan.(200)
-        expect(big).to include(zoom: 2.0, w: (94 * 2) + 4 + (4 * ((suite::BATTLE_FX * 2) + 6)))
-        expect(plan.(900, w: 1100)[:zoom]).to eq(3.0) # no more than the most there is
+        expect(big).to include(zoom: 2.0, w: (94 * 2) + 4 + (2 * ((suite::BATTLE_FX * 2) + 6)))
+        expect(plan.(900)[:zoom]).to eq(3.0) # no more than the most there is
         expect(plan.(200, h: 300)[:zoom]).to be_between(1.0, 1.4) # too low for that: what fits under your statuses
         expect(plan.(300, w: 500, h: 900)[:w]).to be <= 250 # the creatures keep half the part
         expect(plan.(300, w: 300, h: 900)[:w]).to be <= 300 - 1 - ((suite::BATTLE_SLOT * 2) + 8) # and two places
@@ -10769,7 +10927,7 @@ RSpec.describe 'lode.lic' do
     end
 
     describe 'its doll, facing and bars as settings' do
-      let(:keys) { %w[battle-doll battle-doll-size battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-face battle-bars-place battle-bars doll-hurt-only] }
+      let(:keys) { %w[battle-doll battle-doll-size battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-face battle-bars-place battle-bars doll-hurt-only] }
 
       around do |example|
         was = keys.to_h { |k| [k, suite.settings[k]] }
@@ -10781,7 +10939,7 @@ RSpec.describe 'lode.lic' do
       before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
 
       it 'starts without the doll, the creatures as they are drawn, the bars along the bottom' do
-        expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['off', 100, true, true, true, 'right', 'bottom', false, false])
+        expect(suite::DEFAULT_SETTINGS.values_at(*keys)).to eq(['off', 100, true, true, true, true, 'right', 'bottom', false, false])
       end
 
       it 'takes each from the right-click menu, and only what is on its list' do
@@ -10821,6 +10979,7 @@ RSpec.describe 'lode.lic' do
         expect(press.('battle-doll-right')[0]).to be(true)
         expect(press.('battle-doll-hurt-only')).to eq([false, false, 'Eyes, BACK and NERVES only where you are hurt', ['battle-doll-hurt-only', true]])
         expect(press.('battle-doll-debuffs')).to eq([true, false, 'Your statuses over it, your debuffs at its left', ['battle-doll-debuffs', false]])
+        expect(press.('battle-doll-hits')).to eq([true, false, 'The damage you take, as numbers over it', ['battle-doll-hits', false]])
         expect(press.('battle-bars-doll')).to eq([true, false, 'Under your doll (plain bars)', %w[battle-bars-place doll]])
         suite.settings['battle-bars'] = false
         expect(press.('battle-bars-bottom')[1]).to be(true)
@@ -10843,11 +11002,11 @@ RSpec.describe 'lode.lic' do
         pages = suite.settings_sections_grouped.to_h { |sec| [sec[:name], ([*sec[:fields]] + Array(sec[:more]).flat_map { |_, list, _| list }).map { |f| f[:key] }] }
         expect(pages['Battle']).to include(*(keys - %w[doll-hurt-only]))
         expect(pages['Doll']).to include('doll-hurt-only')
-        suite.settings.merge!('battle-doll' => 'left', 'battle-face' => 'left', 'battle-bars-place' => 'doll', 'battle-doll-hurt-only' => false, 'doll-hurt-only' => true, 'battle-doll-size' => 175)
+        suite.settings.merge!('battle-doll' => 'left', 'battle-face' => 'left', 'battle-bars-place' => 'doll', 'battle-doll-hurt-only' => false, 'battle-doll-hits' => false, 'doll-hurt-only' => true, 'battle-doll-size' => 175)
         expect(suite.part_resets).to include('battle', 'doll')
         suite.part_reset('battle')
         suite.part_reset('doll')
-        expect(suite.settings.values_at(*keys)).to eq(['off', 100, true, true, true, 'right', 'bottom', false, false])
+        expect(suite.settings.values_at(*keys)).to eq(['off', 100, true, true, true, true, 'right', 'bottom', false, false])
       end
 
       it 'offers the same for the DOLL part: its eyes, BACK and NERVES only where you are hurt' do
@@ -10912,17 +11071,24 @@ RSpec.describe 'lode.lic' do
         expect(slots.([foe('z')])).to eq('z' => 0)
       end
 
-      it 'starts at the side they face, the first one nearest you, with the hazards at the far end' do
+      it 'starts at the side they face, the first one nearest you, with the hazards before them at that end' do
         xs = ->(layers) { %w[1 2 3].map { |id| place(layers, id)[0] } }
-        right = stage(foes(3), hazards: %w[web])
-        left = stage(foes(3), hazards: %w[web], face: 'left')
+        right = stage(foes(3))
+        left = stage(foes(3), face: 'left')
         expect(xs.(right)).to eq(xs.(right).sort.reverse)
         expect(xs.(right)[0]).to be > 700 - 110
         expect(xs.(left)).to eq(xs.(left).sort)
         expect(xs.(left)[0]).to be < 14
-        expect(clouds(right).map { |ly| ly[:x] + ly[:w] }.max).to be <= xs.(right).min
-        expect(clouds(left).map { |ly| ly[:x] }.min).to be >= xs.(left).max + 96
         expect(xs.(right).each_cons(2).map { |a, b| a - b }).to eq([96, 96]) # a place as wide as their size
+        right = stage(foes(3), hazards: %w[web web cyclone])
+        left = stage(foes(3), hazards: %w[web web cyclone], face: 'left')
+        expect(clouds(right).size).to eq(2)
+        expect(clouds(right).map { |ly| ly[:x] }.uniq.size).to eq(1) # a stack
+        expect(clouds(right).map { |ly| ly[:x] }.min).to be >= xs.(right).max + 96 # at your end, past the first place
+        expect(clouds(right).map { |ly| ly[:x] + ly[:w] }.max).to be > 700 - 110
+        expect(clouds(left).map { |ly| ly[:x] + ly[:w] }.max).to be <= xs.(left).min
+        expect(clouds(left).map { |ly| ly[:x] }.min).to be < 60
+        expect(xs.(right).each_cons(2).map { |a, b| a - b }).to eq([96, 96]) # the creatures as without them, moved over
       end
 
       it 'fills outward from your doll when it shows, whichever way they are set to face' do
@@ -11261,6 +11427,8 @@ RSpec.describe 'lode.lic' do
         body = l.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
         top = cells(l)['health'][:y1]
         expect(good.map { |ly| ly[:x1] }.uniq.size).to eq(2)
+        few = suite.l6_part_layers('battle', me.merge(suite: me[:suite].merge(effects: fx.first(3)), battle: { list: [foe('1')], hits: {}, bars: 100, doll: doll, rt: idle }), src, 700, 600)
+        expect(few.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('bfb_') }.map { |ly| ly[:x1] }.uniq.size).to eq(1) # a few stand one under the other, whatever room there is
         gap = (cells(l)['health'][:x2] + cells(l)['stamina'][:x1]) / 2.0
         expect(body[:x] + (body[:w] / 2.0)).to be_within(1.5).of(gap) # the feet are over the gap between the two bars a row
         wide = stage.(bars: 150) # larger bars are wider than the doll and its effects: more columns at each side
@@ -11468,8 +11636,9 @@ RSpec.describe 'lode.lic' do
       end
     end
 
-    it 'keeps the hazards no larger than two of the narrowest places, however tall the part is' do
-      sizes = ->(h) { drawn([foe('1')], w: 900, h: h, hazards: %w[web]).select { |ly| ly[:kind] == :image && !ly[:src].include?('/creatures/') && ly[:h] > 30 }.map { |ly| ly[:h] } }
+    it 'keeps the hazards small, however tall the part is: half of what they were' do
+      sizes = ->(h) { drawn([foe('1')], w: 900, h: h, hazards: %w[web]).select { |ly| ly[:kind] == :image && ly[:src].to_s =~ /hazard/ }.map { |ly| ly[:h] } }
+      expect(suite::BATTLE_HAZARD_MOST).to eq(64)
       expect(sizes.(200).max).to be < suite::BATTLE_HAZARD_MOST
       expect(sizes.(600).max).to eq(suite::BATTLE_HAZARD_MOST)
     end

@@ -223,6 +223,7 @@ module Lode
       { key: 'battle-doll-size', type: :number_input, label: 'Size of the doll (percent of its own size)', min: BATTLE_DOLL_SIZE[0], max: BATTLE_DOLL_SIZE[1], step: 5 },
       yes_no.('battle-doll-debuffs', 'Your statuses over the doll and your debuffs at its left'), yes_no.('battle-doll-buffs', 'Your buffs at its right'),
       yes_no.('battle-doll-hurt-only', 'Eyes, BACK and NERVES on it only where you have a wound or a scar'),
+      yes_no.('battle-doll-hits', 'The damage you take, as numbers over the doll'),
       pick.('battle-bars-place', 'Where your bars go', BATTLE_BARS_PLACES),
       yes_no.('doll-hurt-only', 'Show the eyes, BACK and NERVES only where you have a wound or a scar'),
       yes_no.('battle-group', 'Your group along the top, with their statuses and health'),
@@ -231,7 +232,7 @@ module Lode
       yes_no.('battle-bars', 'Your own bars'),
       *BATTLE_BAR_SHOWS.values.map { |key, name| yes_no.(key, name) },
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
-      yes_no.('battle-hazards', "The room's hazards too, at the right end"),
+      yes_no.('battle-hazards', "The room's hazards too, small, before the creatures"),
       *FILL_PARTS.keys.map { |id| pick.("#{id}-fill", 'Fill order', fill_choices(id).to_h { |k| [k, FILL_NAMES[k]] }) },
       *BOTTOM_PARTS.map { |id| yes_no.("#{id}-bottom", 'Start from the bottom and fill upward (nearest the newest story lines)') },
       yes_no.('onslaught', 'Ask the game about the Gem Onslaught for the calendar'),
@@ -334,10 +335,11 @@ module Lode
                 'Fixed draws every creature at one size and leaves each in the place it took: the first stands nearest your doll (without the doll, at the side they face), ' \
                 'the next ones go out from there, in columns when there is more than one row. Filling their rows, a creature is as tall as a row has room for ' \
                 'and no wider than leaves four places side by side; with that off they have the size you give, and are drawn smaller only where the rows do not fit the height.'],
-               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only')],
+               ['Your doll', [f.('battle-doll'), f.('battle-doll-size'), f.('battle-doll-debuffs'), f.('battle-doll-buffs'), f.('battle-doll-hurt-only'), f.('battle-doll-hits')],
                 'Your injury doll at one side, from the heading down, with your statuses over it, your debuffs at its left and your buffs at its right, all sized with it. The creatures face it. ' \
                 'It is drawn smaller than its size where BATTLE is too low or too narrow for it, and in a part too low for all of it your bars go first, then the statuses and debuffs, then the buffs: ' \
-                'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL.'],
+                'make BATTLE taller for a larger doll and all the rest. A click on the doll cures that area, as on DOLL. ' \
+                'The damage you take rises over it as a number, as a creature\'s does, and stays twice as long: it is what your health fell by, whatever took it.'],
                ['Your bars', [f.('battle-bars'), f.('battle-bars-place'), *BATTLE_BAR_SHOWS.values.map { |key, _| f.(key) }, f.('battle-bars-size')],
                 'What is ticked in BARS does not count here. Along the bottom they are drawn smaller than their size where the creatures would have too little room: make BATTLE taller for larger ones. ' \
                 'Under your doll they are plain bars with the numbers inside, and the size does not count.']],

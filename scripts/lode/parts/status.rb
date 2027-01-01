@@ -102,7 +102,7 @@ module Lode
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',
                                   'battle-bars-place' => 'bottom', 'battle-face' => 'right', 'battle-formation' => 'dynamic', 'battle-fixed-size' => '96',
                                   'battle-fixed-space' => '100', 'battle-fixed-rows' => '1', 'battle-doll' => 'off', 'battle-doll-size' => '100', 'battle-doll-debuffs' => 'true',
-                                  'battle-doll-buffs' => 'true', 'battle-doll-hurt-only' => 'true',
+                                  'battle-doll-buffs' => 'true', 'battle-doll-hurt-only' => 'true', 'battle-doll-hits' => 'true',
                                   'battle-fixed-fit' => 'true', 'battle-group-hurt' => 'true', 'battle-group-align' => 'center',
                                   **%w[health mana stamina spirit stance burden mind lum fash rpa scroll].to_h { |k| ["battle-bar-#{k}", 'true'] } },
                     'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true', 'doll-hurt-only' => 'false' },

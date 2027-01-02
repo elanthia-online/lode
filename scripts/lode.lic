@@ -83,6 +83,7 @@
     ;lode --player-icons=<2-72> - player icon size
     ;lode --players-head=on|off - PLAYERS' heading
     ;lode --inventory-hands=on|off - INVENTORY: your hands
+    ;lode --thoughts-<channel>=on|off - THOUGHTS: help, merchant...
     ;lode --gem-icons=<2-72>    - GEMSTONES icon size
     ;lode --regional-maps=on|off - the redrawn maps
     ;lode --rt-cast=on|off      - ROUNDTIME shows cast roundtime
@@ -197,6 +198,8 @@
       - feat: MAP can light the rooms your compass moves lead to (right-click MAP, Compass), and
         can show the room's unique number after Lich's in its heading, as u and the number.
         Both are off at first. A room a go command leads to is lit itself, without a frame.
+      - feat: THOUGHTS can leave out a channel (Help, General, Merchant...), and each channel can
+        have a module of its own (right-click THOUGHTS, or HIDDEN).
       - feat: INVENTORY can leave your hands out of its list (right-click it, or SETTINGS).
       - change: CALENDAR puts BY CALENDAR, the heading and the time on its first row when the
         window is wide enough for them.

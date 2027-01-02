@@ -11,7 +11,7 @@ module Lode
   SIMPLE_TIP = 'One column of text and plain buttons: for a screen reader, the keyboard, or very large text (Ctrl and + zooms it)'.freeze
   SIMPLE_CMD = /\A\*lode\s+simple\s*\z/i.freeze
   SIMPLE_ORDER = %w[bars rt hands room compass map creatures battle players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
-                    gems bigshot calendar inventory quick speech thoughts announcements].freeze
+                    gems bigshot calendar inventory quick speech thoughts announcements].concat(ESP_CHANNELS.keys).freeze
   SIMPLE_OPEN = %w[bars rt hands room compass creatures players doll].freeze # those open until you say
   SIMPLE_W = 620 # each part is drawn this wide, and as tall as it needs, so no name is cut
   SIMPLE_H = 6000

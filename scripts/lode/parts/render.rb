@@ -677,7 +677,7 @@ module Lode
     fit = case id
           when 'story' then [4, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
           when /\Acs_/ then [title + 2, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
-          when 'speech', 'thoughts', 'announcements', 'hazards', 'treasure' then [title + 1, row_px]
+          when *L6_FEEDS, 'hazards', 'treasure' then [title + 1, row_px]
           when 'room' then [title, row_px]
           when 'players' then [(no_head?('players') ? 0 : title) + 2, pc_row]
           when 'buffs', 'debuffs' then [title, text_window?(id) ? row_px : fx_row(id)]

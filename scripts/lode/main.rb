@@ -16,8 +16,10 @@ module Lode
   def self.snapshot
     s = settings
     l6 = l6_view
+    esp = esp_view(l6) # before the feeds are read: THOUGHTS leaves a channel to its own module
     suite = suite_state
     {
+      esp: esp,
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: s['auto-resize'] ? @window : nil, # (unticked in SETTINGS: at its own size at once)
       inner: s['auto-resize'] ? nil : @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,

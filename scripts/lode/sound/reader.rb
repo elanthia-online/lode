@@ -59,6 +59,9 @@ module Lode
   # Whether a line of window id is read: the story, the feeds by their own
   # switch, your own windows (and Saga's streams) by one switch for them all.
   def self.reader_source?(id, s = settings)
+    # (a channel is read as the thoughts are, and from its own module only while that shows)
+    return s['reader-thoughts'] != false && Array(@esp_apart).include?(id.to_sym) if ESP_CHANNELS.key?(id.to_s)
+
     key = READER_WINDOWS[id.to_s]
     key ? s[key] != false : s['reader-windows'] == true
   end
@@ -75,7 +78,7 @@ module Lode
     return if text.empty? || text.match?(/\A\w{0,2}>\z/) # a bare prompt
     return if !game && s['reader-lich'] != true # Lich's and the scripts' own lines (echo, respond)
 
-    feed = READER_WINDOWS.key?(id.to_s) && id.to_s != 'story'
+    feed = ESP_CHANNELS.key?(id.to_s) || (READER_WINDOWS.key?(id.to_s) && id.to_s != 'story')
     if !feed && (who = reader_movers(text, source))
       case s['reader-moves']
       when 'all' then nil

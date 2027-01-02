@@ -280,6 +280,9 @@ module Lode
       when *HEAD_PARTS.values
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "#{L6_NAMES[HEAD_PARTS.key(name)]} #{settings[name] ? 'shows' : 'no longer shows'} its heading"
+      when *ESP_KEYS.values
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "THOUGHTS #{settings[name] ? 'shows' : 'no longer shows'} #{ESP_CHANNELS[ESP_KEYS.key(name)].last}"
       when 'inventory-hands'
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "INVENTORY #{settings[name] ? 'lists' : 'no longer lists'} your hands"
@@ -341,6 +344,7 @@ module Lode
     respond '  --creatures-head=on|off              CREATURES\' heading: its title, NAME / NOUN and the counts (on)'
     respond '  --players-head=on|off                PLAYERS\' heading: its title and how many (on)'
     respond '  --inventory-hands=on|off             INVENTORY: the RIGHT and LEFT rows at its top (on)'
+    respond "  --thoughts-<channel>=on|off          THOUGHTS: #{ESP_CHANNELS.values.map(&:first).join(', ')} (on)"
     respond '  --target-row=on|off                  your target on a row of its own in CREATURES, at the top (at the bottom with --creatures-bottom) (on)'
     respond '  --doll-file=<path>                   your own doll image (empty: scripts/customuberbarwebuidoll.png)'
     respond '  --creature-names=full|noun           full creature names or nouns only (or click NAME/NOUN)'

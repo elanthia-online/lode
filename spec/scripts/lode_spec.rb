@@ -1385,7 +1385,7 @@ RSpec.describe 'lode.lic' do
         expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
         expect(r['rt'][0]).to eq(r['bars'][0]), key
         expect(r).not_to have_key('bigshot')
-        expect(r.keys.sort).to eq((suite::L6_IDS - %w[battle bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3]).sort), key unless suite::BOARDS_SMALL.include?(key)
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[battle bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3] - suite::ESP_CHANNELS.keys).sort), key unless suite::BOARDS_SMALL.include?(key)
       end
       expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
     end
@@ -5699,6 +5699,154 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the ESP channels of THOUGHTS' do
+    let(:store) { { 'saga' => {}, 'design' => 'custom1' } }
+    let(:pushed) { [] }
+    let(:vars) { %i[@feed @feed_src @feed_at @feed_back @feed_shown @feed_count @feed_paint @story_rules @esp_apart] }
+
+    before do
+      allow(suite).to receive(:settings).and_return(store)
+      allow(suite).to receive_messages(alert_feed: nil, save_settings: nil)
+      allow(suite).to receive(:story_push) { |id, line| pushed << [id, line[1].map(&:first).join] }
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+    end
+
+    after { vars.each { |v| suite.instance_variable_set(v, nil) } }
+
+    def hear(*lines) = lines.each { |line| suite.feed_add(:thoughts, line) }
+    def shown(kind) = suite.feed_state[kind][:lines].map { |x| x.is_a?(Hash) ? x[:text] : x }
+
+    let(:help) { '[Help] Mallory thinks, "Where is the bank?"' }
+    let(:sale) { '[Merchant] Mara thinks, "Selling [Help] scrolls."' }
+    let(:alone) { 'You hear the faint thoughts of Quinn echo in your mind: "Hi."' }
+    let(:other) { '[Cabal] Quinn thinks, "Tonight."' }
+
+    it 'keeps each channel beside the thoughts, and shows them all in THOUGHTS until told otherwise' do
+      hear(help, sale, alone, other)
+      expect(shown(:thoughts)).to eq([help, sale, alone, other])
+      expect([shown(:esphelp), shown(:espmerchant), shown(:espgeneral)]).to eq([[help], [sale], []])
+      hear(quoting = 'You hear the faint thoughts of Quinn echo in your mind: "Ask on [Help]."') # (a word in a thought is no channel)
+      expect([shown(:thoughts).last, shown(:esphelp)]).to eq([quoting, [help]])
+      expect(suite::DEFAULT_SETTINGS.values_at(*suite::ESP_KEYS.values)).to all(be(true))
+    end
+
+    it 'leaves a channel out by its switch, and has its lines back in their places when it is on again' do
+      hear(help, sale, alone, other)
+      suite.esp_set('espmerchant', false)
+      expect(shown(:thoughts)).to eq([help, alone, other])
+      expect(shown(:espmerchant)).to eq([sale])
+      expect(suite.feed_state[:thoughts][:total]).to eq(3)
+      hear(sale)
+      expect(shown(:thoughts)).to eq([help, alone, other])
+      suite.esp_set('espmerchant', true)
+      expect(shown(:thoughts)).to eq([help, sale, alone, other, sale])
+      suite.esp_set('nosuch', false)
+      expect(store.keys.grep(/thoughts-/)).to eq(['thoughts-merchant'])
+    end
+
+    it 'leaves a channel to its own module while that shows, on the board, behind a tab or in a module of your own' do
+      hear(help, sale)
+      expect(suite.esp_view({ rects: { 'esphelp' => [0, 0, 9, 9] } })).to eq(apart: [:esphelp], off: [])
+      expect([shown(:thoughts), shown(:esphelp)]).to eq([[sale], [help]])
+      suite.esp_view({ rects: { 'cp_u1234' => [0, 0, 9, 9] }, panels: { 'cp_u1234' => { parts: ['espmerchant'] } } })
+      expect(shown(:thoughts)).to eq([help])
+      suite.esp_view({ rects: {} })
+      expect(shown(:thoughts)).to eq([help, sale])
+    end
+
+    it 'scrolls by what shows: a channel left out moves nothing, and never scrolls past the end' do
+      30.times { |i| hear("[General] Quinn thinks, \"#{i}\"", sale) }
+      suite.esp_set('espmerchant', false)
+      suite.feed_scroll(:thoughts, -2)
+      expect([suite.feed_state[:thoughts][:back], shown(:thoughts).last]).to eq([6, '[General] Quinn thinks, "23"'])
+      hear(sale)
+      expect(shown(:thoughts).last).to eq('[General] Quinn thinks, "23"')
+      hear('[General] Quinn thinks, "30"')
+      expect([suite.feed_state[:thoughts][:back], shown(:thoughts).last]).to eq([7, '[General] Quinn thinks, "23"'])
+      suite.feed_scroll(:thoughts, -99)
+      expect(shown(:thoughts)).to eq(['[General] Quinn thinks, "0"'])
+      suite.esp_set('espgeneral', false)
+      expect([suite.feed_state[:thoughts][:back], shown(:thoughts)]).to eq([0, []])
+      suite.feed_scroll(:esphelp, -1) # one nothing came over yet
+      expect(suite.feed_state[:esphelp]).to include(back: 0, total: 0)
+    end
+
+    it 'keeps the lines of both to the same bound' do
+      stub_const('Lode::FEED_KEEP', 3)
+      5.times { |i| hear("[Help] Quinn thinks, \"#{i}\"", sale) }
+      suite.esp_set('espmerchant', false)
+      expect(shown(:thoughts)).to eq(['[Help] Quinn thinks, "4"'])
+      expect(shown(:esphelp)).to eq((2..4).map { |i| "[Help] Quinn thinks, \"#{i}\"" })
+    end
+
+    it 'sends a story window the same lines, and reads a line aloud once, from where it shows' do
+      hear(help)
+      suite.esp_set('esphelp', false)
+      hear(help)
+      expect(pushed).to eq([['thoughts', help], ['esphelp', help], ['esphelp', help]])
+      expect(suite.reader_source?('esphelp', {})).to be(false) # left out, and no module: not read
+      suite.esp_view({ rects: { 'esphelp' => [0, 0, 9, 9] } })
+      expect([suite.reader_source?('esphelp', {}), suite.reader_source?('esphelp', { 'reader-thoughts' => false })]).to eq([true, false])
+    end
+
+    it 'shows a module in a free place, each clear of the others, and where you left it the next time' do
+      saved = {}
+      allow(suite).to receive(:l6_slot).and_return('l6')
+      allow(suite).to receive(:l6_framed).and_return([{ 'story' => [0, 0, 400, 300] }, []])
+      allow(suite).to receive(:l6_save) { |id, rect, on:| saved[id] = [rect, on] }
+      suite.esp_module('esphelp', true)
+      rect, on = saved['esphelp']
+      expect(rect[2, 2].zip(suite::ESP_START).map { |got, want| want - got }).to all(be_between(0, 8)) # (sizes keep to the grid)
+      expect(on).to be(true)
+      expect(rect[0] >= 400 || rect[1] >= 300).to be(true)
+      store['l6'] = { 'esphelp' => [5, 5, 100, 100, false] }
+      suite.esp_module('esphelp', true)
+      expect(saved['esphelp']).to eq([nil, true])
+      expect(suite).to receive(:part_hide).with('esphelp')
+      suite.esp_module('esphelp', false)
+      suite.esp_module('story', false) # not a channel
+    end
+
+    it 'has both choices in the right-click menu of THOUGHTS, and no other part has them' do
+      store.replace(suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'thoughts-general' => false,
+                                                  'l6' => suite::L6_IDS.to_h { |id| [id, [0, 0, 200, 150, %w[thoughts esphelp speech].include?(id)]] }))
+      hear(help, sale)
+      l6 = suite.l6_view
+      esp = suite.esp_view(l6)
+      expect(esp).to eq(apart: [:esphelp], off: ['espgeneral'])
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'lode', title: 'LODE', root_props: { bare: true, theme: :dark, size: [1500, 900] })
+      feed = { feed: suite.feed_state }
+      suite.render(tb, { window: [1500, 900] }.merge(spec.busy_model(l6: l6, esp: esp, styles: suite.style_view, feed_pictures: true).then { |m| m.merge(suite: m[:suite].merge(feed)) }), spec.art, Queue.new)
+      tree = tb.build.each.to_a
+      boxes = tree.select { |c| c.props[:key].to_s.start_with?('esp_in_', 'esp_mod_') && c.props.key?(:checked) }.to_h { |c| [c.props[:key], c.props.values_at(:label, :checked, :disabled)] }
+      expect(boxes.size).to eq(2 * suite::ESP_CHANNELS.size)
+      expect(boxes['esp_in_esphelp'][0, 2]).to eq(['Help (in its own module)', false])
+      expect(boxes['esp_in_esphelp'][2]).to be(true)
+      expect(boxes['esp_in_espgeneral'][1]).to be(false)
+      expect(boxes['esp_in_espmerchant'][1]).to be(true)
+      expect([boxes['esp_mod_esphelp'][1], boxes['esp_mod_espmerchant'][1]]).to eq([true, false])
+      words = ->(id) { tree.find { |c| c.cid.to_s.end_with?("l6p_#{id}") }.props[:layers].filter_map { |y| y[:text] }.join(' ') }
+      expect(words.('esphelp')).to include('HELP', 'Where is the bank?')
+      expect(words.('thoughts')).to include('THOUGHTS', 'scrolls').and(satisfy { |t| !t.include?('bank') })
+      _, flip = tb.bindings.find { |(cid, event), _| cid.to_s.end_with?('esp_in_espmerchant') && event.to_s == 'activate' }
+      flip.call(double(payload: {}))
+      suite.instance_variable_get(:@style_queue)&.then { |q| suite.dialog_handle(q.pop) until q.empty? }
+      expect(store['thoughts-merchant']).to be(false)
+    end
+
+    it 'is a module in every list one has to be in, with its own title' do
+      suite::ESP_CHANNELS.each do |id, (_, name)|
+        expect(suite::L6_NAMES[id]).to eq("Thoughts: #{name}")
+        expect([suite::L6_ADDED, suite::L6_FEEDS, suite::SIMPLE_ORDER, suite::L6_PANEL_PARTS, suite::KB_LETTERS.keys, suite::MONO_NEVER]).to all(include(id)), id
+        expect(suite.feed_words(id)).to eq([name.upcase, "Nothing heard on #{name} yet"])
+        expect(suite.l6_wheel?(id)).to be(true)
+      end
+      expect(suite.feed_words('thoughts')).to eq(['THOUGHTS', 'No thoughts heard yet'])
+      spots = suite::ESP_CHANNELS.keys.map { |id| suite.board_default(suite::BOARD_KEYS.first, id) }
+      expect(spots.uniq.size).to eq(spots.size)
+    end
+  end
+
   describe 'Settings: in every right-click menu' do
     it 'sends every part, the map and the command line to a SETTINGS tab that exists' do
       names = suite.settings_sections_grouped.map { |sec| sec[:name] }
@@ -8547,7 +8695,7 @@ RSpec.describe 'lode.lic' do
         letters = (suite::L6_IDS - ['prompt']).to_h { |id| [id, suite.kb_letter(id)] }
         expect(letters.values).to all(match(/\A[A-Z]\z/))
         expect(letters.values).not_to include('K')
-        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 3, 'H' => 4)
+        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 3, 'H' => 4, 'Y' => 1 + suite::ESP_CHANNELS.size) # (THOUGHTS and its channels)
         expect(suite.kb_about).to include('C Creatures', 'H Hotbar then Magic hotbar')
       end
 

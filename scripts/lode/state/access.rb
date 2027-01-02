@@ -16,7 +16,8 @@ module Lode
   KB_LETTERS = { 'announcements' => 'A', 'buffs' => 'B', 'bigshot' => 'B', 'battle' => 'B', 'creatures' => 'C', 'debuffs' => 'D', 'treasure' => 'E', 'hotfav' => 'F',
                  'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'hotmagic2' => 'H', 'hotmagic3' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
                  'compass' => 'O', 'players' => 'P', 'quick' => 'Q', 'room' => 'R', 'story' => 'S', 'timers' => 'T', 'rt' => 'U', 'bars' => 'V',
-                 'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z' }.freeze
+                 'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z',
+                 **ESP_CHANNELS.transform_values { 'Y' } }.freeze
   # The map, by the cursor on it: a third of its window a press.
   KB_MAP = { 'ArrowLeft' => [-1, 0], 'ArrowRight' => [1, 0], 'ArrowUp' => [0, -1], 'ArrowDown' => [0, 1] }.freeze
   KB_MENU = [['ContextMenu', 0], ['F10', 1]].freeze

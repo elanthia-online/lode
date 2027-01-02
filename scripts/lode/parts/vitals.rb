@@ -286,6 +286,14 @@ module Lode
      [:announcements, top + 2 * h, l3_wide_h - top - 2 * h, 'ANNOUNCEMENTS', 'No announcements yet']]
   end
 
+  # A feed's [title, empty text], by its module's id; nil for another module.
+  def self.feed_words(id)
+    _, name = ESP_CHANNELS[id.to_s]
+    return [name.upcase, "Nothing heard on #{name} yet"] if name
+
+    l4_feed_boxes.find { |kind, *| kind.to_s == id.to_s }&.last(2)
+  end
+
   # One feed: lines ending back messages before the newest (0 = the newest at
   # the bottom), wrapped to the full width. A leading emoji (emessaging's
   # channel icon) gets a slot of its own, so a wrapped line lines up with the

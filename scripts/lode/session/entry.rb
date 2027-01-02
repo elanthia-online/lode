@@ -30,7 +30,14 @@ module Lode
   GLYPHS = {}
   U8 = ->(*cps) { GLYPHS[cps] ||= cps.pack('U*').freeze }
 
+  # The ESP channels THOUGHTS can leave out, each a module of its own too:
+  # the module's id => [the channel's word in the game's line, its name].
+  ESP_CHANNELS = { 'esphelp' => %w[help Help], 'espgeneral' => %w[general General], 'espmerchant' => %w[merchant Merchant], 'espinvoker' => %w[invoker Invoker],
+                   'espwyrmwatch' => %w[wyrmwatch Wyrmwatch], 'esponslaughts' => %w[onslaughts Onslaughts], 'esprealm' => %w[realm Realm] }.freeze
+  ESP_KEYS = ESP_CHANNELS.to_h { |id, (word, _)| [id, "thoughts-#{word}"] }.freeze # THOUGHTS' switch for each
+
   DEFAULT_SETTINGS = {
+    **ESP_KEYS.values.to_h { |key| [key, true] }, # the channel shows in THOUGHTS
     'display-silver'         => true,
     'display-bounty'         => true,
     'display-room'           => true,

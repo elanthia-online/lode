@@ -99,6 +99,7 @@ module Lode
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
                     'players' => { 'players-head' => 'true' },
                     'inventory' => { 'inventory-hands' => 'true' },
+                    'thoughts' => ESP_KEYS.values.to_h { |key| [key, 'true'] },
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'count', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-loot' => 'false', 'battle-arrivals' => 'false', 'battle-hazard-lines' => 'false', 'battle-companion' => 'false', 'battle-flavor' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',
@@ -122,7 +123,7 @@ module Lode
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers, the counts and bounty, and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
-                        'bars' => 'which bars it shows',
+                        'bars' => 'which bars it shows', 'thoughts' => 'which channels it shows', 'inventory' => 'whether it lists your hands',
                         'battle' => 'its names, health numbers, the dead, the hazards, the players along the top, your bars, your doll and the way the creatures face',
                         'hazards' => 'whether they show behind the story too, and their names there',
                         'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
@@ -367,7 +368,7 @@ module Lode
   end
 
   # The parts drawn in the game's own colours or yours.
-  MONO_NEVER = %w[story map quick speech thoughts announcements].freeze
+  MONO_NEVER = (%w[story map quick speech thoughts announcements] + ESP_CHANNELS.keys).freeze
   def self.part_mono?(id)
     return false if MONO_NEVER.include?(id) || id.start_with?('cs_', 'cp_')
 

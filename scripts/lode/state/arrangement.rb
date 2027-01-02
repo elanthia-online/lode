@@ -141,7 +141,11 @@ module Lode
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
-  L6_ADDED = %w[battle rt bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3].freeze
+  L6_ADDED = (%w[battle rt bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3] + ESP_CHANNELS.keys).freeze
+
+  # Where the channels listed before this one start, so that showing several covers none.
+  def self.esp_before(id, &at) = ESP_CHANNELS.keys.take_while { |other| other != id }.to_h { |other| [other, at.call(other)] }
+
   def self.l6_default_on?(id)
     key = settings['design'].to_s
     BOARD_KEYS.include?(key) ? board_defaults(key).key?(id) : !L6_ADDED.include?(id)
@@ -251,6 +255,9 @@ module Lode
     return (@l6_hot_default ||= l6_free_spot(l6_defaults, *HOTBAR_START).freeze) if id == 'hotbar'
     return (@l6_hotmagic_default ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze) if id == 'hotmagic'
     return (@l6_hotsplit_default ||= {})[id] ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze if HOT_SPLITS.include?(id)
+    if ESP_CHANNELS.key?(id)
+      return (@l6_esp_default ||= {})[id] ||= l6_free_spot(l6_defaults.merge(esp_before(id) { |other| l6_default(other) }), *ESP_START).freeze
+    end
     # Favorites: clear of where the two bars start, so showing all three covers none.
     return (@l6_hotfav_default ||= l6_free_spot(l6_defaults.merge(HOT_BARS.to_h { |b| [b, l6_default(b)] }), *HOTFAV_START).freeze) if id == 'hotfav'
 

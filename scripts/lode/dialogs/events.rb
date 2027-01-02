@@ -125,6 +125,8 @@ module Lode
     return creature_pictures_set(args[0]) if action == :creature_pictures
     return part_head_set(args[0], args[1]) if action == :part_head
     return inventory_hands_set(args[0]) if action == :inv_hands
+    return esp_set(args[0], args[1]) if action == :esp_set
+    return esp_module(args[0], args[1]) if action == :esp_module
     return creature_brief_set(args[0]) if action == :creature_brief
     return bar_show_set(args[0].to_s, args[1]) if action == :bar_show
     return creature_show_set(args[0].to_s, args[1]) if action == :creature_show

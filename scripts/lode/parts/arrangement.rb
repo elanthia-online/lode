@@ -17,7 +17,8 @@ module Lode
     %w[bigshot Bigshot fit], %w[calendar Calendar fit], %w[inventory Inventory fit],
     %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
     ['hotmagic2', 'Magic hotbar: second circle', 'fit'], ['hotmagic3', 'Magic hotbar: third circle', 'fit'],
-    %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
+    %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit],
+    *ESP_CHANNELS.map { |id, (_, name)| [id, "Thoughts: #{name}", 'fit'] }
   ].freeze
   L6_IDS = L6_PARTS.map(&:first).freeze
   L6_NAMES = L6_PARTS.to_h { |id, name, _| [id, name] }.freeze
@@ -207,6 +208,15 @@ module Lode
                     hands = inventory_hands?
                     { on: hands, flip: @style_procs[[id, :hands, hands]] ||= proc { @style_queue << [:dialog, :inv_hands, !hands] } }
                   end
+      # THOUGHTS: each channel in it or not, and each in a module of its own or not.
+      esp = if id == 'thoughts'
+              ESP_CHANNELS.map do |ch, (_, name)|
+                inside = settings[ESP_KEYS[ch]] != false
+                apart = Array(@esp_apart).include?(ch.to_sym)
+                [ch, name, inside, apart, @style_procs[[id, :esp, ch, inside]] ||= proc { @style_queue << [:dialog, :esp_set, ch, !inside] },
+                 @style_procs[[id, :esp_mod, ch, apart]] ||= proc { @style_queue << [:dialog, :esp_module, ch, !apart] }]
+              end
+            end
       # Its heading, on or off.
       heading = if HEAD_PARTS.key?(id)
                   shown = settings[HEAD_PARTS[id]] != false
@@ -354,6 +364,19 @@ module Lode
           if heading
             divider(key: 'd_head')
             button(key: 'part_head', label: HEAD_NAMES[id], indicator: :check, checked: heading[:on], on: { activate: heading[:flip] })
+          end
+          if esp
+            divider(key: 'd_esp')
+            group(key: 'esp_in_menu', menu: :submenu, label: 'Channels shown here') do
+              esp.each do |ch, name, inside, apart, flip, _|
+                button(key: "esp_in_#{ch}", label: apart ? "#{name} (in its own module)" : name, indicator: :check, checked: inside && !apart, disabled: apart, on: { activate: flip })
+              end
+            end
+            group(key: 'esp_mod_menu', menu: :submenu, label: 'Channels in modules of their own') do
+              esp.each do |ch, name, _, apart, _, flip|
+                button(key: "esp_mod_#{ch}", label: name, indicator: :check, checked: apart, on: { activate: flip })
+              end
+            end
           end
           if inv_hands
             divider(key: 'd_inv_hands')
@@ -657,7 +680,7 @@ module Lode
   def self.l6_min(id) = id == 'quick' ? [60, QUICK_ROW + 2] : L6_MIN
 
   # Parts with a wheel of their own.
-  def self.l6_wheel?(id) = %w[speech thoughts announcements timers bonuses story].include?(id) || l6_story_id?(id) ||
+  def self.l6_wheel?(id) = %w[timers bonuses story].include?(id) || L6_FEEDS.include?(id) || l6_story_id?(id) ||
     L6_LISTS.include?(id) || L6_PANES.include?(id)
 
   def self.l6_story_id?(id) = id == 'story' || id.start_with?('cs_')
@@ -668,7 +691,8 @@ module Lode
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
   L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3].freeze
   # The feeds: story windows when Lich has them (story_native?).
-  L6_FEEDS = %w[speech thoughts announcements].freeze
+  L6_FEEDS = (%w[speech thoughts announcements] + ESP_CHANNELS.keys).freeze
+  ESP_START = [400, 120].freeze # a channel's own module, when first shown
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds
 
   # A part's name: its own, or the custom stream's (from the view).

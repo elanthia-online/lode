@@ -181,7 +181,8 @@ module Lode
     @board_spots ||= {}
     want = { 'battle' => BATTLE_START, 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
              'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START,
-             **HOT_SPLITS.to_h { |part| [part, HOTMAGIC_START] } }.fetch(id, [400, L6_STREAM_H])
+             **HOT_SPLITS.to_h { |part| [part, HOTMAGIC_START] }, **ESP_CHANNELS.keys.to_h { |part| [part, ESP_START] } }.fetch(id, [400, L6_STREAM_H])
+    d = esp_before(id) { |other| board_default(key, other) }.merge(d) if ESP_CHANNELS.key?(id)
     d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
   end
@@ -428,9 +429,9 @@ module Lode
     when 'players'
       players_layers(l, src, s, 0, [(h - (no_head?('players') ? 0 : title_px) - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
                                                                      scroll: lists['players'].to_i)
-    when 'speech', 'thoughts', 'announcements'
-      kind, _top, _h, title, none = l4_feed_boxes.find { |k, *| k.to_s == id }
-      feed_layers(l, src, 0, w, h, title, (s[:feed] || {})[kind], none, kind)
+    when *L6_FEEDS
+      title, none = feed_words(id)
+      feed_layers(l, src, 0, w, h, title, (s[:feed] || {})[id.to_sym], none, id.to_sym)
     when 'doll'
       d = []
       body = figure_layers(d, m, src, nerves_top: true, hurt_only: m[:doll_hurt] == true)

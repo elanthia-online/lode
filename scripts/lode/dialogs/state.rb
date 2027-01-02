@@ -274,6 +274,7 @@ module Lode
       yes_no.('cal-grouped', 'A section for each calendar (off: every calendar in one list)'),
       yes_no.('item-drag', 'Drag items between containers (an item is never put on the ground)'),
       yes_no.('inventory-hands', INV_HANDS_NAME),
+      *ESP_CHANNELS.map { |id, (_, name)| yes_no.(ESP_KEYS[id], name) },
       pick.('hot-stance-1', 'First stance button', HOT_STANCE_NAMES), pick.('hot-stance-2', 'Second stance button', HOT_STANCE_NAMES),
       yes_no.('reconnect', 'Log me back in when the connection to the game drops'),
       pick.('palette', 'Colors to choose from', PALETTE_NAMES),
@@ -411,7 +412,10 @@ module Lode
         fields: [f.('combat-show'), f.('combat-order'), *COMBAT_SWITCHES.keys.map { |k| f.(k) }], note: restyle },
       { name: 'Communication', about: 'Speech, whispers, thoughts and announcements.',
         fields: [f.('messaging'), f.('familiar-speech'), f.('feed-pictures', 'Pictures before each line (off: select, copy, find and links instead)')],
-        more: [['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
+        more: [['Channels shown in THOUGHTS', ESP_KEYS.values.map { |key| f.(key) },
+                'A channel can have a module of its own too: right-click THOUGHTS, or CUSTOMIZE LAYOUT, then HIDDEN. While that shows, THOUGHTS leaves the channel to it. ' \
+                'With the pictures off, a change here is for the lines that come from then on.'],
+               ['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
         note: "Formatting shortens recognized death, login and logout notices and marks announcements.\n" \
               "\"Arlen just bit the dust!\" becomes \"Arlen #{LodeMessaging::DEATH_MARKER} Wehnimer's Landing\". " \
               "\"Arlen joins the adventure.\" becomes \"Arlen On\" and \"Arlen has disconnected.\" becomes \"Arlen Off\".\n" \

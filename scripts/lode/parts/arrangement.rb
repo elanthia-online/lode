@@ -16,6 +16,7 @@ module Lode
     %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[battle Battle fit], %w[treasure Treasure fit],
     %w[bigshot Bigshot fit], %w[calendar Calendar fit], %w[inventory Inventory fit],
     %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
+    ['hotmagic2', 'Magic hotbar: second circle', 'fit'], ['hotmagic3', 'Magic hotbar: third circle', 'fit'],
     %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
   ].freeze
   L6_IDS = L6_PARTS.map(&:first).freeze
@@ -654,7 +655,7 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3].freeze
   # The feeds: story windows when Lich has them (story_native?).
   L6_FEEDS = %w[speech thoughts announcements].freeze
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds

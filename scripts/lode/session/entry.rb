@@ -198,6 +198,8 @@ module Lode
     'hotbar-fill'            => 'across',
     'hotmagic-fill'          => 'across',
     'hotfav-fill'            => 'across',
+    'hotmagic2-fill'         => 'across',
+    'hotmagic3-fill'         => 'across',
     'creatures-bottom'       => false, # BOTTOM_PARTS: start at the part's bottom and fill upward
     'players-bottom'         => false,
     'buffs-bottom'           => false,

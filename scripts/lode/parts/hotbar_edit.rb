@@ -158,9 +158,10 @@ module Lode
 
   # The hotbars in a part: itself, or those in a panel of yours.
   def self.hot_bars_in(part)
+    return ['hotmagic'] if HOT_SPLITS.include?(part) # a circle of the magic bar's: what that bar shows and holds
     return [part] if HOT_PARTS.include?(part)
 
-    Array((own_panels.find { |p| p['id'] == part } || {})['parts']) & HOT_PARTS
+    (Array((own_panels.find { |p| p['id'] == part } || {})['parts']) & HOT_PARTS).map { |bar| HOT_SPLITS.include?(bar) ? 'hotmagic' : bar }.uniq
   end
 
   # What was removed, for the menus: [[bar, [[region, name], ...]], ...].
@@ -402,9 +403,10 @@ module Lode
       art: HOT_SPELL_ART[s[:num]] || HOT_KIND_ART[s[:kind]], drawn: HOT_SPELL_DRAWN[s[:num]] || HOT_KIND_DRAWN[s[:kind]], dim: s[:poor], cooling: s[:cooling], time: s[:time], end_ms: s[:end_ms], flash: s[:flash] }
   end
 
-  def self.hotmagic_layers(l, src, st, w)
+  # part: the magic bar, or one of its circles as a bar of its own (its heading is its title, its icons its own size).
+  def self.hotmagic_layers(l, src, st, w, part = 'hotmagic')
     st ||= {}
-    y = hot_top(l, 'hotmagic', st, w)
+    y = part == 'hotmagic' || st[:moving] ? hot_top(l, 'hotmagic', st, w) : 2
     return label(l, 4, y, w - 8, row_px, clip_w(st[:none].to_s, w - 8, BODY_SIZE), CAPTION, size: BODY_SIZE) unless st[:groups]
 
     st[:groups].each do |g|
@@ -412,7 +414,7 @@ module Lode
       buttons = g[:spells].map { |s| hot_spell_button(s) }
       own = st[:own] || {}
       buttons += Array(g[:mine]).filter_map { |k| own[k] && hot_blank(k, own[k]) }
-      y = hot_spread(l, src, 'hotmagic', buttons.map { |b| hot_held(hot_mine(b, own[b[:key]]), st) }, st, y, w) + 2
+      y = hot_spread(l, src, part, buttons.map { |b| hot_held(hot_mine(b, own[b[:key]]), st) }, st, y, w) + 2
     end
     hot_thin(l)
   end

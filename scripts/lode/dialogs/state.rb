@@ -437,7 +437,8 @@ module Lode
               'refuses the item, it stays in your hand.' },
       { name: 'Hotbars', about: 'Buttons for fighting, for what you know how to do, and for every spell you know.',
         fields: [f.('hot-stance-1'), f.('hot-stance-2'), f.('hot-ready-flash'), f.('alert-ready'), f.('alert-ready-sound')],
-        more: [['Fill order', [f.('hotbar-fill', 'Hotbar'), f.('hotmagic-fill', 'Magic hotbar'), f.('hotfav-fill', 'Favorites hotbar')]]],
+        more: [['Fill order', [f.('hotbar-fill', 'Hotbar'), f.('hotmagic-fill', 'Magic hotbar'), f.('hotfav-fill', 'Favorites hotbar'),
+                               f.('hotmagic2-fill', 'Magic hotbar: second circle'), f.('hotmagic3-fill', 'Magic hotbar: third circle')]]],
         note: "Show them first: CUSTOMIZE LAYOUT, HIDDEN, then Hotbar, Magic hotbar and Favorites hotbar.\n" \
               "Right-click a button to customize it: its name, its icon, and what it does (a command, a ;script or a macro), to move it, or to remove it. " \
               "Add a button... there makes a new one of your own. " \

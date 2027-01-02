@@ -141,7 +141,7 @@ module Lode
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
-  L6_ADDED = %w[battle rt bigshot calendar inventory hotbar hotmagic hotfav].freeze
+  L6_ADDED = %w[battle rt bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3].freeze
   def self.l6_default_on?(id)
     key = settings['design'].to_s
     BOARD_KEYS.include?(key) ? board_defaults(key).key?(id) : !L6_ADDED.include?(id)
@@ -250,6 +250,7 @@ module Lode
     return (@l6_cal_default ||= l6_free_spot(l6_defaults, *CAL_START).freeze) if id == 'calendar'
     return (@l6_hot_default ||= l6_free_spot(l6_defaults, *HOTBAR_START).freeze) if id == 'hotbar'
     return (@l6_hotmagic_default ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze) if id == 'hotmagic'
+    return (@l6_hotsplit_default ||= {})[id] ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze if HOT_SPLITS.include?(id)
     # Favorites: clear of where the two bars start, so showing all three covers none.
     return (@l6_hotfav_default ||= l6_free_spot(l6_defaults.merge(HOT_BARS.to_h { |b| [b, l6_default(b)] }), *HOTFAV_START).freeze) if id == 'hotfav'
 

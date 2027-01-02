@@ -90,7 +90,9 @@ module Lode
   }.freeze
   HOT_BARS = %w[hotbar hotmagic].freeze
   # The bars and FAVORITES, which holds buttons of both and none of its own.
-  HOT_PARTS = (HOT_BARS + ['hotfav']).freeze
+  # The magic bar's other circles as bars of their own (your profession's second and third), off the magic bar while they show.
+  HOT_SPLITS = %w[hotmagic2 hotmagic3].freeze
+  HOT_PARTS = (HOT_BARS + ['hotfav'] + HOT_SPLITS).freeze
   # The usual icons' colors say what a button is for: red attacks, yellow
   # is utility, blue buffs and green heals. [the line over it, by the icon's color]
   HOT_USE_LINES = { 'debuff' => [214, 92, 92], 'stun' => [232, 196, 64], 'spell' => [96, 150, 224], 'alien' => [96, 190, 110] }.freeze

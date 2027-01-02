@@ -1380,7 +1380,7 @@ RSpec.describe 'lode.lic' do
         expect(r.keys).to include('story', 'prompt', 'bars', 'rt', 'doll', 'creatures', 'hazards'), key
         expect(r['rt'][0]).to eq(r['bars'][0]), key
         expect(r).not_to have_key('bigshot')
-        expect(r.keys.sort).to eq((suite::L6_IDS - %w[battle bigshot calendar inventory hotbar hotmagic hotfav]).sort), key unless suite::BOARDS_SMALL.include?(key)
+        expect(r.keys.sort).to eq((suite::L6_IDS - %w[battle bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3]).sort), key unless suite::BOARDS_SMALL.include?(key)
       end
       expect(suite::BOARD_KEYS).to include('d3840x2160', 'v2160x3840')
     end
@@ -6086,6 +6086,41 @@ RSpec.describe 'lode.lic' do
     let(:now) { [100.0] }
     let(:known) { [] }
 
+    it 'gives a circle a bar of its own: off the magic bar while that bar shows, with its own icon size' do
+      stub_const('Stats', double(prof: 'Empath'))
+      groups = [['11', 'EMPATH'], ['2', 'MAJOR SPIRIT'], ['1', 'MINOR SPIRIT']].map do |id, title|
+        { id: id, title: title, folded: false, count: 1, spells: [{ key: "s#{id}01", top: "#{id}01", kind: :buff }], mine: [] }
+      end
+      allow(suite).to receive_messages(hot_known: [:any], hot_magic_groups_held: groups + [{ id: 'own', title: 'MY BUTTONS', spells: [], mine: [] }],
+                                       hot_own: {}, hot_key_names: {}, hot_moving: nil, hot_look: {})
+      board = ->(*ids) { { rects: ids.to_h { |id| [id, [0, 0, 100, 100]] } } }
+      ids = ->(st) { st[:groups].map { |g| g[:id] } }
+      expect(ids.call(suite.hotmagic_state(board.call('hotmagic')))).to eq(%w[11 2 1 own])
+      expect(suite.hotmagic_state(board.call('hotmagic'), 'hotmagic2')).to be_nil
+      both = board.call('hotmagic', 'hotmagic2')
+      expect(ids.call(suite.hotmagic_state(both))).to eq(%w[11 1 own])
+      expect(ids.call(suite.hotmagic_state(both, 'hotmagic2'))).to eq(['2'])
+      all = board.call('hotmagic', 'hotmagic2', 'hotmagic3')
+      expect(ids.call(suite.hotmagic_state(all))).to eq(%w[11 own])
+      expect(ids.call(suite.hotmagic_state(all, 'hotmagic3'))).to eq(['1'])
+      expect(ids.call(suite.hotmagic_state(board.call('hotmagic3'), 'hotmagic3'))).to eq(['1'])
+      stub_const('Stats', double(prof: 'Nobody'))
+      expect(suite.hotmagic_state(both, 'hotmagic2')[:none]).to match(/no circle/)
+      expect(suite.hot_bars_in('hotmagic2')).to eq(['hotmagic'])
+      expect(suite::HOT_SPLITS - suite::L6_IDS).to be_empty
+      suite::HOT_SPLITS.each { |part| expect(suite.l6_default(part).size).to eq(4) }
+      spells = [{ num: 201, name: 'Calm', kind: :ward, on: false, time: nil, cost: 1, type: 'defense' }]
+      draw = lambda do |part|
+        [].tap { |l| suite.hotmagic_layers(l, spec.art, { look: { title: true }, groups: [{ id: '2', title: 'MAJOR SPIRIT', spells: spells }] }, 300, part) }
+      end
+      said = ->(l) { l.filter_map { |ly| ly[:text] } }
+      expect(said.call(draw.call('hotmagic'))).to include('MAGIC')
+      own = draw.call('hotmagic2')
+      expect(said.call(own)).not_to include('MAGIC')
+      expect(said.call(own).join).to include('MAJOR SPIRIT')
+      expect(own.map { |ly| ly[:key].to_s }).to include('hot_c_2', 'hot_s_201')
+    end
+
     before do
       stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:mana) { 50 } })
       %w[Spells Buffs Cooldowns].each { |n| stub_const("Effects::#{n}", double(to_h: {})) }
@@ -8413,7 +8448,7 @@ RSpec.describe 'lode.lic' do
         letters = (suite::L6_IDS - ['prompt']).to_h { |id| [id, suite.kb_letter(id)] }
         expect(letters.values).to all(match(/\A[A-Z]\z/))
         expect(letters.values).not_to include('K')
-        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 3, 'H' => 2)
+        expect(letters.values.tally.select { |_, n| n > 1 }).to eq('B' => 3, 'H' => 4)
         expect(suite.kb_about).to include('C Creatures', 'H Hotbar then Magic hotbar')
       end
 

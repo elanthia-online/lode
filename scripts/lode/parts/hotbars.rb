@@ -46,7 +46,7 @@ module Lode
   def self.hotbar_state(l6)
     return nil unless part_read?(l6, 'hotbar')
 
-    @hot_shared = part_on_board?(l6, 'hotmagic')
+    @hot_shared = (['hotmagic'] + HOT_SPLITS).any? { |part| part_on_board?(l6, part) }
     @hot_fav_on = part_on_board?(l6, 'hotfav')
     target, corpse = hot_targets
     hot_row_state(target, corpse).merge(order: hot_list('hotbar', :order), hidden: hot_list('hotbar', :hidden) | hot_favs_out('hotbar'), keys: hot_key_names,
@@ -81,13 +81,16 @@ module Lode
   end
 
   # The magic bar: [{ title:, spells: [...] }] by circle, or why there is none.
-  def self.hotmagic_state(l6)
-    return nil unless part_read?(l6, 'hotmagic')
+  # part: the magic bar itself, or one of HOT_SPLITS, which shows one circle and takes it off the magic bar.
+  def self.hotmagic_state(l6, part = 'hotmagic')
+    return nil unless part_read?(l6, part)
 
     @hot_shared = true
     @hot_fav_on = part_on_board?(l6, 'hotfav')
     prof = Stats.prof.to_s
     circles = HOT_CIRCLES[prof]
+    return { none: 'Your profession has no circle for this bar' } if part != 'hotmagic' && !hot_split_circle(part)
+
     own = hot_own('hotmagic')
     if !circles && hot_added(own).empty?
       return { none: prof.empty? ? 'Waiting for your profession' : "No magic bar for a #{prof} yet. Right-click to add buttons of your own" }
@@ -95,6 +98,17 @@ module Lode
 
     known = circles ? hot_known(circles) : []
     groups = hot_magic_groups_held(known, own)
+    out = hot_splits_on(l6)
+    look = { own: hot_own('hotbar').merge(own), keys: hot_key_names, moving: hot_moving('hotmagic'), look: hot_look('hotmagic') }
+    if part != 'hotmagic'
+      mine = groups.select { |g| out[g[:id]] == part }
+      return look.merge(groups: mine) unless mine.empty?
+
+      return { none: 'Nothing to show just now. Right-click, Show, to change that' }
+    end
+    return { none: 'Its circles are on bars of their own' } if !groups.empty? && groups.all? { |g| out.key?(g[:id]) }
+
+    groups = groups.reject { |g| out.key?(g[:id]) }
     if groups.empty?
       return { none: 'Lich knows no spells for you yet' } if known.empty?
 
@@ -102,7 +116,18 @@ module Lode
       return { none: gone.empty? ? HOT_EMPTY : 'Nothing to show just now. Right-click, Show, to change that' }
     end
 
-    { groups: groups, own: hot_own('hotbar').merge(own), keys: hot_key_names, moving: hot_moving('hotmagic'), look: hot_look('hotmagic') }
+    look.merge(groups: groups)
+  end
+
+  # The circle a bar of its own shows: your profession's second, and its third.
+  def self.hot_split_circle(part)
+    circle = (HOT_CIRCLES[Stats.prof.to_s] || [])[HOT_SPLITS.index(part).to_i + 1]
+    circle && circle[0].to_s
+  end
+
+  # The circles off the magic bar just now: { circle => the part that shows it }.
+  def self.hot_splits_on(l6)
+    HOT_SPLITS.select { |part| part_on_board?(l6, part) }.filter_map { |part| (id = hot_split_circle(part)) && [id, part] }.to_h
   end
 
   # After Infomon's sync the spells known are read again.

@@ -180,7 +180,8 @@ module Lode
 
     @board_spots ||= {}
     want = { 'battle' => BATTLE_START, 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
-             'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START }.fetch(id, [400, L6_STREAM_H])
+             'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START,
+             **HOT_SPLITS.to_h { |part| [part, HOTMAGIC_START] } }.fetch(id, [400, L6_STREAM_H])
     d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
   end
@@ -359,7 +360,7 @@ module Lode
   L6_ROOMY = [80, TITLE_H + ROW + 2].freeze
   L6_ROOMY_PARTS = {
     'creatures' => [150, 72], 'battle' => [160, 110], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
-    'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'bigshot' => [110, 60],
+    'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'hotmagic2' => [70, 80], 'hotmagic3' => [70, 80], 'bigshot' => [110, 60],
     'calendar' => [150, 90],
     'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
   }.freeze
@@ -474,6 +475,7 @@ module Lode
     when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
     when 'hotbar' then hotbar_layers(l, src, m[:hotbar], w)
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
+    when *HOT_SPLITS then hotmagic_layers(l, src, m[id.to_sym], w, id)
     when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
       s = { creatures: { hazards: hazard_test_arts.map { |art| hazard_test_name(art) } } } if m.dig(:hazard_corner, :test)

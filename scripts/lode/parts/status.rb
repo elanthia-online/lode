@@ -74,7 +74,7 @@ module Lode
   # a board part's right-click menu or Text style its own (its style's
   # 'status', 'ink' and 'icons'). A combined effects window goes by buffs. Taken
   # from the model by page_size and render (apply_icon_sizes).
-  STATUS_WINDOWS = %w[buffs debuffs players creatures battle hotbar hotmagic hotfav gems].freeze
+  STATUS_WINDOWS = %w[buffs debuffs players creatures battle hotbar hotmagic hotfav hotmagic2 hotmagic3 gems].freeze
   STATUS_MODES = %w[text icons].freeze
   STATUS_MODE_NAMES = { 'text' => 'text only', 'icons' => 'art' }.freeze
   STATUS_INKS = %w[full bw].freeze
@@ -84,7 +84,7 @@ module Lode
   # (down). The usual one of each part: TIMERS' fills as it fits (its columns
   # go down a kind at a time, its tiles across).
   FILL_PARTS = { 'creatures' => 'across', 'players' => 'across', 'timers' => 'auto', 'buffs' => 'across', 'debuffs' => 'across',
-                 'hotbar' => 'across', 'hotmagic' => 'across', 'hotfav' => 'across' }.freeze
+                 'hotbar' => 'across', 'hotmagic' => 'across', 'hotfav' => 'across', 'hotmagic2' => 'across', 'hotmagic3' => 'across' }.freeze
   FILL_ORDERS = %w[across down].freeze
   FILL_NAMES = { 'auto' => 'As it fits (columns top to bottom, tiles left to right)', 'across' => 'Left to right, row by row',
                  'down' => 'Top to bottom, column by column' }.freeze
@@ -130,7 +130,7 @@ module Lode
                         'hotfav' => 'what it shows, and which buttons are favorites and their order' }
                       .merge(FILL_PARTS.to_h { |id, _| [id, 'its fill order'] }) { |_, own, fill| "#{own}, #{fill}" }.freeze
   ICON_PX_RANGE = [2, 72].freeze
-  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'battle' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'gems' => 24 }.freeze
+  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'battle' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'hotmagic2' => 36, 'hotmagic3' => 36, 'gems' => 24 }.freeze
   ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures, 'gems' => :gems }.freeze
   # The sizes by name before 1.39.0 (--effect-icons=large still works).
   LEGACY_ICON_PX = { 'xxlarge' => 48, 'xlarge' => 40, 'large' => 32, 'medium' => 24, 'small' => 16 }.freeze

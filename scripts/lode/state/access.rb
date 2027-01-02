@@ -14,7 +14,7 @@ module Lode
   # take turns, those of your own after these by their name's first letter.
   # (Alt and a digit stays the macro sets'.)
   KB_LETTERS = { 'announcements' => 'A', 'buffs' => 'B', 'bigshot' => 'B', 'battle' => 'B', 'creatures' => 'C', 'debuffs' => 'D', 'treasure' => 'E', 'hotfav' => 'F',
-                 'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
+                 'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'hotmagic2' => 'H', 'hotmagic3' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
                  'compass' => 'O', 'players' => 'P', 'quick' => 'Q', 'room' => 'R', 'story' => 'S', 'timers' => 'T', 'rt' => 'U', 'bars' => 'V',
                  'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z' }.freeze
   # The map, by the cursor on it: a third of its window a press.

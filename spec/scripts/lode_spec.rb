@@ -3669,6 +3669,27 @@ RSpec.describe 'lode.lic' do
         expect(left('you', 'Living earth erupts around you!')).to eq(['Living earth erupts around you!'])
       end
 
+      it 'hides what another player does to a creature in ALL and YOU, and that you are now targeting it' do
+        ally = '<a exist="-101" noun="Ally">Ally</a>'
+        his = '<a exist="-101" noun="Ally">his</a>'
+        moves = ["#{ally} rotates #{his} wrist, #{his} blade executing a casual spin as he advances on #{troll}!",
+                 "With a percussive snap, #{ally} shakes out #{his} arms in quick succession and bears down on #{troll} in a fury!",
+                 "Sidling in close, <a exist=\"-101\" noun=\"Ally\">he</a> drags the blade across the back of #{troll}'s right leg!",
+                 "Flowing with deadly grace, #{ally} smoothly reverses the direction of #{his} blade and slashes again!",
+                 "The mesmerizing sway of body and blade glides to its inevitable end with one final twirl of <a exist=\"-101\" noun=\"Ally\">Ally's</a> blade.",
+                 "Bloodstained light spills down from the heavens in an undulating deluge, bathing #{troll}'s form in a cascade of transcendent power!",
+                 "You are now targeting #{troll}."]
+        expect(left('you', moves)).to eq([])
+        expect(left('all', moves)).to eq([])
+        expect(left('off', moves)).to eq(moves)
+        kept = ["#{ally} searches #{troll}.", "#{ally} skinned #{troll}, yielding a troll hide.", "#{ally} says, \"Mind #{troll}!\"",
+                "In the nick of time, #{ally} interposes #{his} shield between you and #{troll}!", "#{ally} just arrived.", "#{ally}'s quickened movements settle to normal."]
+        expect(left('you', kept)).to eq(kept)
+        # a line about yourself is never another's move
+        stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Ally' } })
+        expect(filters.others_move?(moves[0], filters.plain_text(moves[0]))).to be(false)
+      end
+
       it 'shows a thing of the room that strikes you as you pass, whatever you did before it in the block, and never hides your death' do
         thing = '<a exist="51" noun="apparatus">glimmering boltstone apparatus</a>'
         bolt = ["As you move past a #{thing}, light builds within its depths before a scintillating bolt of electricity streaks toward you!",

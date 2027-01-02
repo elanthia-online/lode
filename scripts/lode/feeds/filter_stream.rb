@@ -351,6 +351,14 @@ def LodeFilters.downstream_proc
         LodeFilters.debug_filter("COMBAT (#{family})", line)
         next nil
       end
+
+      # Last, a line no rule above took and that would show: what another player does to a
+      # creature, and a few lines of the fight that are not an attack. Hidden here, after
+      # all that reads a line for what follows it, so nothing else changes by it.
+      if LodeFilters.hides_combat?(mode) && LodeFilters.others_move?(line, plain_line)
+        LodeFilters.debug_filter("COMBAT #{mode.upcase} (another player's move)", line)
+        next nil
+      end
     end
 
     # Always pass through prompt/nav/timing XML early so packet-level filters

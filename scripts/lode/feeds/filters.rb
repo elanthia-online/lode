@@ -646,6 +646,26 @@ module LodeFilters
   # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on you).
   def hides_combat?(mode) = %w[all you].include?(mode)
 
+  # What somebody else does to a creature, which no attack rule knows as one (the
+  # opening of a weapon technique, a flourish between two blows): the line names
+  # another player and a creature and says nothing of you, or is the end of such a move.
+  # Never speech, and never a search or a skinning, which BATTLE's own switch is for.
+  OTHERS_MOVE_ENDS = Regexp.union(/\AYou are now targeting .+\.\z/,
+                                  /\ABloodstained light spills down from the heavens in an undulating deluge, bathing /,
+                                  /\AFlowing with deadly grace, \w+ smoothly reverses the direction of \w+ blade and slashes again!\z/,
+                                  /\AThe mesmerizing sway of body and blade glides to its inevitable end with one final twirl of \w+'s /,
+                                  /\AWith a broad flourish, \w+ sweeps \w+ .+ into a whirling display /).freeze
+  OTHERS_MOVE_NOT = /"|\b(?:you|your|yours|yourself)\b|\b(?:search|skinn|gather|loot|point|nod|wave|smile|bow|whisper)/i.freeze
+
+  def others_move?(line, plain_line)
+    plain = plain_line.strip
+    return true if plain.match?(OTHERS_MOVE_ENDS)
+    return false unless line.match?(%r{<pushBold/>[^<]*<a exist="\d+"}) && !plain.match?(OTHERS_MOVE_NOT)
+
+    me = (Char.name.to_s rescue '')
+    line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.any? { |name| name != me }
+  end
+
   # Reads the persisted mode, migrating the old boolean "filter_combat_math"
   # setting (true -> "numbers", false/missing -> "off") for anyone upgrading
   # from before the 3-state cycle existed.

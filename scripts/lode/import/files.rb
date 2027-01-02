@@ -47,7 +47,7 @@ module Lode
     file.merge(counts: file[:cats].to_h { |cat, data| [cat, transfer_count(cat, data)] }, notes: notes)
   end
 
-  # The settings files in the Lich folder (sniffed, not read whole) and the
+  # The settings files in the Lich folder (sniffed, not read whole; LODE's, then Saga's, then Wrayth's) and the
   # backups, newest first: [[path, kind, label]].
   def self.transfer_files
     sniff = lambda do |f|
@@ -67,7 +67,7 @@ module Lode
 
       [f, 'wrayth', "#{File.basename(f)} (Wrayth, #{File.mtime(f).strftime('%Y-%m-%d %H:%M')})"]
     end
-    found = found.sort_by { |f, kind, _| [kind == 'saga' ? 0 : 1, -File.mtime(f).to_i] }
+    found = found.sort_by { |f, kind, _| [%w[lode saga].index(kind) || 2, -File.mtime(f).to_i] } # LODE's own files lead the list
     found += wrayth_own_files.map { |f, label| [f, 'wrayth', label] }
     # Saga saves its export where the browser puts downloads.
     home = (Dir.home rescue nil)

@@ -13326,6 +13326,7 @@ RSpec.describe 'lode.lic' do
           tb.build.each.to_h { |c| [c.props[:key].to_s, c.props] }
         end
         expect(page.call({})['dlg_map_pack_get']).to include(label: 'Download the maps', disabled: false)
+        expect(page.call({})['dlg_map_pack_m'][:content]).to include('If you save or upload the map database yourself, untick "Use the redrawn maps" first')
         expect(page.call({ have: true, count: 187 })['dlg_map_pack_get'][:label]).to eq('Look for new ones')
         expect(page.call({ have: true, count: 187 })['dlg_map_pack_said'][:content]).to eq('187 are on.')
         expect(page.call({ have: true })['dlg_map_pack_said'][:content]).to include('they are off')

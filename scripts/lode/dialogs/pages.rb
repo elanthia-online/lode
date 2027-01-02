@@ -1159,7 +1159,8 @@ module Lode
     ui.divider(key: 'dlg_map_pack_d')
     ui.text(key: 'dlg_map_pack_h', content: 'Redrawn maps', emphasis: :strong)
     ui.text(key: 'dlg_map_pack_m', content: "Each town with its surroundings on one map, and the guilds, halls and hunting grounds, all in one style. About 35 MB, from LODE's page on GitHub, and only when you ask.\n" \
-                                            'They follow the maps players have drawn over the years, and name their makers where the old map did. They are unofficial, and your saved map database is not changed.', tone: :neutral)
+                                            'They follow the maps players have drawn over the years, and name their makers where the old map did. They are unofficial, and your saved map database is not changed. ' \
+                                            'If you save or upload the map database yourself, untick "Use the redrawn maps" first: saved with them on, they stay in it.', tone: :neutral)
     ui.stack(key: 'dlg_map_pack', orientation: :horizontal, gap: 8) do
       button(key: 'dlg_map_pack_get', label: maps[:busy] ? "Downloading: #{maps[:busy]}" : (maps[:have] ? 'Look for new ones' : 'Download the maps'), disabled: maps[:busy] ? true : false,
              on: { activate: proc { events << [:dialog, :map_pack] } })

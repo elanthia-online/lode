@@ -3659,6 +3659,16 @@ RSpec.describe 'lode.lic' do
         expect(left('you', trap)).to eq(trap)
       end
 
+      it 'hides what your own abilities and worn things do by themselves in ALL and YOU, never a line that strikes you' do
+        own = ["Light grey barbs uncoil from the shadows nearby and lash out at #{troll}!", "Living earth erupts around #{troll}!", 'Your strength swells and you are fortified by the absorbed energy!',
+               'Shadows ripple across your umbrous wings as the attack slips past you, coiling back outward in a hungry, retaliatory lash.',
+               'The restless shadows surrounding your umbrous wings withdraw, slipping back into stillness.']
+        expect(left('you', own)).to eq([])
+        expect(left('all', own)).to eq([])
+        expect(left('off', own)).to eq(own)
+        expect(left('you', 'Living earth erupts around you!')).to eq(['Living earth erupts around you!'])
+      end
+
       it 'shows an attack whose roll comes before the line that says it struck you, roll first' do
         opens = "#{troll} shapes lightning between its hands, sending it forward in a forking blast!"
         roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'
@@ -9474,6 +9484,7 @@ RSpec.describe 'lode.lic' do
 
       it 'shows the very same line about one creature five times, then leaves it out; never a line with you, a player, or a thing of yours' do
         allow(suite).to receive(:loot_creature?) { |id| id == '4711' }
+        allow(suite).to receive(:loot_seen_path).and_return(File.join(Dir.mktmpdir('lode-seen'), 'lode', suite::LOOT_SEEN_FILE))
         same = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')}'s aura absorbs some of the damage!\r\n".sub("</a><popBold/>'s", "</a><popBold/> glows; its")
         suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
         expect(Array.new(7) { suite.loot_hear(same, heard) }).to eq(([same] * suite::LOOT_SAME) + [nil, nil])
@@ -9484,7 +9495,13 @@ RSpec.describe 'lode.lic' do
         yours = %(<pushBold/>The <a exist="31" noun="flower">silk flower</a><popBold/> only has 1 charge remaining.\r\n)
         came = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} stomps in.\r\n" # (the other switch's)
         [at_you, named, yours, came].each { |line| expect(Array.new(8) { suite.loot_hear(line, heard) }).to all(equal(line)), line }
-        suite.loot_stop # a new start counts again
+        # the counts are kept for good: a new start still leaves it out, and the other line goes on from one
+        suite.loot_stop
+        expect(JSON.parse(File.read(suite.loot_seen_path)).values.sort).to eq([1, suite::LOOT_SAME + 1])
+        expect(suite.loot_hear(same, heard)).to be_nil
+        expect(Array.new(suite::LOOT_SAME) { suite.loot_hear(other, heard) }).to eq(([other] * (suite::LOOT_SAME - 1)) + [nil])
+        suite.loot_stop
+        File.write(suite.loot_seen_path, 'not json') # (a file that cannot be read counts from nothing)
         expect(suite.loot_hear(same, heard)).to equal(same)
       ensure
         suite.settings['battle-flavor'] = false
@@ -9551,6 +9568,13 @@ RSpec.describe 'lode.lic' do
        'The restless shadows surrounding your umbrous wings withdraw, slipping back into stillness.'].each { |line| expect(flare.(line)).to be(true), line }
       ['Light grey barbs uncoil from the shadows nearby and lash out at you!', 'Tendrils of darkness lurch forward, striking you!', "Living earth erupts around #{creature}!",
        'Your strength swells and you are fortified by the absorbed energy!', 'Shadows ripple across the floor.'].each { |line| expect(flare.(line)).to be(false), line }
+      # COMBAT ALL and YOU hide all six, with the flare filter off too
+      own = LodeFilters::COMBAT_OWN_PROCS
+      ['Light grey barbs uncoil from the shadows nearby and lash out at a gorefrost golem!', 'Living earth erupts around a gorefrost golem!',
+       'Your strength swells and you are fortified by the absorbed energy!', 'The restless shadows surrounding your umbrous wings withdraw, slipping back into stillness.',
+       'Shadows ripple across your umbrous wings as the attack slips past you, coiling back outward in a hungry, retaliatory lash.',
+       'Tendrils of darkness lurch forward, striking a gorefrost golem!  The gorefrost golem appears to be afflicted with lingering shadow!'].each { |line| expect(line).to match(own), line }
+      ['Living earth erupts around you!', 'Tendrils of darkness lurch forward, striking you!', 'A gorefrost golem is held fast by the living earth!'].each { |line| expect(line).not_to match(own), line }
     end
 
     it 'has one of each for BATTLE\'s test, and looks a spell up in Lich\'s list once' do

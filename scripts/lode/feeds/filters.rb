@@ -146,6 +146,13 @@ module LodeFilters
     /The restless shadows surrounding your [^.!]+? withdraw, slipping back into stillness\./
   ].freeze
 
+  # What your own abilities and worn things do by themselves, hidden by COMBAT
+  # ALL and YOU whatever the flare filter is set to: the flares above, a
+  # gemstone's living earth, and the strength an absorbed spell gives you.
+  # Never a line of something striking you.
+  COMBAT_OWN_PROCS = Regexp.union(*LODE_FLARE_PATTERNS, /\ALiving earth erupts around (?!you\b)/,
+                                  /\AYour strength swells and you are fortified by the absorbed energy!/).freeze
+
   def load_flare_filter_patterns
     patterns = [GENERIC_FLARE_PATTERN, *LODE_FLARE_PATTERNS]
     patterns.concat(DMGFLARE_PATTERNS.values) if defined?(DMGFLARE_PATTERNS) && DMGFLARE_PATTERNS.is_a?(Hash)

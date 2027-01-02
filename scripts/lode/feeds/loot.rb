@@ -16,7 +16,8 @@ module Lode
   #   battle-companion     your own companion following you and idling. What it
   #                        does with your weapon stays.
   #   battle-flavor        a line about one creature alone, from the sixth time
-  #                        the very same line comes (counted since LODE started).
+  #                        the very same line comes (counted for good, in a
+  #                        file of LODE's own).
   # Never a line with you in it, or with a player's name: your own moves, and
   # what is done to you and to the others, are the story's.
   # A hook of its own, the last one before the story's: every other listener
@@ -28,7 +29,9 @@ module Lode
   LOOT_MS = 10_000
   LOOT_MOST = 8 # finds shown, the newest first
   LOOT_SAME = 5 # times the very same line is shown before it is left out
-  LOOT_SEEN = 600 # different lines counted
+  LOOT_SEEN = 4000 # different lines counted
+  LOOT_SEEN_FILE = 'seen_lines.json'
+  LOOT_SEEN_EVERY = 30 # seconds between two writes of the counts
   LOOT_KEYS = { 'battle-loot'         => 'What a search or skinning gave you over its creature, not in the story',
                 'battle-arrivals'     => 'No lines of creatures coming and going in the story (the pictures show them)',
                 'battle-hazard-lines' => 'No lines of hazards forming and fading in the story (while the hazards show here)',
@@ -69,6 +72,7 @@ module Lode
   def self.loot_tick(events)
     want = loot_wanted?(model && model[:l6])
     events << [:battle] if @loot_heard && loot_stale?
+    loot_seen_save if @loot_seen_new && Time.now.to_f - @loot_seen_at.to_f >= LOOT_SEEN_EVERY
     return if want == (@loot_heard == true)
 
     want ? loot_start(events) : loot_stop
@@ -88,6 +92,7 @@ module Lode
   end
 
   def self.loot_stop
+    loot_seen_save if @loot_seen_new
     @loot_heard = @loot_open = @loot_pal = @loot_seen = nil
     battle_lock.synchronize { @loots = nil }
     DownstreamHook.remove(LOOT_HEARS) rescue nil
@@ -214,9 +219,33 @@ module Lode
     return false unless loot_on?('battle-flavor') && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
     return false unless loot_creature?(ids.first) # (a thing of yours can be in bold too)
 
-    seen = (@loot_seen ||= {})
+    seen = (@loot_seen ||= loot_seen_read)
+    return true if seen[plain].to_i > LOOT_SAME # (counted no further: nothing more to keep)
+
     seen.shift if seen.size >= LOOT_SEEN && !seen.key?(plain)
+    @loot_seen_new = true
     (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
+  end
+
+  def self.loot_seen_path = File.join(DATA_DIR, 'lode', LOOT_SEEN_FILE)
+
+  # The counts of earlier runs: a line left out once stays out.
+  def self.loot_seen_read
+    all = JSON.parse(File.read(loot_seen_path))
+    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) }.first(LOOT_SEEN).to_h : {}
+  rescue StandardError
+    {}
+  end
+
+  # Written from the part's own tick, not while a line of the game waits.
+  def self.loot_seen_save
+    @loot_seen_new = false
+    @loot_seen_at = Time.now.to_f
+    FileUtils.mkdir_p(File.dirname(loot_seen_path))
+    File.write("#{loot_seen_path}.part", JSON.generate(@loot_seen || {}))
+    File.rename("#{loot_seen_path}.part", loot_seen_path)
+  rescue StandardError
+    nil
   end
 
   # Whether the id is a creature's in the room, alive or dead.

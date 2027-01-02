@@ -191,6 +191,12 @@ def LodeFilters.downstream_proc
         next nil
       end
 
+      # ... and what your own abilities and worn things do by themselves.
+      if LodeFilters.hides_combat?(mode) && plain_line.strip.match?(LodeFilters::COMBAT_OWN_PROCS)
+        LodeFilters.debug_filter("COMBAT #{mode.upcase} (your own proc)", line)
+        next nil
+      end
+
       family, result = LodeFilters::CombatClassifier.classify(LodeFilters.combat_families, line)
 
       # Each new attack sets the direction for its following rolls and hits.

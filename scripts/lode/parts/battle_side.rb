@@ -196,8 +196,9 @@ module Lode
 
   # The column, by its plan.
   # @return [Array(Integer, Integer)] where the creatures' field starts, and how wide it is
+  # @return [Array] where the creatures' side starts, how wide it is, and where the column's own things end
   def self.battle_side(l, src, m, side, w, h)
-    return [0, w] unless side
+    return [0, w, nil] unless side
 
     wide = side[:w]
     x = side[:left] ? 0 : w - wide
@@ -209,7 +210,7 @@ module Lode
         end
     battle_compact(l, src, m.merge(bonuses: side[:chips]), side, x, y) if side[:grid]
     l << { kind: :rectangle, mode: :fill, x: side[:left] ? wide : x - 1, y: title_px, w: 1, h: [h - title_px, 1].max, color: EDGE_DIM } unless no_dividers?
-    [side[:left] ? wide + 1 : 0, w - wide - 1]
+    [side[:left] ? wide + 1 : 0, w - wide - 1, side[:grid] ? y + side[:low].to_i : y, x]
   end
 
   # With pictures: your statuses and then your debuffs at the doll's left, your buffs at its right.

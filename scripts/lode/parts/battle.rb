@@ -15,7 +15,8 @@ module Lode
   BATTLE_SLOT_TEXT = 110 # the same, in text only
   BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
   BATTLE_GROUP_BAR = 4
-  BATTLE_GROUP_ALIGNS = { 'left' => 'At the left', 'center' => 'In the middle', 'right' => 'At the right' }.freeze
+  BATTLE_GROUP_ALIGNS = { 'left' => 'At the left', 'center' => 'In the middle', 'right' => 'At the right',
+                          'doll' => 'Under your doll, where there is room' }.freeze
   BATTLE_GROUP_MARKS = 4 # the most statuses before a name
   BATTLE_GROUP_WIDE = 320 # the widest one of them is with a line of injuries, which wants the room
   # An area in few letters, for the line of injuries under one of your group.
@@ -257,7 +258,8 @@ module Lode
         side = battle_side_plan(bt.merge(doll: bt[:doll]&.merge(bars: false)), m, w, h, src)
       end
       @battle_doll_drawn = side && (side[:zoom] * 100).round unless bt[:whole] # (for its menu: the size it has room for)
-      x0, wide = battle_side(l, src, m, side, w, h)
+      x0, wide, foot, mine = battle_side(l, src, m, side, w, h)
+      bt = bt.merge(group: nil) if battle_group_under(l, src, bt, side && [mine, side[:w]], foot, h)
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
       field = []
@@ -664,7 +666,8 @@ module Lode
   # middle, or at the side chosen. Two rows of them where the creatures keep
   # enough room.
   # @return [Integer] the height they take
-  def self.battle_group_row(l, src, bt, w, h, top)
+  # most: as many rows as that, for those under your doll.
+  def self.battle_group_row(l, src, bt, w, h, top, most: nil)
     all = bt[:group]
     return 0 if all.nil? || w < 40
 
@@ -681,7 +684,7 @@ module Lode
       return tall + 2
     end
     cols = ((w - 8) / wide_px(BATTLE_GROUP_CELL[0])).clamp(1, all.size)
-    rows = [(all.size.to_f / cols).ceil, cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1].min
+    rows = [(all.size.to_f / cols).ceil, most || (cols == 1 || h - top - (tall * 2) >= 110 ? 2 : 1)].min
     wide = [(w - 8) / cols, wide_px(hurt ? BATTLE_GROUP_WIDE : BATTLE_GROUP_CELL[1])].min
     x0 = { 'left' => 4, 'right' => w - 4 - (wide * cols) + 10 }[side] || ((w - (wide * cols)) / 2) # (a cell ends 10 short of the next)
     shown = all.size > rows * cols ? (rows * cols) - 1 : all.size
@@ -696,6 +699,22 @@ module Lode
       l << { kind: :region, key: 'grp_more', x1: x, y1: y, x2: x + wide - 10, y2: y + line, label: clip("+#{all.size - shown} more: #{all.drop(shown).map { |pc| pc[:name] }.join(', ')}", 200) }
     end
     (tall * rows) + 2
+  end
+
+  # Them under your doll and all that stands under it, where that is asked and the column
+  # has the room for one of them at least: one under the other, as many as it holds.
+  # @return [Boolean] whether they are drawn there (and so not along the top)
+  # side: the column's left edge and width. foot: where what stands in it ends.
+  def self.battle_group_under(l, src, bt, side, foot, h)
+    return false unless side && foot && bt[:group] && bt.dig(:people, :align) == 'doll'
+
+    rows = (h - foot - 4) / battle_member_h(battle_group_hurt?(bt))
+    return false if rows < 1
+
+    own = []
+    battle_group_row(own, src, bt, side[1], h, foot + 2, most: rows)
+    l.concat(shift(own, side[0], 0))
+    true
   end
 
   # One of them. Those of your group whose injuries are shown (pc[:marks]) have

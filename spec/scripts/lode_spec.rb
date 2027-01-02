@@ -11386,7 +11386,8 @@ RSpec.describe 'lode.lic' do
           sub, buttons = menu.()
           expect(sub.props).to include(menu: 'submenu', label: 'Players along the top')
           expect(buttons).to eq('battle-group' => [true, false], 'battle-room' => [false, false], 'battle-group-hurt' => [false, false],
-                                'battle-people-left' => [false, false], 'battle-people-center' => [true, false], 'battle-people-right' => [false, false])
+                                'battle-people-left' => [false, false], 'battle-people-center' => [true, false], 'battle-people-right' => [false, false],
+                              'battle-people-doll' => [false, false])
           suite.settings.merge!('battle-group' => false, 'battle-group-hurt' => true, 'battle-group-align' => 'left')
           expect(menu.()[1]).to include('battle-group' => [false, false], 'battle-group-hurt' => [true, true], 'battle-people-left' => [true, true], 'battle-people-center' => [false, true])
           suite.settings.merge!('battle-group-hurt' => false, 'battle-group-align' => 'left')
@@ -12718,6 +12719,26 @@ RSpec.describe 'lode.lic' do
         expect(suite::PART_SWITCHES['battle']).to include('battle-doll-status' => 'true')
         expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('battle-doll-status')
         expect(suite::BATTLE_KEYS).to include('battle-doll-status')
+      end
+
+      it 'puts your group under the doll where that is asked and the column has the room, else along the top' do
+        expect(suite::BATTLE_GROUP_ALIGNS).to include('doll')
+        group = [{ name: 'Ally', hp: [50, 100], group: true }, { name: 'Tester', hp: [80, 100], group: true }, { name: 'Someone', hp: [10, 100], group: true }]
+        bt = { group: group, people: { group: true, hurt: false, align: 'doll' } }
+        tall = suite.battle_member_h(false)
+        draw = ->(foot, h, look = bt) { [].tap { |l| @drawn = suite.battle_group_under(l, spec.art, look, [600, 200], foot, h) } }
+        names = ->(l) { l.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('grp_') } }
+        l = draw.call(300, 300 + 4 + (tall * 3))
+        expect(@drawn).to be(true)
+        expect(names.call(l).map { |r| r[:key] }).to eq(%w[grp_0 grp_1 grp_2])
+        expect(names.call(l).map { |r| r[:x1] }.uniq.size).to eq(1) # one under the other
+        expect(names.call(l)).to all(satisfy { |r| r[:x1] >= 600 && r[:x2] <= 800 && r[:y1] >= 300 })
+        two = draw.call(300, 300 + 4 + (tall * 2))
+        expect(names.call(two).map { |r| r[:key] }).to eq(%w[grp_0 grp_more])
+        expect(draw.call(300, 300 + tall)).to be_empty # no room for one: they keep the top
+        expect(@drawn).to be(false)
+        expect(draw.call(300, 900, bt.merge(people: bt[:people].merge(align: 'center')))).to be_empty
+        expect(suite.battle_group_under([], spec.art, bt, nil, nil, 900)).to be(false) # no doll
       end
 
       it 'gives the toolbar a third row while arranging in a narrow window, so HIDDEN is never cut off' do

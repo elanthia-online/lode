@@ -122,6 +122,7 @@ module Lode
     'battle-doll-hits'       => true, # the damage you take, over it
     'battle-doll-fill'       => false, # as large as the part has room for, whatever its size
     'battle-doll-status'     => true, # your statuses in a row of their own over it
+    'battle-doll-times'      => true, # the time left under each status, debuff and buff beside it
     'battle-doll-ring'       => true, # your roundtime as a ring under its feet
     'battle-doll-actions'    => '3', # ACT_LINES: how many of your last actions are listed under it
     'battle-map'             => false, # the map behind the creatures

@@ -12720,6 +12720,24 @@ RSpec.describe 'lode.lic' do
         expect(suite::BATTLE_KEYS).to include('battle-doll-status')
       end
 
+      it 'writes the time left under each status, debuff and buff beside the doll, with a switch, and makes the room for it' do
+        %w[DEFAULT_SETTINGS BATTLE_KEYS].each { |c| expect(suite.const_get(c)).to include('battle-doll-times') }
+        expect(suite::PART_SWITCHES['battle']).to include('battle-doll-times' => 'true')
+        expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('battle-doll-times')
+        expect(suite.battle_fx_per(1.0, 13)).to be < suite.battle_fx_per(1.0)
+        fx = [{ icon: 'x', name: 'Calm', tip: 'Calm', time: '45s', clock: { start_ms: 0, end_ms: 45_000 } }, { icon: 'x', name: 'Held', tip: 'Held', time: '' }]
+        draw = lambda do |cap|
+          [].tap { |l| suite.battle_fx_grid(l, spec.art, fx, 'bfb', { x: 100, y: 10, cols: 1, per: 4, size: 20, step: 26, times: cap }) }
+        end
+        times = ->(l) { l.select { |ly| ly[:kind] == :label && ly[:countdown] } }
+        expect(times.call(draw.call(0))).to be_empty
+        shown = times.call(draw.call(13))
+        expect(shown.map { |ly| [ly[:text], ly[:countdown]] }).to eq([['45s', { end: 45_000, format: 'compact' }]])
+        expect(shown.first[:y]).to be >= 10 + 20
+        row = [].tap { |l| suite.battle_statuses(l, spec.art, fx, { x: 0, y: 5, w: 200, mid: 100, size: 24, times: 13 }) }
+        expect(times.call(row).map { |ly| ly[:y] }).to eq([29])
+      end
+
       it 'makes the doll smaller in a low part, then lets the bars go, then the statuses and debuffs, and the doll last' do
         plan = ->(h, more = {}) { suite.in_window('battle') { suite.battle_side_plan({ doll: doll('left', { bars: true }.merge(more)), bars: 100 }, me, 700, h, src) } }
         tall = plan.(500)
@@ -13574,7 +13592,7 @@ RSpec.describe 'lode.lic' do
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll-buffs', false])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', 'doll'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars', true])
-        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100, ring: true, acts: 3, status: true)
+        expect(suite.battle_state(shown, { list: [] })[:doll]).to eq(side: 'left', debuffs: true, buffs: false, bars: true, compact: false, hurt: true, size: 100, ring: true, acts: 3, status: true, times: true)
         suite.dialog_handle([:dialog, :battle_set, 'battle-doll', 'middle'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-face', 'up'])
         suite.dialog_handle([:dialog, :battle_set, 'battle-bars-place', true])

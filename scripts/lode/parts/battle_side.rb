@@ -69,7 +69,17 @@ module Lode
   # The room the lines of your actions take.
   def self.battle_acts_tall(lines) = lines.to_i.positive? ? (lines.to_i * row_px) + 1 : 0
   # How many effects stand under each other beside a doll at zoom: their rings may touch, no more.
-  def self.battle_fx_per(zoom) = [((BATTLE_DOLL_BOX[1] * zoom) / (battle_fx_px(zoom) + 4.2)).floor, 1].max
+  # cap: the room under each for its time left.
+  def self.battle_fx_per(zoom, cap = 0) = [((BATTLE_DOLL_BOX[1] * zoom) / (battle_fx_px(zoom) + 4.2 + cap)).floor, 1].max
+
+  # An effect's time left under its picture, counted down by the page where it is known to the second.
+  def self.battle_fx_time(l, fx, x, y, w, cap)
+    time = fx[:time].to_s
+    return if cap.to_i.zero? || time.empty?
+
+    label(l, x - 3, y, w + 6, cap, time, VALUE, align: :center, size: CAP_SIZE)
+    l.last[:countdown] = { end: fx[:clock][:end_ms], format: 'compact' } if fx[:clock]
+  end
 
   # Your bars for the column: the BARS part's rows, as plain bars.
   def self.battle_side_rows(m, bt) = vital_bar_rows(m.merge(resources: nil, bars_off: bt[:bars_off]))
@@ -131,9 +141,10 @@ module Lode
     buffs = want[:buffs] ? true : false
     said = fit[:acts].to_i
     row = want[:status] ? true : false
+    cap = want[:times] ? hot_cap_h : 0
     [[row, bad, buffs, fit[:under], said], [row, bad, buffs, fit[:under], 0], [row, bad, buffs, 0, said], [row, bad, buffs, 0, 0],
      [false, false, buffs, 0, 0], [false, false, false, 0, 0]].uniq.each do |top, over, good, low, acts|
-      head = ->(z) { top ? battle_status_px(z) + 4 : 0 }
+      head = ->(z) { top ? battle_status_px(z) + 4 + cap : 0 }
       each = [over ? BATTLE_FX_COLS[:debuffs] : 0, good ? BATTLE_FX_COLS[:buffs] : 0].max
       # Beside the doll, each side: its effects' columns, and never less than the picture's own margin.
       beside = ->(z) { [each * (battle_fx_px(z) + 6), (fit[:over].to_i * z).ceil].max }
@@ -149,7 +160,7 @@ module Lode
       need = (own_w * zoom).ceil + 4 + (beside.(zoom) * 2)
       wide = [need, wide_px(BATTLE_SIDE_W), low.zero? ? 0 : fit[:grid_w]].max
       cols = each + ((wide - need) / (cell * 2))
-      return { w: wide, zoom: zoom, low: low, status: top ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: battle_fx_per(zoom),
+      return { w: wide, zoom: zoom, low: low, status: top ? battle_status_px(zoom) : 0, fx: battle_fx_px(zoom), per: battle_fx_per(zoom, cap), times: cap,
                dcols: over ? cols : 0, bcols: good ? cols : 0, debuffs: 0, buffs: 0, acts: acts }
     end
     nil
@@ -213,16 +224,16 @@ module Lode
     dx = x + ((side[:w] - own_w) / 2)
     y = title_px
     if side[:status].to_i.positive?
-      battle_statuses(l, src, over, { x: x + 2, y: y + 1, w: side[:w] - 4, mid: dx + (own_w / 2), size: side[:status] })
-      y += side[:status] + 4
+      battle_statuses(l, src, over, { x: x + 2, y: y + 1, w: side[:w] - 4, mid: dx + (own_w / 2), size: side[:status], times: side[:times] })
+      y += side[:status] + 4 + side[:times].to_i
     else
       bad = over + bad
     end
     pitch = (BATTLE_DOLL_BOX[1] * side[:zoom]) / side[:per].to_f
     dcols = (bad.size.to_f / side[:per]).ceil.clamp(1, [side[:dcols], 1].max)
-    battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: dcols, per: side[:per], size: side[:fx], step: -cell, pitch: pitch }) if side[:dcols].positive?
+    battle_fx_grid(l, src, bad, 'bfd', { x: dx - cell, y: y, cols: dcols, per: side[:per], size: side[:fx], step: -cell, pitch: pitch, times: side[:times] }) if side[:dcols].positive?
     bcols = (good.size.to_f / side[:per]).ceil.clamp(1, [side[:bcols], 1].max)
-    battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: bcols, per: side[:per], size: side[:fx], step: cell, pitch: pitch }) if side[:bcols].positive?
+    battle_fx_grid(l, src, good, 'bfb', { x: dx + own_w, y: y, cols: bcols, per: side[:per], size: side[:fx], step: cell, pitch: pitch, times: side[:times] }) if side[:bcols].positive?
     # The ring is on the ground: drawn first, so the doll stands in it.
     feet = y + (BATTLE_DOLL_BOX[1] * side[:zoom]).ceil
     under = side[:ring] ? battle_ring(l, src, side[:ring], dx + (own_w / 2), feet, side[:zoom], [x + 2, side[:w] - 4]) : feet
@@ -531,6 +542,7 @@ module Lode
     list.first(shown).each_with_index do |fx, i|
       x = x0 + ((size + 3) * i)
       icon(l, src, fx[:icon], x, at[:y], size, lich: fx[:lich], name: fx[:name])
+      battle_fx_time(l, fx, x, at[:y] + size, size, at[:times])
       l << { kind: :region, key: "bfs_#{i}", x1: x, y1: at[:y], x2: x + size, y2: at[:y] + size, label: fx[:tip] }
     end
     battle_fx_more(l, rest, 'bfs', x0 + ((size + 3) * shown), at[:y], size) unless rest.empty?
@@ -551,6 +563,7 @@ module Lode
       x, y = place.(i)
       battle_fx_ring(l, src, fx, x, y, ring)
       icon(l, src, fx[:icon], x + 2, y + 2, size, lich: fx[:lich], name: fx[:name])
+      battle_fx_time(l, fx, x, y + ring - 1, ring, at[:times])
       l << { kind: :region, key: "#{key}_#{i}", x1: x, y1: y, x2: x + ring, y2: y + ring, label: fx[:tip] }
     end
     battle_fx_more(l, list.drop(shown), key, *place.(shown), ring) if list.size > shown

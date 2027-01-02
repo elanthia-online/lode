@@ -325,6 +325,7 @@ module Lode
         # or not there is anything to show in it, so nothing moves as they come and go.
         look[:doll][:ring] = settings['battle-doll-ring'] != false
         look[:doll][:status] = settings['battle-doll-status'] != false
+        look[:doll][:times] = settings['battle-doll-times'] != false
         look[:ring] = battle_rt if look[:doll][:ring]
         look[:doll][:acts] = acts_lines
         look[:acts] = look[:test] ? acts_test : acts_now if acts_lines.positive?
@@ -445,7 +446,7 @@ module Lode
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-dead' => BATTLE_DEADS, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,
                    'battle-group-align' => BATTLE_GROUP_ALIGNS, 'battle-map-clicks' => BATTLE_MAP_CLICKS, 'battle-doll-actions' => ACT_LINES }.freeze
-  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-doll-ring battle-doll-status battle-doll-fill battle-fixed-fit battle-group-hurt battle-map battle-map-plates battle-loot battle-arrivals battle-hazard-lines battle-companion battle-flavor] +
+  BATTLE_KEYS = (%w[battle-names battle-hazards battle-group battle-room battle-bars battle-doll-debuffs battle-doll-buffs battle-doll-hurt-only battle-doll-hits battle-doll-ring battle-doll-status battle-doll-times battle-doll-fill battle-fixed-fit battle-group-hurt battle-map battle-map-plates battle-loot battle-arrivals battle-hazard-lines battle-companion battle-flavor] +
                  BATTLE_PICKS.keys).freeze
 
   # What is done with the dead, whatever an earlier LODE saved there (a switch: yes counted them).

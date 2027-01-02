@@ -19,6 +19,7 @@ module Lode
     suite = suite_state
     {
       scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: s['auto-resize'] ? @window : nil, # (unticked in SETTINGS: at its own size at once)
+      inner: s['auto-resize'] ? nil : @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
       bonuses: exp_bonuses&.reject { |key,| bars_off.include?(key) }, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],

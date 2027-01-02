@@ -7828,6 +7828,14 @@ RSpec.describe 'lode.lic' do
       2.times { suite.window_top_tick }
       expect(tops.size).to eq(1)
       suite.settings['window-top'] = false
+      # at its own size in a window of just that size the page gives up its last pixel, so no scroll bar comes for a fraction
+      m = LodeSpec.fresh_model(l6: suite.l6_view).merge(scale: 1.0, window: nil)
+      _, w, h, = suite.fit(m)
+      expect(suite.fit(m.merge(inner: [w, h + 1]))[1, 2]).to eq([w - 1, h - 1])
+      expect(suite.fit(m.merge(inner: [w - 1, h]))[1, 2]).to eq([w - 2, h - 2]) # a pixel short of it too
+      expect(suite.fit(m.merge(inner: [w + 40, h + 40]))[1, 2]).to eq([w, h]) # room to spare: whole
+      expect(suite.fit(m.merge(inner: [w - 200, h - 200]))[1, 2]).to eq([w, h]) # far too small: whole, and it scrolls
+      expect(suite.page_size(m.merge(inner: [w, h + 1]))).to eq([w, h + 1]) # its own size is still the whole of it
       # Okay with that box ticked: the lock is the arrangement's own size, and the box is never kept
       allow(suite).to receive(:window_own_size).and_return([1480, 905])
       fields = suite.dialog_settings_fields

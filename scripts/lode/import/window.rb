@@ -187,7 +187,7 @@ module Lode
     is = window_now or return
     %w[width height].each { |k| settings["window-#{k}"] = is[k] unless WINDOW_SIZES.cover?(settings["window-#{k}"].to_i) }
     lock = window_lock
-    return if lock.nil? || !WindowMover.ready? || [lock[0] - is['width'], lock[1] - is['height']].all? { |n| n.abs <= WINDOW_NEAR }
+    return if lock.nil? || !WindowMover.ready? || [lock[0] - is['width'], lock[1] - is['height']].all?(&:zero?) # (to the pixel: one short and the page scrolls)
 
     @window_lock_at = now + WINDOW_LOCK_WAIT
     @window_goal = { want: { 'width' => lock[0], 'height' => lock[1] }, tries: 0, at: now + WINDOW_SETTLE, lock: true }
@@ -233,7 +233,8 @@ module Lode
     want = goal[:want]
     off = ->(k, i = nil) { i ? want[k][i] - is[k][i] : want[k] - is[k] }
     move = (want['position'] ? [off.('position', 0), off.('position', 1)] : [0, 0]) + [off.('width'), off.('height')]
-    return @window_goal = nil if move.all? { |n| n.abs <= WINDOW_NEAR } || goal[:tries] >= WINDOW_TRIES
+    near = goal[:lock] ? 0 : WINDOW_NEAR
+    return @window_goal = nil if move.all? { |n| n.abs <= near } || goal[:tries] >= WINDOW_TRIES
 
     goal[:tries] += 1
     goal[:at] = now + WINDOW_SETTLE

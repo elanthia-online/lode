@@ -228,6 +228,8 @@
       - feat: your group can stand under your doll in BATTLE, one under the other, where the
         column has the room (right-click BATTLE, They stand). The room's other players keep the top.
       - fix: arranging in a narrow window cut HIDDEN off the toolbar. Its tools take a third row then.
+      - change: COMBAT ALL and YOU hide what another player does to a creature where it is no attack to
+        Lich (a weapon technique's opening, the flourishes between its blows), and "You are now targeting".
     v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
       - Their notes are in the script as 1.2.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic

@@ -453,8 +453,8 @@ module Lode
     from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     ends = [size, step].max # the first one's picture starts at the edge, however close they stand
     cols = [((room - from - 8 - ends) / step) + 1, 1].max
-    # Beside a boss they are smaller before any of them is left out.
-    while at[:of] && cols * rows < list.size && size > BATTLE_FIXED_LEAST && !text_mode?
+    # Beside a boss they are smaller before any of them is left out, or stands over the edge.
+    while at[:of] && (cols * rows < list.size || ends > room - from - 8) && size > BATTLE_FIXED_LEAST && !text_mode?
       size -= 4
       step = [(size * bt[:fixed][:space] / 100.0).round, 12].max
       ends = [size, step].max

@@ -10515,6 +10515,15 @@ RSpec.describe 'lode.lic' do
         expect(sizes[60][2]).to eq(1)
       end
 
+      it 'has none of the others over the edge of a narrow part, however large and far apart they are set' do
+        %w[right left].each do |face|
+          layers = drawn([captain, foe('1', slot: 0)], w: 340, h: 600, face: face, hazards: ['fire cloud'], fixed: { size: 240, space: 150, rows: 1, fit: false })
+          expect(one(layers, 'warg').size).to eq(1)
+          expect(one(layers, 'warg')[0]).to satisfy { |ly| ly[:x] >= 0 && ly[:x] + ly[:w] <= 340 }
+          expect(place(layers, '1')).to all(be_between(0, 340))
+        end
+      end
+
       it 'is far larger than the others in the formation that fills the part too, with the hazards at your end' do
         layers = drawn([captain, foe('1'), foe('2')], w: 900, h: 780, hazards: ['fire cloud'])
         expect(one(layers, 'captain')[0][:h]).to be > 550

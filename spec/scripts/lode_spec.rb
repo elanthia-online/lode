@@ -11103,7 +11103,7 @@ RSpec.describe 'lode.lic' do
         suite.bleed_hear(prompt)
         suite.bleed_ask
         expect(suite).to have_received(:quiet_job).once
-        clock.(40 + suite::BLEED_CLEAR)
+        clock.(40 + suite::BLEED_CLEAR + 0.01) # (40 and 40.5 can read a hair less than that apart)
         suite.bleed_ask
         expect(suite).to have_received(:quiet_job).twice
         # a script that sends without a pause holds it up only so long
@@ -11124,7 +11124,7 @@ RSpec.describe 'lode.lic' do
         before = asks
         suite.bleed_ask
         expect(asks).to eq(before)
-        clock.(300 + suite::BLEED_CLEAR)
+        clock.(300 + suite::BLEED_CLEAR + 0.01) # (300 and 300.5 can read a hair less than that apart)
         suite.bleed_ask
         expect(asks).to eq(before + 1)
         # a command for Lich is not waited for, and one that gets no prompt only so long

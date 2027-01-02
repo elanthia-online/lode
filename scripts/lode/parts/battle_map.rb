@@ -206,6 +206,8 @@ module Lode
     area = layers.find { |ly| ly[:kind] == :region && ly[:key] == BATTLE_MAP_AREA }
     pic = area && mv && mv[:src] && layers.find { |ly| ly[:kind] == :image && ly[:src] == mv[:src] }
     @battle_map_at = pic ? [pic[:x] - mv[:offset][0], pic[:y] - mv[:offset][1], *area.values_at(:x1, :y1, :x2, :y2)].freeze : nil
+    # Its buttons too (wounds, TEND, the heading's): while a drag moves the map their presses come through the same holder.
+    @battle_map_buttons = area ? layers.filter_map { |ly| ly.values_at(:key, :x1, :y1, :x2, :y2) if ly[:kind] == :region && ly[:activates] }.freeze : nil
   end
 
   # A click on BATTLE as the map takes one (LodeMap.surface): nil for one that is not the map's.
@@ -270,7 +272,7 @@ module Lode
     (@battle_map_pointer ||= { queue: events })[:on] ||= {
       pointer_press: proc { |ev| Lode.battle_map_press(ev.payload[:x].to_f, ev.payload[:y].to_f, ev.payload[:button], ev.payload[:state]) },
       pointer_motion: proc { |ev| events << [:battle] if Lode.battle_map_drag(ev.payload[:x].to_f, ev.payload[:y].to_f) },
-      pointer_release: proc { |_ev| (at = Lode.battle_map_let_go) && events << [:map, :surface, at] }
+      pointer_release: proc { |_ev| (click = Lode.battle_map_let_go) && events << click }
     }.freeze
   end
 
@@ -283,6 +285,10 @@ module Lode
 
     lx = (x - gx) / zoom
     ly = (y - gy) / zoom
+    # (the one drawn last lies on top)
+    on = (@battle_map_buttons || []).reverse_each.find { |_, ax, ay, bx, by| lx.between?(*[ax, bx].minmax) && ly.between?(*[ay, by].minmax) }
+    return @battle_map_held = { x: x, y: y, zoom: zoom, moved: false, button: on[0] } if on
+
     keys = BATTLE_MAP_KEYS.select { |_, bit| state.to_i.anybits?(bit) }.keys
     @battle_map_held = { x: x, y: y, zoom: zoom, from: battle_map_pan, moved: false, at: [lx, ly], keys: keys } if lx.between?(x1, x2) && ly.between?(y1, y2)
   end
@@ -294,23 +300,25 @@ module Lode
     dx = (x - held[:x]) / held[:zoom]
     dy = (y - held[:y]) / held[:zoom]
     held[:moved] ||= dx.abs >= BATTLE_MAP_DRAG || dy.abs >= BATTLE_MAP_DRAG
-    held[:moved] && battle_map_pan_to(held[:from][0] - dx, held[:from][1] - dy)
+    held[:moved] && !held[:button] && battle_map_pan_to(held[:from][0] - dx, held[:from][1] - dy)
   end
 
   # The button is up. The page keeps the pointer from the press on, so the canvas hears no click
   # of its own: a press that went nowhere is the click, and comes back as the map takes one.
-  # @return [Hash, nil] that click, nil after a drag
+  # @return [Array, nil] that click as the main loop takes it (the map's, or a button's), nil after a drag
   def self.battle_map_let_go
     held = @battle_map_held
     @battle_map_held = nil
     return nil unless held
     if held[:moved]
-      @battle_map_dragged = battle_now
+      @battle_map_dragged = battle_now unless held[:button]
       return nil
     end
+    return [:region, held[:button].to_s] if held[:button]
 
     @battle_map_clicked = battle_now
-    battle_map_point({ x: held[:at][0], y: held[:at][1], button: 'primary', modifiers: held[:keys] })
+    at = battle_map_point({ x: held[:at][0], y: held[:at][1], button: 'primary', modifiers: held[:keys] })
+    at && [:map, :surface, at]
   end
 
   # Whether the canvas's own click is one the release has sent already.

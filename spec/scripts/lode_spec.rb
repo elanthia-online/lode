@@ -14074,6 +14074,18 @@ RSpec.describe 'lode.lic' do
           hears[2].call(click.new({}))
           sheet = part.props[:layers][1]
           expect(events.pop(true)).to eq([:map, :surface, { x: area[:x1] + 30 - sheet[:x], y: area[:y1] + 20 - sheet[:y], button: 'primary', modifiers: ['shift'] }])
+          # a button of the part (a wound on the doll, TEND, the heading's) is pressed through the same holder
+          button = part.props[:layers].reverse.find { |ly| ly[:kind].to_s == 'region' && ly[:activates] }
+          bx = (button[:x1] + button[:x2]) / 2.0
+          by = (button[:y1] + button[:y2]) / 2.0
+          hears[0].call(click.new({ x: gx + (bx * zoom), y: gy + (by * zoom), button: 1 }))
+          hears[2].call(click.new({}))
+          expect(events.pop(true)).to eq([:region, button[:key].to_s])
+          hears[0].call(click.new({ x: gx + (bx * zoom), y: gy + (by * zoom), button: 1 }))
+          hears[1].call(click.new({ x: gx + ((bx + 40) * zoom), y: gy + (by * zoom) }))
+          hears[2].call(click.new({})) # dragged off it: nothing, and the map stays
+          expect(events).to be_empty
+          expect(suite.battle_map_dragged?).to be(false)
           # and should the canvas send its own click for it after all, that one is not a second
           bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'primary', modifiers: [] }))
           expect(events).to be_empty

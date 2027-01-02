@@ -285,14 +285,21 @@ module Lode
   # By the most health a creature can have, whatever its name: a boss takes four places, a mega boss all the room there is.
   BATTLE_BOSS_HP = 5000
   BATTLE_MEGA_HP = 10_000
+  BATTLE_MADE_UP_HP = 1_000_000 # people of the town have hundreds of millions, which says nothing of them
 
   # A boss is marked as one, and drawn full size. One that was raised to follow somebody is none.
+  # A dead one has no health to go by: it stays what it was, so it lies where it fell, as large (battle_order forgets it).
   def self.battle_boss(cr)
     return cr if cr[:relic] || cr[:full].to_s.match?(/\Aanimated /i)
-    most = cr[:hp] ? cr[:hp][1].to_i : 0
-    return cr if most < BATTLE_BOSS_HP
+    ranks = (@battle_ranks ||= {})
+    ranks[cr[:id]] = battle_rank(cr[:hp][1].to_i) if cr[:hp]
+    ranks[cr[:id]] ? cr.merge(boss: ranks[cr[:id]], grow: 1.0) : cr
+  end
 
-    cr.merge(boss: most >= BATTLE_MEGA_HP ? :mega : :boss, grow: 1.0)
+  def self.battle_rank(most)
+    return if most < BATTLE_BOSS_HP || most >= BATTLE_MADE_UP_HP
+
+    most >= BATTLE_MEGA_HP ? :mega : :boss
   end
 
   def self.battle_template(name) = (Lich::Gemstone::CreatureTemplate[name] rescue nil)
@@ -308,10 +315,11 @@ module Lode
   # Everyone keeps a place in the order they came; a new room starts over.
   def self.battle_order(list)
     room = (XMLData.room_count rescue nil)
-    @battle_places = [] unless @battle_places && room == @battle_room
+    @battle_places = @battle_ranks = nil unless room == @battle_room
     @battle_room = room
     ids = list.map { |cr| cr[:id] }
-    @battle_places = (@battle_places & ids) | ids
+    @battle_places = ((@battle_places || []) & ids) | ids
+    @battle_ranks = (@battle_ranks || {}).slice(*ids)
     list.sort_by { |cr| @battle_places.index(cr[:id]) }
   end
 

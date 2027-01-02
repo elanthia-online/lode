@@ -6626,7 +6626,7 @@ RSpec.describe 'lode.lic' do
       let(:stun) { File.binread(File.join(suite::Pictures::DIR, 'status', 'stun.png')) }
       let(:src) { { prefix: '/data/', pics: '/pics/' } }
 
-      def fresh = { '@said' => nil, '@step' => nil, '@job' => nil, '@all' => nil, '@looked' => 0, '@fine' => {} }.each { |k, v| mine.instance_variable_set(k, v) }
+      def fresh = { '@said' => nil, '@step' => nil, '@job' => nil, '@all' => nil, '@looked' => 0, '@fine' => {}, '@stale' => {} }.each { |k, v| mine.instance_variable_set(k, v) }
 
       before do
         stub_const('DATA_DIR', dir)
@@ -6675,6 +6675,23 @@ RSpec.describe 'lode.lic' do
         File.delete(File.join(here, 'a.png'))
         expect(look.call.keys).to eq(%w[b c])
         expect(mine.groups).to eq([['CUSTOM HOTBARS', [['pack_b.stun', 'B'], ['pack_c.stun', 'C']]]])
+      end
+
+      it 'show in color, not in an older picture\'s grayscale, where none can be made of the new one' do
+        FileUtils.mkdir_p(here)
+        path = File.join(here, 'sword.png')
+        File.binwrite(path, stun)
+        url = -> { mine.url(src, 'pack_sword', gray: true) }
+        mine.ensure_gray
+        expect(url.call).to eq('/data/gray_custom_hotbars1/sword.png')
+        plain = stun.dup
+        plain.setbyte(25, 6) # no palette
+        File.binwrite(path, plain)
+        mine.ensure_gray
+        expect(url.call).to eq('/data/custom_hotbars/sword.png')
+        File.binwrite(path, stun)
+        mine.ensure_gray
+        expect(url.call).to eq('/data/gray_custom_hotbars1/sword.png')
       end
 
       it 'puts one whose name starts with a heading under it, after those without one' do
@@ -11813,7 +11830,7 @@ RSpec.describe 'lode.lic' do
     before do
       allow(suite::BattleArt).to receive(:all).and_return(arts)
       allow(suite::BattleArt).to receive(:left_owed).and_return([0, 0]) # (the pictures facing left are made, unless an example says otherwise)
-      %i[@battle_kinds @battle_hits @battle_places @battle_room @battle_test @battle_test_hits @battle_due @battle_heard].each { |v| suite.instance_variable_set(v, nil) }
+      %i[@battle_kinds @battle_hits @battle_places @battle_ranks @battle_room @battle_test @battle_test_hits @battle_due @battle_heard].each { |v| suite.instance_variable_set(v, nil) }
     end
 
     # Without your doll, unless an example asks for it: most of these are about the creatures.
@@ -11893,8 +11910,42 @@ RSpec.describe 'lode.lic' do
       it 'goes by the most health it can have, whatever its name, never a follower that was raised or a phylactery' do
         boss = ->(more) { suite.battle_boss(foe('1', more))[:boss] }
         expect([4999, 5000, 9999, 10_000, 25_560].map { |most| boss.({ hp: [1, most] }) }).to eq([nil, :boss, :boss, :mega, :mega])
+        suite.instance_variable_set(:@battle_ranks, nil)
         expect(boss.({ hp: nil, art: 'silver_scaled_cold_wyrm' })).to be_nil
+        expect(boss.({ hp: [941_299_323, 941_299_323] })).to be_nil # one of the town's people
         expect([{ full: 'animated snowy warg packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([nil, nil])
+      end
+
+      it 'stays one when it dies, in the place and the size it had, until it is gone or you are' do
+        dead = { dead: true, hp: nil, statuses: %w[dead] }
+        near = { id: '1', full: 'niveous giant warg', name: 'warg', noun: 'warg', hp: [450, 600], statuses: [], badges: [], badge_lich: [], dead: false }
+        suite.settings.merge!('battle-dead' => 'greyed', 'battle-fixed-rows' => 2)
+        [5000, 10_000].product([nil, 'fixed']).each do |most, formation|
+          suite.settings['battle-formation'] = formation
+          big = near.merge(id: '9', full: 'battle-worn Empyrean captain', name: 'captain', noun: 'captain', hp: [1, most])
+          look = lambda do |*list|
+            state = suite.battle_state(shown, { list: list })
+            layers = suite.l6_part_layers('battle', { battle: state }, src, 1200, 500)
+            [layers.find { |ly| ly[:kind] == :region && ly[:key].to_s.end_with?('_9') }.values_at(:x1, :y1, :x2, :y2), one(layers, 'captain')[0].values_at(:x, :w, :h)]
+          end
+          alive = look.(near, big)
+          expect(look.(near, big.merge(dead))).to eq(alive), "#{most} #{formation}"
+          suite.battle_state(shown, { list: [near] })
+          expect(look.(near, big.merge(dead))).not_to eq(alive) # another one that was dead when it was first seen
+        end
+      ensure
+        suite.settings.merge!('battle-dead' => nil, 'battle-fixed-rows' => nil, 'battle-formation' => nil)
+      end
+
+      it 'stays inside the room there is, however narrow, beside hazards, another boss or your doll' do
+        doll = { doll: { side: 'right', debuffs: true, buffs: true, bars: false, compact: false, hurt: true, size: 100, ring: true, status: true, times: true, acts: 0 } }
+        boss = captain(id: '8', hp: [5000, 9090])
+        over = (110..700).step(10).to_a.product([120, 200, 300], [[[boss], {}], [[boss], { hazards: ['fire cloud'] }], [[captain, boss], {}], [[boss], doll]]).select do |w, h, (list, more)|
+          there = drawn(list, w: w, h: h, **more).find { |ly| ly[:key] == 'tgt_8' }
+          end_of = more.key?(:doll) ? drawn([], w: w, h: h, **more).filter_map { |ly| ly[:x] if ly[:kind] == :image }.min || w : w
+          there && there[:x2] > end_of
+        end
+        expect(over.map { |w, h, (list, more)| [w, h, list.size, more.keys] }).to eq([])
       end
 
       describe 'with less than 10000 health' do
@@ -11933,6 +11984,18 @@ RSpec.describe 'lode.lic' do
           suite.instance_variable_set(:@battle_slots, nil)
           layers = drawn(suite.battle_slots([wyrm, foe('1')], rows: 1), w: 900, h: 500, fixed: { size: 96, space: 100, rows: 1, fit: true })
           expect(one(layers, 'captain')[0][:h]).to be > one(layers, 'warg')[0][:h] * 2
+        end
+
+        it 'moves up when the place another one left keeps the last boss out, and the part makes room for them all' do
+          look = { fixed: { size: 96, space: 100, rows: 2, fit: false } }
+          shown = lambda do |slots, w|
+            layers = drawn(slots.each_with_index.map { |slot, i| wyrm(id: "9#{i}", slot: slot) }, w: w, h: 300, **look)
+            [one(layers, 'captain').size, words(layers).grep(/more/)]
+          end
+          expect(shown.([2, 6], 420)).to eq([2, []])
+          expect(shown.([0, 4], 420)).to eq([2, []])
+          expect(shown.([0, 4, 8], 420)).to eq([3, []]) # (smaller)
+          expect(suite.battle_fixed_spots([wyrm(id: '1', slot: 2), wyrm(id: '2', slot: 6)], 10, 2)[0].map { |cr| cr && cr[:id] }).to eq([nil, nil, '1', '1', '1', '1', '2', '2', '2', '2']) # room enough: nobody moves
         end
 
         it 'is never the one left out, in a full part or a narrow one' do

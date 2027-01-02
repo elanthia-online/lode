@@ -431,6 +431,7 @@ module Lode
     loop do
       some = battle_drawn(list, shown)
       _, wide, = battle_places(count.(some), room - from, tall / half, least)
+      wide = [wide, [(room - from - 8) / [count.(some), 1].max, 1].max].min # (one boss where there is a single place: it gets no more than that)
       last = [room - (wide * count.(some)), from].max # (clear of the hazards, which stand at your end)
       x0 = { 'left' => from, 'right' => last }.fetch(bt[:justify]) { ((w - (wide * count.(some))) / 2).clamp(from, last) }
       line = some.each_with_index.map do |cr, i|
@@ -474,10 +475,11 @@ module Lode
     from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     ends = [size, step].max # the first one's picture starts at the edge, however close they stand
     cols = [((room - from - 8 - ends) / step) + 1, 1].max
-    # Beside a mega boss they are smaller before any of them is left out, or stands over the edge; and a part that holds no boss makes room for it.
+    # Beside a mega boss they are smaller before any of them is left out, or stands over the edge; and a part too narrow for its bosses makes room for them.
     need = list.sum { |cr| battle_cells(cr, 0, rows).size }
-    big = need > list.size
-    while ((at[:of] && (cols * rows < need || ends > room - from - 8)) || (big && cols < 2)) && size > BATTLE_FIXED_LEAST && !text_mode?
+    bosses = list.count { |cr| battle_cells(cr, 0, rows).size > 1 }
+    wanted = (bosses / [rows / 2, 1].max.to_f).ceil * 2 # columns
+    while ((at[:of] && (cols * rows < need || ends > room - from - 8)) || cols < wanted) && size > BATTLE_FIXED_LEAST && !text_mode?
       size -= 4
       step = [(size * bt[:fixed][:space] / 100.0).round, 12].max
       ends = [size, step].max
@@ -624,7 +626,11 @@ module Lode
       true
     end
     bosses, rest = list.each_with_index.partition { |cr, _| battle_cells(cr, 0, rows).size > 1 }
-    bosses.each { |cr, i| put.(cr, cr[:slot] || i) || (capacity - 1).downto(0).any? { |slot| put.(cr, slot) } }
+    kept = bosses.all? { |cr, i| put.(cr, cr[:slot] || i) || (capacity - 1).downto(0).any? { |slot| put.(cr, slot) } }
+    unless kept # their places leave none for the last one: side by side from the nearest on, they may all fit
+      spots.fill(nil)
+      bosses.sort_by { |cr, i| cr[:slot] || i }.each { |cr, _| (0...capacity).any? { |slot| put.(cr, slot) } }
+    end
     late = rest.filter_map { |cr, i| cr unless put.(cr, cr[:slot] || i) }
     late.sort_by! { |cr| cr[:relic] ? 0 : 1 }
     spots.each_index { |i| spots[i] ||= late.shift if late.any? }

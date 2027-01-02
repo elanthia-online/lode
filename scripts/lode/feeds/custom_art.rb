@@ -24,6 +24,7 @@ module Lode
     @step = nil # what it is doing now
     @all = nil
     @looked = 0
+    @stale = {} # those whose grayscale was made of another picture of that name
     @fine = {} # the files that were looked into and are pictures
 
     def self.folder = File.join(DATA_DIR, 'lode', FOLDER)
@@ -69,7 +70,7 @@ module Lode
     # Its picture for a page; in color until its grayscale is made (WebUI refuses a page that names a missing one).
     def self.url(src, drawn, gray: false)
       name = name_of(drawn) or return
-      "#{src[:prefix]}#{gray && File.file?(File.join(DATA_DIR, 'lode', GRAY, "#{name}.png")) ? GRAY : FOLDER}/#{name}.png"
+      "#{src[:prefix]}#{gray && !@stale[name] && File.file?(File.join(DATA_DIR, 'lode', GRAY, "#{name}.png")) ? GRAY : FOLDER}/#{name}.png"
     end
 
     # For the picker: [[title, [[drawn, name], ...]], ...], those without a heading first; empty while there are none.
@@ -83,8 +84,13 @@ module Lode
       end
     end
 
+    # A picture that no grayscale can be made of (not a palette PNG) shows in color, also when one of
+    # that name had its own before.
     def self.ensure_gray
-      Pictures.make_grays(FOLDER, File.join(DATA_DIR, 'lode', GRAY), :gray_png, folder, all.keys)
+      place = File.join(DATA_DIR, 'lode', GRAY)
+      Pictures.make_grays(FOLDER, place, :gray_png, folder, all.keys)
+      made = Pictures.made_list(File.join(place, Pictures::GRAY_LIST))
+      @stale = all.keys.reject { |name| made[name] == CreatureArt.check(File.binread(File.join(folder, "#{name}.png"))) }.to_h { |name| [name, true] }
     end
 
     def self.start

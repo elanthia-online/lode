@@ -58,6 +58,11 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
 - The creature pictures for BATTLE are a download of their own: GET PICTURES in
   its heading. Your own go in Lich's `data/lode/creatures/`, named as the
   creature (`cave_troll.png`).
+- More pictures for hotbar buttons of your own are a download too: Get the Custom
+  Hotbars pictures, in Choose Art. Your own go in Lich's
+  `data/lode/custom_hotbars/`: PNGs with small letters, digits, `_` and `-` in
+  the file name, 1024 pixels a side at most. `travel--old_map.png` stands under
+  the heading TRAVEL.
 - For BATTLE's group row, each LODE keeps its character's health in a small file
   on this computer (`data/<game>/lode_group/`) while someone else is in the room,
   and deletes it when it stops. Your other characters here read it; nothing is

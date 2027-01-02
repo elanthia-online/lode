@@ -718,16 +718,18 @@ module LodeMap
         return respond('[map fix: off. The redrawn maps are on now: switch them off first (SETTINGS, Map, or ;lode --regional-maps=off; and stop ;regional_maps if it runs)]')
       end
       unless @fix_click
-        @fix_click = [x, y, @map]
+        @fix_click = [x, y, @map, marker_room]
         return respond("[map fix: First corner set at (#{x.round}, #{y.round}). Click second corner.]")
       end
 
-      fx, fy, on = @fix_click
+      fx, fy, on, first = @fix_click
       @fix_click = nil
       return respond('[map fix: the map shown is another one now. Click the first corner again.]') unless on == @map
 
       room = marker_room
       return respond('[map fix: no room to set]') unless room
+      # (both corners are one room's: you walked on, or the map database was read anew)
+      return respond('[map fix: the room is another one now. Click the first corner again.]') unless room.equal?(first)
 
       size = (((x - fx).abs + (y - fy).abs) / 2).round
       respond "#{room.id}; x: #{((x + fx) / 2).round}, y: #{((y + fy) / 2).round}, size: #{size}"

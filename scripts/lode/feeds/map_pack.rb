@@ -285,7 +285,7 @@ module Lode
         @ours ||= {}
         @on ||= []
         maps.each do |map|
-          @on << (one = [map, [], nil])
+          @on << (one = [map, [], nil, nil])
           @ours[map['image']] = true
           rooms = map['rooms'].filter_map do |id, box|
             room = list[id.to_i] or next
@@ -295,11 +295,12 @@ module Lode
             room
           end
           first = rooms.min_by(&:id) or next
+          names = ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"]
+          # (how many of each the room had of its own: taking them off goes back to that, however often it is tried)
+          one[3] = names.to_h { |tag| [tag, first.tags.count(tag)] }
+          one[1] = names
           one[2] = first
-          ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"].reverse_each do |tag|
-            one[1].unshift(tag)
-            first.tags.unshift(tag)
-          end
+          names.reverse_each { |tag| first.tags.unshift(tag) }
         end
         @on.select! { |_, _, first| first }
         LodeMap.pictures_changed(names_of(@on)) unless @on.empty?
@@ -309,25 +310,32 @@ module Lode
       raise
     end
 
-    # The titles LODE put on a map's lowest room come off: one of each, as they went on.
+    # The titles LODE put on a map's lowest room come off: the first of each, until the room has as
+    # many as it had of its own. Stopped halfway and tried again, it takes no title of the room's.
     def self.untitle(on)
-      on.each do |_, names, first|
-        while (tag = names.first)
-          (i = first&.tags&.index(tag)) && first.tags.delete_at(i)
-          names.shift
+      on.each do |_, names, first, had|
+        next unless first && had
+
+        names.each do |tag|
+          while first.tags.count(tag) > had[tag].to_i
+            i = first.tags.index(tag) or break
+            first.tags.delete_at(i)
+          end
         end
       end
     end
 
-    # ;regional_maps has the rooms now. LODE's titles come off; what the rooms were before
-    # stays on record, for when that script ends and the maps are switched off here.
+    # ;regional_maps has the rooms now. It looks for these very titles before it adds its own, so
+    # LODE's stay where they are; they and what the rooms were before stay on record, for when
+    # that script has ended and the maps are switched off here.
     def self.hand_over
       GUARD.synchronize do
         on = @on
         next if on.nil?
 
-        untitle(on)
+        @held = (@held || []) + on
         @on = nil
+        LodeMap.pictures_changed(names_of(on)) unless on.empty? # (that script's boxes are the ones to click now)
       end
     end
 
@@ -336,19 +344,19 @@ module Lode
     # next call goes on where this one ended.
     def self.take_off
       GUARD.synchronize do
-        on = @on
+        on = (@held || []) + (@on || [])
         ours = @ours # every picture LODE gave a room since the rooms were last as they had been
-        next @on = nil if ours.nil? || (on.nil? && @script) # nothing of ours on the rooms, or the script's to keep
+        next @on = nil if ours.nil? || (@on.nil? && @script) # nothing of ours on the rooms, or the script's to keep
 
-        untitle(on || [])
+        untitle(on)
         (@before || {}).each do |room, (image, box)|
           next unless ours[room.image]
 
+          room.image_coords = box # (the box first: while the picture is still LODE's, a call cut short here is done again)
           room.image = image # nil where it was on no map
-          room.image_coords = box
         end
-        @on = @before = @ours = nil
-        LodeMap.pictures_changed(names_of(on)) if on && !on.empty?
+        @on = @before = @ours = @held = nil
+        LodeMap.pictures_changed(names_of(on)) unless on.empty? # (also after ;regional_maps had them: the boxes are others now)
       end
     end
 

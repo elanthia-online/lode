@@ -210,7 +210,7 @@ def LodeFilters.downstream_proc
       inbound = (family == :attack && result.is_a?(Hash) && result[:inbound]) ||
                 LodeFilters.inbound_attack_text?(plain_line)
       flare_hit = LodeFilters.flare_line?(line) unless family == :flare
-      flare = family == :flare || flare_hit
+      flare = (family == :flare || flare_hit) && !plain_line.include?('"') # (somebody quoting a flare is speech)
       held = nil
       if mode == "you"
         mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)
@@ -441,7 +441,8 @@ def LodeFilters.downstream_proc
     # room/container listing, which never holds a flare).
     if LodeFilters.flare_filter_mode != "off" && !LodeFilters.non_combat_xml_line?(line) &&
        (flare_hit.nil? ? LodeFilters.flare_line?(line) : flare_hit)
-      if LodeFilters.hide_flare?(line, plain_line)
+      # (never what somebody says, who may be quoting a flare)
+      if !plain_line.include?('"') && LodeFilters.hide_flare?(line, plain_line)
         LodeFilters.debug_filter("FLARE (...)", line)
         next nil
       end

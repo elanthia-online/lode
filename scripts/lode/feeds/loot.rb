@@ -38,6 +38,7 @@ module Lode
   LOOT_ANSWER_SECS = 5 # a command is owed its answer this long
   LOOT_OWED_MOST = 20
   LOOT_CLEAR_LOOK = 5 # seconds between two looks at that file
+  LOOT_TAKEN = ' cleared to' # in the table's file: the time of the newest clear it has taken in (no line: its value is no whole number)
   LOOT_SEEN_SHOWN = 300 # lines the review lists
   LOOT_SEEN_SAID = 40 # lines the command prints
   REPEATED_CMD = /\A\*lode\s+repeated(?:\s+(\S.*?))?\s*\z/i.freeze
@@ -120,6 +121,8 @@ module Lode
 
   def self.loot_start(events)
     @loot_heard = true
+    @loot_sent = $_CLIENTBUFFER_&.last || :none # (only what is sent from now on is waited for)
+    @loot_owed = 0
     @loot_open = nil
     hook = proc do |text|
       loot_hear(text, events)
@@ -319,9 +322,11 @@ module Lode
     last = sent&.last
     return if last.nil? || last.equal?(@loot_sent)
 
-    at = @loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }
+    now = Time.now.to_f
+    @loot_owed = 0 if now - @loot_owed_at.to_f >= LOOT_ANSWER_SECS # (what was owed and never came is not renewed by a new command)
+    at = @loot_sent == :none ? -1 : (@loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }) # (:none: nothing had been sent when LODE began to listen)
     @loot_owed = [@loot_owed.to_i + (at ? sent.size - 1 - at : 1), LOOT_OWED_MOST].min
-    @loot_owed_at = Time.now.to_f
+    @loot_owed_at = now
     @loot_sent = last
   rescue StandardError
     nil
@@ -346,17 +351,32 @@ module Lode
   def self.loot_seen_read
     @loot_clear_at = Time.now.to_f
     @loot_clear_looked = nil
-    @loot_base = loot_seen_disk || {} # (what the file had: only what is counted over it is added at a write)
+    table, taken, = loot_seen_raw || [{}, 0.0]
+    late = loot_clears_read.select { |one| one['at'] > taken } # (told, and not out of the file yet)
+    table.delete_if { |line, _| late.any? { |one| loot_cleared?(one, line) } }
+    @loot_base = table # (what the file had: only what is counted over it is added at a write)
     @loot_base.dup
   end
 
-  # The table as the file has it now; nil where there is none to read.
-  def self.loot_seen_disk
+  # The file as it is now: [the table, the time of the newest clear it has taken in, whether there is no file].
+  # nil where there is a file and it cannot be read now: nothing is written over it then.
+  def self.loot_seen_raw
     all = JSON.parse(File.read(loot_seen_path))
-    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) && !line.match?(LOOT_SAME_NOT) }.first(LOOT_SEEN).to_h : nil
+    return [{}, 0.0, false] unless all.is_a?(Hash)
+
+    taken = all[LOOT_TAKEN]
+    taken = File.mtime(loot_seen_path).to_f unless taken.is_a?(Numeric) # (a file of before there was such a time)
+    [all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) && !line.match?(LOOT_SAME_NOT) }.first(LOOT_SEEN).to_h, taken.to_f, false]
+  rescue Errno::ENOENT
+    [{}, 0.0, true]
+  rescue JSON::ParserError
+    [{}, 0.0, false] # (not a table: begun anew)
   rescue StandardError
     nil
   end
+
+  # The table as the file has it now; nil where there is none to read.
+  def self.loot_seen_disk = loot_seen_raw&.first
 
   # One LODE at a time reads and writes the shared files. Not had after a few tries: nil, and the next turn tries again.
   def self.loot_locked
@@ -397,12 +417,15 @@ module Lode
   end
 
   # What was cleared, the newest last: [{ 'at' => seconds, 'all' => true | 'lines' => [...] | 'word' => '...' }].
-  def self.loot_clears_read
+  # strict: nil where there is a file and it cannot be read now (nothing is written over it then).
+  def self.loot_clears_read(strict: false)
     all = JSON.parse(File.read(loot_clear_path))
     soon = Time.now.to_f + 60 # (a time that cannot be would stop every later clear)
     all.is_a?(Array) ? all.select { |one| one.is_a?(Hash) && one['at'].is_a?(Numeric) && one['at'].to_f.between?(0, soon) }.last(LOOT_CLEARS) : []
-  rescue StandardError
+  rescue Errno::ENOENT, JSON::ParserError
     []
+  rescue StandardError
+    strict ? nil : []
   end
 
   # Whether a clearing takes the line: all of them, the lines picked, or every line that names the word.
@@ -439,27 +462,36 @@ module Lode
   def self.loot_seen_clear(what)
     @loot_seen ||= loot_seen_read
     loot_clears_apply(now: true)
-    one = what.slice('all', 'lines', 'word').merge('at' => [Time.now.to_f, @loot_clear_at.to_f + 0.001].max)
+    one = what.slice('all', 'lines', 'word')
     # Here first, so that what is said is what was done; then told to the others.
     before = @loot_seen.size
     [@loot_seen, @loot_base].compact.each { |table| table.delete_if { |line, _| loot_cleared?(one, line) } }
     gone = before - @loot_seen.size
-    @loot_clear_at = one['at']
-    @loot_clear_told = loot_clear_tell(one)
-    (@loot_clear_owed ||= []) << [one, @loot_clear_told] # (kept until the file has it: a write that fails is tried again)
+    (@loot_clear_owed ||= []) << one # (kept until the others are told: the write that tells them takes it out of the file)
     @loot_clear_owed.shift while @loot_clear_owed.size > LOOT_CLEARS
-    loot_seen_save # (out of the file too, whether or not the others could be told)
+    loot_seen_save
+    @loot_clear_told = @loot_clear_owed.empty?
     gone
   rescue StandardError
     0
   end
 
-  # Writes a clear where every LODE reads it within LOOT_CLEAR_LOOK seconds.
-  # @return [Boolean] whether it was written
-  def self.loot_clear_tell(one)
-    loot_locked { loot_write(loot_clear_path, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS))) } ? true : false
-  rescue StandardError
-    false
+  # Tells every LODE what this one cleared and has not told yet. Called with the lock held, so a
+  # clear and the table without its lines are one step to every other LODE: each reads the clears
+  # under the same lock before it writes. The time of a clear is the time it is told.
+  # @return [Boolean] whether nothing is left to tell
+  def self.loot_clears_tell
+    owed = @loot_clear_owed
+    return true if owed.nil? || owed.empty?
+
+    log = loot_clears_read(strict: true) or return false
+    at = [Time.now.to_f, @loot_clear_at.to_f + 0.001, log.last ? log.last['at'] + 0.001 : 0].max
+    mine = owed.each_with_index.map { |one, i| one.merge('at' => at + (i * 0.001)) }
+    return false unless loot_write(loot_clear_path, JSON.generate((log + mine).last(LOOT_CLEARS)))
+
+    @loot_clear_at = mine.last['at'] # (done here already, when it was asked)
+    owed.shift(mine.size)
+    true
   end
 
   # The table for the review: [[line, times]], the most seen first.
@@ -531,36 +563,37 @@ module Lode
   # Written from the part's own tick, not while a line of the game waits. Every character's LODE
   # shares the file: what this one counted since it last read it is added to what the file has
   # now, so two that learn different lines keep both, and a line cleared meanwhile stays cleared.
-  # What this LODE cleared is taken out of the file too, and the others are told of it, at
-  # this write or, where that fails, at the next one that works.
+  # All of it is one step under the lock: the clears of the others are taken in, this LODE's own
+  # are told, and the table is read, cleared of what it has not taken in yet, added to and written.
+  # A file that is there and cannot be read is never written over: the next turn tries again.
   def self.loot_seen_save
-    loot_clears_apply(now: true)
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
-    owed = (@loot_clear_owed || []).dup
-    owed.each { |pair| pair[1] ||= loot_clear_tell(pair[0]) }
-    clears = owed.map(&:first)
     done = loot_locked do
+      loot_clears_apply(now: true)
+      next false unless loot_clears_tell
+
+      disk, taken, none = loot_seen_raw
+      next false if disk.nil?
+
+      log = loot_clears_read
+      late = log.select { |one| one['at'] > taken }
+      disk.delete_if { |line, _| late.any? { |one| loot_cleared?(one, line) } }
+      taken = [taken, *log.map { |one| one['at'] }].max
       mine = (@loot_seen || {}).dup
-      base = @loot_base || {}
-      if (disk = loot_seen_disk)
-        disk.delete_if { |line, _| clears.any? { |one| loot_cleared?(one, line) } }
-        mine.each do |line, n|
-          more = n - base[line].to_i
-          disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min if more.positive?
-        end
-        disk = disk.to_a.last(LOOT_SEEN).to_h
-      else
-        disk = mine.dup # (no file, or one that cannot be read: this LODE's table is all there is)
+      base = none ? {} : (@loot_base || {}) # (no file: this LODE's table is all there is)
+      mine.each do |line, n|
+        more = n - base[line].to_i
+        disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min if more.positive?
       end
-      next false unless loot_write(loot_seen_path, JSON.generate(disk))
+      disk = disk.to_a.last(LOOT_SEEN).to_h
+      next false unless loot_write(loot_seen_path, JSON.generate(disk.merge(LOOT_TAKEN => taken)))
 
       # (a line counted while this was written is not lost: it is over what the file has, for the next write)
       @loot_base = disk.dup
       (@loot_seen || {}).each { |line, n| (more = n - mine[line].to_i).positive? && (disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min) }
       @loot_seen_new = true unless disk == @loot_base
       @loot_seen = disk
-      (@loot_clear_owed || []).reject! { |pair| pair[1] && owed.any? { |old| old.equal?(pair) } }
       true
     end
     @loot_seen_new = true if !done || !(@loot_clear_owed || []).empty? # (the next turn writes it)

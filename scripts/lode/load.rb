@@ -120,6 +120,7 @@ module LodeFiles
     import/warnings
     import/files
     import/window
+    session/early
     main
   ].freeze
 

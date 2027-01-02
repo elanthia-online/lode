@@ -326,7 +326,9 @@ module Lode
     Thread.current[:lode_nolines] = lines_off
     # Each part's text style; outside CUSTOMIZE LAYOUT a right-click menu to change it.
     styles = m[:styles] || {}
-    menus = arrange ? [] : order.select { |id| style_part?(id) }
+    menus = arrange || m[:early] ? [] : order.select { |id| style_part?(id) }
+    # Before the login the words stand in the story, or the largest module without one.
+    told = m[:early] && (rects.key?('story') ? 'story' : rects.max_by { |_, (_, _, w, h)| w * h }&.first)
     chips_was = Thread.current[:lode_chips]
     track_was = Thread.current[:lode_track]
     chips = Thread.current[:lode_chips] = {}.compare_by_identity
@@ -387,9 +389,10 @@ module Lode
         if id == 'inventory'
           part += with_font(l6_part_font(id, pw, ph)) { inv_count_layers(m[:inventory], pw, !arrange && (m[:lists] || {})[id].to_i.positive?) }
         end
-        layers += part
+        layers += m[:early] ? early_blank(id, part) : part
       end
       layers += corner_names if id == 'story' && !window.(id)
+      with_font(l6_part_font(id, pw, ph)) { early_label(layers, m[:early], pw, ph) } if told == id
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
       if id == 'battle'
         # The map behind its creatures runs to the part's edge: the outline again, over it.
@@ -445,7 +448,7 @@ module Lode
     dialog_focus = nil
     sizing = arrange ? v[:size] : nil
     arrange_drag = drag ? true : false
-    behind = m[:dialog] ? true : false
+    behind = m[:dialog] || m[:early] ? true : false # before the login everything is inert, as behind a dialog
     boxes = []
     kb = m[:kb]
     kb_cid = nil
@@ -503,7 +506,7 @@ module Lode
               if id == 'story' && corner_names.any?
                 composite(key: 'l6h_names', placement: at.(x, y).merge(pass_through: true), width: w, height: h, scale: scale, clip_layers: true, layers: corner_names)
               end
-            elsif id == 'map'
+            elsif id == 'map' && !m[:early]
               Lode.with_font(Lode.l6_part_font(id, w, h)) do
                 composite(**canvas.merge(height: Lode.title_px, placement: at.(x, y)))
                 map_focus = Lode.map_window(self, events, m[:map], *inset.(x, y, w, h), scale, bg, tabbed.include?(id) ? nil : pointer.(id, :size))

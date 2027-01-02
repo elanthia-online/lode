@@ -3,7 +3,7 @@
 module Lode
   def self.settings
     @settings ||= begin
-      s = (CharSettings[:settings] || ubersuite_settings).dup
+      s = (@early ? @early[:saved] : CharSettings[:settings] || ubersuite_settings).dup
       # 1.28.0's defaults, once over what was saved: extra large effects,
       # large creatures and players, the lich outline doll (a custom doll or
       # the drawn figure stays).
@@ -58,7 +58,10 @@ module Lode
     end
   end
 
-  def self.save_settings = (CharSettings[:settings] = split_bar_groups(settings).dup)
+  # Before the login there is no name to save under (session/early).
+  def self.save_settings
+    CharSettings[:settings] = split_bar_groups(settings).dup unless @early
+  end
 
   def self.debug(text) = (echo(text) if settings['display-debug'])
 

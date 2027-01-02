@@ -3037,7 +3037,7 @@ RSpec.describe 'lode.lic' do
 
   describe 'as the launcher frontend' do
     # The switch at the top of the module, run again as a fresh start would.
-    let(:switch) { LodeSpec::CODE.delete("\r")[/^  if \$frontend\.to_s == FRONTEND_ENTRY .*?^  end$/m] }
+    let(:switch) { LodeSpec::CODE.delete("\r")[/^  def self\.report_saga\n.*?^  report_saga unless early_start\?$/m] }
     let(:frontend) { Module.new { class << self; attr_accessor :client; end } }
 
     around do |example|
@@ -3060,6 +3060,15 @@ RSpec.describe 'lode.lic' do
       $frontend = 'saga' # what Frontend.client= does in Lich
       expect(suite.frontend_entry?).to be(true)
       expect(suite.sole_frontend?).to be(true)
+    end
+
+    it 'waits with that while the connector starts it before the login' do
+      $frontend = 'lode'
+      stub_const('Script', double(current: double(vars: %w[early early])))
+      suite.module_eval(switch)
+      expect(frontend.client).to be_nil
+      suite.report_saga
+      expect(frontend.client).to eq('saga')
     end
 
     it 'leaves every other frontend as it is' do
@@ -3283,6 +3292,134 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'the window before the login' do
+    let(:saved) { { 'design' => 'l6', 'text-base' => 'fira-12', 'defaults-rev' => 7, 'background' => '#000000' } }
+    let(:argv) { %w[--login tester --GS3 --frontend=lode] }
+    let(:store) { { 'GSIV:Tester' => saved } }
+    let(:xml) { { name: '', game: '', next_level_text: '', next_level_value: nil } }
+    let(:vars) { %i[@early @settings @window @login_at @autostart_ended @autostart_ran @end_session] }
+
+    around do |example|
+      was = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      model = suite.model
+      example.run
+    ensure
+      was.each { |v, value| suite.instance_variable_set(v, value) }
+      suite.model = model
+    end
+
+    before do
+      vars.each { |v| suite.instance_variable_set(v, nil) }
+      helpers = Module.new { def self.resolve_instance(argv) = { '--GS3' => 'GS3', '--shattered' => 'GSF', '--dr' => 'DR' }[argv.find { |a| a.match?(/\A--(?:GS3|shattered|dr)\z/) }] }
+      stub_const('Lich::Common::Authentication::LoginHelpers', helpers)
+      stub_const('Lich::Common::Settings', double(db_adapter: nil))
+      allow(Lich::Common::Settings).to receive(:get_scoped_setting) { |scope, key, script_name:| store[scope] if key == :settings && script_name == 'lode' }
+      stub_const('XMLData', double)
+      xml.each_key { |k| allow(XMLData).to receive(k) { xml[k] } }
+      stub_const('Script', double)
+      allow(Script).to receive(:running?) { |*| @autostart }
+      allow(Lich).to receive(:log) if Lich.respond_to?(:log)
+      @now = 100.0
+      allow(suite).to receive(:l6_now) { @now }
+    end
+
+    def early = suite.instance_variable_set(:@early, suite.early_who(argv).merge(events: Queue.new))
+
+    it 'knows the character and the game Lich was started for, by what is saved for them' do
+      expect(suite.early_who(argv)).to include(name: 'Tester', game: 'GSIV', saved: saved)
+      expect(suite.early_who(%w[--login Tester --shattered])).to be_nil # nothing saved there
+      expect(suite.early_who(%w[--login Tester --dr])).to be_nil
+      expect(suite.early_who(%w[--GS3])).to be_nil
+      expect(suite.early_who(%w[--login --GS3])).to be_nil
+    end
+
+    it 'reads that character\'s settings, and saves nothing until the login' do
+      kept = { settings: { 'background' => '#123456' } }
+      stub_const('Lode::CharSettings', kept)
+      early
+      suite.settings['background'] = '#ffffff'
+      suite.save_settings
+      expect(kept).to eq(settings: { 'background' => '#123456' })
+      expect(saved['background']).to eq('#000000')
+      suite.early_take
+      expect(suite.settings['background']).to eq('#123456')
+      suite.save_settings
+      expect(kept[:settings]['background']).to eq('#123456')
+    end
+
+    it 'draws every layout with nothing in its modules, and nothing in it can be used' do
+      (['l6'] + suite::BOARD_KEYS).each do |design|
+        early
+        suite.instance_variable_set(:@settings, suite::DEFAULT_SETTINGS.merge('design' => design))
+        tree = spec.build(suite.early_model)
+        board = tree.each.find { |c| c.cid.to_s.end_with?('board') || c.props[:key].to_s == 'board' } || tree.each.find { |c| c.props[:disabled] }
+        expect(board.props[:disabled]).to be(true), design
+        words = tree.each.select { |c| c.type.to_s == 'composite' }.flat_map { |c| Array(c.props[:layers]) }.filter_map { |ly| ly[:text] }
+        expect(words).to include('Logging Tester in...'), design
+        expect(words.grep(/yet|Nobody|No creatures|Right-click|Start killtracker/)).to eq([]), words.grep(/yet|Nobody|No creatures|Right-click|Start killtracker/).inspect
+      end
+    end
+
+    it 'says so when the game is slow to answer, or has closed the connection' do
+      early
+      expect(suite.early_words(3).size).to eq(1)
+      expect(suite.early_words(suite::EARLY_SLOW + 1).last).to match(/longer than usual/)
+      allow(suite).to receive(:early_refused?).and_return(true)
+      expect(suite.early_words(3)).to eq(['Tester is not in: the game closed the connection.'])
+    end
+
+    it 'takes no event before the login' do
+      expect { suite::DEAD_EVENTS << [:region, 'hot_1'] << [:prompt, :submit, 'look'] }.not_to raise_error
+    end
+
+    it 'is done once the character is in and autostart has ended' do
+      stub_const('Lich::Common::PostLoad', Module.new)
+      expect(suite.login_done?).to be(false)
+      xml.merge!(name: 'Tester', game: 'GSIV')
+      expect(suite.login_done?).to be(false) # no experience line yet
+      xml.merge!(next_level_text: '500 until next level', next_level_value: 50)
+      @autostart = true
+      expect(suite.login_done?).to be(false)
+      @autostart = false
+      expect(suite.login_done?).to be(false)
+      @now += suite::AUTOSTART_SETTLE + 0.1
+      expect(suite.login_done?).to be(true)
+    end
+
+    it 'does not wait for ever for an autostart that is not there or does not end' do
+      stub_const('Lich::Common::PostLoad', Module.new)
+      xml.merge!(name: 'Tester', next_level_text: '500 until next level', next_level_value: 50)
+      [false, true].each do |runs|
+        suite.instance_variable_set(:@login_at, nil)
+        @autostart = runs
+        expect(suite.login_done?).to be(false)
+        @now += suite::AUTOSTART_MAX + 0.1
+        expect(suite.login_done?).to be(true)
+      end
+    end
+
+    it 'keeps the place the window was given and a close for the main loop, and drops keys' do
+      early[:geometry] = { width: 800, height: 600 }
+      queue = suite.instance_variable_get(:@early)[:events]
+      [[:keymap, 'F1', 0], [:close]].each { |ev| queue << ev }
+      taken = suite.early_take
+      expect(Array.new(taken[:events].size) { taken[:events].pop }).to eq([[:configure, { width: 800, height: 600 }], [:close]])
+      expect(suite.early_take).to be_nil
+    end
+
+    it 'logs out when its window is closed, and does not keep one for somebody else' do
+      allow(suite).to receive_messages(sole_frontend?: true, login_done?: false, early_drop: nil)
+      early[:events] << [:close]
+      expect(suite.early_wait).to eq(:closed)
+      expect(suite.end_session?).to be(true)
+      xml.merge!(name: 'Quinn', game: 'GSIV')
+      allow(suite).to receive(:login_done?).and_return(true)
+      early
+      expect(suite.early_wait).to eq(:in)
+      expect(suite).to have_received(:early_drop).twice
+    end
+  end
+
   describe 'the connector in a game full of other players' do
     let(:connector) { Module.new.tap { |m| m.module_eval(suite::CONNECTOR_SOURCE) }.const_get(:LodeConnector) }
     let(:exit_line) { "--- Lich: lode has exited.\r\n" }
@@ -3309,8 +3446,8 @@ RSpec.describe 'lode.lic' do
       sleep 0.4
       yield lich
       sleep 0.8
-      @opening = lines.first(3)
-      lines.drop(3)
+      @opening = lines.first(4)
+      lines.drop(4)
     ensure
       lich&.close
       runner&.join(2)
@@ -3318,10 +3455,10 @@ RSpec.describe 'lode.lic' do
       server&.close
     end
 
-    it 'tells the game that it is ready right after the handshake, so the login does not wait' do
+    it 'ends the handshake at once and starts the suite, so its window opens during the login' do
       @up = true
       expect(typed { |_| nil }).to eq([])
-      expect(@opening).to eq(['KEY', connector::FE_LINE, ''])
+      expect(@opening).to eq(['KEY', connector::FE_LINE, '', ';lode early'])
     end
 
     # A stand-in game that says nothing more until it gets a line after <playerID>.
@@ -3330,7 +3467,7 @@ RSpec.describe 'lode.lic' do
       session = connector::Session.new('127.0.0.1', server.addr[1], 'KEY', times: { wake: 0.2, autostart: 30, quit: 0.2 }.merge(times), notify: ->(_) {})
       runner = Thread.new { session.run }
       lich = server.accept
-      3.times { lich.gets }
+      4.times { lich.gets }
       got = []
       lich.write("Please wait for connection to game server.\r\n#{"<playerID id='1'/>\r\n" if known}")
       reader = Thread.new do
@@ -7068,7 +7205,7 @@ RSpec.describe 'lode.lic' do
 
     it 'is how the loop draws, after the first page' do
       body = LodeSpec::CODE[/^  def self\.run\n.*?^  end\n/m]
-      expect(body.scan('Lich::API.webui_refresh(page)').size).to eq(1)
+      expect(body).not_to include('webui_refresh')
       expect(body.scan('redraw(page)').size).to be >= 15
     end
   end

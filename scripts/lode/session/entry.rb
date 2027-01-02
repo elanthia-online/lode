@@ -5,8 +5,8 @@ module Lode
   # The Frontends tab's LODE entry (data/frontends.yml) runs
   # data/lode/connector.rb, and Lich names the session
   # 'lode'. The suite, and other scripts, follow Saga's stream and
-  # checks, so the session reports Saga from here on. This runs before
-  # anything below reads $frontend.
+  # checks, so the session reports Saga: from here on, or when LODE was
+  # started before the login, once that is done (session/early).
   FRONTEND_ENTRY = 'lode'
 
   # How the session was launched: the launcher passes --frontend=lode,
@@ -19,11 +19,21 @@ module Lode
     false
   end
 
-  if $frontend.to_s == FRONTEND_ENTRY && defined?(Lich::Common::Frontend)
+  # Whether the connector started this before the character was in.
+  def self.early_start?
+    Script.current.vars[1].to_s.casecmp?('early')
+  rescue StandardError
+    false
+  end
+
+  def self.report_saga
+    return unless $frontend.to_s == FRONTEND_ENTRY && defined?(Lich::Common::Frontend)
+
     Lich::Common::Frontend.instance_variable_set(:@lode_entry, true)
     Lich::Common::Frontend.client = 'saga'
     Lich.log 'info: lode: launched as the LODE frontend; the session reports Saga'
   end
+  report_saga unless early_start?
 
   # Emoji and symbols from their code points, made once each: the source
   # stays ASCII (the scripts repository refuses any other character).

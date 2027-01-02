@@ -286,6 +286,9 @@ unless defined?(LodeFiles) && LodeFiles.in_use?
 end
 
 args = Script.current.vars[1..] || []
+# The connector's start, before the character is in (session/early).
+early = args.first.to_s.casecmp?(Lode::EARLY_ARG)
+args = [] if early
 case args.first.to_s.downcase
 when 'help'
   Lode.help
@@ -337,14 +340,14 @@ no_kill_all
 no_pause_all
 Lode.refresh_connector
 Lode.bring_files_along
-# The experience line comes with login; go on without it after 30 seconds.
-exp_wait = Time.now
-wait_while do
-  (XMLData.next_level_text !~ /(experience|until next level)/ || !XMLData.next_level_value.integer?) &&
-    Time.now - exp_wait < 30
-end
+Lode.early_open if early
 begin
-  Lode.run
+  closed = Lode.early_wait == :closed if early
+  Lode.report_saga
+  # The experience line comes with login; go on without it after 30 seconds.
+  exp_wait = Time.now
+  wait_while { !Lode.experience_known? && Time.now - exp_wait < Lode::EXPERIENCE_MAX } unless closed || early
+  Lode.run unless closed
 rescue StandardError => e
   Lode.msg "stopped by an error: #{e.class}: #{e.message}"
   Lich.log "lode: #{e.class}: #{e.message}\n\t#{(e.backtrace || []).first(12).join("\n\t")}"

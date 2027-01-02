@@ -73,15 +73,8 @@ module Lode
     error.class.name.to_s.end_with?('SchemaViolationError') || error.message.to_s.include?('image source is not a registered served file')
   end
 
-  def self.run
-    @asc = { total_points: 0, experience: 0, pulse: 0, next_atp: 50_000 }
-    @exp = { first: true, start: Time.now, old: 0, value: 0, text: '', per_hour: 0, last_pulse: 0, total: 0,
-             seen_text: nil }
-    reset_day_if_needed
-    reconnect_begin
-    @resources_known = resources_known?
-
-    owner = Script.current
+  # Everything the page draws with: made where it is missing, and served to it.
+  def self.prepare_art(owner)
     dir = File.join(DATA_DIR, 'lode')
     @doll_src = custom_doll_path
     names = Art.ensure(dir, doll: @doll_src)
@@ -98,16 +91,62 @@ module Lode
       Traced.ensure_msg(dir)
     end
     safely('app icon', nil) { AppIcon.ensure(dir) }
-    safely('frontends entry', nil) { frontend_first_start }
-    who = Char.name.to_s.gsub(/[^A-Za-z0-9_-]/, '')
+    who = who_name.gsub(/[^A-Za-z0-9_-]/, '')
     prefix = Lich::WebUI.service.register_files("lode_#{who}", dir, owner: owner)
     pics = Lich::WebUI.service.register_files("lode_pics_#{who}", Pictures::DIR, owner: owner, script_root: Pictures::DIR)
     self.art = names.transform_values { |n| prefix + n }
                     .merge(prefix: prefix, pics: pics, race_dolls: race_dolls?, looks: race_dolls?, msg: true)
-    @looks_dir = dir
+  end
+
+  # The size the window opens with: the locked one, or the one it had; nil for the layout's own.
+  def self.window_first
+    saved = settings['window']
+    window_lock || (saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil)
+  end
+
+  # The window's page, drawn and ready to open.
+  def self.make_page(owner, events)
+    auto = settings['auto-resize']
+    lock = window_lock
+    saved = settings['window'] if auto || lock
+    props = { bare: true, theme: :dark, size: @window || lock || page_size(model) }
+    props[:position] = saved['position'] if saved && saved['position']
+    props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(DATA_DIR, 'lode', AppIcon::FILE))
+    handlers = { close: proc { events << [:close] } }
+    # Macro keys come from the page (the keymap facility); a macro's later steps
+    # (after \p) come back through the queue.
+    handlers[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
+    # With a configure handler the page owns its geometry: Lich stops saving
+    # it, so the size and position are kept in this script's settings.
+    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto || lock
+    # The title names the suite, so Task Manager (expand the browser) and the
+    # taskbar tell this window from an ordinary browser one.
+    page = Lich::API.webui_page(owner: owner, id: 'lode', title: window_title, props: props, on: handlers) do |ui|
+      m = Lode.model
+      Lode.render(ui, m, Lode.art, m && m[:early] ? DEAD_EVENTS : events)
+    end
+    Lich::API.webui_refresh(page)
+    Lich::API.webui_start
+    page
+  end
+
+  def self.run
+    early = early_take
+    page = early && early[:page]
+    @asc = { total_points: 0, experience: 0, pulse: 0, next_atp: 50_000 }
+    @exp = { first: true, start: Time.now, old: 0, value: 0, text: '', per_hour: 0, last_pulse: 0, total: 0,
+             seen_text: nil }
+    reset_day_if_needed
+    reconnect_begin
+    @resources_known = resources_known?
+
+    owner = Script.current
+    prepare_art(owner) unless early
+    safely('frontends entry', nil) { frontend_first_start }
+    @looks_dir = File.join(DATA_DIR, 'lode')
     @looks_wanted = true
 
-    events = Queue.new
+    events = early ? early[:events] : Queue.new
     @story_font = fira_installed? ? :fira : story_font_fallback
     watch_feet
     watch_disarms(events)
@@ -125,32 +164,12 @@ module Lode
     quiet_job { periodic_checks } unless LodeCharManager.open? || Script.running?('go2')
     last_check = Time.now
     auto = settings['auto-resize']
-    lock = window_lock
-    saved = settings['window'] if auto || lock
-    kept = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
-    @window = auto ? lock || kept : nil
+    @window = (auto ? window_first : nil) unless early && early[:geometry]
     self.model = snapshot
-    props = { bare: true, theme: :dark, size: @window || lock || page_size(model) }
-    props[:position] = saved['position'] if saved && saved['position']
-    props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(dir, AppIcon::FILE))
-    handlers = { close: proc { events << [:close] } }
-    # Macro keys come from the page (the keymap facility); a macro's later steps
-    # (after \p) come back through the queue.
     @macro_events = events
-    handlers[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
-    # With a configure handler the page owns its geometry: Lich stops saving
-    # it, so the size and position are kept in this script's settings.
-    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto || lock
     geometry_dirty = nil
-    # The title names the suite, so Task Manager (expand the browser) and the
-    # taskbar tell this window from an ordinary browser one.
-    page = Lich::API.webui_page(owner: owner, id: 'lode', title: window_title,
-                                props: props, on: handlers) do |ui|
-      Lode.render(ui, Lode.model, Lode.art, events)
-    end
+    early ? redraw(page) : page = make_page(owner, events)
     @suite_page = page
-    Lich::API.webui_refresh(page)
-    Lich::API.webui_start
     unless Lich::API.webui_open(page: page)
       msg 'Could not open the window. The reason is in the Lich log (look for "unable to open WebUI window").'
       # With no front end nothing else would show the game: log out rather

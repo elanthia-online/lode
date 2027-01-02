@@ -22,7 +22,7 @@ module LodeMessaging
   # session (some messages getting the safe XML-entity form, others getting
   # raw UTF8 bytes that can arrive mojibake'd depending on how they're
   # ultimately relayed).
-  MESSAGING_SAGA_FRONTEND = ($frontend == 'saga')
+  MESSAGING_SAGA_FRONTEND = ($frontend == 'saga' || Lode.frontend_entry?)
 
   def messaging_mark_announcement(text, streams)
     return text if streams.empty? && !text.include?('announcements')

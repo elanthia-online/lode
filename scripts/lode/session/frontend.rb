@@ -563,9 +563,9 @@ module Lode
       #   rubyw connector.rb %host% %port% %key%
       #
       # It connects as Lich's primary client, sends the login key and a frontend
-      # version line (Lich replaces that line with its own handshake), starts
-      # lode once the game is up, and then just holds the
-      # connection. LODE draws everything in its WebUI window.
+      # version line (Lich replaces that line with its own handshake), starts lode
+      # so its window opens during the login (and again once the game is up,
+      # should it not run by then), and then just holds the connection. LODE draws everything in its WebUI window.
       #
       # Lifecycle, all through the normal frontend path in Lich:
       # - LODE closes its window: it logs out, the game ends, Lich closes this
@@ -659,6 +659,8 @@ module Lode
             write(FE_LINE)
             # (the empty line ends the handshake, as Saga's does)
             write('')
+            # Lich is up: LODE's window can open while the game logs the character in.
+            write(";#{SCRIPT} early")
             event(:connected)
             reader = Thread.new { read_loop }
             until reader.join(0.1)

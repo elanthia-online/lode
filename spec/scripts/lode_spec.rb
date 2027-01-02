@@ -3318,7 +3318,8 @@ RSpec.describe 'lode.lic' do
       xml.each_key { |k| allow(XMLData).to receive(k) { xml[k] } }
       stub_const('Script', double)
       allow(Script).to receive(:running?) { |*| @autostart }
-      allow(Lich).to receive(:log) if Lich.respond_to?(:log)
+      Lich.define_singleton_method(:log) { |*| nil } unless Lich.respond_to?(:log) # (not every Lich this runs with has loaded it)
+      allow(Lich).to receive(:log)
       @now = 100.0
       allow(suite).to receive(:l6_now) { @now }
     end
@@ -3429,7 +3430,7 @@ RSpec.describe 'lode.lic' do
       expect(suite.early_open(:owner)).to be(false)
       expect(suite.instance_variable_get(:@early)).to be_nil
       allow(suite).to receive(:simple?).and_return(true)
-      expect(Lich).not_to receive(:log) if Lich.respond_to?(:log)
+      expect(Lich).not_to receive(:log)
       opened.clear
       expect([suite.early_open(:owner), opened, suite.instance_variable_get(:@early)]).to eq([false, [], nil])
     end

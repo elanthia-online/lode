@@ -203,6 +203,9 @@
         stays); and a creature's very same line from the sixth time on. Never a line with you
         or a player in it.
       - change: the last-action lines say your own number where there is room: AS 512 - warg - 118.
+      - change: Shift and an arrow move the map wherever the caret is, in MAP and behind BATTLE's
+        creatures; Shift+Home (or Shift+C while you are not typing) puts it back on you. Behind
+        BATTLE, with clicks on the map, a drag moves it too. Off in the map's menu.
       - change: COMBAT ALL and YOU hide what your own abilities and worn things do by themselves
         (barbs in any colour, answering shadows, living earth, absorbed strength); the flare
         filter knows the barbs and the shadows too.

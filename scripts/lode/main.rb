@@ -9,7 +9,8 @@ module Lode
     return if @window_kept
 
     at = g[:position].to_a
-    settings['window'] = @scale_changed ? { 'position' => at } : { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => at }
+    wide, high = window_lock || [g[:width].to_i, g[:height].to_i] # a locked window opens at its own size, whatever it was left at
+    settings['window'] = @scale_changed && !window_lock ? { 'position' => at } : { 'width' => wide, 'height' => high, 'position' => at }
   end
 
   def self.snapshot
@@ -115,10 +116,12 @@ module Lode
     quiet_job { periodic_checks } unless LodeCharManager.open? || Script.running?('go2')
     last_check = Time.now
     auto = settings['auto-resize']
-    saved = settings['window'] if auto
-    @window = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
+    lock = window_lock
+    saved = settings['window'] if auto || lock
+    kept = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
+    @window = auto ? lock || kept : nil
     self.model = snapshot
-    props = { bare: true, theme: :dark, size: @window || page_size(model) }
+    props = { bare: true, theme: :dark, size: @window || lock || page_size(model) }
     props[:position] = saved['position'] if saved && saved['position']
     props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(dir, AppIcon::FILE))
     handlers = { close: proc { events << [:close] } }
@@ -128,7 +131,7 @@ module Lode
     handlers[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
     # With a configure handler the page owns its geometry: Lich stops saving
     # it, so the size and position are kept in this script's settings.
-    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto
+    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto || lock
     geometry_dirty = nil
     # The title names the suite, so Task Manager (expand the browser) and the
     # taskbar tell this window from an ordinary browser one.
@@ -152,6 +155,7 @@ module Lode
     loop do
       safely('map window', nil) { map_page_tick(events, owner) }
       safely('map centre', nil) { map_push(map_page || page) }
+      safely('window lock', nil) { window_lock_tick }
       safely('window', nil) { window_goal_tick }
       ev = events.pop(timeout: 0.25)
       if ev
@@ -164,7 +168,7 @@ module Lode
           g = ev[1]
           next unless g[:width].to_i >= 50 && g[:height].to_i >= 50
 
-          @window = [g[:width].to_i, g[:height].to_i]
+          @window = [g[:width].to_i, g[:height].to_i] if auto
           remember_window(g)
           geometry_dirty ||= Time.now
           self.model = snapshot

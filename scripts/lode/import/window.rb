@@ -5,6 +5,7 @@ module Lode
   WINDOW_SETTLE = 0.6 # seconds for the page to report where a move left it
   WINDOW_NEAR = 2 # pixels off that still count as there
   WINDOW_SIZES = (100..16_384)
+  WINDOW_LOCK_WAIT = 5 # seconds before a window that did not take its locked size is tried again
   WINDOW_PLACES = (-65_536..65_536)
 
   # Moves this script's window. Windows only: a page may not move itself to
@@ -111,6 +112,37 @@ module Lode
     g && { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => g[:position].to_a.map(&:to_i) }
   end
 
+  # The size the window is locked to (SETTINGS, Window frame).
+  # @return [Array<Integer>, nil] width and height, nil while it is not locked or has no size yet
+  def self.window_lock
+    return nil unless settings['window-lock']
+
+    size = %w[window-width window-height].map { |k| settings[k].to_i }
+    size.all? { |n| WINDOW_SIZES.cover?(n) } ? size : nil
+  end
+
+  # What SETTINGS shows for a side of the lock: the one given, else the window's now.
+  def self.window_lock_value(key)
+    given = settings[key].to_i
+    return given if WINDOW_SIZES.cover?(given)
+
+    (window_now || settings['window'] || {})[key.delete_prefix('window-')].to_i
+  end
+
+  # From the main loop: a locked window of another size goes back to its own. Locked with
+  # no size given, the size it has now is the one.
+  def self.window_lock_tick(now = Time.now)
+    return if !settings['window-lock'] || @window_goal || (@window_lock_at && now < @window_lock_at)
+
+    is = window_now or return
+    %w[width height].each { |k| settings["window-#{k}"] = is[k] unless WINDOW_SIZES.cover?(settings["window-#{k}"].to_i) }
+    lock = window_lock
+    return if lock.nil? || !WindowMover.ready? || [lock[0] - is['width'], lock[1] - is['height']].all? { |n| n.abs <= WINDOW_NEAR }
+
+    @window_lock_at = now + WINDOW_LOCK_WAIT
+    @window_goal = { want: { 'width' => lock[0], 'height' => lock[1] }, tries: 0, at: now + WINDOW_SETTLE, lock: true }
+  end
+
   # A window from a file, or :bad. Its place may be missing, not half there.
   def self.window_clean(v)
     return :bad unless v.is_a?(Hash) && %w[width height].all? { |k| v[k].is_a?(Integer) && WINDOW_SIZES.cover?(v[k]) }
@@ -161,6 +193,8 @@ module Lode
       goal[:at] = now
       msg 'The file\'s window was on a screen this computer does not have, so it is on the nearest one.'
     when nil
+      return @window_goal = nil if goal[:lock] # tried again in a while
+
       window_later(want)
       msg 'The window could not be moved from here: it takes the file\'s size and place when LODE starts again.'
     end

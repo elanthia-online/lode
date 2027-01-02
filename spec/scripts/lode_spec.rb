@@ -7777,6 +7777,54 @@ RSpec.describe 'lode.lic' do
 
     def tick(times) = (1..times).each { |i| suite.window_goal_tick(Time.now + i * 10) }
 
+    it 'locks the window to a size: it opens at it, goes back to it, and a lock with no size takes the size it has' do
+      page = Struct.new(:window_geometry).new({ width: 1000, height: 700, position: [10, 20] })
+      suite.instance_variable_set(:@suite_page, page)
+      suite.instance_variable_set(:@window_goal, nil)
+      suite.instance_variable_set(:@window_lock_at, nil)
+      suite.instance_variable_set(:@window_kept, nil)
+      suite.instance_variable_set(:@scale_changed, false)
+      moves = []
+      allow(Lode::WindowMover).to receive(:ready?).and_return(true)
+      allow(Lode::WindowMover).to receive(:nudge) { |_title, *by| moves << by; :moved }
+      suite.settings.merge!('window-lock' => false, 'window-width' => 0, 'window-height' => 0)
+      expect(suite.window_lock).to be_nil
+      suite.window_lock_tick
+      expect(suite.settings['window-width']).to eq(0) # not locked: nothing is taken
+      # locked with no size: the size it has now
+      suite.settings['window-lock'] = true
+      expect(suite.window_lock_value('window-width')).to eq(1000)
+      suite.window_lock_tick
+      expect(suite.window_lock).to eq([1000, 700])
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+      # the window comes back another size: it is taken back, by how far off it is, its place left alone
+      page.window_geometry = { width: 1016, height: 739, position: [10, 20] }
+      now = Time.now
+      suite.window_lock_tick(now)
+      suite.window_goal_tick(now + 10)
+      expect(moves).to eq([[0, 0, -16, -39]])
+      # while that goes on, and for a while after a window that will not take it, it is left alone
+      suite.instance_variable_set(:@window_goal, nil)
+      suite.window_lock_tick(now + 1)
+      expect(suite.instance_variable_get(:@window_goal)).to be_nil
+      suite.window_lock_tick(now + 60)
+      expect(suite.instance_variable_get(:@window_goal)).to include(lock: true)
+      suite.instance_variable_set(:@window_goal, nil)
+      # what is remembered for the next start is the locked size, and the place it was left at
+      suite.remember_window(width: 1016, height: 739, position: [30, 40])
+      expect(suite.settings['window']).to eq('width' => 1000, 'height' => 700, 'position' => [30, 40])
+      # a window that cannot be moved is not set aside for the next start, as a file's is
+      allow(Lode::WindowMover).to receive(:nudge).and_return(nil)
+      suite.window_lock_tick(now + 120)
+      suite.window_goal_tick(now + 130)
+      expect(suite.instance_variable_get(:@window_kept)).to be_nil
+      expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('window-lock', 'window-width', 'window-height')
+    ensure
+      suite.settings.merge!('window-lock' => false, 'window-width' => 0, 'window-height' => 0)
+      suite.settings.delete('window')
+      %i[@suite_page @window_goal @window_lock_at].each { |v| suite.instance_variable_set(v, nil) }
+    end
+
     it 'writes the size and place the window has now, and reads them back' do
       Dir.mktmpdir do |dir|
         suite.settings['window'] = { 'position' => [1, 1] } # as after a new Size

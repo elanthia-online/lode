@@ -202,7 +202,10 @@ module Lode
   def self.settings_catalog
     yes_no = ->(key, label) { { key: key, type: :checkbox, label: label } }
     pick = ->(key, label, names) { { key: key, type: :select, label: label, options: names.map { |k, v| { value: k, label: v } } } }
+    side = ->(key, label) { { key: key, type: :number_input, label: label, min: WINDOW_SIZES.min, max: WINDOW_SIZES.max, step: 1 } }
     own = [
+      yes_no.('window-lock', 'Lock the window to the size below (it opens at it, and goes back to it when resized or maximized)'),
+      side.('window-width', 'Locked width (pixels)'), side.('window-height', 'Locked height (pixels)'),
       pick.('rt-style', 'Looks like', RT_STYLE_NAMES), pick.('rt-layout', 'The two gauges', RT_LAYOUT_NAMES),
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
@@ -297,6 +300,7 @@ module Lode
         fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'), f.('simple-page'),
                  f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
+                                 f.('window-lock'), f.('window-width'), f.('window-height'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
                           f.('part-dividers', 'Show the thin grey lines inside parts'), f.('part-outlines', 'Draw an outline around each part'),
@@ -476,6 +480,7 @@ module Lode
     when 'saga-import-now' then false
     when 'links', 'story-buffer', 'url-links', 'local-echo', 'sounds', 'wheel-scroll', /\Aquick-/ then advanced_value(key)
     when 'macro-set' then macro_set_name
+    when 'window-width', 'window-height' then window_lock_value(key)
     when 'rt-cast' then settings['rt-cast'].to_s != 'false'
     when 'combat-show' then combat_show
     when 'combat-order' then combat_order

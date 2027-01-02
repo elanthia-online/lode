@@ -69,6 +69,7 @@ def LodeFilters.downstream_proc
   @pw_other_attack = false
   @pw_held_roll = nil
   @pw_held_opener = nil
+  @pw_hidden_block = []
 
   downstream_proc = proc { |line, _server_string|
     line = line.to_s # Ensure line is always a String.
@@ -101,6 +102,7 @@ def LodeFilters.downstream_proc
       @pw_other_attack = false
       @pw_held_roll = nil
       @pw_held_opener = nil
+      @pw_hidden_block.clear
       # The "second line" of a cast or item use comes before the prompt; a flag
       # still set here would hide some unrelated later line instead.
       @pw_skip_next_line = false
@@ -135,7 +137,10 @@ def LodeFilters.downstream_proc
     if plain_line.match?(LodeFilters::OWN_DEATH)
       @pw_combat_block_active = false
       @pw_inbound_attack_active = false
-      next line
+      # Never a silent death: what this prompt's block hid comes back above it.
+      shown = @pw_hidden_block.map { |held| held.end_with?("\n") ? held : "#{held}\n" }.join
+      @pw_hidden_block.clear
+      next shown + line
     end
 
     # Combat message filtering -- recognized via lich-5's own Gemstone combat
@@ -338,6 +343,7 @@ def LodeFilters.downstream_proc
         end
 
         LodeFilters.debug_filter("COMBAT BLOCK (...)", line)
+        @pw_hidden_block << line if @pw_hidden_block.size < LodeFilters::HIDDEN_BLOCK_MOST
         next nil
       end
 

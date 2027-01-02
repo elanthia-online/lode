@@ -209,6 +209,8 @@
       - change: COMBAT ALL and YOU hide what your own abilities and worn things do by themselves
         (barbs in any colour, answering shadows, living earth, absorbed strength); the flare
         filter knows the barbs and the shadows too.
+      - fix: COMBAT YOU hid a trap of the room striking you (the boltstone apparatus). It shows now, and
+        a fight line hidden just before you die comes back above the death line.
       - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
         hidden with the rest of the attack now.
     v1.2.0 (2026-12-31)

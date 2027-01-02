@@ -3669,6 +3669,31 @@ RSpec.describe 'lode.lic' do
         expect(left('you', 'Living earth erupts around you!')).to eq(['Living earth erupts around you!'])
       end
 
+      it 'shows a thing of the room that strikes you as you pass, whatever you did before it in the block, and never hides your death' do
+        thing = '<a exist="51" noun="apparatus">glimmering boltstone apparatus</a>'
+        bolt = ["As you move past a #{thing}, light builds within its depths before a scintillating bolt of electricity streaks toward you!",
+                '[SMR result: 182 (Open d100: 51, Penalty: 1)]', 'The lightning strikes you in an agonizing eruption of liquid radiance!',
+                '   ... 22 points of damage!', "   Electric blast goes right to the heart!  You'll miss that steady beat."]
+        fades = ['The misty halo fades from you.', 'Your heart hammers suddenly in your chest before failing entirely.']
+        died = 'It seems you have died, my friend.  Although you may feel lost, you are not alone.'
+        expect(left('you', bolt)).to eq(bolt)
+        expect(left('you', bolt, fades, died)).to eq([*bolt, *fades, died])
+        # Lich knows the line as the environment's: still an attack on you, while the weather's tick stays none
+        by_room = { attacker: { name: 'environment' } }
+        expect(filters.creature_attack_on_you(bolt[0], filters.plain_text(bolt[0]), :attack, by_room)).to be(true)
+        ['Bitter cold leaches warmth from your skin.', 'Icy wind bites at you!'].each do |tick|
+          expect(filters.creature_attack_on_you(tick, tick, :attack, by_room)).to be(false), tick
+        end
+        # whatever hid a block, your death in the same prompt brings it back above the death line
+        filters.combat_filter_mode = 'you'
+        filter = filters.downstream_proc
+        expect(swing.map { |line| filter.call(line, line) }.compact.join.gsub(/<[^>]*>/, '').strip).to eq('')
+        shown = filter.call(died, died).gsub(/<[^>]*>/, '')
+        expect(shown.lines.map(&:chomp)).to eq([*swing.map { |line| line.gsub(/<[^>]*>/, '').chomp }, died])
+        expect(filter.call(prompt, prompt)).to eq(prompt)
+        expect(filter.call(died, died)).to eq(died)
+      end
+
       it 'shows an attack whose roll comes before the line that says it struck you, roll first' do
         opens = "#{troll} shapes lightning between its hands, sending it forward in a forking blast!"
         roll = '  CS: +400 - TD: +300 + CvA: +5 + d100: +20 == +125'

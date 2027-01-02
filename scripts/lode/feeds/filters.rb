@@ -510,11 +510,15 @@ module LodeFilters
     when :attack
       found = result.is_a?(Hash) ? result : {}
       # Lich can miss that it is you ("tries to bite into you!"): then it names no other creature.
+      told = at_you
       at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.match?(CREATURE_LINK) && happens_to_you?(line, plain_line))
       return false unless at_you
 
       by = found[:attacker]
       return true if by && by[:id].to_i.positive?
+      # A thing of the room that strikes you ("a bolt of electricity streaks toward you!") is an attack on you as well;
+      # the weather names no thing and stays out.
+      return true if told && by && by[:name] == 'environment' && line.match?(/<a exist="\d/)
       return false if by && (by[:id].to_i.negative? || %w[self environment].include?(by[:name]))
     when :outcome
       return true if plain_line.match?(YOU_DEFEND)
@@ -575,6 +579,8 @@ module LodeFilters
 
   # Your own death and the time left: no filter hides them, nor what comes with them.
   # (The SPAM filter takes a line that ends in "..." for a spell prep.)
+  # How many lines of a hidden block are kept, to show again should you die before the prompt.
+  HIDDEN_BLOCK_MOST = 40
   OWN_DEATH = /\A(?:It seems you have died\b|\.\.\.departing in \d+ )/.freeze
 
   # Lich's combat definitions, built once. If they can't be built (an older

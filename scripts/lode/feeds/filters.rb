@@ -135,8 +135,19 @@ module LodeFilters
   # doesn't fit this shape.
   GENERIC_FLARE_PATTERN = /(?:\*\*[^\r\n]*(?:!|\.\.\.)\s*\*\*|\*\*\s*Exploding in a tumbling current of frothy foam|suddenly lights up with hundreds of tiny blue sparks!|You hear the soft tinkle of rolling dice, followed by the sound of coins dropping!)/.freeze
 
+  # Flares the shared flare_patterns.rb does not know, read from play: the
+  # jewelry's barbs in the colours other than its "Fiery red", and the three
+  # lines of a worn thing's shadows answering an attack that missed you.
+  # Never a line of something striking you.
+  LODE_FLARE_PATTERNS = [
+    /\b[a-z]+ barbs uncoil from the shadows nearby and lash out at (?!you\b)/,
+    /Shadows ripple across your [^.!]+? as the attack slips past you, coiling back outward in a hungry, retaliatory lash\./,
+    /Tendrils of darkness lurch forward, striking (?!you\b)/,
+    /The restless shadows surrounding your [^.!]+? withdraw, slipping back into stillness\./
+  ].freeze
+
   def load_flare_filter_patterns
-    patterns = [GENERIC_FLARE_PATTERN]
+    patterns = [GENERIC_FLARE_PATTERN, *LODE_FLARE_PATTERNS]
     patterns.concat(DMGFLARE_PATTERNS.values) if defined?(DMGFLARE_PATTERNS) && DMGFLARE_PATTERNS.is_a?(Hash)
     patterns.concat(NODMGFLARE_PATTERNS.values) if defined?(NODMGFLARE_PATTERNS) && NODMGFLARE_PATTERNS.is_a?(Hash)
     patterns.select { |pattern| pattern.is_a?(Regexp) }

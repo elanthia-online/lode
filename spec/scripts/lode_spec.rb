@@ -9541,6 +9541,18 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    it 'knows as flares the barbs in any colour and the shadows that answer an attack, never something striking you' do
+      made = LodeFilters.load_flare_filter_patterns
+      flare = ->(line) { line !~ LodeFilters::NOT_A_FLARE && made.any? { |pattern| line =~ pattern } }
+      creature = '<pushBold/>a <a exist="4711" noun="golem">gorefrost golem</a><popBold/>'
+      ["Light grey barbs uncoil from the shadows nearby and lash out at #{creature}!", "<crtrStatus exist=\"4711\"/>Fiery red barbs uncoil from the shadows nearby and lash out at #{creature}!",
+       'Shadows ripple across your umbrous wings as the attack slips past you, coiling back outward in a hungry, retaliatory lash.',
+       "Tendrils of darkness lurch forward, striking #{creature}!  The golem appears to be afflicted with lingering shadow!",
+       'The restless shadows surrounding your umbrous wings withdraw, slipping back into stillness.'].each { |line| expect(flare.(line)).to be(true), line }
+      ['Light grey barbs uncoil from the shadows nearby and lash out at you!', 'Tendrils of darkness lurch forward, striking you!', "Living earth erupts around #{creature}!",
+       'Your strength swells and you are fortified by the absorbed energy!', 'Shadows ripple across the floor.'].each { |line| expect(flare.(line)).to be(false), line }
+    end
+
     it 'has one of each for BATTLE\'s test, and looks a spell up in Lich\'s list once' do
       expect(suite.acts_test.map { |act| act[:kind] }).to eq(%w[as cs heal buff hard])
       suite.settings['battle-doll-actions'] = '2'

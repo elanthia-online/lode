@@ -7818,7 +7818,17 @@ RSpec.describe 'lode.lic' do
       suite.window_lock_tick(now + 120)
       suite.window_goal_tick(now + 130)
       expect(suite.instance_variable_get(:@window_kept)).to be_nil
-      expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('window-lock', 'window-width', 'window-height')
+      expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('window-lock', 'window-width', 'window-height', 'window-lock-own')
+      # Okay with that box ticked: the lock is the arrangement's own size, and the box is never kept
+      allow(suite).to receive(:window_own_size).and_return([1480, 905])
+      fields = suite.dialog_settings_fields
+      expect(suite.settings_save({ 'window-lock-own' => false }, fields)).to eq([])
+      expect(suite.window_lock).to eq([1000, 700])
+      expect(suite.settings_save({ 'window-lock-own' => true }, fields)).to eq(%w[window-width window-height])
+      expect(suite.window_lock).to eq([1480, 905])
+      expect(suite.settings).not_to have_key('window-lock-own')
+      allow(suite).to receive(:window_own_size).and_return([0, 0])
+      expect(suite.settings_save({ 'window-lock-own' => true }, fields)).to eq([])
     ensure
       suite.settings.merge!('window-lock' => false, 'window-width' => 0, 'window-height' => 0)
       suite.settings.delete('window')

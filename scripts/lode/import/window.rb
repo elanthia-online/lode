@@ -121,6 +121,25 @@ module Lode
     size.all? { |n| WINDOW_SIZES.cover?(n) } ? size : nil
   end
 
+  # The size the arrangement has with nothing shrunk or grown to fit a window.
+  # @return [Array<Integer>] width and height, [0, 0] before there is a page
+  def self.window_own_size
+    model ? page_size(model) : [0, 0]
+  rescue StandardError
+    [0, 0]
+  end
+
+  # Locks the window to that size.
+  # @return [Array<String>] the settings it changed
+  def self.window_lock_own
+    size = window_own_size
+    return [] unless size.all? { |n| WINDOW_SIZES.cover?(n) }
+
+    @window_lock_at = nil
+    now = { 'window-lock' => true, 'window-width' => size[0], 'window-height' => size[1] }
+    now.reject { |k, v| settings[k] == v }.each { |k, v| settings[k] = v }.keys
+  end
+
   # What SETTINGS shows for a side of the lock: the one given, else the window's now.
   def self.window_lock_value(key)
     given = settings[key].to_i

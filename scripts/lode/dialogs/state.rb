@@ -206,6 +206,7 @@ module Lode
     own = [
       yes_no.('window-lock', 'Lock the window to the size below (it opens at it, and goes back to it when resized or maximized)'),
       side.('window-width', 'Locked width (pixels)'), side.('window-height', 'Locked height (pixels)'),
+      yes_no.('window-lock-own', format('When I press Okay, lock it to this arrangement\'s own size (%d x %d: a part\'s pixels are the window\'s then)', *window_own_size)),
       pick.('rt-style', 'Looks like', RT_STYLE_NAMES), pick.('rt-layout', 'The two gauges', RT_LAYOUT_NAMES),
       yes_no.('rt-cast', 'Show cast roundtime (blue) as well as roundtime (red)'),
       pick.('combat-show', 'Show', COMBAT_SHOW_NAMES), pick.('combat-order', 'Order', COMBAT_ORDER_NAMES),
@@ -300,7 +301,7 @@ module Lode
         fields: [f.('font-scale', 'Text size (1 is normal, 2 is twice as big, 3 the largest; A- and A+ in the toolbar too)'), f.('design', 'Layout'), f.('simple-page'),
                  f.('icons', 'Show statuses as'), f.('icon-color', 'Color of the icons'), f.('palette')],
         more: [['Window frame', [f.('on-top', 'Keep above other windows'), f.('auto-resize', 'Shrink or grow everything to fit the window'),
-                                 f.('window-lock'), f.('window-width'), f.('window-height'),
+                                 f.('window-lock'), f.('window-width'), f.('window-height'), f.('window-lock-own'),
                                  f.('scale', 'Size (1 = 400 pixels wide)'), f.('background', 'Background color (#rrggbb)').merge(placeholder: 'e.g. #1b212d')]],
                ['Parts', [f.('part-titles', 'Show each part\'s title (CREATURES, TREASURE...)'),
                           f.('part-dividers', 'Show the thin grey lines inside parts'), f.('part-outlines', 'Draw an outline around each part'),
@@ -477,7 +478,7 @@ module Lode
     return special_setting_value(key) if special_setting?(key)
 
     case key
-    when 'saga-import-now' then false
+    when 'saga-import-now', 'window-lock-own' then false
     when 'links', 'story-buffer', 'url-links', 'local-echo', 'sounds', 'wheel-scroll', /\Aquick-/ then advanced_value(key)
     when 'macro-set' then macro_set_name
     when 'window-width', 'window-height' then window_lock_value(key)
@@ -516,7 +517,7 @@ module Lode
     values.each do |k, v|
       k = k.to_s
       f = by_key[k]
-      next if f.nil? || v.nil? || k == 'saga-import-now'
+      next if f.nil? || v.nil? || k == 'saga-import-now' || k == 'window-lock-own'
 
       v = settings_typed(f, v)
       next if v == :none
@@ -529,6 +530,7 @@ module Lode
       settings[k] = v
       changed << k
     end
+    changed.concat(window_lock_own) if values.any? { |k, v| k.to_s == 'window-lock-own' && v }
     # The saved window size would win over the new scale next time (as --scale does it).
     @scale_changed = true if changed.include?('scale')
     if changed.include?('scale') && settings['window'].is_a?(Hash)

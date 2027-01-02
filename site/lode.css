@@ -175,3 +175,4 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 .bosses figcaption{font-size:22px}
 @media(max-width:900px){.beasts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.beasts{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}.bosses{gap:28px}}
+.relic{display:block;width:100%;max-width:560px;height:auto;margin-top:12px}

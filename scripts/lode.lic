@@ -74,9 +74,10 @@
     ;lode --macro-set=<name>    - the macro set in use
     ;lode --macros=on|off       - the macro keys
     ;lode --map-command=on|off  - ;map opens the suite's map
-    ;lode --messaging=on|off    - death/arrival markers in story
+    ;lode --map-track=off|track|group - all my characters
+    ;lode --messaging=on|off    - death/arrival markers
     ;lode --on-top=on|off       - keep it above other windows
-    ;lode --onslaught=on|off    - the Gem Onslaught in the calendar
+    ;lode --onslaught=on|off    - Gem Onslaught calendar
     ;lode --part-dividers=on|off - divider lines between parts
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
@@ -92,7 +93,7 @@
     ;lode --scale=<n>           - the size it first opens at
     ;lode --silent-check-interval=<seconds> - quiet checks
     ;lode --story-native=on|off - native scrolling story
-    ;lode --feed-pictures=on|off - speech, thoughts, announcements drawn with pictures
+    ;lode --feed-pictures=on|off - pictures in the feeds
     ;lode --story-prompt=on|off - the game prompt in the story
     ;lode --story-split=on|off  - split the story on scrollback
     ;lode --story-times=on|off  - a time on each story line

@@ -36,6 +36,7 @@ module Lode
       resources: bar_group_on?('display-resources') && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
       essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
       wounds: wounds, bleed: safely('bleeding', nil) { bleed_state(l6) }, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
+      track: safely('your characters', nil) { track_view },
       map_words: simple? && simple_open.include?('map') ? safely('map in words', nil) { LodeMap.words } : nil,
       hazard_corner: hazard_corner_state, creature_art: CreatureArt.view, map_pack: MapPack.view,
       design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, battle: safely('battle', nil) { battle_state(l6, suite[:creatures], suite[:players]) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) },
@@ -184,6 +185,7 @@ module Lode
       safely('map window', nil) { map_page_tick(events, owner) }
       safely('map centre', nil) { map_push(map_page || page) }
       safely('window lock', nil) { window_lock_tick }
+      safely('your characters', nil) { track_tick(events) }
       safely('window', nil) { window_goal_tick }
       ev = events.pop(timeout: 0.25)
       if ev
@@ -333,6 +335,14 @@ module Lode
           redraw(page)
           next
         end
+        if ev[0] == :track
+          fresh = snapshot
+          next if fresh == model && !toast_pending? # (they are on other maps)
+
+          self.model = fresh
+          redraw(page)
+          next
+        end
         if ev[0] == :map_win
           next unless safely('map window', false) { map_page_event(ev) }
 
@@ -413,6 +423,7 @@ module Lode
     LodeCombatStats.stop rescue nil
     battle_stop rescue nil
     group_stop rescue nil
+    track_end(stops: true) rescue nil
     bleed_stop rescue nil
     voice_shutdown rescue nil
     map_page_close rescue nil

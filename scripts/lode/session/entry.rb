@@ -190,6 +190,8 @@ module Lode
     'alert-ready-sound'      => 'default',
     'alert-calendar'         => false,
     'alert-calendar-sound'   => 'default',
+    'alert-apart'            => true, # only while GROUP over the map is on
+    'alert-apart-sound'      => 'default',
     'cal-grouped'            => false,
     'cal-summary'            => true,
     'cal-warn-60'            => true,
@@ -243,6 +245,7 @@ module Lode
     'story-hazard-strength'  => 50,
     'story-prompt'           => false,
     'map-command'            => true,
+    'map-track'              => 'off', # TRACK_MODES: one switch for all your characters on this computer
     'regional-maps'          => true, # on their rooms, once they are downloaded
     # Read aloud (1.47.0): new game text to your screen reader, the computer's voice or both.
     'reader'                 => false,

@@ -73,6 +73,7 @@ module LodeFiles
     feeds/loot
     feeds/battle
     feeds/group
+    feeds/track
     feeds/bleed
     feeds/creature_art
     feeds/map_pack

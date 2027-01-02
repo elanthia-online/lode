@@ -268,6 +268,7 @@ module Lode
       yes_no.('familiar-speech', 'Copy familiar speech to a feed'),
       yes_no.('map-command', ';map opens this map (off: ;map opens its own window)'),
       yes_no.('regional-maps', 'Use the redrawn maps (off: the usual ones)'),
+      pick.('map-track', 'My characters on this computer', TRACK_MODES),
       yes_no.('bigshot-restart', 'Picking a profile while bigshot hunts stops it and starts it again with that profile'),
       yes_no.('bigshot-start', 'Start hunting as soon as I pick a profile (when bigshot is not running)'),
       *CAL_LIST.map { |c| yes_no.("cal-show-#{c[:key]}", "The #{c[:name]} calendar") },
@@ -415,7 +416,7 @@ module Lode
         more: [['Channels shown in THOUGHTS', ESP_KEYS.values.map { |key| f.(key) },
                 'A channel can have a module of its own too: right-click THOUGHTS, or CUSTOMIZE LAYOUT, then HIDDEN. While that shows, THOUGHTS leaves the channel to it. ' \
                 'With the pictures off, a change here is for the lines that come from then on.'],
-               ['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
+               ['Sound alerts', (ALERT_KINDS.keys - %w[ready calendar apart]).flat_map { |k| [f.("alert-#{k}"), f.("alert-#{k}-sound")] }]],
         note: "Formatting shortens recognized death, login and logout notices and marks announcements.\n" \
               "\"Arlen just bit the dust!\" becomes \"Arlen #{LodeMessaging::DEATH_MARKER} Wehnimer's Landing\". " \
               "\"Arlen joins the adventure.\" becomes \"Arlen On\" and \"Arlen has disconnected.\" becomes \"Arlen Off\".\n" \
@@ -425,7 +426,11 @@ module Lode
               'The list has the sounds your computer comes with; Browse... takes a file of your own' \
               "#{' (.wav or .mp3)' if OS_KIND == :windows}. " \
               'Whispers to the group or aloud, and focused thoughts you send, play nothing. ' + restyle },
-      { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command'), f.('regional-maps')], map_pack: true },
+      { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command'), f.('regional-maps'), f.('map-track'), f.('alert-apart'), f.('alert-apart-sound')], map_pack: true,
+        note: "TRACK and GROUP over the map are this choice too. It is one for all your characters on this computer: each needs LODE running.\n" \
+              "With GROUP on, who is left behind outside a town pauses its scripts (healing ones go on), walks to the leader's room and joins again; then they go on. " \
+              "The leader is left alone: it gets the warning and the sound. LEAVE and DISBAND end it: LEAVE first to go off alone. Who parts in town may have errands there: it goes back " \
+              "once both have stood still for 30 seconds and it is not a long way. Bring my group to its leader now, in the map's menu, calls it at once." },
       calendar_settings_section(f),
       { name: 'Bigshot', about: 'Your saved bigshot profiles: click one to hunt with it. HUNT, STOP and SETUP are in the part.',
         fields: [f.('bigshot-restart'), f.('bigshot-start')],

@@ -15,6 +15,13 @@ module Lode
   MAP_COMPASS = rgb(255, 58, 58) # the rooms your compass moves lead to: the ring's red, sharp on a dimmed map
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
   MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
+  MAP_MATE = rgb(70, 200, 255) # your other characters
+  MAP_MATE_BACK = rgb(10, 12, 16, 0.85)
+  MAP_MATE_LOST = rgb(255, 150, 40) # one that is apart from the group
+  MAP_APART = rgb(150, 22, 30, 0.94) # the warning over the map
+  MAP_APART_MOST = 4 # lines of it
+  MAP_TRACK_CHIPS = [['GROUP', 'map_group'], ['TRACK', 'map_track']].freeze # right to left
+  MAP_TRACK_TITLE = 90 # while it is off, they leave the map's name this much (its menu has them too)
   MAP_EXIT_BACK = rgb(10, 12, 16, 0.9)
   MAP_EXIT_TEXT = rgb(236, 235, 231) # a way off this map: no room here to match
   # One for each way out of your room: its words, its dots and the room it
@@ -91,11 +98,43 @@ module Lode
     tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
     tool.(mv[:detached] ? 'ATTACH' : 'DETACH', false, 'map_detach',
           mv[:detached] ? 'Put the map back in the LODE window' : 'Open the map in a window of its own')
+    least = %w[track group].include?(mv[:track]) ? 2 : MAP_TRACK_TITLE + MAP_TRACK_CHIPS.sum { |text, _| fixed_chip_width(text) + 3 }
+    map_track_chips(mv[:track]) { |text, lit, key, tip| tool.(text, lit, key, tip) if x - fixed_chip_width(text) - 3 >= 2 } if x >= least
     title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:uid], mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
     tw = [x - 8, 1].max
     label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
     hairline(l, 4, title_px - 2, w - 8)
     l << { kind: :region, key: 'map_title', x1: 4, y1: 0, x2: 4 + tw, y2: title_px, label: clip(mv[:tip], 200) } if mv[:tip]
+  end
+
+  # TRACK and GROUP, for the strip over the map and BATTLE's.
+  def self.map_track_chips(mode)
+    mode ||= 'off'
+    tips = { 'map_track' => mode == 'off' ? 'Show all your characters on this computer on the map' : 'Your characters are on the map, each by name: click to stop (for all of them)',
+             'map_group' => if mode == 'group' then 'Keeping your group together: click to only show them (for all of them)'
+                            else 'Keep your group together: who is left behind stops its scripts, walks back to the leader and joins again'
+                            end }
+    MAP_TRACK_CHIPS.each { |text, key| yield text, key == 'map_group' ? mode == 'group' : %w[track group].include?(mode), key, tips[key] }
+  end
+
+  # Who is apart from your group, w wide from 0, 0 and no more than room high: nil when nobody is.
+  # @return [Array, nil] the layers and how high they are
+  def self.map_apart(apart, w, room)
+    return nil unless apart && w >= 60
+
+    lost = apart[:lost] || []
+    lines = lost.any? ? ['YOUR GROUP IS SEPARATED', *lost] : apart[:quiet].to_a
+    return nil if lines.empty?
+
+    most = [(room - 4) / row_px, MAP_APART_MOST].min.floor.clamp(1, MAP_APART_MOST)
+    lines = most == 1 ? lines.first(1) : [*lines.first(most - 1), "and #{lines.size - most + 1} more"] if lines.size > most
+    high = [(lines.size * row_px) + 4, [room, 1].max].min
+    l = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: w, h: high, color: lost.any? ? MAP_APART : MAP_EXIT_BACK }]
+    lines.each_with_index do |words, i|
+      head = lost.any? && i.zero?
+      label(l, 4, 2 + (i * row_px), w - 8, row_px, clip_w(words, w - 8, BODY_SIZE, strong: head), lost.any? ? MAP_EXIT_TEXT : CAPTION, align: :center, size: BODY_SIZE, strong: head)
+    end
+    [l, high]
   end
 
   # The map canvas: the image, links to other maps, tag and location
@@ -125,6 +164,15 @@ module Lode
     if (mk = mv[:marker])
       x, y, w, h, lw = mk
       l << { kind: :marker, shape: :ring, x: x, y: y, w: w, h: h, line_width: lw, color: MAP_RING }
+    end
+    (mv[:mates] || []).each_with_index do |one, i|
+      color = one[:lost] ? MAP_MATE_LOST : MAP_MATE
+      x, y, w, h = one[:ring]
+      l << { kind: :marker, shape: :ring, x: x, y: y, w: w, h: h, line_width: 3, color: color } if x
+      x, y, w, h = one[:plate]
+      l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_MATE_BACK }
+      label(l, x, y, w, h, one[:names], color, align: :center, size: LodeMap::MATE_TEXT, strong: true, fixed: true)
+      l << { kind: :region, key: "map_mate_#{i}", x1: x, y1: y, x2: x + w, y2: y + h, label: one[:tip] } if one[:tip]
     end
     (exits[:labels] || []).each do |x, y, w, h, words, c|
       l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_BACK }
@@ -253,6 +301,10 @@ module Lode
         composite(key: 'l6map_none', placement: { x: px, y: py }, width: nw, height: nh, scale: scale, clip_layers: true, layers: l,
                   surface_events: true, on: { surface_activate: pr[:surface] }, **{ context_menu: mv[:menu_key] }.compact)
       end
+    end
+    if (apart, high = map_apart(mv[:apart], w, h - title_px))
+      # Over the box, so it stays while the map scrolls; clicks go through to the map.
+      b.instance_exec { composite(key: 'l6map_apart', placement: { x: px, y: py, pass_through: true }, width: w, height: high, scale: scale, clip_layers: true, layers: apart) }
     end
     corner = [{ kind: :rectangle, mode: :fill, x: 0, y: 0, w: MAP_GRIP, h: MAP_GRIP, color: rgb(12, 14, 18, 0.7) },
               { kind: :rectangle, mode: :fill, x: 8, y: 2, w: 2, h: 8, color: GOLD },
@@ -383,6 +435,11 @@ module Lode
           else
             waiting.('(printed on this map)')
           end
+        end
+        group(key: 'track', menu: :submenu, label: 'My characters on this computer') do
+          Lode::TRACK_MODES.each { |v, words| pick.("k_#{v}", words, mn[:track] == v, :track, v) }
+          divider(key: 'd')
+          button(key: 'k_call', label: 'Bring my group to its leader now', on: { activate: act.(:track_call) })
         end
         check.('compass', 'Compass: the rooms north, south, east... of you, in red', mn[:compass], :compass)
         check.('dark', 'Dark Mode', mn[:dark], :dark)

@@ -31,8 +31,9 @@ module Lode
     'styles' => %w[styles font-scale background]
   }.freeze
   # Never among the preferences: the last import's notes, the window (its own
-  # category), the migrations, and what scripts may do: no file decides that.
-  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich export-name].freeze
+  # category), the migrations, and what scripts may do: no file decides that,
+  # nor the one switch for all the characters here.
+  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich export-name map-track].freeze
   TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout scripts].freeze # layout after the parts: its places win
   TRANSFER_FORMAT = 'lode-settings'.freeze
   TRANSFER_FORMATS = [TRANSFER_FORMAT, 'ubersuite-settings'].freeze # read; the first is written

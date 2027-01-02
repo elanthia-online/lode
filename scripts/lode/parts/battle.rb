@@ -274,15 +274,20 @@ module Lode
       bt = battle_group_under(l, src, bt, side && [mine, side[:w]], foot, h) || bt
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
+      # Who is apart from your group: over the map here, or where no map shows at all (MAP can be behind another tab).
+      elsewhere = m[:map] && (m[:map][:detached] || part_shown?(m[:l6], 'map'))
+      over = title_px + (back ? back[:high] : 0)
+      apart, = map_apart(back || !elsewhere ? m[:track] : nil, wide, h - over)
+      apart = apart ? shift(apart, x0, over) : []
       field = []
       found = battle_loot(bt[:loot], x0, wide, title_px + (back ? back[:high] : 0), h, bt[:whole] ? {} : @battle_spots)
       Thread.current[:lode_plate] = back && back[:plate]
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
-                   { w: wide, h: h, used: l.size + battle_map_size(back) + found.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
+                   { w: wide, h: h, used: l.size + battle_map_size(back) + found.size + apart.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
       field = shift(field, x0, 0)
-      next l.concat(field, found) unless back
+      next l.concat(field, found, apart) unless back
 
-      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found)
+      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found, apart)
       # (In a box of its own the picture only says so: battle_map_live takes it out.)
       boxed = battle_map_live?(bt[:map]) && l.any? { |ly| ly[:key] == BATTLE_MAP_AREA }
       l.insert(base, *(boxed ? back[:under].first(1) : back[:under]))

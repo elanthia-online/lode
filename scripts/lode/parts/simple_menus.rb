@@ -131,6 +131,7 @@ module Lode
       title = mw[:title].to_s.empty? ? 'A room with no name' : mw[:title]
       say.('sp_map_room', "#{mw[:found] ? 'The room you looked up, not where you are' : 'You are here'}: #{title}, room #{mw[:room]}" \
                           "#{mw[:map] ? ", on the map #{mw[:map]}" : ', on no map'}")
+      say.('sp_map_mates', "Your characters: #{mw[:mates].join('; ')}") if mw[:mates]&.any?
       say.('sp_map_note', "Your note: #{mw[:note]}") unless mw[:note].to_s.strip.empty?
       ways = mw[:ways].map { |id, said, to| ["sp_way_#{id}", "#{said}: #{to}", "#{said}: goes to #{to}", proc { events << [:simple, :walk, id] }] }
       say.('sp_map_none', 'The map knows no way out of it') if ways.empty?

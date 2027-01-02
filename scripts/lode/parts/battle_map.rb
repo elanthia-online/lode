@@ -72,8 +72,8 @@ module Lode
   end
 
   # The map's own layers moved by by, those left that lie wholly in box (a
-  # region: as much of it as does). All but the ring on your room are fainter
-  # with the map, though never as faint as it.
+  # region: as much of it as does). All but the ring on your room, and
+  # your other characters' and their names, are fainter with the map, though never as faint as it.
   def self.battle_map_marks(layers, by, box, strength)
     dx, dy = by
     x1, y1, x2, y2 = box
@@ -90,7 +90,7 @@ module Lode
       next if x < x1 || y < y1 || x + ly[:w].to_f > x2 || y + ly[:h].to_f > y2
 
       at = ly.merge(x: x, y: y)
-      next at if ly[:kind] == :marker && ly[:shape] == :ring
+      next at if (ly[:kind] == :marker && ly[:shape] == :ring) || [MAP_MATE, MAP_MATE_LOST, MAP_MATE_BACK].include?(ly[:foreground] || ly[:color])
 
       at[:color] = faint.(ly[:color]) if ly.key?(:color)
       at[:foreground] = faint.(ly[:foreground]) if ly.key?(:foreground)
@@ -162,6 +162,7 @@ module Lode
     tool.('FOLLOW', mv[:follow], 'map_follow',
           mv[:follow] ? 'Following you from room to room: click to stay on this map' : 'Not following you: click to follow again')
     tool.('MENU', mv[:menu_open], 'bmap_menu', 'Every map option: maps, tags, scale, notes...')
+    map_track_chips(mv[:track]) { |text, lit, key, tip| tool.(text, lit, key, tip) }
     title = ['MAP', mv[:src] ? mv[:title] : (mv[:note] || 'No map for this room'), mv[:room] ? "##{mv[:room]}" : nil, mv[:uid]].compact.join('  ')
     tw = x - 8
     if tw >= 24

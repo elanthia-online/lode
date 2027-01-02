@@ -48,6 +48,7 @@ module Lode
       ui.group(key: 'simple', padding: SIMPLE_PAD, border_width: 0, radius: 0, margin: 0, background: BG) do
         stack(key: 'sp_all', gap: 10) do
           Lode.simple_boxes(self, m, events, inner)
+          Lode.simple_separated(self, m[:track])
           Lode.simple_tools(self, m, events, inner)
           Lode.simple_heading(self, 'sp_h_story', 'Story')
           Lode.simple_story(self, m, events, 'story', inner, [(h * 0.45).round, 140].max)
@@ -94,6 +95,15 @@ module Lode
       Lode.disarm_box(self, events, m[:disarm_box], 1.0, w) if m[:disarm_box]
       Lode.gone_draw(self, events, m[:gone_box], 1.0, w) if m[:gone_box]
     end
+  end
+
+  # Who is apart from your group, in words.
+  def self.simple_separated(ui, apart)
+    return unless apart
+
+    lost = apart[:lost] || []
+    words = lost.any? ? "YOUR GROUP IS SEPARATED. #{lost.join('; ')}" : apart[:quiet].to_a.join('; ')
+    ui.text(key: 'sp_apart', content: words[0, 4000], font_size: simple_px(1.2), font_unit: :px, foreground: lost.any? ? MAP_MATE_LOST : VALUE, emphasis: lost.any? ? :strong : :normal)
   end
 
   # The focus, the keys and what is read aloud, as the full window has them.

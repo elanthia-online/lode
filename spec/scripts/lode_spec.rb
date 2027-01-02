@@ -9447,6 +9447,11 @@ RSpec.describe 'lode.lic' do
     end
 
     describe 'the simple page' do
+      it 'says first who is apart from your group' do
+        said = page(simple: true, track: { lost: ['Ally: Wilds #30'], quiet: [], names: ['Ally'] }).each.find { |c| c.cid.to_s.include?('sp_apart') }
+        expect(said.props[:content]).to eq('YOUR GROUP IS SEPARATED. Ally: Wilds #30')
+      end
+
       it 'is one column of headings, text and buttons, at any width and text size' do
         [320, 480, 900, 1920].product([0.75, 1.0, 2.0]).each do |w, font|
           page(simple: true, window: [w, 640], font: font, simple_open: suite::SIMPLE_ORDER)
@@ -15445,7 +15450,7 @@ RSpec.describe 'lode.lic' do
         l = stage
         said = words(l)
         expect(said).to include("MAP  Wild Lands  #77", 'MENU', 'FOLLOW', 'CLICKS: CREATURES', 'OPACITY', '30%', 'ZOOM', '66%', 'x')
-        expect(words(stage(seen: view.merge(uid: 'u7120')))).to include('MAP  Wild Lands  #77  u7120') # with the MAP's switch for it on
+        expect(words(stage(w: 800, seen: view.merge(uid: 'u7120')))).to include('MAP  Wild Lands  #77  u7120') # with the MAP's switch for it on
         buttons = l.select { |ly| ly[:kind] == :region && ly[:activates] }.map { |ly| ly[:key] }
         expect(buttons).to include('bmap_off', 'map_zoom_in', 'map_zoom_out', 'bmap_more', 'bmap_less', 'bmap_clicks', 'map_follow', 'bmap_menu')
         strip = keyed(l, 'bmap_') + keyed(l, 'map_')
@@ -16926,6 +16931,726 @@ RSpec.describe 'lode.lic' do
       expect(l.select { |y| y[:kind] == :region }.map { |y| y[:label] }).to eq([names[1]]) # only the cut one needs its tip
       expect(draw.(names, {}).none? { |y| y[:kind] == :image }).to be(true)
       expect(draw.([], { pics: '/p/' }).none? { |y| y[:kind] == :image }).to be(true)
+    end
+  end
+
+  # Several characters on one computer: each is a LODE of its own, so each has
+  # its own copy of the module's memory, put in place while it is its turn.
+  describe 'your characters on the map, and the group kept together' do
+    let(:clock) { [1000.0] }
+    let(:events) { [] }
+    let(:said) { [] }
+    let(:alarms) { [] }
+    let(:joins) { [] }
+    let(:walks) { [] }
+    let(:world) { {} }
+    let(:rooms) do
+      room = ->(id, tags, ways, title) { double("room #{id}", id: id, tags: tags, wayto: ways, title: ["[#{title}]"], image: 'wild.png', image_coords: [id * 10, 50, (id * 10) + 10, 60]) }
+      { 1 => room.(1, ['bank'], { '2' => 'north' }, 'Town, Bank'), 2 => room.(2, [], { '1' => 'south', '3' => 'go gate' }, 'Town, Street'),
+        30 => room.(30, [], { '31' => 'east' }, 'Wilds, Glade'), 31 => room.(31, [], { '30' => 'west', '32' => 'east' }, 'Wilds, Brook'), 32 => room.(32, [], {}, 'Wilds, Hill') }
+    end
+    let(:vars) do
+      %i[@track_at @track_mode @track_call @track_mates @track_spot @track_trail @track_with @track_since @track_ended @track_apart @track_apart_at @track_differ @track_back @track_why
+         @track_home @track_town @track_silent @track_settle @track_told @track_shown @track_alarm @track_job @track_began @track_go @track_paused @track_held @track_ways @track_both @track_stood]
+    end
+
+    def script(name, **more)
+      Struct.new(:name, :on, :paused, :no_pause_all, :log) do
+        def paused? = paused
+        def running? = on
+        def pause = paused ? false : (self.paused = true)
+        def unpause = paused && ((self.paused = false) || true)
+        def kill = self.on = false
+        def join(*) = nil
+      end.new(name, true, more[:paused] || false, more[:safe] || false, [])
+    end
+
+    def add(name, room, leads: nil, follows: nil, scripts: [])
+      world[name] = { name: name, room: room, uid: room + 7000, leads: leads, follows: follows, icons: {}, scripts: scripts, memory: { :@track_mates => {}, :@track_held => [] }, settings: suite.settings.dup }
+    end
+
+    def as(name)
+      one = world[name]
+      vars.each { |v| suite.instance_variable_set(v, one[:memory][v]) }
+      @who = name
+      allow(suite).to receive(:settings).and_return(one[:settings])
+      yield
+    ensure
+      vars.each { |v| one[:memory][v] = suite.instance_variable_get(v) }
+    end
+
+    def me = world[@who]
+    def pc(name) = double(name, noun: name, id: name, status: world.dig(name, :icons, 'IconDEAD') ? 'dead' : nil)
+    def look(name) = as(name) { suite.track_tick(events, clock[0]) }
+
+    def pass(secs)
+      (secs * 2).ceil.times do
+        clock[0] += 0.5
+        world.each_key { |name| look(name) }
+      end
+    end
+
+    def group_up(mode = 'group')
+      add('Quinn', 30, leads: %w[Ally])
+      add('Ally', 30, follows: 'Quinn', scripts: [script('hunter'), script('ecure'), script('guard', safe: true), script('resting', paused: true)])
+      as('Quinn') { suite.track_set(mode) }
+      pass(2)
+    end
+
+    around do |example|
+      kept = vars.to_h { |v| [v, suite.instance_variable_get(v)] }
+      Dir.mktmpdir('lode_track') { |dir| @dir = dir; example.run }
+    ensure
+      kept.each { |v, was| suite.instance_variable_set(v, was) }
+    end
+
+    before do
+      test = self
+      stub_const('DATA_DIR', @dir)
+      allow(Time).to receive(:now) { Time.at(clock[0]) }
+      allow(suite).to receive_messages(save_settings: nil, msg: nil)
+      allow(suite).to receive(:reader_notice) { |text| said << [@who, text] }
+      allow(suite).to receive(:alert) { |kind| alarms << [@who, kind, clock[0]] }
+      stub_const('Lode::UserVars', Struct.new(:mapdb_use_portmasters, :mapdb_use_day_pass).new(nil, nil))
+      allow(suite).to receive(:waitrt?)
+      allow(suite).to receive(:sleep) { |secs| clock[0] += secs }
+      mine = -> { test.send(:me) }
+      stub_const('Lode::XMLData', Class.new { define_singleton_method(:game) { 'GSIV' }; define_singleton_method(:room_id) { mine.()[:uid] }; define_singleton_method(:indicator) { mine.()[:icons] } })
+      stub_const('Lode::Char', Class.new { define_singleton_method(:name) { mine.()[:name] } })
+      all = rooms
+      room_class = Class.new { define_singleton_method(:[]) { |id| all[id.to_i] }; define_singleton_method(:current) { all[mine.()[:room]] } }
+      stub_const('Lode::Room', room_class)
+      stub_const('LodeMap::Room', room_class)
+      stub_const('Lode::Map', double(ids_from_uid: []))
+      allow(Lode::Map).to receive(:ids_from_uid) { |uid| all.key?(uid - 7000) ? [uid - 7000] : [] }
+      stub_const('Lode::GameObj', Class.new { define_singleton_method(:pcs) { test.world.values.select { |one| one[:name] != mine.()[:name] && one[:room] == mine.()[:room] && !one[:unseen] }.map { |one| test.send(:pc, one[:name]) } } })
+      stub_const('Lode::Group', Class.new do
+        define_singleton_method(:leader) { mine.()[:follows] ? test.send(:pc, mine.()[:follows]) : :self }
+        define_singleton_method(:nouns) { mine.()[:leads] || [mine.()[:follows]].compact }
+        define_singleton_method(:join) do |who|
+          test.joins << [mine.()[:name], who.noun]
+          next({ err: who }) if test.world[who.noun][:closed]
+
+          mine.()[:follows] = who.noun
+          { ok: who }
+        end
+      end)
+      stub_const('Lode::Script', Class.new { define_singleton_method(:running) { mine.()[:scripts].select(&:on) } })
+      stub_const('Lode::SubScript', Class.new { define_singleton_method(:start) { |**, &job| (mine.()[:jobs] ||= []) << job; Struct.new(:on) { def running? = on; def kill = self.on = false }.new(true) } })
+      allow(suite).to receive(:start_script) do |name, args|
+        walks << [@who, name, args]
+        go = script('go2')
+        me[:scripts] << go
+        world[@who].merge!(room: args[0].to_i, uid: args[0].to_i + 7000)
+        go.on = false
+        go
+      end
+    end
+
+    def part(room, who = 'Quinn')
+      world[who].merge!(room: room, uid: room + 7000, leads: nil)
+      world['Ally'][:follows] = nil if who == 'Ally'
+    end
+
+    # A follower's way back, as its own script runs it.
+    def go_back(name = 'Ally')
+      job = world[name][:jobs].shift
+      as(name) { job.call; suite.instance_variable_set(:@track_job, nil) }
+    end
+
+    def memory(name, var) = world[name][:memory][var]
+    def view(name) = as(name) { suite.track_view }
+
+    it 'is off at first and then writes nothing and reads nothing' do
+      expect(suite::DEFAULT_SETTINGS['map-track']).to eq('off')
+      add('Quinn', 30)
+      world['Quinn'][:settings]['map-track'] = 'off'
+      pass(2)
+      expect(Dir.children(@dir)).to be_empty
+      expect(as('Quinn') { suite.track_spots }).to eq([])
+    end
+
+    it 'is one switch for all of them: on or off in one is on or off in every one' do
+      group_up('track')
+      expect(world.values.map { |one| one[:settings]['map-track'] }).to eq(%w[track track])
+      world['Ally'][:settings]['map-track'] = 'group' # (as SETTINGS leaves it)
+      pass(1)
+      expect(world.values.map { |one| one[:settings]['map-track'] }).to eq(%w[group group])
+      as('Quinn') { suite.track_click('map_track') }
+      pass(1)
+      expect(world.values.map { |one| one[:settings]['map-track'] }).to eq(%w[off off])
+      expect(Dir.children(File.join(@dir, 'GSIV', 'lode_track'))).to eq(['_all.json'])
+    end
+
+    it 'has TRACK show them or not, and GROUP go between the two' do
+      add('Quinn', 30)
+      as('Quinn') do
+        steps = %w[map_track map_group map_group map_group map_track].map { |key| suite.track_click(key); suite.track_mode }
+        expect(steps).to eq(%w[track group track group off])
+      end
+    end
+
+    it 'says where the others are, by the room their files name, and not when they are old' do
+      group_up('track')
+      part(32)
+      pass(1)
+      expect(as('Ally') { suite.track_spots }).to eq([['Quinn', 32, false]])
+      expect(as('Quinn') { suite.track_spots }).to eq([['Ally', 30, false]])
+      pass(8) # (no change: told again before it is old)
+      expect(as('Ally') { suite.track_spots.size }).to eq(1)
+      60.times { clock[0] += 0.5; look('Ally') } # Quinn's LODE is gone
+      expect(as('Ally') { suite.track_spots }).to eq([])
+      expect(said).to be_empty # TRACK warns of nothing
+    end
+
+    it 'believes nothing in a file that is not what it has to be' do
+      group_up
+      path = File.join(@dir, 'GSIV', 'lode_track', 'Quinn.json')
+      read = lambda do |said|
+        File.write(path, said.is_a?(String) ? said : JSON.generate(said))
+        as('Ally') { suite.track_read('Quinn') }
+      end
+      expect(read.('{"at": 10')).to be_nil
+      expect(read.([1])).to be_nil
+      expect(read.('at' => 'now')).to be_nil
+      odd = read.('at' => 1, 'uid' => '7;quit', 'room' => '30;kill', 'with' => 'Quinn;x', 'since' => 'a', 'ended' => [], 'apart' => 'yes', 'why' => 'because')
+      expect(odd).to eq(name: 'Quinn', at: 1.0, dead: false, uid: nil, room: nil, with: nil, since: 0.0, ended: 0.0, apart: nil, why: nil)
+      expect(read.('at' => 1, 'uid' => 2**70, 'room' => -4)).to include(uid: nil, room: nil)
+      expect(suite.track_file('../x')).to be_nil
+    end
+
+    it 'does not take a walk together, or a moment in two rooms, for a separation' do
+      group_up
+      20.times do |i|
+        world['Quinn'].merge!(room: 30 + (i % 3), uid: 7030 + (i % 3))
+        clock[0] += 0.5
+        look('Ally') # a little behind, each time
+        world['Ally'].merge!(room: 30 + (i % 3), uid: 7030 + (i % 3))
+        look('Quinn')
+        look('Ally')
+      end
+      part(32)
+      pass(2)
+      expect([view('Ally'), view('Quinn'), said, alarms]).to eq([nil, nil, [], []])
+    end
+
+    it 'follows a leader nobody sees by the rooms both were in' do
+      group_up
+      world['Quinn'][:unseen] = true
+      12.times do |i|
+        at = 30 + (i % 3)
+        world.each_value { |one| one.merge!(room: at, uid: 7000 + at) }
+        clock[0] += 0.5
+        look('Ally') # reads the room Quinn was in before
+        look('Quinn')
+      end
+      expect(view('Ally')).to be_nil
+    end
+
+    it 'warns every one of them, sounds the alarm, walks the follower back, joins and lets its scripts go on' do
+      group_up
+      part(31)
+      pass(5)
+      expect(view('Quinn')[:lost]).to eq(['Ally: Wilds, Glade #30'])
+      expect(view('Ally')[:names]).to eq(['Ally'])
+      expect(said.map(&:first)).to contain_exactly('Quinn', 'Ally')
+      expect(said.map(&:last)).to all(start_with('YOUR GROUP IS SEPARATED. Ally: Wilds, Glade #30'))
+      expect(alarms.map { |who, kind, _| [who, kind] }.uniq).to contain_exactly(%w[Quinn apart], %w[Ally apart])
+      during = nil
+      allow(suite).to receive(:waitrt?) { during = me[:scripts].to_h { |s| [s.name, s.paused] } }
+      go_back
+      expect(during).to include('hunter' => true, 'ecure' => false, 'guard' => false, 'resting' => true)
+      expect(walks).to eq([['Ally', 'go2', ['31', *suite::TRACK_GO2]]])
+      expect(joins).to eq([%w[Ally Quinn]])
+      expect(world['Ally'][:scripts].to_h { |s| [s.name, s.paused] }).to include('hunter' => false, 'resting' => true) # (paused before: still is)
+      said.clear
+      alarms.clear
+      pass(2)
+      expect([view('Quinn'), view('Ally')]).to eq([nil, nil])
+      expect(said).to contain_exactly(['Quinn', 'Your group is together again.'], ['Ally', 'Your group is together again.'])
+      pass(20)
+      expect(alarms).to be_empty
+    end
+
+    it 'leaves the leader alone' do
+      group_up
+      world['Quinn'][:scripts] = [script('hunter')]
+      part(31)
+      pass(10)
+      expect(world['Quinn'][:jobs]).to be_nil
+      expect(world['Quinn'][:scripts].map(&:paused)).to eq([false])
+      expect(walks.map(&:first)).not_to include('Quinn')
+    end
+
+    it 'goes on to where the leader is by then' do
+      group_up
+      part(31)
+      pass(5)
+      moves = [32]
+      allow(suite).to receive(:start_script).and_wrap_original do |_, _name, args|
+        walks << args[0]
+        me.merge!(room: args[0].to_i, uid: args[0].to_i + 7000)
+        if (to = moves.shift)
+          part(to)
+          # (the loop of its LODE has read the leader's new file by then)
+          suite.instance_variable_set(:@track_spot, { uid: me[:uid], room: me[:room] })
+          suite.instance_variable_set(:@track_mates, { 'Quinn' => suite.instance_variable_get(:@track_mates)['Quinn'].merge(room: to, uid: to + 7000) })
+        end
+        script('go2').tap { |s| s.on = false }
+      end
+      go_back
+      expect(walks).to eq(%w[31 32])
+      expect(joins).to eq([%w[Ally Quinn]])
+    end
+
+    it 'changes course while it walks once the leader has stood elsewhere for two seconds' do
+      group_up
+      part(31)
+      pass(5)
+      go = script('go2')
+      as('Ally') do
+        allow(suite).to receive(:start_script) { me[:scripts] << go; go }
+        mates = suite.instance_variable_get(:@track_mates)
+        suite.instance_variable_set(:@track_mates, { 'Quinn' => mates['Quinn'].merge(room: 32, uid: 7032) })
+        from = clock[0]
+        expect(suite.track_walk(31)).to be(true)
+        expect(clock[0] - from).to be_between(2, 3)
+      end
+      expect(go.on).to be(false)
+    end
+
+    it 'sounds it every 5 seconds for a minute, then every 30' do
+      group_up
+      part(31)
+      pass(100)
+      at = alarms.select { |who, *| who == 'Quinn' }.map(&:last)
+      gaps = at.each_cons(2).map { |a, b| b - a }
+      expect(gaps.first(11)).to all(be_within(0.6).of(5))
+      expect(gaps.last).to be_within(0.6).of(30)
+      expect(said.size).to eq(2) # in words once
+    end
+
+    it 'keeps quiet when they part in town far from each other, until you bring them together' do
+      allow(suite).to receive(:track_near?).and_return(false)
+      add('Quinn', 2, leads: %w[Ally])
+      add('Ally', 2, follows: 'Quinn', scripts: [script('hunter')])
+      as('Quinn') { suite.track_set('group') }
+      pass(2)
+      part(32)
+      pass(30)
+      expect(view('Quinn')).to eq(lost: [], quiet: ['Ally and Quinn parted in town: goes back when both stand still for 30 seconds'], names: [])
+      pass(6)
+      go_back
+      pass(60)
+      expect(view('Quinn')).to eq(lost: [], quiet: ['Ally and Quinn parted in town: too far to walk by itself'], names: [])
+      expect([said, alarms, world['Ally'][:jobs]]).to eq([[], [], []]) # asked once, not again while nobody moves
+      as('Quinn') { suite.track_call }
+      pass(2)
+      expect(view('Ally')[:names]).to eq(['Ally'])
+      go_back
+      expect(joins).to eq([%w[Ally Quinn]])
+    end
+
+    it 'goes back by itself after a parting in town, once both have stood still and no errand runs' do
+      add('Quinn', 2, leads: %w[Ally])
+      add('Ally', 2, follows: 'Quinn', scripts: [script('hunter')])
+      as('Quinn') { suite.track_set('group') }
+      pass(2)
+      part(32)
+      pass(25)
+      part(31) # the leader still goes from shop to shop
+      pass(25)
+      world['Ally'][:scripts] << script('eLoot')
+      pass(60)
+      expect([world['Ally'][:jobs], alarms]).to eq([nil, []])
+      world['Ally'][:scripts].last.kill
+      pass(28)
+      expect(world['Ally'][:jobs]).to be_nil
+      pass(4)
+      allow(suite).to receive(:track_near?).and_return(true)
+      go_back
+      expect(walks.map { |one| one.last.first }).to eq(['31'])
+      expect(joins).to eq([%w[Ally Quinn]])
+      expect(view('Ally')).to be_nil
+    end
+
+    it 'goes by the way to walk, not by its rooms, when it asks whether that is near' do
+      add('Ally', 2)
+      here = rooms[2]
+      as('Ally') do
+        suite.instance_variable_set(:@track_spot, { uid: nil, room: 2 })
+        mate = { uid: nil, room: 32 }
+        allow(here).to receive(:path_to).with(32).and_return([30, 32])
+        allow(Lode::Map).to receive(:estimate_time).with([2, 30, 32]).and_return(180, 181)
+        expect([suite.track_near?(mate), suite.track_near?(mate)]).to eq([true, false])
+        allow(here).to receive(:path_to).and_return(nil)
+        expect(suite.track_near?(mate)).to be(false)
+        expect(suite.track_near?({ uid: nil, room: nil })).to be(false)
+      end
+    end
+
+    it 'stays where it is after LEAVE, also when the game says it is in no group any more' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_hear("But you are not in a group.\n") }
+      pass(60)
+      expect([view('Ally'), view('Quinn'), memory('Ally', :@track_with)]).to eq([nil, nil, nil])
+    end
+
+    it 'joins again, pausing nothing, when the leader is back from town by itself' do
+      add('Quinn', 2, leads: %w[Ally])
+      add('Ally', 2, follows: 'Quinn', scripts: [script('hunter')])
+      as('Quinn') { suite.track_set('group') }
+      pass(2)
+      part(32)
+      pass(10)
+      part(2)
+      pass(4)
+      expect(world['Ally'][:jobs]).to be_nil
+      pass(3)
+      allow(suite).to receive(:waitrt?) { expect(me[:scripts].map(&:paused)).to eq([false]) }
+      go_back
+      expect(joins).to eq([%w[Ally Quinn]])
+      expect(walks).to be_empty
+      pass(1)
+      expect(view('Ally')).to be_nil
+    end
+
+    it 'calls nobody back from a group that ended on purpose' do
+      { 'Ally'  => ["You leave <a exist=\"-1\" noun=\"Quinn\">Quinn</a>'s group.\n", "<indicator id='IconJOINED' visible='n'/>Quinn disbands her group.\n", "Quinn removes you from the group.\n"],
+        'Quinn' => ["You disband your group.\n", "You have no group to disband.\n"] }.each do |who, lines|
+        lines.each do |line|
+          world.clear
+          group_up
+          as(who) { suite.track_hear(line) }
+          world.each_value { |one| one.merge!(leads: nil, follows: nil) }
+          pass(1)
+          part(31)
+          pass(10)
+          expect([line, view('Ally'), world['Ally'][:jobs]]).to eq([line, nil, nil])
+        end
+      end
+    end
+
+    it 'ends a separation by a disband too, and another group of that kind is no business of yours' do
+      group_up
+      as('Ally') { suite.track_hear("Somebody disbands his group.\n"); suite.track_hear("Somebody says, \"You disband your group.\"\n") }
+      part(31)
+      pass(5)
+      expect(view('Ally')[:names]).to eq(['Ally'])
+      as('Quinn') { suite.track_hear("You have no group to disband.\n") }
+      pass(2)
+      expect(view('Ally')).to be_nil
+      expect(said.map(&:last)).not_to include('Your group is together again.')
+    end
+
+    it 'gives up on a leader who logged off, and lets the scripts go on' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_pause }
+      expect(world['Ally'][:scripts][0].paused).to be(true)
+      100.times { clock[0] += 0.5; look('Ally') }
+      expect(memory('Ally', :@track_with)).to be_nil
+      go_back
+      expect(world['Ally'][:scripts][0].paused).to be(false)
+      expect(joins).to be_empty
+    end
+
+    it 'says who cannot walk, and walks when it can' do
+      group_up
+      part(31)
+      pass(5)
+      world['Ally'][:icons]['IconDEAD'] = 'y'
+      waits = 0
+      allow(suite).to receive(:sleep) do |secs|
+        clock[0] += secs
+        expect(suite.instance_variable_get(:@track_why)).to eq('dead')
+        world['Ally'][:icons].clear if (waits += 1) == 3
+      end
+      go_back
+      expect(waits).to eq(3)
+      expect(walks.size).to eq(1)
+      as('Ally') { expect(suite.track_words({ name: 'Ally', room: 30, why: 'dead' }, 'Quinn')).to eq('Ally: Wilds, Glade #30, dead') }
+    end
+
+    it 'says so when the group is closed, and asks again' do
+      group_up
+      part(31)
+      pass(5)
+      world['Quinn'][:closed] = true
+      whys = []
+      allow(suite).to receive(:sleep) do |secs|
+        clock[0] += secs
+        whys << suite.instance_variable_get(:@track_why)
+        world['Quinn'][:closed] = false
+      end
+      go_back
+      expect(whys).to include('closed')
+      expect(joins.size).to eq(2)
+    end
+
+    it 'stops walking and lets the scripts go on when GROUP goes off, or LODE ends' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_pause }
+      as('Quinn') { suite.track_set('track') }
+      pass(1)
+      expect(view('Ally')).to be_nil
+      go_back
+      expect(world['Ally'][:scripts][0].paused).to be(false)
+      as('Ally') do
+        suite.track_pause
+        suite.track_end
+      end
+      expect(world['Ally'][:scripts][0].paused).to be(false)
+      expect(File.exist?(File.join(@dir, 'GSIV', 'lode_track', 'Ally.json'))).to be(false)
+    end
+
+    it 'lets only one of two walk who took hold of each other' do
+      add('Quinn', 30, follows: 'Ally')
+      add('Ally', 30, follows: 'Quinn')
+      as('Quinn') { suite.track_set('group') }
+      pass(3)
+      world['Quinn'].merge!(room: 32, uid: 7032)
+      world.each_value { |one| one[:follows] = nil }
+      pass(6)
+      expect(world.select { |_, one| one[:jobs] }.keys).to eq(%w[Quinn])
+    end
+
+    it 'goes by the room they were both in, when the follower is the one who walked off' do
+      { [2, 32] => 'quiet', [32, 2] => 'lost' }.each do |(from, to), verdict|
+        world.clear
+        FileUtils.rm_rf(File.join(@dir, 'GSIV'))
+        add('Quinn', from, leads: %w[Ally])
+        add('Ally', from, follows: 'Quinn')
+        as('Quinn') { suite.track_set('group') }
+        pass(2)
+        part(to, 'Ally')
+        pass(6)
+        expect([from, memory('Ally', :@track_apart)]).to eq([from, verdict])
+      end
+    end
+
+    it 'takes the docks, the lockers and the streets for town' do
+      ['locksmith pool', 'urchin-access', 'meta:locker'].each do |tag|
+        rooms[40] = double('room 40', id: 40, tags: [tag], wayto: {})
+        suite.instance_variable_set(:@track_town, nil)
+        add('Quinn', 40)
+        expect(as('Quinn') { suite.track_town?(40) }).to be(true)
+      end
+    end
+
+    it 'calls nobody back to a leader who died: who was there may go for help' do
+      group_up
+      world['Quinn'][:icons]['IconDEAD'] = 'y'
+      world.each_value { |one| one.merge!(leads: nil, follows: nil) }
+      pass(3)
+      part(31, 'Ally')
+      pass(20)
+      expect([view('Ally'), world['Ally'][:jobs], alarms]).to eq([nil, nil, []])
+    end
+
+    it 'takes a new leader while the old one is somewhere else' do
+      group_up
+      add('Friend', 32, leads: %w[Ally])
+      part(31)
+      pass(5)
+      world['Ally'].merge!(room: 32, uid: 7032, follows: 'Friend')
+      pass(3)
+      expect(memory('Ally', :@track_with)).to eq('Friend')
+      expect(view('Ally')).to be_nil
+    end
+
+    it 'starts no walk to the room it stands in, where one room of the map is several of the game\'s' do
+      group_up
+      part(31)
+      pass(5)
+      world['Quinn'].merge!(room: 30, uid: 7999)
+      pass(1)
+      allow(suite).to receive(:sleep) do |secs|
+        clock[0] += secs
+        expect(suite.instance_variable_get(:@track_why)).to eq('hidden')
+        world['Ally'][:settings]['map-track'] = 'off'
+      end
+      world['Quinn'][:unseen] = true
+      go_back
+      expect(walks).to be_empty
+    end
+
+    it 'goes after a leader who left while it joined, without a wait' do
+      group_up
+      part(31)
+      pass(5)
+      tries = 0
+      allow(suite).to receive(:waitrt?) { part(32) if (tries += 1) == 1 }
+      world['Quinn'][:closed] = true
+      waits = []
+      allow(suite).to receive(:sleep) do |secs|
+        waits << secs
+        world['Quinn'][:closed] = false
+        suite.instance_variable_set(:@track_spot, { uid: me[:uid], room: me[:room] })
+        suite.instance_variable_set(:@track_mates, { 'Quinn' => suite.instance_variable_get(:@track_mates)['Quinn'].merge(room: 32, uid: 7032) })
+      end
+      go_back
+      expect(waits).to eq([0.5])
+      expect(walks.map { |one| one[2][0] }).to eq(%w[31 32])
+    end
+
+    it 'puts your portmasters and day pass off for the walk, and back after it' do
+      group_up
+      part(31)
+      pass(5)
+      during = nil
+      kept = suite::UserVars
+      kept.mapdb_use_portmasters = true
+      allow(suite).to receive(:start_script).and_wrap_original do |_, _, args|
+        during = kept.to_a
+        world['Ally'].merge!(room: args[0].to_i, uid: args[0].to_i + 7000)
+        script('go2').tap { |s| s.on = false }
+      end
+      go_back
+      expect(during[0]).to be(false)
+      expect(kept.to_a).to eq([true, nil])
+    end
+
+    it 'goes on with the way back when LODE starts again meanwhile, but not hours later' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_end(stops: true) } # (;lode again in the same Lich: nothing else is forgotten)
+      world['Ally'][:jobs] = nil
+      clock[0] += 20
+      pass(2)
+      expect(view('Quinn')[:names]).to eq(['Ally'])
+      expect(world['Ally'][:jobs].size).to eq(1)
+      world['Ally'][:memory] = { :@track_mates => {}, :@track_held => [] } # a new Lich
+      clock[0] += 200
+      pass(2)
+      expect(view('Ally')).to be_nil
+    end
+
+    it 'leaves no file behind when it was switched off meanwhile' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_end(stops: true) }
+      expect(Dir.children(suite.track_folder)).to include('Ally.json')
+      as('Quinn') { suite.track_set('off') }
+      pass(2)
+      expect(Dir.children(suite.track_folder)).to eq(['_all.json'])
+    end
+
+    it 'is no part of what an export carries' do
+      expect(suite::TRANSFER_SKIP).to include('map-track')
+    end
+
+    it 'never takes a room the game gives no number for another one' do
+      group_up
+      world['Quinn'].merge!(uid: 2**90, room: 999)
+      rooms[999] = nil
+      pass(8)
+      expect(view('Ally')).to be_nil
+    end
+
+    describe 'drawn' do
+      let(:apart) { { lost: ['Ally: Wilds, Glade #30, on the way back to Quinn'], quiet: [], names: ['Ally'] } }
+      let(:seen) do
+        { src: '/files/t/x.png', title: 'Wild Lands', room: 31, offset: [0, 0], size: [900, 700], canvas: [900, 700], zoom: 1.0, opacity: 1.0, menu_key: 'map_menu_0', track: 'group',
+          mates: [{ ring: [295, 45, 20, 20], plate: [280, 67, 50, 15], names: 'Ally', lost: true }, { ring: nil, plate: [400, 67, 60, 15], names: 'Friend', lost: false }] }
+      end
+
+      def strip(mode, w)
+        l = []
+        suite.map_header_layers(l, spec.art, seen.merge(track: mode), w)
+        l
+      end
+
+      def chips(layers) = layers.select { |ly| ly[:kind] == :region && %w[map_track map_group].include?(ly[:key]) }
+
+      it 'has TRACK and GROUP in both strips where there is room, lit as they are' do
+        expect(chips(strip('group', 500)).map { |r| r[:label][/ on\b/] ? 1 : 0 }.size).to eq(2)
+        expect(strip('off', 500).map { |ly| ly[:text] }).to include('TRACK', 'GROUP')
+        expect(chips(strip('off', 300))).to be_empty # the map's name needs it, and its menu has both
+        expect(strip('off', 500).select { |ly| %w[TRACK GROUP].include?(ly[:text]) }.sort_by { |ly| ly[:x] }.map { |ly| ly[:text] }).to eq(%w[TRACK GROUP])
+        [200, 240, 300].each { |w| expect(chips(strip('group', w)).map { |r| r[:x1] }).to all(be >= 2) }
+        both = suite.battle_map_strip(spec.art, { opacity: 0.3, clicks: 'creatures' }, seen, 700)
+        expect(chips(both).size).to eq(2)
+      end
+
+      it 'rings each room one of them is in, with the names, and only the names in yours' do
+        l = suite.map_layers(seen)
+        rings = l.select { |ly| ly[:kind] == :marker }
+        expect(rings.map { |r| r.values_at(:x, :color) }).to eq([[295, suite::MAP_MATE_LOST]])
+        expect(l.map { |ly| ly[:text] }.compact).to eq(%w[Ally Friend])
+      end
+
+      it 'names three of a crowd, who is apart first, and the rest in its tip' do
+        add('Quinn', 30)
+        as('Quinn') do
+          LodeMap.instance_variable_set(:@map, 'wild.png')
+          crowd = (1..23).map { |i| ["Ally#{'abcdefghijklmnopqrstuvw'[i - 1] * 20}", 32, i == 20] }
+          allow(suite).to receive(:track_spots).and_return(crowd)
+          one = LodeMap.mates(1.0, 0, 0, 900, 700)[0]
+          expect(one[:names]).to start_with(crowd[19][0]).and(end_with('and 20 more'))
+          expect(one[:tip].size).to be <= 400
+          expect(suite.map_layers(seen.merge(mates: [one])).find { |ly| ly[:key] == 'map_mate_0' }[:label]).to eq(one[:tip])
+        end
+      end
+
+      it 'keeps them as clear behind BATTLE however faint the map is' do
+        l = suite.battle_map_marks(suite.map_layers(seen).drop(1), [0, 0], [0, 0, 900, 700], 0.1)
+        expect(l.select { |ly| %w[Ally Friend].include?(ly[:text]) }.map { |ly| ly[:foreground] || ly[:color] }).to eq([suite::MAP_MATE_LOST, suite::MAP_MATE])
+      end
+
+      it 'finds their places on the map, on the canvas at every zoom' do
+        add('Quinn', 30)
+        as('Quinn') do
+          LodeMap.instance_variable_set(:@map, 'wild.png')
+          allow(suite).to receive(:track_spots).and_return([['Ally', 30, false], ['Friend', 32, false], ['Healer', 32, true], ['Scout', 99, false]])
+          [0.3, 1.0, 3.0].each do |zoom|
+            list = LodeMap.mates(zoom, 0, 0, 400, 180)
+            expect(list.map { |one| one[:names] }).to eq(['Ally', 'Healer, Friend']) # (who is apart first)
+            expect(list.map { |one| one[:ring].nil? }).to eq([true, false])
+            expect(list.map { |one| one[:lost] }).to eq([false, true])
+            list.each { |one| expect(one[:plate][0]).to be >= 0; expect(one[:plate][1] + one[:plate][3]).to be <= 180 }
+          end
+        end
+      end
+
+      it 'lays the warning over the map in its window, over BATTLE and in words on the simple page' do
+        tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'map', title: 'map')
+        suite.map_page_render(tb, { map: seen.merge(apart: apart), scale: 1.5, size: [700, 500], background: '#1b212d', font: 1.0 }, spec.art, Queue.new)
+        over = tb.build.each.find { |c| c.cid.to_s.include?('l6map_apart') }
+        expect(over.props[:layers].map { |ly| ly[:text] }.compact).to eq(['YOUR GROUP IS SEPARATED', apart[:lost][0]])
+        fight = { list: [], hits: {}, names: true, health: 'numbers' }
+        words = ->(more) { suite.l6_part_layers('battle', spec.busy_model(track: apart, battle: fight).merge(more), spec.art, 700, 300).map { |ly| ly[:text] } }
+        expect(words.({})).to include('YOUR GROUP IS SEPARATED') # no map shows: here
+        expect(words.(map: seen)).to include('YOUR GROUP IS SEPARATED') # MAP is behind another tab
+        expect(words.(map: seen.merge(detached: true))).not_to include('YOUR GROUP IS SEPARATED') # MAP has it
+        with_map = words.(map: seen.merge(detached: true), battle: fight.merge(map: { opacity: 0.3, clicks: 'creatures', plates: true }), battle_map: seen.merge(focus: [100, 100]))
+        expect(with_map).to include('YOUR GROUP IS SEPARATED')
+      end
+
+      it 'keeps to four lines however many are apart, and says the quiet kind without the red' do
+        many = { lost: (1..9).map { |i| "Ally: Wilds #{i}" }, quiet: [] }
+        l, high = suite.map_apart(many, 300, 400)
+        expect(l.map { |ly| ly[:text] }.compact).to eq(['YOUR GROUP IS SEPARATED', 'Ally: Wilds 1', 'Ally: Wilds 2', 'and 7 more'])
+        expect(l[0]).to include(h: high, color: suite::MAP_APART)
+        quiet, = suite.map_apart({ lost: [], quiet: ['Ally and Quinn parted in town: goes back'] }, 300, 400)
+        expect(quiet[0][:color]).not_to eq(suite::MAP_APART)
+        expect(suite.map_apart(nil, 300, 400)).to be_nil
+        expect(suite.map_apart({ lost: [], quiet: [] }, 300, 400)).to be_nil
+        [10, 30, 46].each do |room|
+          layers, tall = suite.map_apart(many, 300, room) # a low part: no further than it goes
+          expect(tall).to be <= room
+          words = layers.select { |ly| ly[:text] }
+          expect(words.first[:text]).to eq('YOUR GROUP IS SEPARATED')
+          expect(words.drop(1).map { |ly| ly[:y] + suite::ROW }).to all(be <= room) # whole lines, none cut in two
+        end
+      end
     end
   end
 end

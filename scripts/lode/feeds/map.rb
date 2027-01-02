@@ -39,6 +39,9 @@ module LodeMap
     ['EN-victory.gif', 1628, 1720, 144, 236, 'EN-dragonspine.gif', 2092, 2218]
   ].freeze
   MARKER = 58 # ;map's fixed ring size
+  MATE_TEXT = 11 # your other characters' names
+  MATE_HIGH = 15
+  MATE_MOST = 3 # of them in one room by name, then how many more
   MARKS_MAX = 400 # crosses drawn at most (a canvas takes 512 layers)
   CENTER_HOLD = 1.5 # seconds a request to centre rides on the renders
   USER_SCROLL_GRACE = 2.0 # Keep Centered waits this long after you pan
@@ -394,7 +397,7 @@ module LodeMap
       room = marker_room
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
-               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, shift_keys: s['shift_keys'] != false, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
+               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, shift_keys: s['shift_keys'] != false, file: @map, track: Lode.track_mode, apart: Lode.track_view, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
       img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
@@ -417,8 +420,30 @@ module LodeMap
                   opacity: s['opacity'].to_f, marker: marker, exits: exit_view(room, plain, scale, ox, oy), links: links(scale, ox, oy), notes: note_marks(scale, ox, oy),
                   tags: marks(:tag, @active_tag, scale, ox, oy), locations: marks(:location, @active_location, scale, ox, oy),
                   tip: "#{map_name(@map)} (#{@map})#{room ? " - room #{room.id}#{room.title&.first ? ": #{room.title.first}" : ''}" : ''}",
+                  mates: mates(scale, ox, oy, cw, ch),
                   center: center(room, marker, scale, expanded, ox, oy, iw, ih), focus: focus(marker, scale, ox, oy, iw, ih))
       view.merge(menu: menu_state(room))
+    end
+
+    # Your other characters on this map: a ring for each room (none in your own,
+    # which has yours) and their names under it, over it at the map's foot.
+    # @return [Array<Hash>] ring: [x, y, w, h] or nil, plate: [x, y, w, h], names:, lost: one of them is apart from the group
+    def mates(scale, ox, oy, cw, ch)
+      mine = Room.current&.id
+      Lode.track_spots.group_by { |_, id, _| id }.filter_map do |id, who|
+        room = Room[id]
+        c = room && room.image == @map ? coords(room) : nil
+        next unless c
+
+        x, y, w, h = id == mine ? marker_rect(c, scale, ox, oy) : box(c, scale, ox, oy).then { |bx, by, bw, bh| [[bx - 5, 0].max, [by - 5, 0].max, bw + 10, bh + 10] }
+        who = who.sort_by { |name, _, lost| [lost ? 0 : 1, name] }
+        all = who.map(&:first)
+        names = all.size > MATE_MOST + 1 ? "#{all.first(MATE_MOST).join(', ')} and #{all.size - MATE_MOST} more" : all.join(', ')
+        wide = (Lode.text_w(names, MATE_TEXT, strong: true) / Lode.font_scale).ceil + 8
+        at = y + h + 2
+        at = [y - MATE_HIGH - 2, 0].max if at + MATE_HIGH > ch
+        { ring: id == mine ? nil : [x, y, w, h], plate: [(x + ((w - wide) / 2)).clamp(0, [cw - wide, 0].max), at, wide, MATE_HIGH], names: names, tip: (all.join(', ')[0, 400] if names != all.join(', ')), lost: who.any?(&:last) }
+      end
     end
 
     # The spot BATTLE keeps in the middle of its background: the ring, else where
@@ -590,7 +615,7 @@ module LodeMap
             global: s['global_scale_enabled'] ? true : false, scale: scale_for(@map), opacity: s['opacity'].to_f,
             on_top: (detached? ? s['window_on_top'] : suite['on-top']) ? true : false, diag: @diag ? true : false,
             compass: s['exit_compass'] ? true : false, exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
-            note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
+            track: Lode.track_mode, note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
       return m unless full
 
       tags, locs = tag_lists
@@ -618,6 +643,8 @@ module LodeMap
       when :tag then @active_tag = arg
       when :location then @active_location = arg
       when :find then open_dialog(kind: :find)
+      when :track then Lode.track_set(arg)
+      when :track_call then Lode.track_call
       when :note then open_note(@note_target || marker_room&.id)
       when :on_top
         detached? ? s['window_on_top'] = !s['window_on_top'] : suite['on-top'] = !suite['on-top']
@@ -786,6 +813,7 @@ module LodeMap
       when 'map_close' then hide!
       when 'map_detach' then detach(!detached?)
       when 'map_follow' then set_follow(!follow?)
+      when 'map_track', 'map_group' then Lode.track_click(key)
       when 'map_zoom_in' then step_zoom(true)
       when 'map_zoom_out' then step_zoom(false)
       when 'map_menu', 'bmap_menu'

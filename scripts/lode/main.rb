@@ -56,7 +56,7 @@ module Lode
     @refused = nil
     true
   rescue StandardError => e
-    raise unless e.class.name.to_s.end_with?('SchemaViolationError')
+    raise unless page_refused?(e)
 
     now = Time.now
     if @refused.nil? || @refused[0] != e.message || now - @refused[1] >= REFUSED_EVERY
@@ -66,6 +66,11 @@ module Lode
       Lich.log "lode: page refused: #{e.message}" rescue nil
     end
     false
+  end
+
+  # Whether Lich would not take the page for what is on it: a bad value, or a picture that is not there.
+  def self.page_refused?(error)
+    error.class.name.to_s.end_with?('SchemaViolationError') || error.message.to_s.include?('image source is not a registered served file')
   end
 
   def self.run

@@ -238,15 +238,16 @@
         one shows, its circle is off the Magic hotbar.
       - feat: BATTLE writes the time left under each status, debuff and buff beside your
         doll (right-click BATTLE, or SETTINGS, Battle, to turn it off).
-      - feat: SETTINGS, Window frame can lock the window to your arrangement's own size,
-        and can put the title bar at the top of the screen each time the window opens.
+      - feat: SETTINGS, Window frame can lock the window to your arrangement's size, and
+        open it with the title bar at the top.
       - feat: IMPORT/EXPORT lists LODE's own files first and opens on your newest one (else
         the newest of Saga's or Wrayth's). EXPORT remembers the file you used last and
-        lists the others to write over.
+        lists the others.
       - fix: a locked window could show both scroll bars on a screen scaled to 125%.
+      - fix: picking a hotbar button's picture closed LODE. The button is Choose Art now.
       - feat: your group can stand under your doll in BATTLE, one under the other, where the
         column has the room (right-click BATTLE, They stand). The room's other players keep the top.
-      - fix: arranging in a narrow window cut HIDDEN off the toolbar. Its tools take a third row then.
+      - fix: arranging in a narrow window cut HIDDEN off the toolbar.
       - change: COMBAT ALL and YOU hide what another player does to a creature where it is no attack to
         Lich (a weapon technique's opening, the flourishes between its blows), and "You are now targeting".
       - change: the five-times rule works only with COMBAT ALL or YOU, and never on deaths, spell

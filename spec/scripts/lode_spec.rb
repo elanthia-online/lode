@@ -961,6 +961,32 @@ RSpec.describe 'lode.lic' do
       expect(suite.dialog_view).to be_nil
     end
 
+    it 'takes the sound file picked with Browse..., and the page still draws with it' do
+      Dir.mktmpdir do |dir|
+        queue = Queue.new
+        suite.instance_variable_set(:@story_events, queue)
+        allow(suite).to receive(:sound_play)
+        pick = lambda do |path|
+          allow(suite).to receive(:pick_command).and_return([RbConfig.ruby, '-e', '$stdout.binmode; print ARGV[0]', path])
+          suite.dialog_handle([:dialog, :alert_browse, 'announce'])
+          suite.instance_variable_get(:@pick_thread).join(20)
+          suite.dialog_handle(queue.pop(true)) unless queue.empty?
+          expect { dialog_tree }.not_to raise_error
+          suite.dialog_view
+        end
+        suite.dialog_open('settings')
+        ext = suite.alert_types.first
+        good = File.join(dir, "it's a [long] & odd name #{'x' * 90}#{ext}")
+        File.binwrite(good, 'x')
+        pick.(good)
+        expect(suite.instance_variable_get(:@dialog)[:draft]['values']['alert-announce-sound']).to eq(good)
+        other = File.join(dir, 'notes.txt')
+        File.binwrite(other, 'x')
+        [other, File.join(dir, "gone#{ext}"), ''].each { |path| pick.(path) } # no sound, not there, cancelled
+        expect(suite.instance_variable_get(:@dialog)[:draft]['values']['alert-announce-sound']).to eq(good)
+      end
+    end
+
     it 'moves a dialog by its title and grows it by its corner, and remembers both' do
       suite.dialog_open('settings')
       x0, y0 = box(dialog_tree, 'settings').placement.values_at(:x, :y)
@@ -6303,6 +6329,61 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe "a hotbar button's picture box" do
+    # Lich takes no page that names a picture it cannot serve: each has to be a file LODE
+    # comes with, or one it draws as it starts (hot_lines).
+    def there?(src)
+      drawn = suite.hot_lines.map { |name| "/files/t/#{suite::Line.file_name(name)}" }
+      drawn.include?(src) || (src.start_with?('/files/p/') && File.file?(File.join(suite::Pictures::DIR, src.delete_prefix('/files/p/'))))
+    end
+
+    def sources(state)
+      tb = Lich::WebUI::TreeBuilder.new(owner: Object.new, page_id: 'box', title: 'BOX', root_props: { bare: true })
+      box = { pos: [10, 10], usual: %w[Kill kill], own: {}, hot: 'hot_kill', rev: 1 }.merge(state)
+      lode = suite
+      tb.overlay(key: 'page', positioned: true) { lode.hot_box(self, Queue.new, box, 1500, 900, LodeSpec.art) }
+      tree = tb.build
+      [tree, tree.each.select { |c| c.type.to_s == 'composite' }.flat_map { |c| c.props[:layers] }.filter_map { |l| l[:src] if l[:kind].to_s == 'image' }]
+    end
+
+    it 'names only pictures that are there, in every group' do
+      tree, shown = sources(picking: true)
+      expect(shown.size).to eq(suite.hot_pic_groups.sum { |_, list| list.size })
+      expect(shown.size).to be > 250
+      expect(shown.reject { |src| there?(src) }).to eq([])
+      expect(tree.each.map { |c| c.props[:label] }).to include('Choose Art')
+    end
+
+    it 'shows each picture once it is picked, in the box and on the button' do
+      suite.hot_pic_set.each_key do |drawn|
+        expect(there?(suite.hot_pic_url(LodeSpec.art, drawn))).to be(true), drawn
+      end
+      _tree, shown = sources(icon: 'p:kill.debuff')
+      expect(shown).to eq(['/files/p/hotbar/kill.png'])
+    end
+
+    it 'keeps the picture box inside the window, wherever the button is' do
+      [[10, 10], [10, 880], [1490, 500]].each do |pos|
+        tree, = sources(picking: true, pos: pos)
+        top = tree.each.find { |c| c.cid.end_with?('hot_pick') }.placement[:y]
+        room = tree.each.find { |c| c.cid.end_with?('hot_pick_scroll') }.props[:max_height]
+        expect(top + 70 + room).to be <= 900
+        expect(room).to be >= 400
+      end
+    end
+
+    it 'has no address for a picture there is none of' do
+      expect(suite.hot_pic_url(LodeSpec.art, 'nosuch.debuff')).to be_nil
+    end
+
+    it 'leaves every icon a button can have with a picture' do
+      suite::HOT_ART.each_value do |_, slug, spec|
+        name = spec.split('.').first
+        expect(slug || suite::HotArt.have?(name) || suite.hot_lines.include?(name)).to be_truthy, name
+      end
+    end
+  end
+
   describe 'the spells known' do
     after { suite.instance_variable_set(:@hot_known, nil) }
 
@@ -6896,6 +6977,10 @@ RSpec.describe 'lode.lic' do
       allow(api).to receive(:webui_refresh).and_return(nil)
       expect(suite.redraw(:page)).to be(true)
       expect(suite.instance_variable_get(:@refused)).to be_nil
+      allow(api).to receive(:webui_refresh).and_raise(Lich::WebUI::Error, 'image source is not a registered served file (owner=lode field=src)')
+      expect(suite.redraw(:page)).to be(false) # a picture that is not there
+      allow(api).to receive(:webui_refresh).and_raise(Lich::WebUI::Error, 'page is closed')
+      expect { suite.redraw(:page) }.to raise_error(Lich::WebUI::Error)
       allow(api).to receive(:webui_refresh).and_raise(IOError, 'closed')
       expect { suite.redraw(:page) }.to raise_error(IOError) # anything else still ends it
     end

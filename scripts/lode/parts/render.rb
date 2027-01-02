@@ -555,7 +555,6 @@ module Lode
           end
           boxes << Lode.disarm_box(self, events, m[:disarm_box], scale, page_w) if m[:disarm_box] && !arrange && !m[:dialog]
           boxes << Lode.gone_draw(self, events, m[:gone_box], scale, page_w) if m[:gone_box] && !arrange && !m[:dialog]
-          quick_focus = Lode.quick_box(self, events, m[:quick_box], scale, page_w, page_h, src: src) if m[:quick_box] && !arrange && !m[:dialog]
         end
         Lode.l6_backdrop(self, m, scale, cw, ch, events, bar, bar_place, bar_zoom) if Lode.l6_menu_open?(m) && !arrange_drag
         overlay(key: 'l6_bar_box', placement: bar_place, disabled: behind) do
@@ -574,6 +573,8 @@ module Lode
             end
           end
         end
+        # Over the toolbar too: a box opened at the bottom of the window reaches it.
+        quick_focus = Lode.quick_box(self, events, m[:quick_box], scale, page_w, page_h, src: src) if m[:quick_box] && !arrange && !m[:dialog]
         # The keyboard cursor, over the board and the toolbar.
         if kb && !behind
           drawn = windows.any? ? parts.map { |pt| windows.include?(pt[0]) ? pt[0, 8] + [[]] : pt } : parts

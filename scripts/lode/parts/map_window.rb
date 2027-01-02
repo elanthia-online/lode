@@ -124,7 +124,7 @@ module Lode
   def self.map_page_refresh
     Lich::API.webui_refresh(@map_page)
   rescue StandardError => e
-    raise unless e.class.name.to_s.end_with?('SchemaViolationError')
+    raise unless page_refused?(e)
 
     msg "LODE could not draw the map window (#{e.message.to_s[0, 300]}). Please report it." unless @map_page_refused == e.message
     @map_page_refused = e.message

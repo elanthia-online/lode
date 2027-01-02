@@ -273,6 +273,8 @@ module Lode
   # The customize box. @return [String] the command box's cid
   # The picker's pictures under one heading: [layers, height]. Each is a region named p:<drawn>.
   HOT_PICK_CELL = 52
+  HOT_PICK_ROOM = 480 # the least height the picture box has, if the window has it
+
   def self.hot_pick_layers(src, list, w, now)
     cols = [(w - 4) / HOT_PICK_CELL, 1].max
     l = []
@@ -310,7 +312,7 @@ module Lode
               composite(key: 'hot_box_pic', width: 28, height: 28, scale: 1,
                         layers: [{ kind: :image, src: Lode.hot_pic_url(src, pic), x: 0, y: 0, w: 28, h: 28 }])
             end
-            button(key: 'hot_box_pick', label: pic ? Lode.hot_pic_name(pic)[0, 24] : (icon.empty? ? 'Usual picture' : 'Picture'),
+            button(key: 'hot_box_pick', label: pic ? Lode.hot_pic_name(pic)[0, 24] : 'Choose Art',
                    tooltip: 'Pick its picture from every hotbar picture', on: { activate: proc { events << [:quick, :hot_pic_open] } })
             button(key: 'hot_box_unpick', label: 'Usual', disabled: icon.empty?, tooltip: 'Its usual picture',
                    on: { activate: proc { events << [:quick, :hot_pic, ''] } })
@@ -332,7 +334,7 @@ module Lode
       if s[:picking]
         pw = [[page_w.floor - 20, 360].max, 660].min
         qx = px.clamp(0, [page_w.floor - pw, 0].max)
-        qy = [py + 60, 0].max
+        qy = [[py + 60, page_h.floor - Lode::HOT_PICK_ROOM].min, 0].max # up from the bottom, where the hotbars are
         pick = proc { |ev| events << [:quick, :hot_pic, ev.payload[:region].to_s] }
         group(key: 'hot_pick', placement: { x: qx, y: qy }, width: pw, padding: 8, border_width: 1, radius: 4,
               border_color: Lode::PANEL_EDGE, background: Lode::PANEL_BG) do

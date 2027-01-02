@@ -92,7 +92,10 @@ module Lode
     'battle-dead'            => 'count', # BATTLE_DEADS
     'battle-hazards'         => false,
     'battle-loot'            => false, # what a search gave you over the creatures, its lines out of the story
-    'battle-arrivals'        => false, # creatures walking in left out of the story while BATTLE shows
+    'battle-arrivals'        => false, # creatures coming and going left out of the story while BATTLE shows
+    'battle-hazard-lines'    => false, # ... hazards forming and fading
+    'battle-companion'       => false, # ... your companion following and idling
+    'battle-flavor'          => false, # ... a creature's very same line after five times
     'battle-group'           => false,
     'battle-room'            => false, # everyone else in the room too
     'battle-group-hurt'      => true, # your group's injuries in words, and all their statuses

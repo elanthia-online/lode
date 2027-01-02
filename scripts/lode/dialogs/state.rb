@@ -245,8 +245,11 @@ module Lode
       yes_no.(BATTLE_BAR_RT[0], 'Roundtime and cast roundtime among the compact bars (the ring under the doll shows them too)'),
       { key: 'battle-bars-size', type: :number_input, label: 'Size of those bars (percent; nothing else changes size)', min: BATTLE_BARS_SIZE[0], max: BATTLE_BARS_SIZE[1], step: 5 },
       yes_no.('battle-hazards', "The room's hazards too, small, before the creatures"),
-      yes_no.('battle-loot', 'What a search gave you (silver, items, boosts) over the creatures for 10 seconds or until you move, and not in the story'),
-      yes_no.('battle-arrivals', 'Leave creatures walking in out of the story while BATTLE shows (their pictures show them)'),
+      yes_no.('battle-loot', 'What a search or skinning gave you over its creature (a +1 once you hold it) for 10 seconds or until you move, and not in the story'),
+      yes_no.('battle-arrivals', 'Leave creatures coming and going out of the story while BATTLE shows (their pictures show them)'),
+      yes_no.('battle-hazard-lines', 'Leave hazards forming and fading out of the story while BATTLE shows the hazards'),
+      yes_no.('battle-companion', "Leave your companion's following and idling out of the story while BATTLE shows (what it does with your weapon stays)"),
+      yes_no.('battle-flavor', "Show a creature's very same line only five times while BATTLE shows (never a line with you or a player in it)"),
       yes_no.('battle-map', 'The map behind the creatures'),
       { key: 'battle-map-opacity', type: :number_input, label: 'How strong it is drawn (percent; at 100 it is as on MAP)', min: BATTLE_MAP_OPACITY[0], max: BATTLE_MAP_OPACITY[1], step: BATTLE_MAP_STEP },
       pick.('battle-map-clicks', 'Over it', BATTLE_MAP_CLICKS), yes_no.('battle-map-plates', 'Dark plates behind the names and words that stand on it'),
@@ -343,7 +346,8 @@ module Lode
                 'Any or all three, at the right end of the row next to its health bar. Only creatures whose health Lich knows have them.'],
                ['Onslaught', [f.('onslaught', 'Ask the game about the Gem Onslaught, for the Onslaught calendar: when LODE starts, when the skyships come or go, and every few hours (when LODE starts)')]]], note: restyle },
       { name: 'Battle', about: 'The creatures in the room as pictures, side by side: statuses over their heads, damage on them, health under them.',
-        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards'), f.('battle-loot'), f.('battle-arrivals')],
+        fields: [f.('battle-names'), f.('battle-health'), f.('battle-dead'), f.('battle-face'), f.('battle-hazards'), f.('battle-loot'), f.('battle-arrivals'),
+                 f.('battle-hazard-lines'), f.('battle-companion'), f.('battle-flavor')],
         more: [['Players along the top', [f.('battle-group'), f.('battle-room'), f.('battle-group-hurt'), f.('battle-group-align')],
                 "Their place is kept while nobody is there. The game tells nobody's health or injuries but yours, so these show for your own characters, each in LODE on this computer: " \
                 'where one of your group is hurt is under their bar in words (R arm 2 is a rank 2 wound of the right arm), the wounds first and the worst first, ' \

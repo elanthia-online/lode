@@ -261,7 +261,7 @@ module Lode
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
       field = []
-      found = battle_loot(bt[:loot], x0, wide, title_px + (back ? back[:high] : 0), h)
+      found = battle_loot(bt[:loot], x0, wide, title_px + (back ? back[:high] : 0), h, bt[:whole] ? {} : @battle_spots)
       Thread.current[:lode_plate] = back && back[:plate]
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
                    { w: wide, h: h, used: l.size + battle_map_size(back) + found.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
@@ -278,23 +278,43 @@ module Lode
   BATTLE_LOOT_W = 240 # the most the list of what a search gave takes, across
   BATTLE_LOOT_INK = { 'silver' => GOLD, 'boost' => rgb(120, 214, 150) }.freeze
 
-  # What your searches gave (feeds/loot.rb), over the creatures' side at its top
-  # right: the newest first on a dark plate, each for its time. Nothing to click.
+  # What your searches and skinning gave (feeds/loot.rb): each find over the
+  # creature it came from, where that one was last drawn (spots), the newest
+  # on top; the finds of a creature that was never drawn, at the top right of
+  # the creatures' side. On dark plates, each for its time. Nothing to click.
   # @return [Array<Hash>] its layers (none with nothing found, or no room)
-  def self.battle_loot(loot, x0, wide, top, h)
-    list = Array(loot).first([(h - top - 4) / row_px, 0].max)
-    w = [wide - 8, BATTLE_LOOT_W].min
-    return [] if list.empty? || w < 60
+  def self.battle_loot(loot, x0, wide, top, h, spots = nil)
+    list = Array(loot)
+    most = [wide - 8, BATTLE_LOOT_W].min
+    rows = [(h - top - 4) / row_px, 0].max
+    return [] if list.empty? || most < 60 || rows.zero?
 
-    words = list.map { |one| clip_w(one[:text].to_s, w - 8, BODY_SIZE) }
-    w = [words.map { |text| text_w(text, BODY_SIZE).ceil }.max + 8, w].min
-    x = x0 + wide - w - 4
-    l = [{ kind: :rectangle, mode: :fill, x: x, y: top + 2, w: w, h: (row_px * list.size) + 2, color: rgb(8, 10, 14, 0.78) }]
-    list.each_with_index do |one, i|
-      label(l, x + 4, top + 3 + (row_px * i), w - 8, row_px, words[i], BATTLE_LOOT_INK[one[:kind]] || VALUE, align: :end, size: BODY_SIZE)
+    l = []
+    over, loose = list.partition { |one| one[:id] && (spots || {})[one[:id].to_s] }
+    over.group_by { |one| one[:id].to_s }.each do |id, finds|
+      x, w, y = spots[id]
+      mid = x0 + x + (w / 2)
+      finds.first(rows).each_with_index do |one, i|
+        text = clip_w(one[:text].to_s, most - 8, BODY_SIZE)
+        tw = text_w(text, BODY_SIZE).ceil + 8
+        at = (mid - (tw / 2)).clamp(x0 + 4, [x0 + wide - tw - 4, x0 + 4].max)
+        battle_find(l, one, text, at, [[y, top + 2].max, h - (row_px * finds.first(rows).size) - 2].min + (row_px * i), tw)
+      end
     end
-    l << { kind: :region, key: 'tip_battle_loot', x1: x, y1: top + 2, x2: x + w, y2: top + 4 + (row_px * list.size),
-           label: clip("Found: #{list.map { |one| one[:text] }.join(', ')}", 200) }
+    loose.first(rows).each_with_index do |one, i|
+      text = clip_w(one[:text].to_s, most - 8, BODY_SIZE)
+      tw = text_w(text, BODY_SIZE).ceil + 8
+      battle_find(l, one, text, x0 + wide - tw - 4, top + 2 + (row_px * i), tw)
+    end
+    xs = l.select { |one| one[:kind] == :rectangle }
+    l << { kind: :region, key: 'tip_battle_loot', x1: xs.map { |one| one[:x] }.min, y1: xs.map { |one| one[:y] }.min, x2: xs.map { |one| one[:x] + one[:w] }.max,
+           y2: xs.map { |one| one[:y] + one[:h] }.max, label: clip("Found: #{list.map { |one| one[:text] }.join(', ')}", 200) }
+  end
+
+  # One find: its words on a plate of their own width. One in your hands is said brighter.
+  def self.battle_find(l, one, text, x, y, w)
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: row_px, color: rgb(8, 10, 14, 0.78) }
+    label(l, x + 4, y, w - 8, row_px, text, BATTLE_LOOT_INK[one[:kind]] || VALUE, align: :center, size: BODY_SIZE, strong: one[:got] == true)
   end
 
   # The players along the top, the creatures and the hazards, in at[:w] by at[:h]
@@ -861,6 +881,7 @@ module Lode
     l = []
     mid = at[:x] + (at[:w] / 2)
     box, pic, skin = text_mode? ? battle_words(l, cr, at) : battle_picture(l, src, cr, at, mid)
+    battle_spot(cr[:id], at, box) unless bt[:whole]
     battle_under(l, cr, bt, at)
     tip = "#{cr[:target] ? 'your target:' : 'target'} #{cr[:full] || cr[:name]}"
     if cr[:dead] # (one left where it stood: a click loots it)
@@ -881,6 +902,17 @@ module Lode
     key = bt[:test] || cr[:relic] ? "battle_#{cr[:id]}" : "tgt_#{cr[:id]}"
     l << { kind: :region, key: key, x1: at[:x], y1: at[:top], x2: at[:x] + at[:w], y2: at[:h], label: clip(tip, 200), activates: !(bt[:test] || cr[:relic]) }
     { id: cr[:id], hp: cr[:hp], layers: l, box: box, pic: pic }
+  end
+
+  BATTLE_SPOTS = 60 # creatures whose place is remembered
+
+  # Where a creature was last drawn, kept after it is gone: what a search of it
+  # gave shows there (across, its width, the top of its picture).
+  def self.battle_spot(id, at, box)
+    spots = (@battle_spots ||= {})
+    spots.delete(id.to_s)
+    spots[id.to_s] = [at[:x], at[:w], box ? box[1] : at[:top]].freeze
+    spots.shift while spots.size > BATTLE_SPOTS
   end
 
   # The creatures onto the part, each with its damage: the red over its

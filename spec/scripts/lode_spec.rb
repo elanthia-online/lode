@@ -9347,14 +9347,16 @@ RSpec.describe 'lode.lic' do
       end
 
       it 'takes the lines of a search out of the story and keeps the silver, the item and the boost, the newest first' do
-        expect(suite::DEFAULT_SETTINGS.values_at(*suite::LOOT_KEYS.keys)).to eq([false, false])
+        expect(suite::DEFAULT_SETTINGS.values_at(*suite::LOOT_KEYS.keys)).to eq([false] * 5)
+        expect(suite::PART_SWITCHES['battle'].values_at(*suite::LOOT_KEYS.keys)).to eq(['false'] * 5)
         kept = search.map { |line| suite.loot_hear(line, heard) }.compact
         expect(kept).to eq(["[You have been awarded 10 Long Term Experience!]\r\n", "Roundtime: 1 sec.\r\n", %(<prompt time="1">&gt;</prompt>\r\n)])
-        expect(suite.loot_now.map { |one| one.values_at(:kind, :text, :who) }).to eq([['boost', '15 minute Urchin Guide Access', 'steelwing harpy'], ['item', 'green starstone', 'steelwing harpy'],
-                                                                                   ['silver', '732 silver', 'steelwing harpy']])
-        expect(heard).to eq([[:battle]] * 3)
-        # (what looks like a find, with no search before it in the block, is the story's)
-        line = "#{bold.('She', 'harpy')} had 12 silvers on #{bold.('her', 'harpy')}.\r\n"
+        # (the coins gathered: the silver is in your hands)
+        expect(suite.loot_now.map { |one| one.values_at(:kind, :text, :who, :id) }).to eq([['boost', '15 minute Urchin Guide Access', 'steelwing harpy', '4711'],
+                                                                                        ['item', 'green starstone', 'steelwing harpy', '4711'], ['silver', '+732 silver', 'steelwing harpy', '4711']])
+        expect(heard).to eq([[:battle]] * 4)
+        # a boost with no search before it in the block is the story's
+        line = "<pushBold/>You have been awarded 1 activation of 15 minute Urchin Guide Access!  You may use the <d>BOOST</d> command to access this reward!\r\n"
         expect(suite.loot_hear(line, heard)).to equal(line)
         expect(suite.loot_hear(search.first(3).join, heard)).to be_nil # all of what came at once
         expect(suite.loot_hear("#{search[0]}A gust of wind blows.\r\n", heard)).to eq("A gust of wind blows.\r\n")
@@ -9398,7 +9400,97 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_hear(search[0], heard)).to eq(search[0]) # a search is the other switch's
       end
 
-      it 'listens only while BATTLE shows with one of the two on, after the last-actions listener and ahead of the filter' do
+      it 'takes a search that a script sent by id (no "You search"), says +1 once the find is in your pack, and takes skinning the same way' do
+        by_id = ["You discard the #{bold.("harpy's", 'harpy')} useless equipment.\r\n", "#{bold.('It', 'harpy')} had 163 silvers on #{bold.('it', 'harpy')}.\r\n",
+                 %(Interesting, #{bold.('it', 'harpy')} carried a <a exist="99" noun="wand">crystal wand</a> on #{bold.('it', 'harpy')}.\r\n), "#{bold.('It', 'harpy')} had nothing else of value.\r\n"]
+        expect(by_id.map { |line| suite.loot_hear(line, heard) }).to all(be_nil)
+        expect(suite.loot_now.map { |one| one.values_at(:kind, :text, :id, :item, :got) }).to eq([['item', 'crystal wand', '4711', '99', nil], ['silver', '163 silver', '4711', nil, nil]])
+        ground = %(<component id='room objs'>You also see a <a exist="99" noun="wand">crystal wand</a>.</component>\r\n)
+        expect(suite.loot_hear(ground, heard)).to equal(ground) # still lying there
+        expect(suite.loot_now.first[:text]).to eq('crystal wand')
+        pack = %(<clearContainer id="stow"/><inv id='stow'>In the pack:</inv><inv id='stow'> a <a exist="99" noun="wand">crystal wand</a></inv>\r\n)
+        expect(suite.loot_hear(pack, heard)).to equal(pack) # your pack's list is not the story's, and stays as it is
+        expect(suite.loot_hear(%(You gather the remaining 163 <a exist="5" noun="coins">coins</a>.\r\n), heard)).to be_nil
+        expect(suite.loot_now.map { |one| one.values_at(:text, :got) }).to eq([['+1 crystal wand', true], ['+163 silver', true]])
+        skinned = %(You skinned the #{bold.('giant warg', 'warg')}, yielding a <a exist="77" noun="pelt">niveous warg pelt</a>.\r\n)
+        expect(suite.loot_hear(skinned, heard)).to be_nil
+        expect(suite.loot_now.first.values_at(:text, :who, :id, :item)).to eq(['niveous warg pelt', 'giant warg', '4711', '77'])
+        other = %(You put a <a exist="6" noun="book">book</a> in your <a exist="7" noun="pack">pack</a>.\r\n)
+        expect(suite.loot_hear(other, heard)).to equal(other) # not a find of yours
+        expect(suite.loot_hear(%(You carefully add your <a exist="77" noun="pelt">warg pelt</a> to your bundle of <a exist="8" noun="pelts">warg pelts</a> inside your <a exist="7" noun="bag">bag</a>.\r\n), heard)).to be_nil
+        expect(suite.loot_now.first[:text]).to eq('+1 niveous warg pelt')
+      end
+
+      it 'leaves out a creature going as well as coming, but not one that stands up, a named one, or a body that decays away' do
+        head = ->(name, rest, art = 'A') { "<pushBold/>#{art} #{bold.(name).delete_prefix('<pushBold/>')} #{rest}\r\n" }
+        went = [head.('gorefrost golem', 'stomps southeast, shedding bits of broken ice and detritus.'), head.('animated broadsword', 'glides off.', 'An'),
+                head.('crystal crab', 'twitches and skitters west.'), head.('frozen corpse', 'shambles down.'), head.('mist-wreathed banshee', 'drifts up on swirling eddies of silvery mist.')]
+        stays = [head.('triton radical', 'stands up with a grunt.'), head.('battle mastodon', 'slams a gigantic foot down, sending tremors rippling outward from the point of impact!'),
+                 head.('skull rattle master', 'shakes a rattle up and down.'), %(<pushBold/><a exist="12" noun="Kestrel">Kestrel</a><popBold/> marches in with a tired look on her face.\r\n),
+                 %(<pushBold/>A <a exist="4711" noun="banshee">mist-wreathed banshee's</a><popBold/> form rapidly disperses into cold mists before drifting away.\r\n),
+                 head.('giant warg', 'charges north at you!'), head.('spirit wisp', 'hurries off after Somebody.')]
+        suite.settings.merge!('battle-loot' => false, 'battle-arrivals' => true)
+        went.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
+        stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+      end
+
+      it 'leaves out a hazard forming and fading only while the hazards show, never with you, a player or a creature in the line' do
+        haz = ->(text, noun, name = noun) { text.sub('@', %(<a exist="653012765" noun="#{noun}">#{name}</a>)) + "\r\n" }
+        gone = [haz.('The air grows even colder as an intensely localized @ forms overhead, assailing the area with an onslaught of snow and icy wind.', 'cyclone'),
+                haz.('Whipping winds swirl into a careening @.', 'vortex'), haz.('A @ collapses to the ground, splattering congealing blood everywhere.', 'orb', 'swirling sanguine orb')]
+        stays = [haz.('You gesture at an @.', 'globe', 'unearthly silvery blue globe'), haz.('Your @ glows brightly for a moment.', 'runestone'),
+                 %(<a exist="-10383658" noun="Somebody">Somebody</a> removes a <a exist="44" noun="runestone">pale runestone</a> from in his backpack.\r\n),
+                 haz.("The @ buffets #{bold.('giant warg')}!", 'cyclone'), haz.('<style id="roomDesc"/>A path bends away from an ancient @.', 'runestone'),
+                 haz.('a shimmering violet @ (marked)', 'orb'), %(A <a exist="45" noun="chest">sturdy bronze chest</a> lies here.\r\n)]
+        suite.settings.merge!('battle-loot' => false, 'battle-hazard-lines' => true, 'battle-hazards' => false)
+        (gone + stays).each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+        suite.settings['battle-hazards'] = true
+        gone.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
+        stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+      ensure
+        suite.settings.merge!('battle-hazard-lines' => false, 'battle-hazards' => false)
+      end
+
+      it 'leaves out your companion following and idling, whatever it is, and keeps what it does with your weapon' do
+        pal = ->(name = 'vaporous spirit') { %(<pushBold/><a exist="88" noun="spirit">#{name}</a><popBold/>) }
+        idle = "The #{pal.()} drifts idly about.\r\n"
+        suite.settings.merge!('battle-loot' => false, 'battle-companion' => true)
+        expect(suite.loot_hear(idle, heard)).to equal(idle) # nothing says it is yours yet
+        compass = '<compass><dir value="n"/></compass>'
+        expect(suite.loot_hear("#{compass}Your #{pal.()} followed.\r\n", heard)).to eq("#{compass}\r\n")
+        expect(suite.loot_hear("<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} floats in, following you.\r\n", heard)).to be_nil
+        expect(suite.loot_hear(idle, heard)).to be_nil
+        expect(suite.loot_hear("Thin tendrils of grey fog creep across the ground toward you from the #{pal.()}.\r\n", heard)).to be_nil
+        stays = ["<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} concentrates intently on #{pal.('its')} surroundings for a moment.\r\n",
+                 %(<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} flickers for a moment and manifests a <a exist="9" noun="mace">spiked mace</a>, which #{pal.('it')} hands to you.\r\n),
+                 "<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} flickers for a moment.\r\n", "Falling behind, your #{pal.()} refuses to follow.\r\n",
+                 "[Your #{pal.()} has no personal recollection of any items of yours to recover.]\r\n", "Black tendrils of anti-mana crawl over a #{pal.()}!\r\n",
+                 "You infuse your #{pal.()} with the mana necessary to maintain its corporeal form.\r\n", "The #{bold.('giant warg')} drifts idly about.\r\n",
+                 %(<style id="roomDesc"/>Snow whirls.  You also see a #{pal.()}.\r\n)]
+        stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+      ensure
+        suite.settings['battle-companion'] = false
+      end
+
+      it 'shows the very same line about one creature five times, then leaves it out; never a line with you, a player, or a thing of yours' do
+        allow(suite).to receive(:loot_creature?) { |id| id == '4711' }
+        same = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')}'s aura absorbs some of the damage!\r\n".sub("</a><popBold/>'s", "</a><popBold/> glows; its")
+        suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
+        expect(Array.new(7) { suite.loot_hear(same, heard) }).to eq(([same] * suite::LOOT_SAME) + [nil, nil])
+        other = same.sub('glows', 'shudders')
+        expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
+        at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
+        named = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at Somebody!\r\n"
+        yours = %(<pushBold/>The <a exist="31" noun="flower">silk flower</a><popBold/> only has 1 charge remaining.\r\n)
+        came = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} stomps in.\r\n" # (the other switch's)
+        [at_you, named, yours, came].each { |line| expect(Array.new(8) { suite.loot_hear(line, heard) }).to all(equal(line)), line }
+        suite.loot_stop # a new start counts again
+        expect(suite.loot_hear(same, heard)).to equal(same)
+      ensure
+        suite.settings['battle-flavor'] = false
+      end
+
+      it 'listens only while BATTLE shows with one of them on, after the last-actions listener and ahead of the filter' do
         shown = { rects: { 'battle' => [0, 0, 600, 200] } }
         expect(suite.loot_wanted?(shown)).to be(true)
         expect(suite.loot_wanted?({ rects: { 'room' => [0, 0, 600, 200] } })).to be(false)
@@ -9413,14 +9505,33 @@ RSpec.describe 'lode.lic' do
         expect(suite::BATTLE_KEYS).to include(*suite::LOOT_KEYS.keys)
       end
 
+      it 'draws a find over the creature it came from, where that one last stood, and the others at the top right' do
+        suite.battle_spot(4711, { x: 100, w: 80, top: 40 }, [110, 60, 60, 60])
+        finds = [{ kind: 'item', text: '+1 crystal wand', id: '4711', got: true }, { kind: 'silver', text: '163 silver', id: '4711' }, { kind: 'item', text: 'old boot', id: '9' }]
+        l = suite.battle_loot(finds, 200, 400, 14, 300, suite.instance_variable_get(:@battle_spots))
+        words = l.select { |ly| ly[:kind] == :label }
+        expect(words.map { |ly| ly[:text] }).to eq(['+1 crystal wand', '163 silver', 'old boot'])
+        expect(words.map { |ly| ly[:emphasis] }).to eq(%i[strong normal normal])
+        over = words.first(2)
+        expect(over.map { |ly| ly[:x] + (ly[:w] / 2) }).to all(be_within(3).of(200 + 100 + 40)) # centred on the creature's place
+        expect(over.map { |ly| ly[:y] }).to eq([60, 60 + suite.row_px]) # from the top of its picture down, the newest first
+        expect(words.last[:x] + words.last[:w]).to be_within(5).of(596) # the creature that was never drawn: the corner
+        expect(l.last).to include(kind: :region, key: 'tip_battle_loot')
+        expect(suite.battle_loot(finds, 200, 400, 14, 300, nil).select { |ly| ly[:kind] == :label }.map { |ly| ly[:y] }).to eq([16, 16 + suite.row_px, 16 + (suite.row_px * 2)])
+        # one that stood at the edge stays inside the side
+        suite.battle_spot(4712, { x: 380, w: 20, top: 40 }, nil)
+        edge = suite.battle_loot([{ kind: 'item', text: 'a very long name of a thing found', id: '4712' }], 200, 400, 14, 300, suite.instance_variable_get(:@battle_spots))
+        expect(edge.reject { |ly| ly[:kind] == :region }).to all(satisfy { |ly| ly[:x] >= 200 && ly[:x] + ly[:w] <= 600 })
+      end
+
       it 'draws them over the creatures at the top right, inside the part, and not at all with nothing found' do
         draw = ->(loot, w = 600) { suite.l6_part_layers('battle', { battle: { list: [], hits: {}, names: true, health: 'numbers', loot: loot } }, spec.art, w, 200) }
         none = draw.(nil)
         l = draw.(suite.loot_test)
         mine = l - none
-        expect(mine.select { |ly| ly[:kind] == :label }.map { |ly| ly[:text] }).to eq(['15 minute Urchin Guide Access', 'green starstone', '732 silver'])
+        expect(mine.select { |ly| ly[:kind] == :label }.map { |ly| ly[:text] }).to eq(['15 minute Urchin Guide Access', '+1 green starstone', '732 silver'])
         expect(suite.battle_loot(suite.loot_test, 0, 600, 14, 200).select { |ly| ly[:kind] == :label }.map { |ly| ly[:foreground] }.uniq.size).to eq(3) # a boost, an item and silver each in its own
-        expect(mine.find { |ly| ly[:kind] == :region }).to include(key: 'tip_battle_loot', label: 'Found: 15 minute Urchin Guide Access, green starstone, 732 silver')
+        expect(mine.find { |ly| ly[:kind] == :region }).to include(key: 'tip_battle_loot', label: 'Found: 15 minute Urchin Guide Access, +1 green starstone, 732 silver')
         expect(mine.find { |ly| ly[:kind] == :region }).not_to include(:activates)
         boxes = mine.reject { |ly| ly[:kind] == :region }
         expect(boxes).to all(satisfy { |ly| ly[:x] >= 300 && ly[:x] + ly[:w] <= 600 && ly[:y] >= suite.title_px })

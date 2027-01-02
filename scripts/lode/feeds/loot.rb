@@ -1,34 +1,65 @@
-# What a search gave you, for BATTLE; and the creatures that walk in.
+# The lines BATTLE shows for itself: what a search gave you, the creatures
+# coming and going, the hazards, your companion, a creature's repeated doings.
 
 module Lode
-  # --- BATTLE takes over two kinds of lines ------------------------------------
+  # --- BATTLE takes over some kinds of lines -----------------------------------
   # While BATTLE shows, each by a switch of its own that starts off:
-  #   battle-loot      the lines of a search (You search the ..., what it had,
-  #                    a boost it gave) leave the story; the silver, the items
-  #                    and the boosts show over the creatures instead, for
-  #                    LOOT_MS or until you are in another room.
-  #   battle-arrivals  a creature walking in leaves the story: its picture
-  #                    shows it.
+  #   battle-loot          the lines of a search and of skinning (what it had,
+  #                        a boost it gave, what you skinned, your picking it
+  #                        up) leave the story; each find shows over its
+  #                        creature instead, by name, and with a +1 once you
+  #                        hold it, for LOOT_MS or until you are in another room.
+  #   battle-arrivals      a creature walking in or away leaves the story: its
+  #                        picture shows it.
+  #   battle-hazard-lines  a hazard forming or fading, while BATTLE shows the
+  #                        hazards.
+  #   battle-companion     your own companion following you and idling. What it
+  #                        does with your weapon stays.
+  #   battle-flavor        a line about one creature alone, from the sixth time
+  #                        the very same line comes (counted since LODE started).
+  # Never a line with you in it, or with a player's name: your own moves, and
+  # what is done to you and to the others, are the story's.
   # A hook of its own, the last one before the story's: every other listener
   # (the last actions, the treasure at your feet, experience, the filter, other
-  # scripts) has had the line by then. With neither switch on, or BATTLE
-  # hidden, there is no hook at all.
+  # scripts) has had the line by then. With no switch on, or BATTLE hidden,
+  # there is no hook at all.
   LOOT_HEARS = 'lode_loot'
-  LOOT_LEAD = %r{\A.*</(?:dialogData|component|compDef)>} # what the game sent ahead of the words on their line: kept
+  LOOT_LEAD = %r{\A.*</(?:dialogData|component|compDef|compass|spell)>} # what the game sent ahead of the words on their line: kept
   LOOT_MS = 10_000
-  LOOT_MOST = 6 # lines shown, the newest first
-  LOOT_KEYS = { 'battle-loot'     => 'What a search gave you over the creatures, not in the story',
-                'battle-arrivals' => 'No arrival lines in the story (the pictures show them)' }.freeze
+  LOOT_MOST = 8 # finds shown, the newest first
+  LOOT_SAME = 5 # times the very same line is shown before it is left out
+  LOOT_SEEN = 600 # different lines counted
+  LOOT_KEYS = { 'battle-loot'         => 'What a search or skinning gave you over its creature, not in the story',
+                'battle-arrivals'     => 'No lines of creatures coming and going in the story (the pictures show them)',
+                'battle-hazard-lines' => 'No lines of hazards forming and fading in the story (while the hazards show here)',
+                'battle-companion'    => "Your companion's following and idling out of the story (its weapon lines stay)",
+                'battle-flavor'       => "A creature's same line only five times in the story" }.freeze
   LOOT_SEARCH = /\AYou search the (.+?)\.\z/
+  LOOT_OPENS = /\AYou discard the .+? useless equipment\.\z/
   LOOT_SILVER = /\A(?:He|She|It|They) had ([\d,]+) (?:silvers?|coins?) on /
-  LOOT_ITEM = /\A(?:He|She|It|They) had (?:an? |some )?(.+?) on (?:him|her|it|them)!\z/
+  LOOT_ITEM = /\A(?:(?:He|She|It|They) had|Interesting, (?:he|she|it|they) carried) (?:an? |some )?(.+?) on (?:him|her|it|them)[.!]\z/
+  LOOT_SKIN = /\AYou skinned the (.+?), yielding (?:an? |some )?(.+?)\.\z/
   LOOT_BOOST = /\AYou have been awarded (?:\d+ activations? of )?(.+?)!  You may use the BOOST command/
-  LOOT_NONE = /\A(?:You discard the .+? useless equipment\.|(?:He|She|It|They) (?:didn't carry any silver|had nothing (?:of interest|else of value))\.|You gather the remaining [\d,]+ coins?\.)\z/
+  LOOT_NONE = /\A(?:He|She|It|They) (?:didn't carry any silver|had nothing (?:of interest|else of value))\.\z/
+  LOOT_COINS = /\AYou gather the remaining ([\d,]+) coins?\.\z/
+  LOOT_TOOK = /\AYou (?:put|pick up|slip|tuck|stow|place|carefully add) / # your hands on something: a find of yours, when it is one
+  LOOT_GROUND = /room objs|You (?:also )?see / # (where a find still lies)
   # A <pushBold/>creature at the head of the line that comes in: "pads in, deadly
   # quiet", "rides a battle mastodon in, swaying", "marches into the area", "just arrived."
-  LOOT_CAME = %r{\A<pushBold/>(?:[A-Z][a-z]* )?<a exist="\d+" noun="[^"]+">}
+  LOOT_CAME = %r{\A<pushBold/>(?:[A-Z][a-z]* )?<a exist="(\d+)" noun="[^"]+">(?=[a-z])(?![^<]*'s?</a>)} # (not one with a name of its own, nor something of a creature's)
   LOOT_NAMED = /(?<![.!?] )(?<![.!?]  )\b[A-Z][a-z]{2,}/ # somebody's name in it: their familiar or companion, which BATTLE does not show
   LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| (?:\w+[ -]){0,9}?(?:in|into the (?:area|room))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
+  # ... and one that goes: "glides north on rotting wings", "charges east, shaking the ground", "glides off."
+  LOOT_WAY = 'north|south|east|west|northeast|northwest|southeast|southwest'
+  LOOT_WENT_SAYS = /\A(?:An? |The |Another )?.+? (?:just went (?:#{LOOT_WAY}|up|down|out)\.|\w+ (?:#{LOOT_WAY})(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards)\b)|\w+ (?:off|away)[.!]\z)/
+  # (up, down and out only straight after its name: "shambles down.", "drifts up on swirling eddies")
+  LOOT_WENT_UP = /\A\w+ (?:up|down|out)(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards)\b)/
+  # (standing up and lying down are not going up and down)
+  LOOT_STAYS = /\b(?:stands?|gets?|jumps?|leaps?|sits?|rises?|looks?|wakes?|springs?|straightens?|rears?|falls?|lies|lays?|kneels?|crouch(?:es)?|settles?|calms?|slows?|goes|knocked|struck|bears?|stares?|glances?|peers?|gazes?|passes|passed|spreads?|lashes|cries|calls?|screams?|shouts?|lets?|blurts?|bursts?|breaks?|reach(?:es)?|holds?|stretch(?:es)?|lash(?:es)?|strikes?|thrusts?|sets?|hunkers?|bows?|drops?|slumps?|topples?|crashes|tumbles?|sinks?) (?:\w+ )?(?:up|down|out)\b/
+  LOOT_PAL = /\AYour .+ followed\.\z|, following you\.\z/ # the one that follows you is yours
+  # What it does with your weapon; and what you would want to know: it will not follow, it is spoken to or hurt, you are dead.
+  LOOT_PAL_ACTS = /concentrates intently|flickers for a moment|hands? (?:\w+ )?to you|refuses|corpse|out of (?:the room|sight)|"|!\z/
+  LOOT_ROOM = /<style|<component|<inv |You also see|Also here/ # (a room's own text, or a list of things)
 
   def self.loot_on?(key) = settings[key] == true
 
@@ -57,7 +88,7 @@ module Lode
   end
 
   def self.loot_stop
-    @loot_heard = @loot_open = nil
+    @loot_heard = @loot_open = @loot_pal = @loot_seen = nil
     battle_lock.synchronize { @loots = nil }
     DownstreamHook.remove(LOOT_HEARS) rescue nil
   end
@@ -79,40 +110,130 @@ module Lode
     kept.empty? ? nil : kept.join
   end
 
-  # Whether a line is BATTLE's own now: one of a search, or a creature coming in.
+  # Whether a line is BATTLE's own now.
   def self.loot_line?(line, events)
     return (@loot_open = nil) if line.include?('<prompt ')
 
-    plain = line.gsub(/<[^>]+>/, '').strip
+    body = line.sub(LOOT_LEAD, '')
+    plain = body.gsub(/<[^>]+>/, '').strip
+    loot_held(line, events) if loot_on?('battle-loot') # (a find in your pack's list counts, words or none)
     return false if plain.empty?
-    return loot_came?(line, plain) unless loot_on?('battle-loot')
 
-    if (who = plain[LOOT_SEARCH, 1])
-      @loot_open = who
+    ids = body.scan(/<a exist="(-?\d+)"/).flatten
+    (loot_on?('battle-loot') && loot_find?(plain, ids, events)) || loot_came?(body, plain) || loot_hazard?(body, plain) ||
+      loot_pal?(body, plain, ids) || loot_same?(body, plain, ids)
+  end
+
+  # A line of a search or of skinning: what it gave is noted for its creature.
+  def self.loot_find?(plain, ids, events)
+    if (who = plain[LOOT_SEARCH, 1]) || plain.match?(LOOT_OPENS)
+      @loot_open = { id: ids.first, name: who || (@loot_open && @loot_open[:name]) }
       return true
     end
-    return loot_came?(line, plain) unless @loot_open
+    if (coins = plain[LOOT_COINS, 1])
+      loot_got(events) { |one| one[:kind] == 'silver' && one[:text] == "#{coins} silver" }
+      return true
+    end
+    return loot_got(events) { |one| ids.include?(one[:item]) } if plain.match?(LOOT_TOOK)
 
-    found = if (silver = plain[LOOT_SILVER, 1]) then ['silver', "#{silver} silver"]
-            elsif (item = plain[LOOT_ITEM, 1]) then ['item', item]
-            elsif (boost = plain[LOOT_BOOST, 1]) then ['boost', boost]
-            end
-    return plain.match?(LOOT_NONE) || loot_came?(line, plain) unless found
-
-    loot_note(events, *found)
+    if (skin = plain.match(LOOT_SKIN))
+      loot_note(events, 'item', skin[2], id: ids.first, item: ids[1], who: skin[1])
+    elsif (silver = plain[LOOT_SILVER, 1]) then loot_note(events, 'silver', "#{silver} silver", id: ids.first)
+    elsif (item = plain[LOOT_ITEM, 1]) then loot_note(events, 'item', item, id: ids.first, item: ids.find { |id| id != ids.first })
+    elsif @loot_open && (boost = plain[LOOT_BOOST, 1]) then loot_note(events, 'boost', boost, id: @loot_open[:id])
+    else return plain.match?(LOOT_NONE)
+    end
     true
   end
 
-  def self.loot_came?(line, plain)
-    loot_on?('battle-arrivals') && line.match?(LOOT_CAME) && plain.match?(LOOT_CAME_SAYS) && !plain.match?(/\byou\b/i) && !plain[1..].match?(LOOT_NAMED)
+  # A find of yours named where your things are listed: you hold it now.
+  def self.loot_held(line, events)
+    return unless line.include?('<inv ') || line.match?(/\A\s+(?:an? |some )?<a exist=/)
+
+    ids = line.scan(/<a exist="(-?\d+)"/).flatten
+    loot_got(events) { |one| ids.include?(one[:item]) }
+  end
+
+  # The finds the block picks are in your hands: each says so, for its time again.
+  # @return [Boolean] whether there was one
+  def self.loot_got(events)
+    found = false
+    battle_lock.synchronize do
+      @loots = (@loots || []).map do |one|
+        next one if one[:got] || !yield(one)
+
+        found = true
+        one.merge(got: true, at: battle_now, text: one[:kind] == 'silver' ? "+#{one[:text]}" : "+1 #{one[:text]}").freeze
+      end
+    end
+    events << [:battle] if found
+    found
+  end
+
+  # A creature walking in or away. Not one that comes to somebody (a player's
+  # name in the line), and not a line with you in it.
+  def self.loot_came?(body, plain)
+    loot_on?('battle-arrivals') && body.match?(LOOT_CAME) && loot_moves?(body, plain) && loot_theirs?(plain)
+  end
+
+  def self.loot_moves?(body, plain)
+    return true if plain.match?(LOOT_CAME_SAYS)
+
+    does = body[%r{</a><popBold/>(.*)}m, 1].to_s.gsub(/<[^>]+>/, '').strip # (what comes after its name)
+    (plain.match?(LOOT_WENT_SAYS) || does.match?(LOOT_WENT_UP)) && !plain.match?(LOOT_STAYS)
+  end
+
+  def self.loot_theirs?(plain) = !plain.match?(/\byou(?:r|rs|rself)?\b/i) && !plain[1..].match?(LOOT_NAMED)
+
+  # A hazard of the room, with no creature and nobody in the line.
+  def self.loot_hazard?(body, plain)
+    return false unless loot_on?('battle-hazard-lines') && settings['battle-hazards'] == true && !body.include?('<pushBold/>')
+    # (a sentence of its own; a player and the room's scenery have ids below zero)
+    return false if body.match?(LOOT_ROOM) || body.include?('exist="-') || !plain.match?(/\A[A-Z].*[.!]\z/)
+
+    body.scan(/<a exist="\d+" noun="([^"]+)">/).flatten.any? { |noun| loot_hazards.include?(noun.downcase) } && loot_theirs?(plain) && !plain.sub(/\A\w+/, '').match?(LOOT_NAMED)
+  end
+
+  # The nouns the hazards go by: the last word of each of their names.
+  def self.loot_hazards = @loot_hazards ||= HAZARD_RX.source[/\((.*)\)/, 1].split('|').map { |name| name.split.last }.uniq.freeze
+
+  # Your companion: the one the game says follows you. Its lines go, but for
+  # what it does with your weapon.
+  def self.loot_pal?(body, plain, ids)
+    return false unless loot_on?('battle-companion')
+
+    if plain.match?(LOOT_PAL) && body.include?('<pushBold/>') && ids.uniq.size == 1
+      @loot_pal = ids.first
+      return true
+    end
+    !@loot_pal.nil? && ids.uniq == [@loot_pal] && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM)
+  end
+
+  # A line about one creature alone that has been shown LOOT_SAME times already.
+  def self.loot_same?(body, plain, ids)
+    return false unless loot_on?('battle-flavor') && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
+    return false unless loot_creature?(ids.first) # (a thing of yours can be in bold too)
+
+    seen = (@loot_seen ||= {})
+    seen.shift if seen.size >= LOOT_SEEN && !seen.key?(plain)
+    (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
+  end
+
+  # Whether the id is a creature's in the room, alive or dead.
+  def self.loot_creature?(id)
+    [GameObj.npcs, GameObj.dead].any? { |all| all.to_a.any? { |one| one.id.to_s == id } }
+  rescue StandardError
+    false
   end
 
   def self.loot_room = (XMLData.room_count rescue nil)
 
-  def self.loot_note(events, kind, text)
+  # more: id, the creature's; item, the find's own; who, the creature's name.
+  def self.loot_note(events, kind, text, more = {})
     battle_lock.synchronize do
       @loot_n = @loot_n.to_i + 1
-      @loots = ([{ n: @loot_n, kind: kind, text: text, who: @loot_open, at: battle_now, room: loot_room }.freeze] + (@loots || [])).first(LOOT_MOST)
+      one = { n: @loot_n, kind: kind, text: text, who: more[:who] || (@loot_open && @loot_open[:name]), id: more[:id], item: more[:item], at: battle_now, room: loot_room }
+      @loots = ([one.compact.freeze] + (@loots || [])).first(LOOT_MOST)
     end
     events << [:battle]
   end
@@ -134,10 +255,10 @@ module Lode
     end
   end
 
-  # One of each, for BATTLE's test.
-  def self.loot_test
-    [{ n: 3, kind: 'boost', text: '15 minute Urchin Guide Access', who: 'cave troll' },
-     { n: 2, kind: 'item', text: 'green starstone', who: 'cave troll' },
-     { n: 1, kind: 'silver', text: '732 silver', who: 'cave troll' }]
+  # One of each, for BATTLE's test: over the creature id, when there is one.
+  def self.loot_test(id = nil)
+    [{ n: 3, kind: 'boost', text: '15 minute Urchin Guide Access', who: 'cave troll', id: id },
+     { n: 2, kind: 'item', text: '+1 green starstone', who: 'cave troll', id: id, got: true },
+     { n: 1, kind: 'silver', text: '732 silver', who: 'cave troll', id: id }]
   end
 end

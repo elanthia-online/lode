@@ -221,6 +221,17 @@ module Lode
     d && d[:id] == 'toolbar' ? d[:now] : v[:bar]
   end
 
+  # Whether a toolbar put on the board has room for a second row: no part lies
+  # there, and the board reaches as far down without it.
+  def self.l6_bar_deep?(v)
+    bx, by, bw = l6_bar_live(v)
+    return false unless bx
+
+    from, to = by + l6_bar_h(1), by + l6_bar_h(2)
+    parts = l6_live_rects(v).values + (v[:tabs] || []).map { |g| g[:rect] }
+    parts.any? { |_, y, _, h| y + h >= to } && parts.none? { |x, y, w, h| x < bx + bw && x + w > bx && y < to && y + h > from }
+  end
+
   # The toolbar's layers turned over, for a toolbar near the bottom: its
   # buttons along the foot of the canvas and its menus opening upward.
   def self.l6_bar_flip(layers, h, rows = 1)

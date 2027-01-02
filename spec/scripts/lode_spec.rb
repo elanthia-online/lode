@@ -14160,6 +14160,30 @@ RSpec.describe 'lode.lic' do
         expect(seen.uniq.sort).to eq([1, 2, 3])
       end
 
+      it 'gives a toolbar on the board its second row where nothing lies, so the filters show there and not only under MENUS' do
+        base = spec.fresh_model
+        row = suite.l6_bar_h(1)
+        draw = lambda do |under, foot: 1600, w: 826, more: {}|
+          rects = { 'story' => [0, 0, 826, 500], 'quick' => [0, 517, 826, 50], 'prompt' => [0, under, 826, 40], 'battle' => [900, 0, 300, foot] }
+          m = base.merge(l6: (base[:l6] || {}).merge({ rects: rects, bar: [0, 567, w, row] }, more))
+          layers, _, rows = suite.l6_toolbar(m, spec.art, (w / suite.l6_bar_zoom).floor)
+          chips = layers.select { |ly| ly[:kind] == :region }
+          expect(chips.map { |ly| ly[:x2] }.max).to be <= w / suite.l6_bar_zoom
+          expect(suite.l6_bar_rows(m, w)).to eq(rows) # (the board is as tall as what is drawn)
+          [rows, chips.map { |ly| ly[:key] }.grep(/\Apf_/).sort, chips]
+        end
+        filters = %w[pf_animals pf_combat pf_flare pf_spam]
+        rows, keys, chips = draw.(567 + (row * 2))
+        expect([rows, keys]).to eq([2, filters])
+        expect(chips.select { |ly| filters.include?(ly[:key]) }.map { |ly| ly[:y1] }.min).to be >= suite::TOOLBAR_H
+        # a part there, or the end of the board: one row, as before, and nothing is covered or made taller
+        expect(draw.(567 + row).first(2)).to eq([1, []])
+        expect(draw.(400, foot: 567 + row).first(2)).to eq([1, []])
+        # across the top the board starts under one row; wide enough, all of it is on one anyway
+        expect(draw.(567 + (row * 2), more: { bar: nil }).first(2)).to eq([1, []])
+        expect(draw.(567 + (row * 2), w: 1500).first(2)).to eq([1, filters])
+      end
+
       it 'writes the time left under each status, debuff and buff beside the doll, with a switch, and makes the room for it' do
         %w[DEFAULT_SETTINGS BATTLE_KEYS].each { |c| expect(suite.const_get(c)).to include('battle-doll-times') }
         expect(suite::PART_SWITCHES['battle']).to include('battle-doll-times' => 'true')

@@ -144,7 +144,8 @@ module Lode
       map_on = (v[:rects] || {}).key?('map') || v[:map_out] == true
       tool.('MAP', map_on, 'map_toggle', map_on ? 'Hide the map' : 'Show the map (as ;map does)', 'on')
     end
-    # Too wide for one row: the filters go under MENUS. Too wide without them
+    # Too wide for one row: the filters go under MENUS, unless the toolbar was
+    # put where a second row is free (l6_bar_deep?) and holds them. Too wide without them
     # as well (a very narrow window or toolbar): they stay, and the filters and
     # the tools go to a second row, under the first, which keeps the layout
     # buttons and the dialogs.
@@ -152,7 +153,7 @@ module Lode
     menus_w = fixed_chip_width('MENUS')
     over = x + 8 + menus_w > right
     spare = tools_at[1] - (left_end + 9)
-    filters_in = over && x - spare + 8 + menus_w <= right
+    filters_in = over && x - spare + 8 + menus_w <= right && !(l6_bar_deep?(v) && x + 4 - (left_end + 9) <= right)
     rows = over && !filters_in ? 2 : 1
     dx, dy = rows == 2 ? [4 - (left_end + 9), TOOLBAR_H] : [filters_in ? -spare : 0, 0]
     # Too wide for that second row as well (arranging, in a narrow window): the tools get a third, under the filters.

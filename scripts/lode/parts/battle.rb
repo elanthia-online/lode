@@ -109,10 +109,22 @@ module Lode
       names.compact.map { |n| slug(n) }.each do |s|
         return s if all.key?(s)
 
-        near = all.keys.select { |k| s.end_with?("_#{k}") }.max_by(&:size)
+        near = all.keys.select { |k| s.end_with?("_#{k}") }.max_by(&:size) || shortened(s)
         return near if near
       end
       nil
+    end
+
+    # These take the place of the first word of a longer name: a masked goliath plunderer comes back as a ghostly goliath plunderer.
+    INSTEAD = /\A(?:ghostly|spectral|grizzled|ancient)_(?=[a-z0-9]+_)/.freeze
+
+    # The one kind whose name ends the same; nil when there is none, or more than one.
+    def self.shortened(slug)
+      return unless slug.match?(INSTEAD)
+
+      ending = "_#{slug.sub(INSTEAD, '')}"
+      kinds = all.keys.select { |k| k.end_with?(ending) }
+      kinds.first if kinds.size == 1
     end
 
     # Its picture for a page; left: the mirrored one, once that is made (WebUI refuses a page that names a missing picture).

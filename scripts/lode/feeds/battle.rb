@@ -264,8 +264,16 @@ module Lode
     end
     (@battle_kinds ||= {})[name] ||= begin
       kind = creature_record(id)&.then { |rec| rec.respond_to?(:template) ? rec.template : nil }
-      { art: (art = BattleArt.find(kind&.name, name)), **battle_size(art, kind) }.freeze
+      art = BattleArt.find(kind&.name, name)
+      { art: art, **battle_size(art, kind || battle_kind_of(art)) }.freeze
     end
+  end
+
+  # The kind a picture is of, for a creature Lich knows no kind for (a ghostly one): it is drawn as large.
+  def self.battle_kind_of(art)
+    art && Lich::Gemstone::CreatureTemplate.all.find { |kind| BattleArt.slug(kind.name) == art }
+  rescue StandardError
+    nil
   end
 
   # These are drawn by another creature's height, mostly the one that brings them: whose, and how much of it.

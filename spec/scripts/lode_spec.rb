@@ -12023,6 +12023,31 @@ RSpec.describe 'lode.lic' do
         expect(suite.battle_kind('1', 'giant warg')[:art]).to eq('warg')
       end
 
+      describe 'a ghost, whose first word takes the place of its kind\'s' do
+        before do
+          names = %w[masked_goliath_plunderer brawny_gigas_shield_maiden greater_moor_wight lesser_moor_wight ghostly_mara ice_hound orc]
+          allow(suite::BattleArt).to receive(:all).and_return(names.to_h { |n| [n, ["#{n}.png", 300, 360]] })
+          suite.instance_variable_set(:@battle_kinds, nil)
+        end
+
+        it 'has the picture of the living one' do
+          names = ['ghostly goliath plunderer', 'spectral gigas shield-maiden', 'grizzled gigas shield-maiden', 'ghostly masked goliath plunderer', 'ghostly orc', 'ghostly mara']
+          expect(names.map { |n| suite::BattleArt.find(nil, n) })
+            .to eq(%w[masked_goliath_plunderer brawny_gigas_shield_maiden brawny_gigas_shield_maiden masked_goliath_plunderer orc ghostly_mara])
+        end
+
+        it 'has none when several kinds end the same, when one word is left, or behind any other word' do
+          expect(['ghostly moor wight', 'ghostly hound', 'plump goliath plunderer', 'ghostly'].map { |n| suite::BattleArt.find(nil, n) }).to eq([nil] * 4)
+        end
+
+        it 'is drawn as large as the living one' do
+          kind = Struct.new(:name, :height, :max_hp).new('masked goliath plunderer', 30, 500)
+          stub_const('Lich::Gemstone::CreatureTemplate', Class.new { define_singleton_method(:all) { [kind] } })
+          expect(suite.battle_kind('1', 'ghostly goliath plunderer')).to eq({ art: 'masked_goliath_plunderer', **suite.battle_size('masked_goliath_plunderer', kind) })
+          expect(suite.battle_kind('1', 'ghostly goliath plunderer')[:grow]).not_to eq(suite.battle_size('masked_goliath_plunderer', nil)[:grow])
+        end
+      end
+
       it 'has the button of the redrawn maps in SETTINGS too' do
         suite.dialog_open('settings')
         page = lambda do |view|

@@ -232,6 +232,8 @@
         Lich (a weapon technique's opening, the flourishes between its blows), and "You are now targeting".
       - change: the five-times rule works only with COMBAT ALL or YOU, and never on deaths, spell
         preps, hiding or states. Right-click BATTLE, Repeated lines (or *lode repeated) to review and clear.
+      - fix: a ghostly, spectral, grizzled or ancient creature had no picture where that word takes the
+        place of the first one of its name (ghostly goliath plunderer). It has the living one's now.
     v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
       - Their notes are in the script as 1.2.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic

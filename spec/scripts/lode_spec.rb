@@ -9448,6 +9448,17 @@ RSpec.describe 'lode.lic' do
         stays += ["Strong currents tug at #{cr.('triton radical')}, pulling #{bold.('her', 'radical')} about in an attempt to roll over #{bold.('her', 'radical')}.\r\n",
                   "Bloodstained light spills down, bathing #{cr.("gigas disciple's", 'disciple')} form in a cascade of transcendent power!\r\n",
                   "With a grin, #{cr.('reptilian mutant')} lurches in toward you.\r\n", %(<a exist="-5" noun="Somebody">Somebody</a> waves as #{cr.(%q(spirit wisp))} floats in.\r\n)]
+        went += [head.('triton executioner', 'stalks in silently, her cold eyes gleaming with hatred.'), head.('shan shaman', 'wanders in chanting an orison!'),
+                 head.('triton radical', 'charges into view, his determination clear in his battle-ready stance!'), head.('siren', 'arrives, warbling softly.'),
+                 head.('rush cheetah', 'scrambles out of sight.'), head.('fork-tongued wendigo', 'gets down on all fours and sprints <d>southwest</d> at unnatural speed.'),
+                 head.('flayed gigas disciple', 'pounds <d>away</d>, ragged cloak flowing behind him.'), head.('barghest', 'pads <d>northeast</d> in a ghostly silence.'),
+                 "Its tiny feet making no sound, #{cr.('dark-swathed myling')} hurtles <d>west</d>.\r\n", "Rising up on her stick-like legs, #{cr.('kiramon strandweaver')} creeps silently <d>northwest</d>.\r\n",
+                 "Tremors spread through the ground, heralding the undulating bulk of #{cr.('boreal undansormr')}.  The vast beast writhes forward.\r\n",
+                 "A low crackle accompanies #{cr.('aurora spirit')} as #{bold.('it', 'spirit')} twists and darts in, its movement erratic but swift.\r\n",
+                 "Shadows deepen and dance nearby as #{cr.('shadow-cloaked draugr')} arrives, #{bold.('her', 'draugr')} rotting musculature clad in shadow.\r\n"]
+        stays += [head.('gigas skald', 'slowly backs away, his teeth bared.'), head.('phantasmic conjurer', 'flickers away, materializing a few paces from her initial position.'),
+                  head.('gorefrost golem', 'is encased in shimmering ice.'), head.('giant warg', 'is in hiding.'),
+                  "Snarling, #{cr.('giant warg')} backs away, hackles raised.\r\n"]
         suite.settings.merge!('battle-loot' => false, 'battle-arrivals' => true)
         went.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
@@ -9487,6 +9498,17 @@ RSpec.describe 'lode.lic' do
                  "You infuse your #{pal.()} with the mana necessary to maintain its corporeal form.\r\n", "The #{bold.('giant warg')} drifts idly about.\r\n",
                  %(<style id="roomDesc"/>Snow whirls.  You also see a #{pal.()}.\r\n)]
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+        # two of them follow you: each one's idling goes; one that follows with a player in the line is said, and is yours too
+        owl = %(<pushBold/><a exist="89" noun="owl">snowy owl</a><popBold/>)
+        owl_idle = "The #{owl} ruffles its feathers.\r\n"
+        expect(suite.loot_hear(owl_idle, heard)).to equal(owl_idle)
+        expect(suite.loot_hear("Your #{pal.()} and your #{owl} followed.\r\n", heard)).to be_nil
+        expect([suite.loot_hear(owl_idle, heard), suite.loot_hear(idle, heard)]).to eq([nil, nil])
+        wolf = %(<pushBold/><a exist="90" noun="wolf">grey wolf</a><popBold/>)
+        with = %(<a exist="-5" noun="Somebody">Somebody</a> and your #{wolf} followed.\r\n)
+        expect(suite.loot_hear(with, heard)).to equal(with)
+        expect(suite.loot_hear("The #{wolf} sniffs the air.\r\n", heard)).to be_nil
+        allow(suite).to receive(:loot_foe?).and_return(false)
         allow(suite).to receive(:loot_foe?).with('88').and_return(true) # one that follows you to fight you is no companion
         expect(suite.loot_hear(idle, heard)).to equal(idle)
       ensure

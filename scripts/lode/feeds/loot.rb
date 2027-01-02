@@ -32,11 +32,11 @@ module Lode
   LOOT_SEEN = 4000 # different lines counted
   LOOT_SEEN_FILE = 'seen_lines.json'
   LOOT_SEEN_EVERY = 30 # seconds between two writes of the counts
-  LOOT_KEYS = { 'battle-loot'         => 'What a search or skinning gave you over its creature, not in the story',
-                'battle-arrivals'     => 'No lines of creatures coming and going in the story (the pictures show them)',
-                'battle-hazard-lines' => 'No lines of hazards forming and fading in the story (while the hazards show here)',
-                'battle-companion'    => "Your companion's following and idling out of the story (its weapon lines stay)",
-                'battle-flavor'       => "A creature's same line only five times in the story" }.freeze
+  LOOT_KEYS = { 'battle-loot'         => 'Treasure: what a search or skinning gave, over its creature and not in the story',
+                'battle-arrivals'     => 'Arrivals and departures: not in the story (the pictures show them)',
+                'battle-hazard-lines' => 'Hazard lines: not in the story (while the hazards show here)',
+                'battle-companion'    => 'Companions: their following and idling not in the story (weapon lines stay)',
+                'battle-flavor'       => "Repeated lines: a creature's very same line only five times in the story" }.freeze
   LOOT_SEARCH = /\AYou search the (.+?)\.\z/
   LOOT_OPENS = /\AYou discard the .+? useless equipment\.\z/
   LOOT_SILVER = /\A(?:He|She|It|They) had ([\d,]+) (?:silvers?|coins?) on /
@@ -51,18 +51,27 @@ module Lode
   # quiet", "rides a battle mastodon in, swaying", "marches into the area", "just arrived."
   LOOT_CAME = %r{\A<pushBold/>(?:[A-Z][a-z]* )?<a exist="(\d+)" noun="[^"]+">(?=[a-z])(?![^<]*'s?</a>)} # (not one with a name of its own, nor something of a creature's)
   LOOT_NAMED = /(?<![.!?] )(?<![.!?]  )\b[A-Z][a-z]{2,}/ # somebody's name in it: their familiar or companion, which BATTLE does not show
-  LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| (?:\w+[ -]){0,9}?(?:in|into the (?:area|room))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
+  LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| arrives(?:[.,!]| \w+ing\b| on\b)| (?:\w+[ -]){0,9}?(?:in|into (?:the (?:area|room)|view))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
+  # (straight after its name, more ways to say it: "stalks in silently, her cold eyes", "wanders in chanting an orison!")
+  LOOT_CAME_DOES = /\A(?!is\b|was\b|are\b|lies\b|sits\b|stands\b|stays\b|remains\b)\w+ in(?: \w+ly)?(?:[.,!]| \w+ing\b)/
   # One that comes in a line that opens with something else: "Mad, guttural chanting precedes the arrival of a ...",
   # "With halting, uneven steps, a ... lurches in, clawing", "... precedes her as she crawls in uncertainly, antennae twitching."
-  LOOT_CAME_MID = %r{the arrival of <pushBold/>|</a><popBold/> \w+ (?:in|into the (?:area|room))(?: \w+ly)?(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b)|\bmaterializ\w+ [^.]*\bshape of <pushBold/>}
+  # "... heralding the undulating bulk of a ...", "... as it twists and darts in, its movement erratic", "... as a ... arrives, her"
+  LOOT_CAME_MID = %r{the arrival of <pushBold/>|herald(?:s|ing)? the [^<.]*<pushBold/>|coalesces into <pushBold/>|</a><popBold/> (?:arrives(?:[.,!]| )|emerges and\b)|</a><popBold/> (?:\w+ and )?\w+ (?:in|into (?:the (?:area|room)|view))(?: \w+ly)?(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b)|\bmaterializ\w+ [^.]*\bshape of <pushBold/>}
+  # ... and one that goes so: "Its tiny feet making no sound, a ... hurtles west.", "Rising up on her stick-like legs, a ... creeps silently northwest."
+  LOOT_WENT_MID = %r{</a><popBold/> \w+(?: \w+ly)? (?:north|south|east|west|northeast|northwest|southeast|southwest|away|off|out of sight)(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards|at|in)\b)}
+  # (what fades, rots or backs away has not left)
+  LOOT_NOT_GONE = /\b(?:backs?|flickers?|blinks?|fades?|wanes?|turns?|looks?|shies|pulls?|breaks?|wastes?|melts?|rots?|decays?|withers?|crumbles?|burns?|flakes?|sloughs?|blows?|wears?|falls?|dies|drops?|slips?|passes|withdraws?|shakes?|brushes|fends?|fights?|wards?|casts?|throws?|tears?|rips?|cuts?|hacks?|bites?|takes?|sets?|goes|cools?|calms?|dozes|nods?|trails?|tapers?|peels?|chips?|boils?|ebbs?|dissipates?|drains?|seeps?|leaks?|washes|eats?|gnaws?|chews?) (?:\w+ )?(?:away|off)\b/
   # ... and one that goes: "glides north on rotting wings", "charges east, shaking the ground", "glides off."
   LOOT_WAY = 'north|south|east|west|northeast|northwest|southeast|southwest'
-  LOOT_WENT_SAYS = /\A(?:An? |The |Another )?.+? (?:just went (?:#{LOOT_WAY}|up|down|out)\.|\w+ (?:#{LOOT_WAY})(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards)\b)|\w+ (?:off|away)[.!]\z)/
+  LOOT_WENT_WAY = /\A(?:An? |The |Another )?.+? (?:just went (?:#{LOOT_WAY}|up|down|out)\.|\w+ (?:#{LOOT_WAY})(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards|at|in)\b))/
+  LOOT_WENT_SAYS = /\A(?:An? |The |Another )?.+? \w+ (?:(?:off|away)(?:[.!]\z|, )|out of sight[.!])/
   # (up, down and out only straight after its name: "shambles down.", "drifts up on swirling eddies")
   LOOT_WENT_UP = /\A\w+ (?:up|down|out)(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards)\b)/
   # (standing up and lying down are not going up and down)
   LOOT_STAYS = /\b(?:stands?|gets?|jumps?|leaps?|sits?|rises?|looks?|wakes?|springs?|straightens?|rears?|falls?|lies|lays?|kneels?|crouch(?:es)?|settles?|calms?|slows?|goes|knocked|struck|bears?|stares?|glances?|peers?|gazes?|passes|passed|spreads?|lashes|cries|calls?|screams?|shouts?|lets?|blurts?|bursts?|breaks?|reach(?:es)?|holds?|stretch(?:es)?|lash(?:es)?|strikes?|thrusts?|sets?|hunkers?|bows?|drops?|slumps?|topples?|crashes|tumbles?|sinks?) (?:\w+ )?(?:up|down|out)\b/
-  LOOT_PAL = /\AYour .+ followed\.\z|, following you\.\z/ # the one that follows you is yours
+  LOOT_PAL = /\b[Yy]our .+ followed\.\z|, following you\.\z/ # the one that follows you is yours
+  LOOT_PALS = 6 # companions remembered
   # What it does with your weapon; and what you would want to know: it will not follow, it is spoken to or hurt, you are dead.
   LOOT_PAL_ACTS = /concentrates intently|flickers for a moment|hands? (?:\w+ )?to you|refuses|corpse|out of (?:the room|sight)|"|!\z/
   LOOT_ROOM = /<style|<component|<inv |You also see|Also here/ # (a room's own text, or a list of things)
@@ -184,16 +193,17 @@ module Lode
     return false unless loot_on?('battle-arrivals')
     return loot_moves?(body, plain) && loot_theirs?(plain) if body.match?(LOOT_CAME)
 
+    body = body.gsub(%r{</?d(?: [^>]*)?>}, '') # (a way to go is a link of its own)
     # (one creature and nothing else in the line, which is a sentence of its own)
-    body.match?(LOOT_CAME_MID) && ids.uniq.size == 1 && !body.match?(/exist="-|<a exist="\d+" noun="[^"]+">[A-Z]/) && !body.match?(LOOT_ROOM) && plain.match?(/\A[A-Z]/) &&
+    (body.match?(LOOT_CAME_MID) || (body.match?(LOOT_WENT_MID) && !plain.match?(LOOT_NOT_GONE))) && ids.uniq.size == 1 && !body.match?(/exist="-|<a exist="\d+" noun="[^"]+">[A-Z]/) && !body.match?(LOOT_ROOM) && plain.match?(/\A[A-Z]/) &&
       loot_theirs?(plain) && !plain.sub(/\A\w+/, '').match?(LOOT_NAMED)
   end
 
   def self.loot_moves?(body, plain)
-    return true if plain.match?(LOOT_CAME_SAYS)
+    return true if plain.match?(LOOT_CAME_SAYS) || plain.match?(LOOT_WENT_WAY)
 
     does = body[%r{</a><popBold/>(.*)}m, 1].to_s.gsub(/<[^>]+>/, '').strip # (what comes after its name)
-    (plain.match?(LOOT_WENT_SAYS) || does.match?(LOOT_WENT_UP)) && !plain.match?(LOOT_STAYS)
+    does.match?(LOOT_CAME_DOES) || (plain.match?(LOOT_WENT_SAYS) && !plain.match?(LOOT_NOT_GONE)) || (does.match?(LOOT_WENT_UP) && !plain.match?(LOOT_STAYS))
   end
 
   def self.loot_theirs?(plain) = !plain.match?(/\byou(?:r|rs|rself)?\b/i) && !plain[1..].match?(LOOT_NAMED)
@@ -215,11 +225,13 @@ module Lode
   def self.loot_pal?(body, plain, ids)
     return false unless loot_on?('battle-companion')
 
-    if plain.match?(LOOT_PAL) && body.include?('<pushBold/>') && ids.uniq.size == 1
-      @loot_pal = ids.first
-      return true
+    if plain.match?(LOOT_PAL) && body.include?('<pushBold/>')
+      # (each of them, "Your spirit and your owl followed."; with a player in the line it is theirs to read)
+      @loot_pal = ((@loot_pal || []) | ids.reject { |id| id.start_with?('-') }).last(LOOT_PALS)
+      return !body.include?('exist="-')
     end
-    !@loot_pal.nil? && ids.uniq == [@loot_pal] && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM) && !loot_foe?(@loot_pal)
+    pal = ids.uniq
+    pal.size == 1 && (@loot_pal || []).include?(pal[0]) && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM) && !loot_foe?(pal[0])
   end
 
   # Whether the id is one you can fight: what follows you to attack you is no companion.

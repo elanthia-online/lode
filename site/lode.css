@@ -176,3 +176,14 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 @media(max-width:900px){.beasts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.beasts{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}.bosses{gap:28px}}
 .relic{display:block;width:100%;max-width:560px;height:auto;margin-top:12px}
+/* steps */
+#get .note{margin-bottom:30px}
+.walk{max-width:1000px;margin:0 auto 44px}.walk h3{font-size:26px;margin:0 0 12px;color:#ffe2ad}.walk h4{font:bold 18px/1.4 Arial,sans-serif;color:#ffe2ad;margin:34px 0 14px}
+.walk p{max-width:none;margin:0 0 14px;font:17px/1.6 Arial,sans-serif;color:#d8d2c8}
+.walk ol,#get .walk ol{list-style:none;counter-reset:w;margin:0;padding:0}
+.walk li{counter-increment:w;position:relative;padding:0 0 28px 50px}
+.walk li:before{content:counter(w);position:absolute;left:0;top:-3px;width:32px;height:32px;border:1px solid #c89b55;border-radius:50%;text-align:center;font:bold 16px/32px Arial,sans-serif;color:#ffe2ad}
+.walk figure{margin:0 0 6px;text-align:left}.walk figure img{width:100%;height:auto;margin:0;display:block;border:1px solid #6d5230;border-radius:4px}
+.walk figcaption{font:15px/1.4 Arial,sans-serif;color:#d8d2c8;margin-top:6px}
+.walk pre{max-width:340px}.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+@media(max-width:700px){.walk li{padding-left:0}.walk li>p:first-child{padding-left:44px;min-height:32px}.looks{grid-template-columns:minmax(0,1fr)}}

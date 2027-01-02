@@ -15,7 +15,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 @media(max-width:900px){nav{gap:15px}.grid{grid-template-columns:repeat(3,1fr)}.magic,.races{grid-template-columns:repeat(2,1fr)}.tray span{width:100%;margin:3px 0}.hero{padding-inline:0}.tray img:nth-child(7){display:none}}
 @media(max-width:700px){header{flex-direction:column;gap:12px}nav{flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:14px}.hero{display:flex;flex-direction:column;text-align:center;gap:20px}.eyebrow,.tray{justify-content:center}.eyebrow:before{display:none}h1 i{display:inline;font-size:.49em;vertical-align:middle}h1{font-size:13vw;margin:10px 0}p{font-size:16px;margin:0 auto 18px}.hero>img{max-width:350px}.grid{gap:20px 10px}figure,.hair figure{font-size:15px}section{padding:18px 0 35px}.magic small{letter-spacing:1px}.controls select{width:100%}button{font-size:14px;padding:7px}.title,h2{gap:10px}footer{font-size:13px}}
 </style>
-<link rel="stylesheet" href="lode.css?v=7e22553f"></head><body>
+<link rel="stylesheet" href="lode.css?v=964a6f39"></head><body>
 <a class="skip" href="#main">Skip to content</a><a class="skip" href="#access">Skip to accessibility</a>
 <header id="top"><a href="#top" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav aria-label="Sections"><a href="#what">What it is</a><a href="#demo">Demo</a><a href="#parts">Every part</a><a href="#yours">Make it yours</a><a href="#access">Accessibility</a><a href="#art">Art</a><a href="creatures.html">Creatures</a><a href="maps.html">Maps</a><a href="#get">Get it</a></nav></header>
 <main id="main" tabindex="-1">
@@ -248,27 +248,57 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <li><h3>Play in LODE alone</h3>Optional. This adds LODE to the Frontends tab of the Lich launcher. Closing the window then logs your character out.<pre>;lode frontend install</pre></li></ol>
 <p class="note">This installs version 1.3.0, released January 2, 2027. If you have an older version, Lich installs the new version when you log in. Type <code>;lode</code> again to use it. Type <code>;lode help</code> for every option. Releases and source code are on <a href="https://github.com/elanthia-online/lode" style="text-decoration:underline">GitHub</a>.</p>
 <div class="title art-title"><h2 id="get-art">Get the Art</h2></div>
-<div class="two"><div><h3>Art that comes with LODE</h3>
+<p class="note">The red outlines show where to press. They aren't part of LODE. These pictures are from LODE 1.3.0 in demo mode, so the character is made up.</p>
+<div class="walk"><h3>Art that comes with LODE</h3>
 <p>The spells, combat moves, hazards, status bars, race dolls and hairstyles are already in LODE. There is nothing to download or turn on. LODE makes the grayscale pictures on your computer the first time it runs.</p>
-<p>To change how they look, use the two buttons on the toolbar: one switches between TEXT and ART, the other between FULL COLOR and GRAYSCALE.</p></div>
-<div><h3>Creature pictures</h3>
-<p>These are for Battle. They are a separate download of about 50 MB, and you need LODE 1.2.0 or later. If Battle isn't in your HIDDEN list, log in again so Lich can update LODE, then type <code>;lode</code>.</p>
-<ol><li>Open CUSTOMIZE LAYOUT, then HIDDEN, then Battle.</li>
-<li>Press GET PICTURES in Battle's heading. LODE downloads the pictures from GitHub, checks them and installs them.</li>
-<li>To get more as they are added, open SETTINGS, then Battle, and press "Look for new ones".</li></ol></div></div>
-<details class="byhand"><summary>Install the creature pictures by hand</summary>
+<p>To change how they look, use two buttons on the toolbar. One switches between ART and TEXT, the other between FULL COLOR and GRAYSCALE.</p>
+<figure><img src="step-art-buttons.webp" width="1120" height="144" style="max-width:560px" loading="lazy" alt="The left end of the toolbar, with the ART and FULL COLOR buttons outlined"></figure>
+<div class="looks"><figure><img src="step-art-color.webp" width="1000" height="424" style="max-width:500px" loading="lazy" alt="The Magic hotbar with a color picture for each spell"><figcaption>ART and FULL COLOR</figcaption></figure><figure><img src="step-art-gray.webp" width="1000" height="424" style="max-width:500px" loading="lazy" alt="The same hotbar with the pictures in shades of gray"><figcaption>ART and GRAYSCALE</figcaption></figure><figure><img src="step-art-text.webp" width="1000" height="424" style="max-width:500px" loading="lazy" alt="The same hotbar as boxes with each spell's number and name"><figcaption>TEXT</figcaption></figure></div></div>
+<div class="walk"><h3 id="get-creatures">Creature pictures</h3>
+<p>These are for Battle. They are a separate download of about 48 MB, and you need LODE 1.2.0 or later. If Battle isn't in your HIDDEN list, log in again so Lich can update LODE, then type <code>;lode</code>.</p>
+<ol>
+<li><p>Press CUSTOMIZE LAYOUT in the toolbar.</p><figure><img src="step-c1.webp" width="1120" height="144" style="max-width:560px" loading="lazy" alt="The toolbar with CUSTOMIZE LAYOUT outlined"></figure></li>
+<li><p>Press HIDDEN, then Battle. The number beside HIDDEN is how many parts you have hidden, so yours may differ.</p><figure><img src="step-c2.webp" width="1480" height="456" style="max-width:740px" loading="lazy" alt="The HIDDEN button and its open list. Battle is at the top of the list. Both are outlined."></figure></li>
+<li><p>Press DONE. Battle is now under your story.</p><figure><img src="step-c3.webp" width="1120" height="144" style="max-width:560px" loading="lazy" alt="The toolbar while arranging, with DONE outlined at its left"></figure></li>
+<li><p>Press GET PICTURES in Battle's heading. Until you have the pictures, every creature shows the same claw sign.</p><figure><img src="step-c4.webp" width="2000" height="352" style="max-width:1000px" loading="lazy" alt="Battle with four creatures, each shown as a red claw sign. GET PICTURES is outlined at the right end of the heading."></figure></li>
+<li><p>Wait while the button counts up. LODE downloads the pictures from GitHub, checks them and installs them.</p><figure><img src="step-c5.webp" width="2000" height="352" style="max-width:1000px" loading="lazy" alt="The same view. The button now says PICTURES 39%."></figure></li>
+<li><p>The pictures appear by themselves, and the button goes away.</p><figure><img src="step-c6.webp" width="2000" height="352" style="max-width:1000px" loading="lazy" alt="Battle with a picture of each creature: a gigas berserker with an axe, a white warg, a black valravn and an armored mastodon"></figure></li>
+</ol>
+<h4>To get more as they are added</h4>
+<ol>
+<li><p>Press SETTINGS at the right end of the toolbar.</p><figure><img src="step-s1.webp" width="1040" height="144" style="max-width:520px" loading="lazy" alt="The right end of the toolbar with SETTINGS outlined"></figure></li>
+<li><p>Pick Battle on the left, scroll down to "Creature pictures" and press "Look for new ones". The line beside the button says how many are new.</p><figure><img src="step-s2.webp" width="1384" height="2032" style="max-width:692px" loading="lazy" alt="The Settings window on its Battle page. Battle in the list and the Look for new ones button are outlined. Beside the button it says: Creature pictures: 965 new or changed, 965 in all."></figure></li>
+</ol></div>
+<details class="byhand walk"><summary>Install the creature pictures by hand</summary>
 <p>You only need this if GET PICTURES can't reach GitHub.</p>
-<ol><li>Download <code>lode-creatures.tar.gz</code> from the <a class="u" href="https://github.com/elanthia-online/lode/releases/tag/creature-art">creature art page on GitHub</a>.</li>
-<li>Unpack it into <code>data/lode/creatures</code> in your Lich folder. Make the folder if it isn't there. The pictures go straight into it, not into a folder inside it.</li>
-<li>Close LODE and type <code>;lode</code> to open it again.</li></ol>
+<ol>
+<li><p>Open the <a class="u" href="https://github.com/elanthia-online/lode/releases/tag/creature-art">creature art page on GitHub</a>. Under Assets, near the bottom, press <code>lode-creatures.tar.gz</code> to download it.</p><figure><img src="step-gh.webp" width="2080" height="376" style="max-width:1040px" loading="lazy" alt="The Assets list on GitHub with lode-creatures.tar.gz outlined, 47.4 MB. Two source code files are under it."></figure></li>
+<li><p>Unpack it into <code>data/lode/creatures</code> in your Lich folder. Make the folder if it isn't there. The pictures go straight into it, not into a folder inside it, so it looks like this:</p><pre>Lich5
+  data
+    lode
+      creatures
+        cave_troll.png
+        kobold.png
+        niveous_giant_warg.png
+        ...</pre></li>
+<li><p>Close LODE and type <code>;lode</code> to open it again.</p></li>
+</ol>
 <p>LODE treats pictures you add this way as your own. It won't replace one with a newer version unless you delete yours first. To use your own drawing, save it there as a PNG named after the creature, such as <code>cave_troll.png</code>.</p></details>
 <div class="title art-title"><h2 id="get-maps">Get the Maps</h2></div>
-<div class="two"><div><h3>Maps in LODE</h3>
-<p>The <a class="u" href="maps.html">redrawn maps</a> are a separate download of about 34 MB, and you need LODE 1.3.0 or later. You can preview the town maps here. The download also includes guilds, halls, hunting grounds and festivals.</p></div>
-<div><h3>How to get them</h3>
-<ol><li>Open SETTINGS, then Map.</li>
-<li>Press "Download the maps". LODE downloads them from GitHub, checks them and shows them.</li>
-<li>To go back to the usual maps, untick "Use the redrawn maps" on the same page. Your saved map database isn't changed. If you save or upload that database yourself, untick it first.</li></ol></div></div>
+<div class="walk"><p>The <a class="u" href="maps.html">redrawn maps</a> are a separate download of about 34 MB, and you need LODE 1.3.0 or later. You can preview the town maps on that page. The download also includes guilds, halls, hunting grounds and festivals.</p>
+<h3>How to get them</h3>
+<ol>
+<li><p>Press SETTINGS at the right end of the toolbar.</p><figure><img src="step-s1.webp" width="1040" height="144" style="max-width:520px" loading="lazy" alt="The right end of the toolbar with SETTINGS outlined"></figure></li>
+<li><p>Pick Map on the left, then press "Download the maps".</p><figure><img src="step-m2.webp" width="1384" height="2032" style="max-width:692px" loading="lazy" alt="The Settings window on its Map page. Map in the list and the Download the maps button are outlined."></figure></li>
+<li><p>Wait while the button counts up. LODE downloads the maps from GitHub, checks them and puts them in place.</p><figure><img src="step-m3.webp" width="1030" height="622" style="max-width:515px" loading="lazy" alt="The same page while it works. The button says Downloading and a percentage."></figure></li>
+<li><p>When it finishes, the line beside the button says how many maps you have. Press Okay to close SETTINGS.</p><figure><img src="step-m4.webp" width="1030" height="622" style="max-width:515px" loading="lazy" alt="The same page when it is done. Beside the button it says: Maps: 189 new or changed, 189 in all."></figure></li>
+<li><p>The new map shows right away if it covers the place where you are.</p><figure><img src="step-m5.webp" width="924" height="364" style="max-width:462px" loading="lazy" alt="The Map part with a redrawn map of the Hinterwilds. White squares are rooms, and a red circle marks yours."></figure></li>
+</ol>
+<h4>To go back to the usual maps</h4>
+<ol>
+<li><p>On the same page of SETTINGS, untick "Use the redrawn maps" and press Okay.</p><figure><img src="step-m6.webp" width="1384" height="2032" style="max-width:692px" loading="lazy" alt="The Map page of Settings with Use the redrawn maps unticked. That box and the Okay button are outlined."></figure></li>
+</ol>
+<p>Your saved map database isn't changed. If you save or upload that database yourself, untick the box first.</p></div>
 <p class="notice">LODE is provided free of charge, as is, without warranty of any kind. Use it at your own discretion. Players are responsible for complying with the current GemStone IV Terms of Service and game policies.</p>
 </section></main>
 <footer>

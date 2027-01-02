@@ -532,6 +532,15 @@ module LodeFilters
     !line.match?(/<a exist="-/)
   end
 
+  # A creature's attack on another player: YOU shows that as well. Lich names the
+  # creature, and says that whom it went for is no creature (foreign_target).
+  def creature_attack_on_player?(line, family, result)
+    return false unless family == :attack && result.is_a?(Hash) && result[:foreign_target] && !result[:inbound]
+
+    by = result[:attacker]
+    by.is_a?(Hash) && by[:id].to_i.positive? && line.match?(/<a exist="-\d/)
+  end
+
   # Something a creature or a spell does to you ("Flames erupt to consume you!"), by no player.
   def happens_to_you?(line, plain_line)
     return false if plain_line.match?(/\AYou\b/) || line.match?(/<a exist="-|<preset/)
@@ -634,8 +643,8 @@ module LodeFilters
   # The Combat Filter, cycled in this order by *lode filter combat:
   #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
   #               resolution rolls and damage numbers.
-  #   "you"     - "all", but a creature's attack on you shows, with its rolls,
-  #               its damage and all it does to you. Nobody else's does.
+  #   "you"     - "all", but a creature's attack on you or on another player
+  #               shows, with its rolls and its damage. No player's does.
   #   "numbers" - keeps attack/resolution lines and every damage line as-is
   #               (uncondensed); drops only the combat flavor in between.
   #   "damage"  - same as "numbers", but damage lines are rolled into one
@@ -643,7 +652,7 @@ module LodeFilters
   #   "off"     - no filtering or condensing at all.
   COMBAT_FILTER_MODES = %w[all you numbers damage off].freeze
 
-  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on you).
+  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on a player).
   def hides_combat?(mode) = %w[all you].include?(mode)
 
   # What somebody else does to a creature, which no attack rule knows as one (the

@@ -343,8 +343,11 @@ module Lode
   # Each kind's lines: its header, then its rows (or "None"). etimers' own
   # header for the kind is left out (the column's stands for it); the
   # offense, defense, both and society headers stay inside active spells.
+  # With "Missing spells go: At the top" those come first, when there are any
+  # (an empty heading up there would only push the timers down).
   def self.timer_section_lines(tm)
     kinds = TIMER_SECTIONS.reject { |id, _| Array(tm[:hide]).include?(id) }
+    kinds = kinds.partition { |id, _| id == :missing }.flatten(1) if tm[:missing_top] && (tm[:rows] || []).any? { |r| r[:missing] }
     by = kinds.to_h { |id, _| [id, []] }
     (tm[:rows] || []).each do |r|
       next if r[:sec] == :totals

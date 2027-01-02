@@ -19,7 +19,7 @@ module Lode
   EXIT_WORD = { 'nw' => 'northwest', 'n' => 'north', 'ne' => 'northeast', 'w' => 'west', 'out' => 'out', 'e' => 'east', 'sw' => 'southwest',
                 's' => 'south', 'se' => 'southeast', 'up' => 'up', 'down' => 'down' }.freeze
   MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'you' => 'YOU', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
-  COMBAT_MODE_TIPS = { 'all' => 'every attack is hidden, also those on you', 'you' => "only creatures' attacks on you show",
+  COMBAT_MODE_TIPS = { 'all' => 'every attack is hidden, also those on you', 'you' => "only creatures' attacks on you and other players show",
                        'numbers' => 'attacks, rolls and damage show', 'damage' => 'attacks show, with their damage added up', 'off' => 'everything shows' }.freeze
 
   # One type scale for the panels, in Fira Code (Saga's font): captions

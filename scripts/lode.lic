@@ -202,7 +202,8 @@
         have a module of its own (right-click THOUGHTS, or HIDDEN).
       - feat: INVENTORY can leave your hands out of its list (right-click it, or SETTINGS).
       - change: HANDS in two columns has FEET under PREP, and R1 to R3 in the second.
-      - fix: TIMERS' missing spells set to go at the bottom stand at the foot of the module.
+      - fix: TIMERS' missing spells stand at the module's foot or on top, as set.
+      - fix: login waited 6 seconds too long.
       - change: CALENDAR puts BY CALENDAR, the heading and the time on its first row when the
         window is wide enough for them.
       - change: the NOUN DIES line the spam filter prints for each death it hides has a switch:

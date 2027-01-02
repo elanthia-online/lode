@@ -278,7 +278,7 @@ module Lode
     # Only what is still drawn can be clicked: a kind just hidden runs nothing.
     @timer_cmds = cmds.slice(*rows.flat_map { |r| [r[:cmd], r[:x]] }.compact, *track_all.values.compact)
     out = { live: true, rows: rows, left: t.duration_position == 'left', track_all: track_all, hide: hide,
-            missing_low: t.missing_position == 'bottom' }
+            missing_low: t.missing_position == 'bottom', missing_top: t.missing_position == 'top' }
     # As far as the longest way it is drawn goes: the one-column list has a header (or None) for each kind more.
     @timer_rows = [rows.size, timer_list_lines(out).size].max
     out.merge(back: [timers_back, [@timer_rows - 1, 0].max].min)

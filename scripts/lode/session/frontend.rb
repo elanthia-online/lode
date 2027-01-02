@@ -595,7 +595,7 @@ module Lode
         # Seconds. Tests shorten these.
         TIMES = {
           login: 180,   # connect -> first prompt
-          autostart: 3, # first prompt -> start it ourselves if no autostart did
+          autostart: 1, # first prompt -> start it ourselves if no autostart did
           start: 45,    # start command -> it must be running
           grace: 20,    # exit -> give up waiting for a restart
           answer: 5,    # a question to Lich -> ask again
@@ -640,6 +640,9 @@ module Lode
             @started_at = now
             write(@key)
             write(FE_LINE)
+            # An empty line says we are ready, as Saga does behind Lich. Without it the
+            # game waited until Lich's own nudge, six seconds later.
+            write('')
             event(:connected)
             reader = Thread.new { read_loop }
             until reader.join(0.1)

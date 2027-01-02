@@ -3282,12 +3282,20 @@ RSpec.describe 'lode.lic' do
       sleep 0.4
       yield lich
       sleep 0.8
-      lines.drop(2)
+      @opening = lines.first(3)
+      lines.drop(3)
     ensure
       lich&.close
       runner&.join(2)
       reader&.join(1)
       server&.close
+    end
+
+    it 'tells the game that it is ready right after the handshake, so the login does not wait' do
+      @up = true
+      expect(typed { |_| nil }).to eq([])
+      expect(@opening).to eq(['KEY', connector::FE_LINE, ''])
+      expect(connector::TIMES[:autostart]).to be <= 1
     end
 
     it 'never logs out for an exit line another player wrote' do
@@ -3489,7 +3497,9 @@ RSpec.describe 'lode.lic' do
             who = line[/<a exist="(-?\d+)"/, 1].to_i
             { name: :cast, target: Regexp.last_match(1) == 'you' ? {} : { id: 7 }, inbound: Regexp.last_match(1) == 'you', attacker: { id: who } }
           when /\AIcy wind bites at you/ then { name: :frigid_wind, target: {}, inbound: true, attacker: { name: 'environment' } }
-          when /swings a club at/ then { name: :attack, target: {}, inbound: line.include?('at you!'), attacker: { id: line[/<a exist="(-?\d+)"/, 1].to_i } }
+          when /swings a club at/
+            { name: :attack, target: {}, inbound: line.include?('at you!'), attacker: { id: line[/<a exist="(-?\d+)"/, 1].to_i },
+              **(line.match?(/at <a exist="-/) ? { foreign_target: true } : {}) }
           end
         end
         [[:resolution, ->(line) { line =~ /\A\s+(?:AS|CS): / }], [:damage, ->(line) { (n = line[/\.\.\. .*?(\d+) points? of damage/, 1]) && { damage: n.to_i } }],
@@ -3534,13 +3544,36 @@ RSpec.describe 'lode.lic' do
         expect(left('you', club, swing)).to eq(club)
         expect(left('you', swing, club)).to eq(club)
         expect(left('you', club, ally, swing.drop(1))).to eq(club)
-        expect(left('you', at_ally, club.drop(1))).to eq([])
+        expect(left('all', at_ally, club.drop(1))).to eq([])
         expect(left('you', club, prompt, club.drop(1))).to eq(club + [prompt]) # a roll with no attack is nobody's
         strikes = ['With instinctive motions, you weave to and fro!', '   ... 9 points of damage!']
         expect(left('you', club, strikes)).to eq(club)
         expect(left('you', swing, 'An unseen force guides you!', swing.drop(1))).to eq([])
         expect(left('all', club)).to eq([])
         %w[all you].each { |mode| expect(left(mode, 'You are now in an offensive stance.')).to eq([]) }
+      end
+
+      it 'shows a creature\'s attack on another player whole in YOU, up to the next attack or the gear that answers it' do
+        ally = '<a exist="-5" noun="Ally">Ally</a>'
+        at_ally = ["#{troll} swings a club at #{ally}!", *club.drop(1).first(3), "   #{ally} is stunned!"]
+        expect(left('you', at_ally)).to eq(at_ally)
+        expect(left('all', at_ally)).to eq([])
+        expect(left('you', swing, at_ally, swing)).to eq(at_ally)
+        expect(left('you', club, at_ally, club)).to eq(club + at_ally + club)
+        # a player's blow after it, at the creature or at another player, is hidden with its roll and damage
+        theirs = ["#{ally} gestures at #{troll}.", *swing.drop(1)]
+        expect(left('you', at_ally, theirs)).to eq(at_ally)
+        duel = ["#{ally} swings a club at <a exist=\"-6\" noun=\"Other\">Other</a>!", *club.drop(1)]
+        expect(left('you', duel)).to eq([])
+        # a dodge ends the blow: what a flare of the player's gear then does to the creature is no part of it
+        dodge = [at_ally[0], "#{ally} evades the attack by inches!"]
+        spike = "** A spike on #{ally}'s shield jabs into #{troll}! **"
+        expect(left('you', dodge)).to eq(dodge)
+        expect(left('you', dodge, spike, '   ... 25 points of damage!')).to eq([*dodge, spike])
+        howl = "A deafening howl impacts #{troll} with a gust of displaced air!"
+        expect(left('you', dodge, howl, '   ... 25 points of damage!')).to eq([*dodge, howl])
+        # a roll after it with no attack of its own is nobody's
+        expect(left('you', at_ally, prompt, club.drop(1))).to eq([*at_ally, prompt])
       end
 
       # What goes out, line by line: a line that was held back goes out with the next one.
@@ -3815,7 +3848,8 @@ RSpec.describe 'lode.lic' do
       it 'shows a blow that reaches you through somebody else, and keeps your own moves hidden' do
         at_ally = "#{troll} swings a club at <a exist=\"-5\" noun=\"Ally\">Ally</a>!"
         hit = ['You are struck!', '  AS: +500 vs DS: +400 with AvD: +30 + d100 roll: +90 = +220', '   ... and hits for 9 points of damage!']
-        expect(left('you', at_ally, club.drop(1), hit)).to eq(hit)
+        expect(left('you', at_ally, club.drop(1), hit)).to eq([at_ally, *club.drop(1), *hit])
+        expect(left('you', swing, hit)).to eq(hit)
         topples = "Despite desperate windmilling to catch its balance, #{troll} topples toward you!  You leap to the side and avoid being flattened."
         expect(left('you', swing, topples, swing.drop(1))).to eq([])
         lands = ["Despite desperate windmilling to catch its balance, #{troll} topples toward you!  In a vain attempt, you leap to dodge the collapsing troll!", '   ... 1 point of damage!']
@@ -6007,11 +6041,11 @@ RSpec.describe 'lode.lic' do
       was = suite.settings['timers-hide']
       suite.settings['timers-hide'] = ''
       tm = suite.timers_state
-      expect(tm[:missing_low]).to be(false)
+      expect(tm.values_at(:missing_low, :missing_top)).to eq([false, true])
       expect(tm[:rows].last[:sec]).to eq(:totals)
       fake.define_singleton_method(:missing_position) { 'bottom' }
       tm = suite.timers_state
-      expect(tm[:missing_low]).to be(true)
+      expect(tm.values_at(:missing_low, :missing_top)).to eq([true, false])
       expect(tm[:rows].last[:sec]).to eq(:missing)
       expect(tm[:rows].count { |r| r[:missing] }).to eq(1)
     ensure
@@ -6526,6 +6560,22 @@ RSpec.describe 'lode.lic' do
           plain = tops(how, tm.merge(missing_low: false), 600)
           expect(plain[name]).to be < 300
         end
+      end
+
+      it 'starts with them when they go at the top, in the list and in both kinds of columns' do
+        high = tm.merge(missing_low: false, missing_top: true)
+        %i[list columns across].each do |how|
+          at = tops(how, high, 600)
+          expect(at['MISSING SPELLS  2']).to eq(2), "#{how}: #{at}"
+          expect(at['Benediction']).to eq(2 + suite.row_px)
+        end
+        expect(tops(:list, high, 600)['ACTIVE SPELLS  1']).to eq(2 + (suite.row_px * 3))
+        none = high.merge(rows: high[:rows].reject { |r| r[:sec] == :missing })
+        at = tops(:list, none, 600)
+        expect(at['ACTIVE SPELLS  1']).to eq(2) # nothing missing: no empty heading above the timers
+        expect(at['MISSING SPELLS']).to be > at['Crusher']
+        hidden = high.merge(hide: %i[missing])
+        expect(tops(:list, hidden, 600).keys.grep(/MISSING/)).to eq([])
       end
 
       it 'puts them under the totals, and right after the rest when the list is longer than the part' do

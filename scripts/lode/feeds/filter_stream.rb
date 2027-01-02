@@ -167,9 +167,9 @@ def LodeFilters.downstream_proc
     #   "all"     - hides attack/damage/resolution lines too, on top of
     #               everything "numbers" already drops; no damage summary
     #               either, since there's nothing left to total.
-    #   "you"     - like "all", but a creature's attack on you shows whole,
-    #               from its first line until another attack, your gear
-    #               striking back, or the prompt.
+    #   "you"     - like "all", but a creature's attack on you or on another
+    #               player shows whole, from its first line until another
+    #               attack, gear striking back, or the prompt.
     # Unlike combatstream.lic, nothing here gets moved to another window:
     # this filter only omits.
     mode = LodeFilters.combat_filter_mode
@@ -214,6 +214,9 @@ def LodeFilters.downstream_proc
       held = nil
       if mode == "you"
         mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)
+        # A creature's attack on another player shows as one on you does.
+        on_player = mine == false && LodeFilters.creature_attack_on_player?(line, family, result)
+        mine = true if on_player
         # A dodge or a block right after an attack known to be somebody else's belongs to that attack.
         mine = nil if mine && family == :outcome && @pw_other_attack
         # An attack Lich has no words for: a roll or damage right after a line that names you. Inside a hidden block
@@ -229,17 +232,21 @@ def LodeFilters.downstream_proc
           held = @pw_held_roll
         end
         @pw_held_roll = nil
-        @pw_not_yours ||= mine == false || (mine.nil? && plain_line.match?(/\AYou [a-z]/))
+        @pw_not_yours ||= mine == false || on_player || (mine.nil? && plain_line.match?(/\AYou [a-z]/))
         if mine.nil? && family == :resolution && !@pw_inbound_attack_active && !@pw_combat_block_active && !@pw_not_yours
           @pw_held_roll = line
         end
         unless mine.nil?
           @pw_inbound_resolved = @pw_inbound_answered = false if mine # each attack on you starts over
           @pw_inbound_attack_active = mine
+          @pw_player_attacked = on_player
           @pw_other_attack = !mine unless family == :outcome
         end
         @pw_other_attack = false if %i[resolution damage].include?(family) # that attack has moved on
-        @pw_inbound_resolved = true if @pw_inbound_attack_active && (family == :damage || plain_line.match?(LodeFilters::ATTACK_OVER))
+        # (another player's dodge, block or parry is an outcome to Lich, whatever its words)
+        if @pw_inbound_attack_active && (family == :damage || plain_line.match?(LodeFilters::ATTACK_OVER) || (@pw_player_attacked && family == :outcome))
+          @pw_inbound_resolved = true
+        end
         # Your armor answering between the line that names you and the roll changes nothing.
         unless flare
           @pw_named_you = mine != false && family.nil? && LodeFilters.happens_to_you?(line, plain_line)

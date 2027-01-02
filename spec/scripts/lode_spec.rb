@@ -12456,6 +12456,15 @@ RSpec.describe 'lode.lic' do
       def figure(layers) = layers.find { |ly| ly[:kind] == :image && !ly[:tint] && !ly[:src].include?('/creatures') && ly[:h] > 60 }
       def rings(layers, key) = layers.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?("#{key}_") }
 
+      it 'fades your picture while you are dead, as a dead creature\'s is, and not otherwise' do
+        alive = figure(stage([foe('1')], doll: doll))
+        expect(alive[:opacity] || 1.0).to eq(1.0)
+        dead = me.merge(suite: me[:suite].merge(effects: fx + [{ name: 'Dead', icon: 'skull.dead', color: :dead, time: '', tip: 'Dead' }]))
+        l = suite.l6_part_layers('battle', dead.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers', doll: doll }), src, 700, 300)
+        expect(figure(l)).to include(x: alive[:x], y: alive[:y], w: alive[:w], h: alive[:h], opacity: suite::BATTLE_DEAD_FADE)
+        expect(rings(l, 'rightArm').size + l.count { |ly| ly[:key].to_s == 'rightArm' }).to be >= 1 # its areas are clicked as before
+      end
+
       it 'stands it at the left from the heading down: your statuses and debuffs at its left, your buffs at its right, the creatures beside the column' do
         l = stage([foe('1'), foe('2')], doll: doll)
         body = figure(l)

@@ -353,6 +353,10 @@ module Lode
     drawn = []
     body = figure_layers(drawn, m, src, hurt_only: side[:hurt])
     doll = zoomed(drawn, zoom, x, y)
+    # Dead: your picture fades as a dead creature's does.
+    if (m.dig(:suite, :effects) || []).any? { |fx| fx[:color] == :dead }
+      doll = doll.map { |ly| ly[:kind] == :image ? ly.merge(opacity: (ly[:opacity] || 1.0) * BATTLE_DEAD_FADE) : ly }
+    end
     l.concat(doll)
     battle_you_hits(l, doll, side[:you], [x.round, y, (BATTLE_DOLL_BOX[0] * zoom).ceil, (own_h * zoom).ceil], [side[:at].to_i + 1, side[:w] - 2]) if side[:you]
     reach = [6 * zoom, 4].max # (an area stays large enough to click on a small doll)

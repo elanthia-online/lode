@@ -3903,7 +3903,14 @@ RSpec.describe 'lode.lic' do
         # ... with the flare filter on as well, whatever COMBAT is
         flare = %(<a exist="-5" noun="Ally">Ally</a> says, "** A beam of lunar energy flares from his staff and strikes a cave troll! **")
         expect(filters.flare_line?(flare)).to be(true)
-        %w[off all you].product(%w[all 3p]).each { |mode, flares| expect(left(mode, flare, flares: flares)).to eq([flare]), "#{mode} #{flares}" }
+        every = %w[off all you numbers damage].product(%w[off all 3p])
+        every.each { |mode, flares| expect(left(mode, flare, flares: flares)).to eq([flare]), "#{mode} #{flares}" }
+        # ... and where Lich's own definitions call it a flare, in the middle of a fight too
+        allow(filters).to receive(:combat_families).and_return(families + [[:flare, ->(line) { line.include?('** ') && { name: :lunar } }]])
+        every.each { |mode, flares| expect(left(mode, flare, flares: flares)).to eq([flare]), "#{mode} #{flares} by Lich" }
+        every.each { |mode, flares| expect(left(mode, swing, flare, flares: flares)).to include(flare), "#{mode} #{flares} in a fight" }
+        bare = '** A beam of lunar energy flares from his staff and strikes a cave troll! **'
+        expect([left('you', bare, flares: 'all'), left('you', bare)]).to eq([[], [bare]])
         # NUMBERS and DAMAGE hide no move of anybody's
         %w[numbers dmg].each { |mode| expect(left(mode, moves[0])).to eq([moves[0]]), mode }
         # a line about yourself is never another's move
@@ -10194,6 +10201,15 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_hear(search.first(3).join, heard)).to be_nil # all of what came at once
         expect(suite.loot_hear("#{search[0]}A gust of wind blows.\r\n", heard)).to eq("A gust of wind blows.\r\n")
         expect(suite.loot_hear(nil, heard)).to be_nil
+        # silver no find of yours tells of (it lay there, or a search said another amount) shows nowhere else: its line stays
+        coins = %(You gather the remaining 564 <a exist="5" noun="coins">coins</a>.\r\n)
+        expect(suite.loot_hear(coins, heard)).to equal(coins)
+        again = coins.sub('564', '732')
+        expect([suite.loot_hear(again, heard), suite.loot_hear(again, heard)]).to eq([nil, again]) # (the second search's, once)
+        # your roundtime ahead of the words on their line stays, however it comes
+        rt = "<crtrStatus exist=\"7\" health=\"166\"/><roundTime value='1798062240'/><castTime value='1798062241'/>"
+        expect(suite.loot_hear("#{rt}#{search[0]}", heard)).to eq("#{rt}\r\n")
+        expect(suite.loot_hear("<dialogData id='a'></dialogData>#{rt}#{search[0]}", heard)).to eq("<dialogData id='a'></dialogData>#{rt}\r\n")
         # the game's data ahead of the words on their line stays: your experience comes glued to a search
         lead = "<dialogData id='expr'><label id='yourLvl' value='Level 100'/></dialogData>"
         expect(suite.loot_hear("#{lead}#{search[0]}", heard)).to eq("#{lead}\r\n")
@@ -10284,9 +10300,13 @@ RSpec.describe 'lode.lic' do
                  "Shadows deepen and dance nearby as #{cr.('shadow-cloaked draugr')} arrives, #{bold.('her', 'draugr')} rotting musculature clad in shadow.\r\n"]
         stays += [head.('gigas skald', 'slowly backs away, his teeth bared.'), head.('phantasmic conjurer', 'flickers away, materializing a few paces from her initial position.'),
                   head.('gorefrost golem', 'is encased in shimmering ice.'), head.('giant warg', 'is in hiding.'),
-                  "Snarling, #{cr.('giant warg')} backs away, hackles raised.\r\n"]
+                  "Snarling, #{cr.('giant warg')} backs away, hackles raised.\r\n",
+                  # a hit that takes something of a creature's away, and one that curls in on itself
+                  "Blow to the chest takes #{cr.("giant warg's", 'warg')} breath away.\r\n", head.('dhu goleras', 'curls in on herself, rigid with tension.', 'The'),
+                  "With a groan, #{cr.('dhu goleras')} curls in on itself, rigid with tension.\r\n"]
+        went << "<roundTime value='1798062240'/>#{head.('giant warg', 'pads in, hackles raised.')}"
         suite.settings.merge!('battle-loot' => false, 'battle-arrivals' => true)
-        went.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
+        went.each { |line| expect(suite.loot_hear(line, heard).to_s.sub(/\A<roundTime [^>]*>\r\n\z/, '')).to eq(''), line }
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
       end
 
@@ -10386,7 +10406,10 @@ RSpec.describe 'lode.lic' do
         looked = same.sub('glows', 'is roughly the height of a halfling')
         sent_was = $_CLIENTBUFFER_
         prompt = "<prompt time=\"1\">&gt;</prompt>\r\n"
-        $_CLIENTBUFFER_ = ['look at golem']
+        $_CLIENTBUFFER_ = []
+        suite.instance_variable_set(:@loot_sent, nil)
+        suite.loot_sent
+        $_CLIENTBUFFER_.push(+'look at golem')
         expect(Array.new(8) { suite.loot_hear(looked, heard) }).to all(equal(looked))
         suite.loot_hear(prompt, heard)
         expect(Array.new(7) { suite.loot_hear(looked, heard) }).to eq(([looked] * suite::LOOT_SAME) + [nil, nil])
@@ -10400,18 +10423,18 @@ RSpec.describe 'lode.lic' do
         # a command that gets no prompt (a script took it) is owed nothing after a while
         $_CLIENTBUFFER_.push(+'hookeaten')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
-        suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
+        suite.loot_sent.instance_variable_set(:@owed, [Time.now.to_f - suite::SENT_ANSWER_SECS - 1])
         expect(suite.loot_hear(looked, heard)).to be_nil
         # ... and a later command does not renew what was owed: only its own prompt is waited for
         $_CLIENTBUFFER_.push(+'hookeaten too')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
-        suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
+        suite.loot_sent.instance_variable_set(:@owed, [Time.now.to_f - suite::SENT_ANSWER_SECS - 1])
         $_CLIENTBUFFER_.push(+'info')
         expect([suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([prompt, nil])
         # two commands as the first things sent since LODE began to listen: each is owed its prompt too
         $_CLIENTBUFFER_ = []
-        suite.instance_variable_set(:@loot_sent, :none)
-        suite.instance_variable_set(:@loot_owed, [])
+        suite.instance_variable_set(:@loot_sent, nil)
+        suite.loot_sent # (made while nothing has been sent)
         $_CLIENTBUFFER_.push(+'look at golem', +'look at golem')
         expect([suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([looked, prompt, looked, prompt, nil])
         # one that never gets a prompt stops counting however busy you are meanwhile
@@ -10445,7 +10468,12 @@ RSpec.describe 'lode.lic' do
         end
         allow(Time).to receive(:now).and_call_original
         $_CLIENTBUFFER_ = sent_was
-        %i[@loot_sent @loot_owed].each { |v| suite.instance_variable_set(v, nil) }
+        suite.instance_variable_set(:@loot_sent, nil)
+        # a creature's usual way to die is never left out, whoever killed it
+        ['lets out a ragged gasp before collapsing.', 'separates from his torso as the dissimilar parts finally fall still.', 'goes limp.'].each do |rest|
+          dying = "<pushBold/>A #{bold.('veiled sentinel').delete_prefix('<pushBold/>')} #{rest}\r\n"
+          expect(Array.new(suite::LOOT_SAME + 3) { suite.loot_hear(dying, heard) }).to all(equal(dying)), rest
+        end
         other = same.sub('glows', 'shudders')
         expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
         at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
@@ -10964,7 +10992,7 @@ RSpec.describe 'lode.lic' do
       { 'back' => { rate: 1, bandaged: false, tend: true, time: '3s' }, 'rightArm' => { rate: 0, bandaged: true, tend: false, time: nil },
         'abdomen' => { rate: 12, bandaged: false, tend: false, time: '-' } }
     end
-    let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_sent @bleed_news @bleed_block @bleed_heard @bleed_read] }
+    let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_sent @bleed_news @bleed_block @bleed_heard @bleed_read @bleed_others @bleed_due] }
 
     around do |example|
       was = suite.settings.slice('doll-bleed', 'doll-click', 'battle-doll')
@@ -11048,6 +11076,75 @@ RSpec.describe 'lode.lic' do
 
       def asks = RSpec::Mocks.space.proxy_for(suite).instance_variable_get(:@messages_received).count { |name, *| name == :quiet_job }
 
+      it 'waits for the answer to a command of yours, which can open as a HEALTH does, before it asks' do
+        sent_was = $_CLIENTBUFFER_
+        $_CLIENTBUFFER_ = [+'look']
+        stub_const('Lode::DownstreamHook', double(add: nil, remove: nil))
+        start = Time.now
+        clock = ->(secs) { allow(Time).to receive(:now).and_return(start + secs) }
+        prompt = "<prompt time=\"1\">&gt;</prompt>\r\n"
+        clock.(-10)
+        suite.bleed_listen(true)
+        clock.(0)
+        $_CLIENTBUFFER_.push(+'info')
+        suite.bleed_ask
+        clock.(3) # the game is slow
+        suite.bleed_ask
+        suite.bleed_hear("<output class=\"mono\"/>\r\n")
+        suite.bleed_ask
+        expect(suite).not_to have_received(:quiet_job)
+        suite.bleed_hear(prompt)
+        suite.bleed_ask
+        expect(suite).to have_received(:quiet_job).once
+        # a prompt that answers nothing right after a command does not pass for its answer
+        clock.(40)
+        $_CLIENTBUFFER_.push(+'info')
+        suite.bleed_ask
+        suite.bleed_hear(prompt)
+        suite.bleed_ask
+        expect(suite).to have_received(:quiet_job).once
+        clock.(40 + suite::BLEED_CLEAR)
+        suite.bleed_ask
+        expect(suite).to have_received(:quiet_job).twice
+        # a script that sends without a pause holds it up only so long
+        clock.(200)
+        sent = (0..240).count do |i| # (a minute)
+          clock.(200 + (i * 0.25))
+          $_CLIENTBUFFER_.push(+'stow')
+          before = asks
+          suite.bleed_ask
+          suite.bleed_hear(prompt)
+          asks > before
+        end
+        expect(sent).to eq(2)
+        # what was sent just before LODE began to listen may be on its way still
+        clock.(300)
+        suite.bleed_listen(false)
+        suite.bleed_listen(true)
+        before = asks
+        suite.bleed_ask
+        expect(asks).to eq(before)
+        clock.(300 + suite::BLEED_CLEAR)
+        suite.bleed_ask
+        expect(asks).to eq(before + 1)
+        # a command for Lich is not waited for, and one that gets no prompt only so long
+        before = asks
+        clock.(380)
+        $_CLIENTBUFFER_.push(+';go2 bank')
+        suite.bleed_ask
+        expect(asks).to eq(before + 1)
+        $_CLIENTBUFFER_.push(+'hookeaten')
+        clock.(420)
+        suite.bleed_ask
+        expect(asks).to eq(before + 1)
+        clock.(420 + suite::SENT_ANSWER_SECS)
+        suite.bleed_ask
+        expect(asks).to eq(before + 2)
+      ensure
+        $_CLIENTBUFFER_ = sent_was
+        allow(Time).to receive(:now).and_call_original
+      end
+
       it 'asks when the bleeding starts, not again while nothing changes, and then every so often while you bleed' do
         suite.bleed_ask(t0)
         expect(suite).to have_received(:quiet_job).once
@@ -11072,6 +11169,7 @@ RSpec.describe 'lode.lic' do
         last = t0 + (suite::BLEED_GAP * 2)
         suite.bleed_listen(false)
         suite.bleed_listen(true)
+        suite.instance_variable_set(:@bleed_others, nil) # (it goes by the real clock)
         suite.bleed_ask(last + 1)
         expect(suite).to have_received(:quiet_job).exactly(3).times
         suite.bleed_ask(last + suite::BLEED_GAP)
@@ -12527,6 +12625,16 @@ RSpec.describe 'lode.lic' do
         ensure
           suite.settings['battle-group-hurt'] = true
         end
+
+        it 'lets an Empath click a wound of a real member, and none of the test\'s made-up ones' do
+          was = suite.settings.slice('battle-group', 'battle-group-hurt')
+          suite.settings.merge!('battle-group' => true, 'battle-group-hurt' => true)
+          allow(suite).to receive_messages(battle_transfers?: true, battle_people: [{ name: 'Ally', hurt: { 'rightArm' => [2, 0] } }])
+          look = ->(test) { allow(suite).to receive_messages(battle_test?: test, battle_test_now: {}, part_read?: true); suite.battle_state({ rects: { 'battle' => [0, 0, 600, 300] } }, nil) }
+          expect([look.(false)[:transfer], look.(true)[:transfer]]).to eq([true, nil])
+        ensure
+          suite.settings.merge!(was)
+        end
       end
 
       it 'lets your own characters tell each other their health, and drops what is old, half written or gone' do
@@ -13773,6 +13881,9 @@ RSpec.describe 'lode.lic' do
         expect(read.({ 'battle-dead' => true })).to eq('count')
         expect(read.({ 'battle-dead' => false })).to eq('off')
         expect(read.({ 'battle-dead' => 'both' })).to eq('both')
+        # ... and from a file it exported
+        file = ->(v) { suite.transfer_clean('prefs', 'battle-dead' => v) }
+        expect([true, false, 'both', 'sideways', 3].map { |v| file.(v)['battle-dead'] }).to eq(['count', 'off', 'both', nil, nil])
         expect(read.({})).to eq('count')
       ensure
         suite.instance_variable_set(:@settings, was)

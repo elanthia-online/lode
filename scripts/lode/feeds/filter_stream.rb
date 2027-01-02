@@ -210,7 +210,8 @@ def LodeFilters.downstream_proc
       inbound = (family == :attack && result.is_a?(Hash) && result[:inbound]) ||
                 LodeFilters.inbound_attack_text?(plain_line)
       flare_hit = LodeFilters.flare_line?(line) unless family == :flare
-      flare = (family == :flare || flare_hit) && !plain_line.include?('"') # (somebody quoting a flare is speech)
+      flare = family == :flare || flare_hit
+      next line if flare && plain_line.include?('"') # somebody quoting a flare is speech: no part of the fight, whatever COMBAT is
       held = nil
       if mode == "you"
         mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)

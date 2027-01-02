@@ -8,6 +8,8 @@ module Lode
   BLEED_FIRST = 100 # its place among Lich's hooks: ahead of anything that hides a HEALTH another script asked for
   BLEED_GAP = 3 # seconds between two quiet HEALTHs, at least
   BLEED_AGAIN = 30 # and one this often while you bleed: a wound bleeds less as it heals
+  BLEED_CLEAR = 0.5 # seconds with no command of yours on its way before one: INFO and others open as a HEALTH does, and it takes the first that comes
+  BLEED_HELD = 10 # and no longer than this: a script can send without a pause, or what gets no prompt
   BLEED_LINES = 80 # a HEALTH is shorter than this
   BLEED_OPENS = '<output class="mono"/>'
   BLEED_SHUTS = '<output class=""/>'
@@ -52,6 +54,7 @@ module Lode
   def self.bleed_hear(text)
     text.to_s.each_line do |line|
       @bleed_news = @bleed_news.to_i + 1 if line.match?(BLEED_NEWS)
+      @bleed_others&.prompted if line.include?('<prompt ')
       if line.include?(BLEED_OPENS) then @bleed_block = []
       elsif @bleed_block
         @bleed_block << line
@@ -85,8 +88,9 @@ module Lode
   def self.bleed_listen(want)
     return if want == (@bleed_heard == true)
 
-    @bleed, @bleed_sig, @bleed_block, @bleed_asked, @bleed_read = nil, nil, nil, nil, nil # what was known is old by the time it is wanted again
+    @bleed, @bleed_sig, @bleed_block, @bleed_asked, @bleed_read, @bleed_due = nil # what was known is old by the time it is wanted again
     @bleed_heard = want ? true : nil
+    @bleed_others = want ? SentCommands.new : nil
     return (DownstreamHook.remove(BLEED_HEARS) rescue nil) unless want
 
     hook = proc do |text|
@@ -107,23 +111,30 @@ module Lode
     icon = bleed_icon?
     wounds = (model || {})[:wounds] || {}
     sig = [icon, wounds, @bleed_news.to_i]
-    return if sig == @bleed_sig && !(icon && @bleed_asked && (now - @bleed_asked).abs >= BLEED_AGAIN) # (whichever way the clock went)
+    if sig == @bleed_sig && !(icon && @bleed_asked && (now - @bleed_asked).abs >= BLEED_AGAIN) # (whichever way the clock went)
+      @bleed_due = nil
+      return
+    end
 
     # (until a HEALTH was read, a deep wound may be one that is bandaged already)
     open = @bleed_read ? !@bleed.empty? : wounds.any? { |_, (wound, _)| wound.to_i > 1 }
     unless icon || open
       @bleed = {}.freeze
       @bleed_sig = sig
+      @bleed_due = nil
       return
     end
     # (when the last one went to the game, which switching the marks off and on does not forget)
     return if (@bleed_sent && (now - @bleed_sent).abs < BLEED_GAP) || bleed_dead? || LodeCharManager.open? || Script.running?('go2')
 
+    @bleed_due ||= now
+    return if @bleed_others && !@bleed_others.clear?(BLEED_CLEAR) && (now - @bleed_due).abs < BLEED_HELD # (the next turn asks)
+
     asked = quiet_job do
       rows = bleed_read(Lich::Util.quiet_command_xml('health', /#{Regexp.escape(BLEED_OPENS)}/, /<prompt time=/))
       bleed_take(rows) if rows
     end
-    @bleed_asked, @bleed_sent, @bleed_sig = now, now, sig if asked
+    @bleed_asked, @bleed_sent, @bleed_sig, @bleed_due = now, now, sig, nil if asked
   end
 
   def self.bleed_stop

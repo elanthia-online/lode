@@ -25,7 +25,8 @@ module Lode
   # scripts) has had the line by then. With no switch on, or BATTLE hidden,
   # there is no hook at all.
   LOOT_HEARS = 'lode_loot'
-  LOOT_LEAD = %r{\A.*</(?:dialogData|component|compDef|compass|spell)>} # what the game sent ahead of the words on their line: kept
+  LOOT_LEAD_TAG = '<(?:roundTime|castTime|indicator|crtrStatus)\b[^<>]*/>'
+  LOOT_LEAD = %r{\A(?:.*</(?:dialogData|component|compDef|compass|spell)>(?:#{LOOT_LEAD_TAG})*|(?:#{LOOT_LEAD_TAG})+)} # what the game sent ahead of the words on their line: kept
   LOOT_MS = 10_000
   LOOT_MOST = 8 # finds shown, the newest first
   LOOT_SAME = 5 # times the very same line is shown before it is left out
@@ -35,8 +36,6 @@ module Lode
   LOOT_CLEAR_FILE = 'seen_cleared.json' # what was cleared and when, for the other characters' LODE, each of which writes the whole table
   LOOT_CLEARS = 200 # of them kept
   LOOT_CLEAR_TRIES = 4
-  LOOT_ANSWER_SECS = 5 # a command is owed its answer this long
-  LOOT_OWED_MOST = 20
   LOOT_CLEAR_LOOK = 5 # seconds between two looks at that file
   LOOT_TAKEN = ' cleared to' # in the table's file: the time of the newest clear it has taken in (no line: its value is no whole number)
   LOOT_SEEN_SHOWN = 300 # lines the review lists
@@ -44,7 +43,7 @@ module Lode
   REPEATED_CMD = /\A\*lode\s+repeated(?:\s+(\S.*?))?\s*\z/i.freeze
   # Never counted, so never left out: what you act on or the combat filter owns. A death, a spell
   # being prepared, hiding and being found, and a creature's state (down, up, held, stunned, weakened).
-  LOOT_DEATH = /\b(?:dies|death|dead|lifeless|life going out|decay(?:s|ing)? (?:away|into)|collapses|crumbles|expires)\b/i.freeze
+  LOOT_DEATH = /\b(?:dies|death|dead|lifeless|life going out|decay(?:s|ing)? (?:away|into)|collaps(?:es|ing)|crumbles|expires|(?:falls?|goes|grows) (?:still|limp))\b/i.freeze
   LOOT_SAME_NOT = Regexp.union(
     LOOT_DEATH,
     /\b(?:webbing|ensnared|restraining|curls up|disoriented|confused|blinded|wakes up|startled|falls down|stands back up|upright|sits down|stirs|staggers|totters|slumps|in a daze|enthralled)\b/i,
@@ -78,15 +77,16 @@ module Lode
   # quiet", "rides a battle mastodon in, swaying", "marches into the area", "just arrived."
   LOOT_CAME = %r{\A<pushBold/>(?:[A-Z][a-z]* )?<a exist="(\d+)" noun="[^"]+">(?=[a-z])(?![^<]*'s?</a>)} # (not one with a name of its own, nor something of a creature's)
   LOOT_NAMED = /(?<![.!?] )(?<![.!?]  )\b[A-Z][a-z]{2,}/ # somebody's name in it: their familiar or companion, which BATTLE does not show
-  LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| arrives(?:[.,!]| \w+ing\b| on\b)| (?:\w+[ -]){0,9}?(?:in|into (?:the (?:area|room)|view))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
+  LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| arrives(?:[.,!]| \w+ing\b| on\b)| (?:\w+[ -]){0,9}?(?:in(?! on (?:him|her|it|them)sel(?:f|ves)\b)|into (?:the (?:area|room)|view))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
   # (straight after its name, more ways to say it: "stalks in silently, her cold eyes", "wanders in chanting an orison!")
   LOOT_CAME_DOES = /\A(?!is\b|was\b|are\b|lies\b|sits\b|stands\b|stays\b|remains\b)\w+ in(?: \w+ly)?(?:[.,!]| \w+ing\b)/
   # One that comes in a line that opens with something else: "Mad, guttural chanting precedes the arrival of a ...",
   # "With halting, uneven steps, a ... lurches in, clawing", "... precedes her as she crawls in uncertainly, antennae twitching."
   # "... heralding the undulating bulk of a ...", "... as it twists and darts in, its movement erratic", "... as a ... arrives, her"
-  LOOT_CAME_MID = %r{the arrival of <pushBold/>|herald(?:s|ing)? the [^<.]*<pushBold/>|coalesces into <pushBold/>|</a><popBold/> (?:arrives(?:[.,!]| )|emerges and\b)|</a><popBold/> (?:\w+ and )?\w+ (?:in|into (?:the (?:area|room)|view))(?: \w+ly)?(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b)|\bmaterializ\w+ [^.]*\bshape of <pushBold/>}
+  # (curling "in on herself" is no coming in, and something of a creature's, "the giant warg's breath away", is not the creature)
+  LOOT_CAME_MID = %r{the arrival of <pushBold/>|herald(?:s|ing)? the [^<.]*<pushBold/>|coalesces into <pushBold/>|(?<!'s|s')</a><popBold/> (?:arrives(?:[.,!]| )|emerges and\b)|(?<!'s|s')</a><popBold/> (?:\w+ and )?\w+ (?:in(?! on (?:him|her|it|them)sel(?:f|ves)\b)|into (?:the (?:area|room)|view))(?: \w+ly)?(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b)|\bmaterializ\w+ [^.]*\bshape of <pushBold/>}
   # ... and one that goes so: "Its tiny feet making no sound, a ... hurtles west.", "Rising up on her stick-like legs, a ... creeps silently northwest."
-  LOOT_WENT_MID = %r{</a><popBold/> \w+(?: \w+ly)? (?:north|south|east|west|northeast|northwest|southeast|southwest|away|off|out of sight)(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards|at|in)\b)}
+  LOOT_WENT_MID = %r{(?<!'s|s')</a><popBold/> \w+(?: \w+ly)? (?:north|south|east|west|northeast|northwest|southeast|southwest|away|off|out of sight)(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards|at|in)\b)}
   # (what fades, rots or backs away has not left)
   LOOT_NOT_GONE = /\b(?:backs?|flickers?|blinks?|fades?|wanes?|turns?|looks?|shies|pulls?|breaks?|wastes?|melts?|rots?|decays?|withers?|crumbles?|burns?|flakes?|sloughs?|blows?|wears?|falls?|dies|drops?|slips?|passes|withdraws?|shakes?|brushes|fends?|fights?|wards?|casts?|throws?|tears?|rips?|cuts?|hacks?|bites?|takes?|sets?|goes|cools?|calms?|dozes|nods?|trails?|tapers?|peels?|chips?|boils?|ebbs?|dissipates?|drains?|seeps?|leaks?|washes|eats?|gnaws?|chews?) (?:\w+ )?(?:away|off)\b/
   # ... and one that goes: "glides north on rotting wings", "charges east, shaking the ground", "glides off."
@@ -121,8 +121,7 @@ module Lode
 
   def self.loot_start(events)
     @loot_heard = true
-    @loot_sent = $_CLIENTBUFFER_&.last || :none # (only what is sent from now on is waited for)
-    @loot_owed = []
+    @loot_sent = SentCommands.new
     @loot_open = nil
     hook = proc do |text|
       loot_hear(text, events)
@@ -166,7 +165,7 @@ module Lode
   # Whether a line is BATTLE's own now.
   def self.loot_line?(line, events)
     if line.include?('<prompt ')
-      loot_prompted
+      loot_sent.prompted
       return (@loot_open = nil)
     end
 
@@ -186,9 +185,8 @@ module Lode
       @loot_open = { id: ids.first, name: who || (@loot_open && @loot_open[:name]) }
       return true
     end
-    if (coins = plain[LOOT_COINS, 1])
-      loot_got(events) { |one| one[:kind] == 'silver' && one[:text] == "#{coins} silver" }
-      return true
+    if (coins = plain[LOOT_COINS, 1]) # (silver no search of yours told of shows nowhere else)
+      return loot_got(events) { |one| one[:kind] == 'silver' && one[:text] == "#{coins} silver" }
     end
     return loot_got(events) { |one| ids.include?(one[:item]) } if plain.match?(LOOT_TOOK)
 
@@ -297,7 +295,7 @@ module Lode
   # that may be the game's answer to it (a LOOK at the creature, a manoeuvre it refuses).
   def self.loot_same?(body, plain, ids)
     return false unless loot_on?('battle-flavor') && loot_combat_hidden? && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
-    return false if loot_answer?
+    return false if loot_sent.waiting?
     return false unless loot_creature?(ids.first) # (a thing of yours can be in bold too)
     return false if plain.match?(LOOT_SAME_NOT) || LodeFilters.combat_death_line?(body)
 
@@ -309,51 +307,8 @@ module Lode
     (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
   end
 
-  # Whether a command that went to the game, typed or a script's, still waits for its prompt.
-  # Each has LOOT_ANSWER_SECS of its own, so one that gets none is owed no longer after them,
-  # whatever is sent meanwhile. Commands for Lich or LODE are not waited for.
-  def self.loot_answer?
-    loot_sent_look
-    loot_owed_now.any?
-  end
-
-  # When each command that still waits was sent, the oldest first.
-  def self.loot_owed_now
-    late = Time.now.to_f - LOOT_ANSWER_SECS
-    @loot_owed = (@loot_owed || []).select { |at| at > late }
-  end
-
-  # One that goes to Lich (;go2) or LODE (*lode), not to the game.
-  def self.loot_sent_here?(line) = line.to_s.match?(/\A(?:<c>)?(?:#{Regexp.escape($clean_lich_char || ';')}|\*)/)
-
-  # Takes in the commands sent since the last look.
-  def self.loot_sent_look
-    sent = $_CLIENTBUFFER_
-    last = sent&.last
-    return if last.nil? || last.equal?(@loot_sent)
-
-    at = @loot_sent == :none ? -1 : (@loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }) # (:none: nothing had been sent when LODE began to listen)
-    more = (at ? sent.to_a.drop(at + 1) : [last]).count { |one| !loot_sent_here?(one) }
-    @loot_sent = last
-    return unless more.positive?
-
-    now = Time.now.to_f
-    owed = loot_owed_now
-    @loot_owed_from = now if owed.empty?
-    @loot_owed = (owed + ([now] * [more, LOOT_OWED_MOST].min)).last(LOOT_OWED_MOST)
-  rescue StandardError
-    nil
-  end
-
-  # A prompt does not say what it answers: it is the oldest command's. When something has been
-  # owed without a break for twice LOOT_ANSWER_SECS, one of them had no prompt: then it is the
-  # newest's, and the one without runs out.
-  def self.loot_prompted
-    loot_sent_look
-    owed = loot_owed_now
-    stuck = Time.now.to_f - @loot_owed_from.to_f > 2 * LOOT_ANSWER_SECS
-    @loot_owed = stuck ? owed[0...-1] : owed.drop(1)
-  end
+  # The commands that still wait for their prompt.
+  def self.loot_sent = @loot_sent ||= SentCommands.new
 
   def self.loot_combat_hidden?
     defined?(LodeFilters) && LodeFilters.hides_combat?(LodeFilters.combat_filter_mode) ? true : false

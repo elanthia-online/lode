@@ -367,7 +367,7 @@ module Lode
     look[:people] = { group: settings['battle-group'] == true, room: settings['battle-room'] == true, hurt: settings['battle-group-hurt'] != false,
                       align: BATTLE_GROUP_ALIGNS.key?(settings['battle-group-align']) ? settings['battle-group-align'] : DEFAULT_SETTINGS['battle-group-align'] }
     look[:group] = look[:test] ? battle_test_group : battle_people(players, **look[:people]) if look[:people].values_at(:group, :room).any?
-    look[:transfer] = true if look[:group] && look[:people][:hurt] && battle_transfers?
+    look[:transfer] = true if look[:group] && look[:people][:hurt] && !look[:test] && battle_transfers? # (the test's people are made up)
     look[:group] += [battle_hider] if look[:group] && !look[:test] && battle_hider? # (whoever the row is for: it is nobody you can name)
     # Your group alone, and you have none: no row, and its room is the creatures'. (With the room's players too, their place is kept.)
     look.delete(:group) if look[:group] && look[:group].empty? && !look[:people][:room]
@@ -463,6 +463,9 @@ module Lode
     @battle_slots = held
     list.map { |cr| held.key?(cr[:id]) ? cr.merge(slot: held[cr[:id]]) : cr }
   end
+
+  # 1.2.0 had a switch there: saved settings and exported files may still hold it.
+  def self.battle_dead_read(v) = [true, false].include?(v) ? (v ? 'count' : 'off') : v
 
   # What the right-click menu sets: the switches, and those with a list of their own.
   BATTLE_PICKS = { 'battle-health' => BATTLE_HP_SHOWS, 'battle-face' => BATTLE_FACES, 'battle-dead' => BATTLE_DEADS, 'battle-formation' => BATTLE_FORMATIONS, 'battle-justify' => BATTLE_JUSTIFIES, 'battle-doll' => BATTLE_DOLL_SIDES, 'battle-bars-place' => BATTLE_BARS_PLACES,

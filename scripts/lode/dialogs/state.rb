@@ -389,7 +389,7 @@ module Lode
                 'and the creatures, their bars and every word are drawn over it. It is the MAP part\'s own map (its zoom, FOLLOW and menu are shared), and MAP need not show. ' \
                 'The strip along its top has MENU, FOLLOW, where clicks go, how strong it is drawn and the zoom. With clicks on the creatures it is a picture only; ' \
                 'with clicks on the map, a click walks you to that room and a hover says the way out, as on MAP, and the creatures take none (Ctrl+wheel zooms). ' \
-                'It does not move by dragging: it stays on your room. Not drawn while BATTLE is in a panel of your own.']],
+                'With clicks on the map you can drag it too, and Shift with the arrow keys moves it either way; Shift+Home or your next room puts it back on you. Not drawn while BATTLE is in a panel of your own.']],
         creature_art: true,
         note: "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Battle. It takes its place from the foot of the story, which has it back when you hide it. Click a creature to target it.\n" \
               "The damage numbers come from Lich's combat tracking, which the part turns on.\n" \

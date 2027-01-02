@@ -15,7 +15,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 @media(max-width:900px){nav{gap:15px}.grid{grid-template-columns:repeat(3,1fr)}.magic,.races{grid-template-columns:repeat(2,1fr)}.tray span{width:100%;margin:3px 0}.hero{padding-inline:0}.tray img:nth-child(7){display:none}}
 @media(max-width:700px){header{flex-direction:column;gap:12px}nav{flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:14px}.hero{display:flex;flex-direction:column;text-align:center;gap:20px}.eyebrow,.tray{justify-content:center}.eyebrow:before{display:none}h1 i{display:inline;font-size:.49em;vertical-align:middle}h1{font-size:13vw;margin:10px 0}p{font-size:16px;margin:0 auto 18px}.hero>img{max-width:350px}.grid{gap:20px 10px}figure,.hair figure{font-size:15px}section{padding:18px 0 35px}.magic small{letter-spacing:1px}.controls select{width:100%}button{font-size:14px;padding:7px}.title,h2{gap:10px}footer{font-size:13px}}
 </style>
-<link rel="stylesheet" href="lode.css?v=964a6f39"></head><body>
+<link rel="stylesheet" href="lode.css?v=ed66b4cc"></head><body>
 <a class="skip" href="#main">Skip to content</a><a class="skip" href="#access">Skip to accessibility</a>
 <header id="top"><a href="#top" class="brand"><img src="lode_icon.png" alt="" width="34" height="34">LODE</a><nav aria-label="Sections"><a href="#what">What it is</a><a href="#demo">Demo</a><a href="#parts">Every part</a><a href="#yours">Make it yours</a><a href="#access">Accessibility</a><a href="#art">Art</a><a href="creatures.html">Creatures</a><a href="maps.html">Maps</a><a href="#get">Get it</a></nav></header>
 <main id="main" tabindex="-1">
@@ -240,15 +240,42 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <section id="hair"><div class="title"><h2>Hairstyles</h2></div><div class="grid hair"></div></section>
 <section id="get"><div class="title"><h2>Get LODE</h2></div>
 <p class="lead">LODE is free. It needs Lich 5.28.0 or later, which was still in beta on January 2, 2027.</p>
-<ol class="steps">
-<li><h3>Update Lich</h3>In the game, type the first line and read the notice. Then type the second line within 60 seconds. Restart Lich when it finishes.<pre>;lich5-update --beta
-;lich5-update --beta --confirm</pre></li>
-<li><h3>Install and open LODE</h3>After this, Lich installs new versions when you log in.<pre>;lich5-update --add-gem=elanthia-online/lode
-;lode</pre></li>
-<li><h3>Play in LODE alone</h3>Optional. This adds LODE to the Frontends tab of the Lich launcher. Closing the window then logs your character out.<pre>;lode frontend install</pre></li></ol>
+<p class="note">The red outlines on this page show where to press. They aren't part of LODE or Lich. The accounts and characters are made up. Your version numbers may be newer.</p>
+<div class="walk"><h3>1. Update Lich</h3>
+<ol>
+<li><p>In the game, type this line and press Enter.</p><pre>;lich5-update --beta</pre><p class="says">The game window answers:</p><pre class="game">You are electing to participate in the beta testing of the next Lich release.
+This beta test will include only Lich code, and does not include Ruby updates.
+While we will do everything we can to ensure you have a smooth experience,
+it is a test, and untoward things can result.
+To confirm your participation, run:  ;lich5-update --beta --confirm
+You have 60 seconds to confirm.  To decline, do nothing; the request expires on its own.</pre></li>
+<li><p>If you agree, type this line within 60 seconds. Lich makes a backup of itself first.</p><pre>;lich5-update --beta --confirm</pre><p class="says">The game window answers:</p><pre class="game">Beta test installation accepted.  Thank you for considering!
+...
+All Lich lib files have been updated.
+...
+Lich5 has been updated to Lich5 version 5.28.0-beta.3
+You should exit the game, then log back in.  This will start the game
+with your updated Lich.  Enjoy!</pre></li>
+<li><p>Exit the game and log back in.</p></li>
+</ol></div>
+<div class="walk"><h3>2. Install and open LODE</h3>
+<ol>
+<li><p>Type this line. After this, Lich installs new versions when you log in.</p><pre>;lich5-update --add-gem=elanthia-online/lode</pre><p class="says">The game window answers:</p><pre class="game">[lich5-update: Registered gem package 'elanthia-online/lode'.]
+[lich5-update: lich-lode updated to 1.3.0.]</pre></li>
+<li><p>Type this line to open LODE. The first time, it takes a few seconds to draw its icons.</p><pre>;lode</pre><p class="says">The game window answers:</p><pre class="game">--- Lich: lode active.
+[lode] Drawing the icons (first run only, a few seconds)...</pre></li>
+<li><p>LODE opens in a window of its own beside your game. This is how it looks at first. You can move, size or hide every part.</p><figure><img src="step-lode.webp" width="3200" height="1680" style="max-width:1600px" loading="lazy" alt="The LODE window when it first opens. The toolbar is along the top, the room, character, bars and map are under it, and the story and command line are at the bottom."></figure></li>
+</ol></div>
+<div class="walk"><h3>3. Play in LODE alone</h3>
+<p>This is optional. The first time LODE opens, it adds itself to the Lich launcher, so you can play in LODE without another front end. Closing the window then logs your character out.</p>
+<ol>
+<li><p>Open the Lich launcher and pick Manual Entry. Type your account name and password, then press Connect.</p><figure><img src="step-i1.webp" width="1520" height="480" style="max-width:760px" loading="lazy" alt="The Lich launcher on Manual Entry, with a user ID and a hidden password typed in. The Manual Entry tab and the Connect button are outlined."></figure></li>
+<li><p>Click your character. Under "Front end", choose LODE. Tick "Save this info for quick game entry", then press Play.</p><figure><img src="step-i2.webp" width="1520" height="744" style="max-width:760px" loading="lazy" alt="A character picked in the list, LODE chosen as the front end, and Save this info for quick game entry ticked. Each is outlined, and so is the Play button."></figure></li>
+<li><p>From then on, press the button for that character on Saved Entry. The front end is at the end of its name.</p><figure><img src="step-i3.webp" width="1800" height="360" style="max-width:900px" loading="lazy" alt="The Saved Entry tab. The button Play Ally, GS Prime, Lode is outlined. Under it is a second character that uses Wrayth."></figure></li>
+</ol>
+<p>If LODE isn't in the list, close LODE, type <code>;lode frontend install</code> in the game, and open the launcher again.</p></div>
 <p class="note">This installs version 1.3.0, released January 2, 2027. If you have an older version, Lich installs the new version when you log in. Type <code>;lode</code> again to use it. Type <code>;lode help</code> for every option. Releases and source code are on <a href="https://github.com/elanthia-online/lode" style="text-decoration:underline">GitHub</a>.</p>
 <div class="title art-title"><h2 id="get-art">Get the Art</h2></div>
-<p class="note">The red outlines show where to press. They aren't part of LODE. These pictures are from LODE 1.3.0 in demo mode, so the character is made up.</p>
 <div class="walk"><h3>Art that comes with LODE</h3>
 <p>The spells, combat moves, hazards, status bars, race dolls and hairstyles are already in LODE. There is nothing to download or turn on. LODE makes the grayscale pictures on your computer the first time it runs.</p>
 <p>To change how they look, use two buttons on the toolbar. One switches between ART and TEXT, the other between FULL COLOR and GRAYSCALE.</p>

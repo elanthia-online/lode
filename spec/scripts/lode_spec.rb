@@ -7777,6 +7777,44 @@ RSpec.describe 'lode.lic' do
 
     def tick(times) = (1..times).each { |i| suite.window_goal_tick(Time.now + i * 10) }
 
+    it 'opens IMPORT/EXPORT on your newest LODE file, else the newest of Saga\'s, and exports to the file you exported to last' do
+      Dir.mktmpdir('lodetx') do |dir|
+        allow(suite).to receive_messages(lich_folder: dir, wrayth_own_files: [])
+        allow(Dir).to receive(:home).and_return(File.join(dir, 'nobody'))
+        was = suite.settings['export-name']
+        suite.settings.delete('export-name')
+        saga = ->(name, age) { File.write(File.join(dir, name), '{"characterSettings": {}}'); File.utime(Time.now - age, Time.now - age, File.join(dir, name)) }
+        saga.('saga-settings.json', 900)
+        saga.('newer-saga.json', 300)
+        # someone new: the newest of Saga's, and a name of their own to export to
+        dr = suite.transfer_draft
+        expect(File.basename(dr['file'])).to eq('newer-saga.json')
+        expect(dr['name']).to eq('lode-Tester.json')
+        expect(suite.transfer_view(dr)).to include(outs: [], out_file: nil)
+        # once a LODE file is here it is the one, whatever its age; LODE's lead the list
+        suite.transfer_export(File.join(dir, 'mine.json'), ['window'])
+        suite.transfer_export(File.join(dir, 'other.json'), ['window'])
+        File.utime(Time.now - 5000, Time.now - 5000, File.join(dir, 'mine.json'))
+        File.utime(Time.now - 4000, Time.now - 4000, File.join(dir, 'other.json'))
+        suite.settings['export-name'] = 'mine.json'
+        dr = suite.transfer_draft
+        expect(dr['files'].first(2).map { |_, kind, _| kind }).to eq(%w[lode lode])
+        expect(File.basename(dr['file'])).to eq('other.json')
+        expect(dr['name']).to eq('mine.json')
+        view = suite.transfer_view(dr)
+        expect(view[:outs].map { |_, label| label[/\A\S+/] }).to eq(%w[other.json mine.json])
+        expect(view[:out_file]).to eq(1)
+        # picking one of them to export over is the yes to replacing it
+        suite.instance_variable_set(:@dialog, { draft: dr, ed: 0 })
+        suite.transfer_event(:out_file, '0')
+        expect(dr.values_at('name', 'replace')).to eq(['other.json', File.join(dir, 'other.json')])
+        expect(suite.transfer_collect(['prefs'])['prefs']).not_to have_key('export-name')
+      ensure
+        suite.instance_variable_set(:@dialog, nil)
+        was ? suite.settings['export-name'] = was : suite.settings.delete('export-name')
+      end
+    end
+
     it 'locks the window to a size: it opens at it, goes back to it, and a lock with no size takes the size it has' do
       page = Struct.new(:window_geometry).new({ width: 1000, height: 700, position: [10, 20] })
       suite.instance_variable_set(:@suite_page, page)

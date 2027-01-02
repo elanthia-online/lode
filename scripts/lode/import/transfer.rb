@@ -32,7 +32,7 @@ module Lode
   }.freeze
   # Never among the preferences: the last import's notes, the window (its own
   # category), the migrations, and what scripts may do: no file decides that.
-  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich].freeze
+  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich export-name].freeze
   TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout scripts].freeze # layout after the parts: its places win
   TRANSFER_FORMAT = 'lode-settings'.freeze
   TRANSFER_FORMATS = [TRANSFER_FORMAT, 'ubersuite-settings'].freeze # read; the first is written

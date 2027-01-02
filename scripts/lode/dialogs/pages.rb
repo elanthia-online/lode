@@ -672,7 +672,14 @@ module Lode
            content: 'Saves what you tick to a file that IMPORT/EXPORT brings in, on another character or in another computer\'s Lich.')
       Lode.dialog_tx_count(self, events, rows, :out)
       Lode.dialog_tx_cats(self, events, d, rows, :out)
-      ti = text_input(key: "dlg_ex_name_#{k}_#{d[:tkey]}", label: 'File name', value: t[:name].to_s, max_length: 1000,
+      outs = t[:outs] || []
+      unless outs.empty?
+        component(:select, key: "dlg_ex_sel_#{k}", label: 'File', options: outs.map { |v, l| { value: v, label: l } },
+                           tooltip: 'One of your LODE files to save over',
+                           **(t[:out_file] ? { value: t[:out_file].to_s } : { placeholder: 'A new file: name it below' }),
+                           on: { change: proc { |ev| events << [:dialog, :tx, :out_file, ev.payload[:value].to_s] } })
+      end
+      ti = text_input(key: "dlg_ex_name_#{k}_#{d[:tkey]}", label: outs.empty? ? 'File name' : 'Or a new file\'s name', value: t[:name].to_s, max_length: 1000,
                       placeholder: 'lode-settings.json')
       text(key: 'dlg_ex_where', tone: :neutral, content: 'In the Lich folder, unless you type a whole path. Settings for your own ' \
                                                          'eyes: a file can hold sound file paths and what your triggers send.')

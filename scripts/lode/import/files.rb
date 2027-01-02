@@ -331,16 +331,25 @@ module Lode
                   end
   end
 
+  def self.transfer_here?(file) = File.dirname(File.expand_path(file)) == File.expand_path(lich_folder)
+
   def self.transfer_draft
     files = transfer_files
     who = transfer_who
-    # Saga's file, else another in the Lich folder, else the copy Wrayth keeps for this character.
-    here = ->(f) { File.dirname(File.expand_path(f)) == File.expand_path(lich_folder) }
-    first = files.find { |f, _, _| File.basename(f).casecmp?(SAGA_FILE) } || files.find { |f, kind, _| kind != 'backup' && here.(f) } ||
-            (who.empty? ? nil : files.find { |f, kind, label| kind == 'wrayth' && !here.(f) && label.include?(" #{who} (") })
+    # The newest LODE file in the Lich folder once there is one; for someone new the newest of Saga's, else the copy
+    # Wrayth keeps for this character, else the newest of Wrayth's.
+    newest = lambda do |kind, &ok|
+      files.select { |f, k, label| k == kind && (ok.nil? || ok.(f, label)) }.max_by { |f, _, _| File.mtime(f).to_i rescue 0 }
+    end
+    first = newest.('lode') { |f, _| transfer_here?(f) } || newest.('saga') ||
+            (who.empty? ? nil : newest.('wrayth') { |f, label| !transfer_here?(f) && label.include?(" #{who} (") }) || newest.('wrayth')
     here = transfer_collect
+    # Export: to the file you exported to last, and LODE's files in the Lich folder to pick another from.
+    name = settings['export-name'].to_s.strip
+    name = "lode-#{who.empty? ? 'settings' : who}.json" if name.empty?
     dr = { 'files' => files, 'file' => nil, 'loaded' => nil, 'error' => nil, 'picks' => [], 'merge' => true, 'k' => 0,
-           'out' => TRANSFER_CATS.map(&:first), 'name' => "lode-#{who.empty? ? 'settings' : who}.json", 'replace' => nil,
+           'out' => TRANSFER_CATS.map(&:first), 'name' => name, 'replace' => nil,
+           'outs' => files.select { |f, kind, _| kind == 'lode' && transfer_here?(f) },
            'here' => here.to_h { |cat, data| [cat, transfer_count(cat, data)] } }
     transfer_load(dr, first[0]) if first
     dr
@@ -362,7 +371,9 @@ module Lode
       notes: file ? file[:notes] : [], note: file && file[:note], merge: dr['merge'], k: dr['k'],
       buttons: file && file[:cats]['prefs'].to_h.keys.intersect?(transfer_button_keys), # an older file has none and leaves yours
       cats: TRANSFER_CATS.map { |c| row.(c, file && file[:counts], dr['picks']) },
-      out: TRANSFER_CATS.map { |c| row.(c, dr['here'], dr['out']).merge(can: true) }, name: dr['name'], who: (Char.name.to_s rescue '') }
+      out: TRANSFER_CATS.map { |c| row.(c, dr['here'], dr['out']).merge(can: true) }, name: dr['name'], who: (Char.name.to_s rescue ''),
+      outs: Array(dr['outs']).each_with_index.map { |(_, _, label), i| [i.to_s, label] },
+      out_file: Array(dr['outs']).index { |file, _, _| File.basename(file).casecmp?(dr['name'].to_s.strip.sub(/(?<!\.json)\z/i, '.json')) } }
   end
 
   # [:dialog, :tx, what, args...] from IMPORT/EXPORT.
@@ -385,6 +396,13 @@ module Lode
     when :merge then dr['merge'] = args[0] ? true : false
     when :out
       dr['out'] = args[1] ? dr['out'] | [args[0].to_s] : dr['out'] - [args[0].to_s]
+    when :out_file # one of LODE's files to export over: picking it is the yes to replacing it
+      file, = Array(dr['outs'])[args[0].to_i]
+      if file
+        dr['name'] = File.basename(file)
+        dr['replace'] = transfer_path(dr['name'])
+        dr['k'] += 1
+      end
     when :out_all
       dr['out'] = args[0] ? TRANSFER_CATS.map(&:first) : []
       dr['k'] += 1
@@ -445,6 +463,8 @@ module Lode
         d[:tkey] += 1
         return dialog_note("#{File.basename(path)} is there already: Export again to replace it, or change the name.", error: true)
       end
+      settings['export-name'] = name.to_s.strip
+      save_settings
       dialog_close
       msg "Exported #{names.(picks)} to #{path}. IMPORT/EXPORT on another character (or another computer's Lich folder) brings it in."
     end

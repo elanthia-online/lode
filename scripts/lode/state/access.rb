@@ -267,7 +267,7 @@ module Lode
     return false unless x
 
     if state.zero?
-      l6_save(id, [(x + (dx * KB_NUDGE)).clamp(0, L6_MAX), (y + (dy * KB_NUDGE)).clamp(0, L6_MAX), w, h])
+      l6_save(id, [(x + (dx * KB_NUDGE)).clamp(0, L6_FAR), (y + (dy * KB_NUDGE)).clamp(0, L6_FAR), w, h])
     else
       kb_size(id, [x, y, w, h], dx, dy)
     end

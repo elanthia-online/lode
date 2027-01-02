@@ -5994,6 +5994,19 @@ RSpec.describe 'lode.lic' do
       expect(store['l6']['speech']).to eq([0, 0, 200, 150, true])
     end
 
+    it 'puts the channels beside each other on the widest board too' do
+      store.replace(suite::DEFAULT_SETTINGS.merge('design' => 'w5120x1440'))
+      allow(suite).to receive(:save_settings)
+      ids = %w[esphelp espgeneral espmerchant]
+      ids.each { |id| suite.l6_click("l6_show_#{id}") }
+      rects, = suite.l6_layout
+      ids.each do |id|
+        x, y, w, h = rects[id]
+        over = rects.except(id).select { |_, (rx, ry, rw, rh)| rx < x + w && rx + rw > x && ry < y + h && ry + rh > y }
+        expect(over.keys).to eq([]), "#{id} over #{over.keys}"
+      end
+    end
+
     it 'answers the command with where the channel goes now' do
       said = []
       allow(suite).to receive(:msg) { |line| said << line }
@@ -10381,13 +10394,16 @@ RSpec.describe 'lode.lic' do
         $_CLIENTBUFFER_.push(+'look at golem', +'look at golem')
         expect([suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard)]).to eq([looked, prompt, looked, prompt])
         expect(suite.loot_hear(looked, heard)).to be_nil
-        # a command that gets no prompt (one of Lich's own) is owed nothing after a while
-        $_CLIENTBUFFER_.push(+';somescript')
+        # a command for Lich or LODE itself is not waited for, whoever typed it
+        $_CLIENTBUFFER_.push(+';somescript', +'<c>;go2 bank', +'*lode repeated')
+        expect(suite.loot_hear(looked, heard)).to be_nil
+        # a command that gets no prompt (a script took it) is owed nothing after a while
+        $_CLIENTBUFFER_.push(+'hookeaten')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
         suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
         expect(suite.loot_hear(looked, heard)).to be_nil
         # ... and a later command does not renew what was owed: only its own prompt is waited for
-        $_CLIENTBUFFER_.push(+';otherscript')
+        $_CLIENTBUFFER_.push(+'hookeaten too')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
         suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
         $_CLIENTBUFFER_.push(+'info')
@@ -10398,27 +10414,35 @@ RSpec.describe 'lode.lic' do
         suite.instance_variable_set(:@loot_owed, [])
         $_CLIENTBUFFER_.push(+'look at golem', +'look at golem')
         expect([suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([looked, prompt, looked, prompt, nil])
-        # one that never gets a prompt is owed nothing after its own five seconds, however busy you are meanwhile
+        # one that never gets a prompt stops counting however busy you are meanwhile
         start = Time.now
         clock = ->(secs) { allow(Time).to receive(:now).and_return(start + secs) }
         clock.(100)
-        $_CLIENTBUFFER_.push(+';quiet')
+        $_CLIENTBUFFER_.push(+'hookeaten')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
-        after = [4, 8, 12].map do |secs|
+        after = [4, 8, 12, 16, 20].map do |secs|
           clock.(100 + secs)
           $_CLIENTBUFFER_.push(+'info')
-          waiting = suite.loot_hear(looked, heard)
           suite.loot_hear(prompt, heard)
-          [waiting, suite.loot_hear(looked, heard)]
+          suite.loot_hear(looked, heard)
         end
-        expect(after).to eq([[looked, looked], [looked, nil], [looked, nil]])
-        # two that are both answered are each waited for
-        clock.(200)
-        $_CLIENTBUFFER_.push(+'info')
-        suite.loot_hear(looked, heard)
-        clock.(202)
-        $_CLIENTBUFFER_.push(+'look')
-        expect([suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([prompt, looked, prompt, nil])
+        expect(after.last(2)).to eq([nil, nil])
+        # two on their way at once, answered late and in order: the second is waited for until its own answer
+        [[3, 3.5, 5.5], [2.5, 3, 5.2], [0.5, 4.8, 5.1]].each_with_index do |(second, answer, line_at), i|
+          from = 200 + (i * 50)
+          clock.(from)
+          $_CLIENTBUFFER_.push(+'info')
+          suite.loot_hear(looked, heard)
+          clock.(from + second)
+          $_CLIENTBUFFER_.push(+'look')
+          suite.loot_hear(looked, heard)
+          clock.(from + answer)
+          suite.loot_hear(prompt, heard)
+          clock.(from + line_at)
+          expect(suite.loot_hear(looked, heard)).to equal(looked)
+          suite.loot_hear(prompt, heard)
+          expect(suite.loot_hear(looked, heard)).to be_nil
+        end
         allow(Time).to receive(:now).and_call_original
         $_CLIENTBUFFER_ = sent_was
         %i[@loot_sent @loot_owed].each { |v| suite.instance_variable_set(v, nil) }
@@ -10526,15 +10550,15 @@ RSpec.describe 'lode.lic' do
         # another LODE cleared a line this one has counted: with the list of clears unreadable, once or
         # twice, nothing is written and the line does not come back; what else was counted is kept
         [1, 2].each do |fails|
-          line = "coughs#{'s' * fails}"
-          other = "sneezes#{'s' * fails}"
-          learn.call(line, 6)
+          mine_says = "coughs#{'s' * fails}"
+          also_says = "sneezes#{'s' * fails}"
+          learn.call(mine_says, 6)
           suite.loot_seen_save
           here = as.call({})
-          suite.loot_seen_clear('lines' => [plain.(line)])
+          suite.loot_seen_clear('lines' => [plain.(mine_says)])
           as.call(here)
-          learn.call(line, 1)
-          learn.call(other, 2)
+          learn.call(mine_says, 1)
+          learn.call(also_says, 2)
           left = fails
           allow(File).to receive(:read).and_wrap_original do |m, path, *rest|
             raise Errno::EACCES if path == suite.loot_clear_path && (left -= 1) >= 0
@@ -10543,11 +10567,28 @@ RSpec.describe 'lode.lic' do
           end
           fails.times do
             suite.loot_seen_save
-            expect([on_disk.call.key?(plain.(line)), on_disk.call.key?(plain.(other)), suite.instance_variable_get(:@loot_seen_new)]).to eq([false, false, true])
+            expect([on_disk.call.key?(plain.(mine_says)), on_disk.call.key?(plain.(also_says)), suite.instance_variable_get(:@loot_seen_new)]).to eq([false, false, true])
           end
           suite.loot_seen_save
-          expect([on_disk.call.key?(plain.(line)), on_disk.call[plain.(other)]]).to eq([false, 2])
+          expect([on_disk.call.key?(plain.(mine_says)), on_disk.call[plain.(also_says)]]).to eq([false, 2])
         end
+        # the second look at the clears unreadable, the first one fine: nothing is written either
+        learn.call('gargles', 2)
+        reads = 0
+        allow(File).to receive(:read).and_wrap_original do |m, path, *rest|
+          raise Errno::EACCES if path == suite.loot_clear_path && (reads += 1) == 2
+
+          m.call(path, *rest)
+        end
+        suite.loot_seen_save
+        expect([on_disk.call.key?(plain.('gargles')), suite.instance_variable_get(:@loot_seen_new)]).to eq([false, true])
+        # at the end there is no next turn: a read refused once is tried again at once
+        reads = 1
+        kept = as.call({})
+        as.call(kept)
+        suite.loot_stop
+        expect(on_disk.call[plain.('gargles')]).to eq(2)
+        as.call(kept)
         # one LODE is about to write six sightings when another clears that line: it is not written back
         learn.call('paces')
         other = first

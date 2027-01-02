@@ -135,7 +135,12 @@ module Lode
   end
 
   def self.loot_stop
-    loot_seen_save if @loot_seen_new
+    3.times do # (there is no later turn: a file busy for a moment is tried again)
+      break unless @loot_seen_new
+
+      loot_seen_save
+      sleep 0.02 if @loot_seen_new
+    end
     @loot_heard = @loot_open = @loot_pal = @loot_seen = nil
     battle_lock.synchronize { @loots = nil }
     DownstreamHook.remove(LOOT_HEARS) rescue nil
@@ -305,9 +310,8 @@ module Lode
   end
 
   # Whether a command that went to the game, typed or a script's, still waits for its prompt.
-  # Each has LOOT_ANSWER_SECS of its own, so one that gets no prompt (a Lich command, say) is
-  # owed no longer after them, whatever is sent meanwhile. A prompt does not say what it answers:
-  # it is taken for the newest command's, so that an old one without a prompt runs out.
+  # Each has LOOT_ANSWER_SECS of its own, so one that gets none is owed no longer after them,
+  # whatever is sent meanwhile. Commands for Lich or LODE are not waited for.
   def self.loot_answer?
     loot_sent_look
     loot_owed_now.any?
@@ -319,6 +323,9 @@ module Lode
     @loot_owed = (@loot_owed || []).select { |at| at > late }
   end
 
+  # One that goes to Lich (;go2) or LODE (*lode), not to the game.
+  def self.loot_sent_here?(line) = line.to_s.match?(/\A(?:<c>)?(?:#{Regexp.escape($clean_lich_char || ';')}|\*)/)
+
   # Takes in the commands sent since the last look.
   def self.loot_sent_look
     sent = $_CLIENTBUFFER_
@@ -326,16 +333,26 @@ module Lode
     return if last.nil? || last.equal?(@loot_sent)
 
     at = @loot_sent == :none ? -1 : (@loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }) # (:none: nothing had been sent when LODE began to listen)
-    more = [at ? sent.size - 1 - at : 1, LOOT_OWED_MOST].min
-    @loot_owed = (loot_owed_now + ([Time.now.to_f] * more)).last(LOOT_OWED_MOST)
+    more = (at ? sent.to_a.drop(at + 1) : [last]).count { |one| !loot_sent_here?(one) }
     @loot_sent = last
+    return unless more.positive?
+
+    now = Time.now.to_f
+    owed = loot_owed_now
+    @loot_owed_from = now if owed.empty?
+    @loot_owed = (owed + ([now] * [more, LOOT_OWED_MOST].min)).last(LOOT_OWED_MOST)
   rescue StandardError
     nil
   end
 
+  # A prompt does not say what it answers: it is the oldest command's. When something has been
+  # owed without a break for twice LOOT_ANSWER_SECS, one of them had no prompt: then it is the
+  # newest's, and the one without runs out.
   def self.loot_prompted
     loot_sent_look
-    @loot_owed = loot_owed_now[0...-1]
+    owed = loot_owed_now
+    stuck = Time.now.to_f - @loot_owed_from.to_f > 2 * LOOT_ANSWER_SECS
+    @loot_owed = stuck ? owed[0...-1] : owed.drop(1)
   end
 
   def self.loot_combat_hidden?

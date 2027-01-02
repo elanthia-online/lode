@@ -46,6 +46,7 @@ module Lode
   # motion is drawn, at most 25 times a second, and release saves it.
   L6_PAINT = 0.04 # seconds between redraws while dragging
   L6_MAX = 4000 # no part larger than this
+  L6_FAR = 8000 # nor further right or down: the widest board is 5120
   L6_DOUBLE = 0.45 # seconds: a second click on a corner this soon opens its size box
 
   def self.l6_lock = (@l6_lock ||= Mutex.new)
@@ -58,7 +59,7 @@ module Lode
     r = saved['toolbar']
     return nil unless r.is_a?(Array) && r.size >= 3 && r[0, 3].all?(Integer)
 
-    [r[0].clamp(0, L6_MAX), r[1].clamp(0, L6_MAX), r[2].clamp(L6_BAR_MIN_W, L6_MAX), l6_bar_h]
+    [r[0].clamp(0, L6_FAR), r[1].clamp(0, L6_FAR), r[2].clamp(L6_BAR_MIN_W, L6_MAX), l6_bar_h]
   end
 
   # Saves where the toolbar is (page pixels), or nil: back across the top.
@@ -172,7 +173,7 @@ module Lode
         w = w.clamp(l6_min(id)[0], L6_MAX)
         h = h.clamp(l6_min(id)[1], L6_MAX)
       end
-      on == false ? hidden << id : rects[id] = [x.clamp(0, L6_MAX), y.clamp(0, L6_MAX), w, h]
+      on == false ? hidden << id : rects[id] = [x.clamp(0, L6_FAR), y.clamp(0, L6_FAR), w, h]
     end
     # Bonuses (1.28.0) never placed, with the timers moved: where nothing else is.
     if slot == 'l6' && rects.key?('bonuses') && !saved.key?('bonuses') && saved.key?('timers')

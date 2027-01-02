@@ -11700,12 +11700,79 @@ RSpec.describe 'lode.lic' do
       def one(layers, name) = pictures(layers).select { |ly| ly[:src].include?(name) }
       def place(layers, id) = layers.find { |ly| ly[:kind] == :region && ly[:key] == "tgt_#{id}" }.values_at(:x1, :x2)
 
-      it 'is one by its health or its kind, never by a follower that was raised or a phylactery' do
-        boss = ->(more) { suite.battle_boss(foe('1', more))[:boss] == true }
-        expect(boss.({ hp: [1, 3000] })).to be(true)
-        expect(boss.({ hp: nil, art: 'silver_scaled_cold_wyrm' })).to be(true)
-        expect(boss.({ hp: nil, full: 'snowy warg packmother', art: 'warg_packmother' })).to be(true)
-        expect([{ hp: [2700, 2700] }, { hp: nil }, { full: 'animated snowy warg packmother', art: 'warg_packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([false] * 4)
+      it 'goes by the most health it can have, whatever its name, never a follower that was raised or a phylactery' do
+        boss = ->(more) { suite.battle_boss(foe('1', more))[:boss] }
+        expect([4999, 5000, 9999, 10_000, 25_560].map { |most| boss.({ hp: [1, most] }) }).to eq([nil, :boss, :boss, :mega, :mega])
+        expect(boss.({ hp: nil, art: 'silver_scaled_cold_wyrm' })).to be_nil
+        expect([{ full: 'animated snowy warg packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([nil, nil])
+      end
+
+      describe 'with less than 10000 health' do
+        let(:two) { { fixed: { size: 96, space: 100, rows: 2, fit: true } } }
+
+        def wyrm(more = {}) = captain({ id: '8', hp: [5000, 9090] }.merge(more))
+        def spot(layers, id) = layers.find { |ly| ly[:kind] == :region && ly[:key] == "tgt_#{id}" }.values_at(:x1, :y1, :x2, :y2)
+
+        it 'stands on four places of the fixed formation, and nobody else moves or changes size' do
+          suite.instance_variable_set(:@battle_slots, nil)
+          %w[right left].each do |face|
+            suite.instance_variable_set(:@battle_slots, nil)
+            others = [foe('1'), foe('2'), foe('3')]
+            before = drawn(suite.battle_slots(others, rows: 2), w: 1200, h: 500, face: face, **two)
+            with = drawn(suite.battle_slots([*others, wyrm], rows: 2), w: 1200, h: 500, face: face, **two)
+            expect(%w[1 2 3].map { |id| spot(with, id) }).to eq(%w[1 2 3].map { |id| spot(before, id) })
+            x1, y1, x2, y2 = spot(with, '8')
+            one = spot(with, '1')
+            expect(x2 - x1).to eq((one[2] - one[0]) * 2)
+            expect(y1).to be <= spot(with, '2')[1] # both rows
+            expect(y2).to eq(one[3])
+            expect(%w[1 2 3].all? { |id| a = spot(with, id); a[2] <= x1 || a[0] >= x2 }).to be(true)
+            expect(one(with, 'captain')[0][:h]).to be > one(with, 'warg')[0][:h] * 2
+          end
+        end
+
+        it 'keeps its places, and has two rows where one was asked' do
+          suite.instance_variable_set(:@battle_slots, nil)
+          at = ->(list, rows) { suite.battle_slots(list, rows: rows).to_h { |cr| [cr[:id], cr[:slot]] } }
+          expect(at.([foe('1'), wyrm], 2)).to eq('1' => 0, '8' => 2)
+          expect(at.([foe('1'), wyrm, foe('2'), foe('3')], 2)).to eq('1' => 0, '8' => 2, '2' => 1, '3' => 6)
+          expect(at.([wyrm, foe('3')], 2)).to eq('8' => 2, '3' => 6)
+          suite.instance_variable_set(:@battle_slots, nil)
+          expect(at.([foe('8'), foe('1')], 4)).to eq('8' => 0, '1' => 1)
+          expect(at.([wyrm, foe('1')], 4)).to eq('8' => 0, '1' => 2) # its health became known: it has the places beside it
+          suite.instance_variable_set(:@battle_slots, nil)
+          layers = drawn(suite.battle_slots([wyrm, foe('1')], rows: 1), w: 900, h: 500, fixed: { size: 96, space: 100, rows: 1, fit: true })
+          expect(one(layers, 'captain')[0][:h]).to be > one(layers, 'warg')[0][:h] * 2
+        end
+
+        it 'is never the one left out, in a full part or a narrow one' do
+          crowd = (1..30).map { |i| foe(i.to_s, slot: i - 1) }
+          [[900, 500, two], [900, 500, {}], [150, 500, two], [60, 40, two], [900, 90, two]].each do |w, h, look|
+            layers = drawn([*crowd, wyrm(slot: 30)], w: w, h: h, **look)
+            expect(one(layers, 'captain').size).to eq(1), [w, h].inspect
+            expect(one(layers, 'captain')[0]).to satisfy { |ly| ly[:x] >= 0 && ly[:x] + ly[:w] <= w + 1 && ly[:y] >= 0 }, [w, h].inspect if w > 60
+            expect(layers.size).to be <= suite::LAYER_LIMIT
+          end
+          expect(words(drawn([*crowd, wyrm(slot: 30)], w: 900, h: 500, **two)).grep(/more/).size).to eq(1)
+        end
+
+        it 'is twice as large as the others in the formation that fills the part, and fills it alone' do
+          layers = drawn([wyrm, foe('1'), foe('2')], w: 1200, h: 400)
+          big = one(layers, 'captain')[0][:h]
+          expect(one(layers, 'warg').map { |ly| ly[:h] }.max).to be_between(1, big / 2)
+          expect(spot(layers, '8').values_at(0, 2).reduce(:-).abs).to eq(spot(layers, '1').values_at(0, 2).reduce(:-).abs * 2)
+          expect(one(drawn([wyrm], w: 1200, h: 400), 'captain')[0][:h]).to be >= big
+        end
+
+        it 'leaves a mega boss its room beside it' do
+          list = suite.battle_slots([captain, wyrm, foe('1')], rows: 2)
+          expect(list.map { |cr| cr[:slot] }.first).to be_nil
+          layers = drawn(list, w: 1400, h: 600, **two)
+          sizes = one(layers, 'captain').map { |ly| ly[:h] }.sort
+          expect(sizes.size).to eq(2)
+          expect(sizes[1]).to be > sizes[0]
+          expect(sizes[0]).to be > one(layers, 'warg')[0][:h]
+        end
       end
 
       it 'fills the part in the fixed formation as it does in the other, alone' do
@@ -11759,6 +11826,7 @@ RSpec.describe 'lode.lic' do
       end
 
       it 'takes no place of the formation, and none of the layers the others need however hard it is hit' do
+        suite.instance_variable_set(:@battle_slots, nil)
         slots = suite.battle_slots([captain, foe('1'), foe('2')])
         expect(slots.map { |cr| cr[:slot] }).to eq([nil, 0, 1])
         now = suite.battle_now
@@ -11780,10 +11848,10 @@ RSpec.describe 'lode.lic' do
         expect(%w[9 1 2].map { |id| spots[id][0] }).to eq(%w[9 1 2].map { |id| place(layers, id)[0] })
       end
 
-      it 'is marked in what the part is given, before its health is known too' do
+      it 'is marked in what the part is given' do
         allow(suite).to receive_messages(part_read?: true, creature_record: nil)
-        given = { id: '9', name: 'captain', full: 'battle-worn Empyrean captain', noun: 'captain', statuses: [], badges: [], badge_lich: [], hp: nil, dead: false }
-        expect(suite.battle_state(shown, { list: [given] })[:list][0]).to include(boss: true, grow: 1.0)
+        given = { id: '9', name: 'captain', full: 'battle-worn Empyrean captain', noun: 'captain', statuses: [], badges: [], badge_lich: [], hp: [9000, 10_000], dead: false }
+        expect(suite.battle_state(shown, { list: [given] })[:list][0]).to include(boss: :mega, grow: 1.0)
       end
     end
 
@@ -12900,6 +12968,13 @@ RSpec.describe 'lode.lic' do
         suite.group_ask
         expect(suite).to have_received(:quiet_job).once
       end
+    end
+
+    it 'has one picture for the fiends of an urnon shard, whoever they are made after, and none for another fiend' do
+      names = ['demonic human fiend', 'demonic half-elf fiend', 'demonic empath fiend', 'demonic forest gnome fiend', 'demonic fiend', 'fragmented ethereal fiend', 'demonic cyclops']
+      expect(names.map { |name| suite::BattleArt.find(name) }).to eq([nil] * 7)
+      allow(suite::BattleArt).to receive(:all).and_return({ 'demonic_fiend' => ['demonic_fiend.png', 300, 360] })
+      expect(names.map { |name| suite::BattleArt.find(name) }).to eq((['demonic_fiend'] * 5) + [nil, nil])
     end
 
     it 'finds the picture of a kind by its name, a boss too, whatever the hyphens' do

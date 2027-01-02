@@ -196,6 +196,16 @@
         each stat: right-click it, or SETTINGS.
       - change: HOTBAR, MAGIC and FAVORITES can each go without their title, and CREATURES and
         PLAYERS without their heading; the buttons and rows take that room. Right-click the part.
+      - change: BATTLE can take lines out of the story, each by a switch of its own that starts
+        off (right-click BATTLE, or SETTINGS): what a search or skinning gave you, shown over
+        its creature instead, with a +1 once you hold it; creatures coming and going; hazards
+        forming and fading; your companion following and idling (what it does with your weapon
+        stays); and a creature's very same line from the sixth time on. Never a line with you
+        or a player in it.
+      - change: the last-action lines say your own number where there is room: AS 512 - warg - 118.
+      - change: COMBAT ALL and YOU hide what your own abilities and worn things do by themselves
+        (barbs in any colour, answering shadows, living earth, absorbed strength); the flare
+        filter knows the barbs and the shadows too.
       - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
         hidden with the rest of the attack now.
     v1.2.0 (2026-12-31)

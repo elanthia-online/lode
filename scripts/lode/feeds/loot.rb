@@ -211,7 +211,14 @@ module Lode
       @loot_pal = ids.first
       return true
     end
-    !@loot_pal.nil? && ids.uniq == [@loot_pal] && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM)
+    !@loot_pal.nil? && ids.uniq == [@loot_pal] && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM) && !loot_foe?(@loot_pal)
+  end
+
+  # Whether the id is one you can fight: what follows you to attack you is no companion.
+  def self.loot_foe?(id)
+    GameObj.targets.to_a.any? { |one| one.id.to_s == id }
+  rescue StandardError
+    false
   end
 
   # A line about one creature alone that has been shown LOOT_SAME times already.
@@ -242,9 +249,11 @@ module Lode
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
     FileUtils.mkdir_p(File.dirname(loot_seen_path))
-    File.write("#{loot_seen_path}.part", JSON.generate(@loot_seen || {}))
-    File.rename("#{loot_seen_path}.part", loot_seen_path)
+    part = "#{loot_seen_path}.#{Process.pid}.part" # (each character's LODE writes its own, the last one stays)
+    File.write(part, JSON.generate((@loot_seen || {}).dup))
+    File.rename(part, loot_seen_path)
   rescue StandardError
+    @loot_seen_new = true # (a line was counted meanwhile, say: the next turn writes it)
     nil
   end
 

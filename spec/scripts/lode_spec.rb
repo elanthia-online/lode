@@ -9436,7 +9436,7 @@ RSpec.describe 'lode.lic' do
         went = [head.('gorefrost golem', 'stomps southeast, shedding bits of broken ice and detritus.'), head.('animated broadsword', 'glides off.', 'An'),
                 head.('crystal crab', 'twitches and skitters west.'), head.('frozen corpse', 'shambles down.'), head.('mist-wreathed banshee', 'drifts up on swirling eddies of silvery mist.')]
         stays = [head.('triton radical', 'stands up with a grunt.'), head.('battle mastodon', 'slams a gigantic foot down, sending tremors rippling outward from the point of impact!'),
-                 head.('skull rattle master', 'shakes a rattle up and down.'), %(<pushBold/><a exist="12" noun="Kestrel">Kestrel</a><popBold/> marches in with a tired look on her face.\r\n),
+                 head.('skull rattle master', 'shakes a rattle up and down.'), %(<pushBold/><a exist="12" noun="Someone">Someone</a><popBold/> marches in with a tired look on her face.\r\n),
                  %(<pushBold/>A <a exist="4711" noun="banshee">mist-wreathed banshee's</a><popBold/> form rapidly disperses into cold mists before drifting away.\r\n),
                  head.('giant warg', 'charges north at you!'), head.('spirit wisp', 'hurries off after Somebody.')]
         suite.settings.merge!('battle-loot' => false, 'battle-arrivals' => true)
@@ -9478,6 +9478,8 @@ RSpec.describe 'lode.lic' do
                  "You infuse your #{pal.()} with the mana necessary to maintain its corporeal form.\r\n", "The #{bold.('giant warg')} drifts idly about.\r\n",
                  %(<style id="roomDesc"/>Snow whirls.  You also see a #{pal.()}.\r\n)]
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+        allow(suite).to receive(:loot_foe?).with('88').and_return(true) # one that follows you to fight you is no companion
+        expect(suite.loot_hear(idle, heard)).to equal(idle)
       ensure
         suite.settings['battle-companion'] = false
       end

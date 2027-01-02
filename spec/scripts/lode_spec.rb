@@ -9183,7 +9183,7 @@ RSpec.describe 'lode.lic' do
       expect(suite.acts_now.first).not_to include(:own) # (the flare's own roll is not your AS)
     end
 
-    it 'says your own number and what the roll came to where the line has the room, and is as before where it has not' do
+    it 'says your own number where the line has the room, and is as before where it has not' do
       at = { x: 0, y: 0, h: suite::ROW, ink: suite::VALUE, faint: 1.0 }
       draw = lambda do |act, w|
         l = []
@@ -9191,14 +9191,14 @@ RSpec.describe 'lode.lic' do
         l.map { |ly| ly[:text] }
       end
       swing = { kind: 'as', who: 'thrall', text: '500', own: '750', total: '+226' }
-      expect(draw.(swing, 400)).to eq(['AS 750 = +226 - thrall', ' - 500'])
-      expect(draw.(swing, 150)).to eq(['AS - thrall', ' - 500']) # no room: as it was
-      expect(draw.(swing.merge(kind: 'cs', text: 'warded'), 400)).to eq(['CS 750 = +226 - thrall', ' - warded'])
+      expect(draw.(swing, 400)).to eq(['AS 750 - thrall', ' - 500']) # (what the roll came to is not said)
+      expect(draw.(swing, 135)).to eq(['AS - thrall', ' - 500']) # no room: as it was
+      expect(draw.(swing.merge(kind: 'cs', text: 'warded'), 400)).to eq(['CS 750 - thrall', ' - warded'])
       expect(draw.({ kind: 'smr', who: 'thrall', text: '35', own: '259' }, 400)).to eq(['SMR 259 - thrall', ' - 35'])
       expect(draw.({ kind: 'smr', who: 'thrall', own: '86' }, 400)).to eq(['SMR 86 - thrall'])
       expect(draw.(swing.except(:own, :total), 400)).to eq(['AS - thrall', ' - 500'])
-      wide = suite.text_w('AS 750 = +226 - thrall', suite::BODY_SIZE).ceil + suite.text_w(' - 500', suite::BODY_SIZE, strong: true).ceil + 1
-      expect(draw.(swing, wide).first).to eq('AS 750 = +226 - thrall')
+      wide = suite.text_w('AS 750 - thrall', suite::BODY_SIZE).ceil + suite.text_w(' - 500', suite::BODY_SIZE, strong: true).ceil + 1
+      expect(draw.(swing, wide).first).to eq('AS 750 - thrall')
       expect(draw.(swing, wide - 1).first).to eq('AS - thrall')
     end
 
@@ -9359,6 +9359,9 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_hear(search.first(3).join, heard)).to be_nil # all of what came at once
         expect(suite.loot_hear("#{search[0]}A gust of wind blows.\r\n", heard)).to eq("A gust of wind blows.\r\n")
         expect(suite.loot_hear(nil, heard)).to be_nil
+        # the game's data ahead of the words on their line stays: your experience comes glued to a search
+        lead = "<dialogData id='expr'><label id='yourLvl' value='Level 100'/></dialogData>"
+        expect(suite.loot_hear("#{lead}#{search[0]}", heard)).to eq("#{lead}\r\n")
       end
 
       it 'shows them for ten seconds, or until you are in another room' do
@@ -9403,7 +9406,10 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_wanted?(shown)).to be(false)
         suite.settings['battle-arrivals'] = true
         expect(suite.loot_wanted?(shown)).to be(true)
-        expect(suite::LOOT_AT).to be_between(1, suite::ACTS_FIRST - 1)
+        added = nil
+        stub_const('DownstreamHook', class_double('DownstreamHook', remove: nil).tap { |hooks| allow(hooks).to receive(:add) { |name, _hook, **how| added = [name, how] } })
+        suite.loot_start(heard)
+        expect(added).to eq([suite::LOOT_HEARS, { priority: suite.story_hook_priority + 1, persist: false }]) # the last before the story's own
         expect(suite::BATTLE_KEYS).to include(*suite::LOOT_KEYS.keys)
       end
 

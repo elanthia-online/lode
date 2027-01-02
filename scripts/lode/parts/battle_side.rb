@@ -309,9 +309,9 @@ module Lode
     end
     tail = last.empty? ? 0 : text_w(" - #{last}", BODY_SIZE, strong: true).ceil + 1
     head = act[:name] || [ACTS_NAMES[act[:kind]], act[:who]].compact.join(' - ')
-    # With room for it, your own number and what the roll came to: AS 512 = +266 - warg - 118.
+    # With room for it, your own number: AS 512 - warg - 118.
     if act[:own] && !act[:name]
-      rolled = ["#{ACTS_NAMES[act[:kind]]} #{act[:own]}#{" = #{act[:total]}" if act[:total]}", act[:who]].compact.join(' - ')
+      rolled = ["#{ACTS_NAMES[act[:kind]]} #{act[:own]}", act[:who]].compact.join(' - ')
       head = rolled if text_w(rolled, BODY_SIZE).ceil + tail <= at[:w]
     end
     head = clip_w(head, at[:w] - tail, BODY_SIZE)

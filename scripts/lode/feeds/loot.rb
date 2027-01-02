@@ -9,11 +9,12 @@ module Lode
   #                    LOOT_MS or until you are in another room.
   #   battle-arrivals  a creature walking in leaves the story: its picture
   #                    shows it.
-  # A hook of its own after the last-actions listener (which names the search)
-  # and ahead of the filter. With neither switch on, or BATTLE hidden, there
-  # is no hook at all.
+  # A hook of its own, the last one before the story's: every other listener
+  # (the last actions, the treasure at your feet, experience, the filter, other
+  # scripts) has had the line by then. With neither switch on, or BATTLE
+  # hidden, there is no hook at all.
   LOOT_HEARS = 'lode_loot'
-  LOOT_AT = 90 # among Lich's hooks: after lode_actions (100), ahead of the filter
+  LOOT_LEAD = %r{\A.*</(?:dialogData|component|compDef)>} # what the game sent ahead of the words on their line: kept
   LOOT_MS = 10_000
   LOOT_MOST = 6 # lines shown, the newest first
   LOOT_KEYS = { 'battle-loot'     => 'What a search gave you over the creatures, not in the story',
@@ -50,7 +51,7 @@ module Lode
     rescue StandardError
       text # an error here must not cost a line of the game
     end
-    DownstreamHook.add(LOOT_HEARS, hook, priority: LOOT_AT, persist: false)
+    DownstreamHook.add(LOOT_HEARS, hook, priority: story_hook_priority + 1, persist: false)
   rescue StandardError
     nil
   end
@@ -65,8 +66,15 @@ module Lode
   def self.loot_hear(text, events)
     return text unless text.is_a?(String)
 
-    kept = text.each_line.reject { |line| loot_line?(line, events) }
-    return text if kept.size == text.each_line.count
+    took = false
+    kept = text.each_line.filter_map do |line|
+      next line unless loot_line?(line, events)
+
+      took = true
+      # (the game's own data ahead of the words, your experience say, is not part of them)
+      (lead = line[LOOT_LEAD]) ? "#{lead}#{line[/\r?\n\z/]}" : nil
+    end
+    return text unless took
 
     kept.empty? ? nil : kept.join
   end

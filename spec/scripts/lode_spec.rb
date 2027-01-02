@@ -3295,7 +3295,68 @@ RSpec.describe 'lode.lic' do
       @up = true
       expect(typed { |_| nil }).to eq([])
       expect(@opening).to eq(['KEY', connector::FE_LINE, ''])
-      expect(connector::TIMES[:autostart]).to be <= 1
+    end
+
+    # A stand-in game that says nothing more until it gets a line after <playerID>.
+    def login(times, answers: true, known: true)
+      server = TCPServer.new('127.0.0.1', 0)
+      session = connector::Session.new('127.0.0.1', server.addr[1], 'KEY', times: { wake: 0.2, autostart: 30, quit: 0.2 }.merge(times), notify: ->(_) {})
+      runner = Thread.new { session.run }
+      lich = server.accept
+      3.times { lich.gets }
+      got = []
+      lich.write("Please wait for connection to game server.\r\n#{"<playerID id='1'/>\r\n" if known}")
+      reader = Thread.new do
+        while (line = lich.gets)
+          got << line.chomp
+          lich.write("<prompt time=\"1\">&gt;</prompt>\r\n") if answers && got.size == 1
+        end
+      rescue IOError, SystemCallError
+        nil
+      end
+      yield lich, got
+    ensure
+      lich&.close
+      runner&.join(2)
+      reader&.join(1)
+      server&.close
+    end
+
+    it 'sends the game a line as soon as it knows the character, and nothing more once it goes on' do
+      login({}) do |_, got|
+        sleep 0.8
+        expect(got).to eq([connector::FIRST_LINE])
+      end
+    end
+
+    it 'sends a few empty lines to a game that still does not go on, then leaves it alone' do
+      login({ wake: 0.05 }, answers: false) do |_, got|
+        sleep 1.5
+        expect(got).to eq([connector::FIRST_LINE, *([''] * connector::WAKES)])
+      end
+    end
+
+    it 'sends an empty line to a game that says nothing of the character either' do
+      login({}, known: false) do |_, got|
+        sleep 0.8
+        expect(got).to eq([''])
+      end
+    end
+
+    it 'starts the suite once autostart has ended, however long it would wait without one' do
+      login({ settle: 0.2 }) do |lich, got|
+        sleep 0.3
+        lich.write("Bob says, \"--- Lich: autostart has exited.\"\r\n") # somebody's words are not Lich's
+        sleep 0.5
+        expect(got.size).to eq(1)
+        lich.write("--- Lich: autostart has exited.\r\n")
+        sleep 0.6
+        code = got.last[/lode="(\h+) /, 1]
+        expect(code).not_to be_nil
+        lich.write("<output class=\"\" lode=\"#{code} no\"/>\r\n")
+        sleep 0.3
+        expect(got.last).to eq(';lode')
+      end
     end
 
     it 'never logs out for an exit line another player wrote' do

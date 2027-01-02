@@ -595,13 +595,24 @@ module Lode
         # Seconds. Tests shorten these.
         TIMES = {
           login: 180,   # connect -> first prompt
-          autostart: 1, # first prompt -> start it ourselves if no autostart did
+          wake: 1,      # no prompt yet, and our last line this long ago -> an empty line
+          autostart: 3, # first prompt -> start it ourselves if no autostart did
+          settle: 0.5,  # autostart has ended -> the same, without waiting longer
           start: 45,    # start command -> it must be running
           grace: 20,    # exit -> give up waiting for a restart
           answer: 5,    # a question to Lich -> ask again
           quit: 15      # QUIT -> wait for Lich to close the connection
         }.freeze
+        WAKES = 5 # empty lines at most
         ASKS = 3 # questions left unanswered before it counts as not running
+
+        # The game knows the character by this tag, and then waits for a line from
+        # the front end before it goes on. Saga sends this one first, as Wrayth does.
+        KNOWN = /<playerID\b/
+        FIRST_LINE = '_STATE CHATMODE OFF'
+
+        # Lich's autostart is through: what it starts is running.
+        AUTOSTARTED = %r{\A(?:<[^>]*>)*--- Lich: (?:custom/)?autostart has exited\.}
 
         # What Lich prints when the script ends, alone at the start of a line but
         # for Lich's own tags.
@@ -624,6 +635,10 @@ module Lode
             @events = []
             @lock = Mutex.new
             @prompted_at = nil
+            @woken_at = nil # the last line sent to have the game go on
+            @wakes = 0
+            @known = false
+            @autostarted_at = nil
             @state = :login # then :starting (we started it) and :up
             @start_sent_at = nil
             @exited_at = nil # the first exit line of this wait
@@ -640,8 +655,7 @@ module Lode
             @started_at = now
             write(@key)
             write(FE_LINE)
-            # An empty line says we are ready, as Saga does behind Lich. Without it the
-            # game waited until Lich's own nudge, six seconds later.
+            # (the empty line ends the handshake, as Saga's does)
             write('')
             event(:connected)
             reader = Thread.new { read_loop }
@@ -670,6 +684,12 @@ module Lode
             line = line.b
             @lock.synchronize do
               @prompted_at ||= now if line.include?('<prompt')
+              # Without a line from us the login stood still until Lich's own nudge, six seconds later.
+              if !@prompted_at && !@known && line.match?(KNOWN)
+                @known = true
+                wake(FIRST_LINE)
+              end
+              @autostarted_at ||= now if @state == :login && line.match?(AUTOSTARTED)
               if @code && (answer = line[/<output class="" lode="#{@code} (yes|no)"/, 1])
                 answered(answer == 'yes')
               elsif @state != :login && line.match?(ENDED)
@@ -690,15 +710,23 @@ module Lode
 
                 @asks < ASKS ? ask : answered(false)
               elsif !@prompted_at
+                wake('') if @wakes <= WAKES && t - (@woken_at || @started_at) > @times[:wake]
                 give_up('the game did not finish logging in') if t - @started_at > @times[:login]
               elsif @state == :login
-                ask if t - @prompted_at > @times[:autostart]
+                ask if t - @prompted_at > @times[:autostart] || (@autostarted_at && t - @autostarted_at > @times[:settle])
               elsif @exited_at
                 ask if t - @exited_at > @times[:grace]
               elsif @state == :starting
                 ask if t - @start_sent_at > @times[:start]
               end
             end
+          end
+
+          def wake(line)
+            @woken_at = now
+            @wakes += 1
+            write(line)
+            event(:woke)
           end
 
           # Asks Lich whether the script is running.

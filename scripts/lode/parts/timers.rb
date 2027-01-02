@@ -14,6 +14,15 @@ module Lode
 
   def self.timer_row_h(row) = %i[sub note].include?(row[:kind]) ? TIMER_NOTE_H : row_px
 
+  # How far down the missing spells start below the rest, with "Missing
+  # spells go: At the bottom": all the room left over, so they end at the
+  # part's foot. None when the list is longer than the part (it scrolls).
+  # @param free [Numeric] the height nothing is drawn in
+  def self.timer_gap(tm, free) = tm[:missing_low] && free.positive? ? free.floor : 0
+
+  # The heading the missing spells start with.
+  def self.timer_missing_head?(row) = row[:sec] == :missing && %i[colhead head].include?(row[:kind])
+
   # etimers' rows from y0, h tall and w wide, starting back rows down the
   # list; the mouse wheel scrolls them (a bar on the right shows where).
   # key names the back-to-the-top region (the Bonuses part has its own).
@@ -29,10 +38,12 @@ module Lode
     scroll = total > h
     right = scroll ? w - 8 : w - 4
     back = scroll ? tm[:back].to_i.clamp(0, [rows.size - 1, 0].max) : 0
+    gap = timer_gap(tm, h - total)
     y = y0
     shown = 0
     rows.drop(back).each do |r|
       rh = timer_line_h(r)
+      y += gap if timer_missing_head?(r)
       break if y + rh > y0 + h
 
       case r[:kind]
@@ -231,10 +242,12 @@ module Lode
     scroll = total > h
     right = scroll ? w - 8 : w - 4
     back = scroll ? tm[:back].to_i.clamp(0, [lines.size - 1, 0].max) : 0
+    gap = timer_gap(tm, h - total)
     y = y0
     shown = 0
     lines.drop(back).each do |kind, item|
       lh = line_h.([kind, item])
+      y += gap if kind == :head && timer_missing_head?(item)
       break if y + lh > y0 + h
 
       if kind == :head
@@ -354,12 +367,15 @@ module Lode
   def self.timer_line_h(r) = %i[colhead none].include?(r[:kind]) ? row_px : timer_row_h(r)
 
   # The one-column list: each kind under its own header with its count (as
-  # the columns have them), then etimers' totals. Before etimers is up: its rows as they come.
+  # the columns have them), then etimers' totals, and under those the missing
+  # spells when they go at the bottom. Before etimers is up: its rows as they come.
   def self.timer_list_lines(tm)
     rows = tm[:rows] || []
     return rows unless tm[:live]
 
-    timer_section_lines(tm).values.flatten(1) + rows.select { |r| r[:sec] == :totals }
+    sections = timer_section_lines(tm)
+    low = tm[:missing_low] ? Array(sections.delete(:missing)) : []
+    sections.values.flatten(1) + rows.select { |r| r[:sec] == :totals } + low
   end
 
   # The timers in n columns from y0, w by h. The wheel moves every column
@@ -376,10 +392,12 @@ module Lode
     shown = 0
     cols.each_with_index do |lines, i|
       col = []
+      gap = scroll ? 0 : timer_gap(tm, h - lines.sum { |r| timer_line_h(r) })
       y = y0
       count = 0
       lines.drop(back).each do |r|
         rh = timer_line_h(r)
+        y += gap if timer_missing_head?(r)
         break if y + rh > y0 + h
 
         case r[:kind]
@@ -435,9 +453,11 @@ module Lode
     back = scroll ? tm[:back].to_i.clamp(0, [lines.size - 1, 0].max) : 0
     right = scroll ? w - 8 : w - 4
     cw = (scroll ? w - 6 : w) / n
+    gap = timer_gap(tm, h - lines.size * row_px)
     y = y0
     shown = 0
     lines.drop(back).each do |kind, item|
+      y += gap if kind == :colhead && timer_missing_head?(item)
       break if y + row_px > y0 + h
 
       case kind

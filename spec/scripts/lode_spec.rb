@@ -5982,6 +5982,25 @@ RSpec.describe 'lode.lic' do
       suite.instance_variable_set(:@own_timers, own)
     end
 
+    it 'says when the missing spells go at the bottom, and lists them last' do
+      fake.define_singleton_method(:missing_entries) { [[101, 'Spirit Defense']] }
+      fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
+      fake.define_singleton_method(:show_totals) { true }
+      fake.define_singleton_method(:totals_entries) { { grand: [['Grand Total pAS', '745']] } }
+      was = suite.settings['timers-hide']
+      suite.settings['timers-hide'] = ''
+      tm = suite.timers_state
+      expect(tm[:missing_low]).to be(false)
+      expect(tm[:rows].last[:sec]).to eq(:totals)
+      fake.define_singleton_method(:missing_position) { 'bottom' }
+      tm = suite.timers_state
+      expect(tm[:missing_low]).to be(true)
+      expect(tm[:rows].last[:sec]).to eq(:missing)
+      expect(tm[:rows].count { |r| r[:missing] }).to eq(1)
+    ensure
+      suite.settings['timers-hide'] = was
+    end
+
     it 'runs nothing for a click on a row whose kind was hidden meanwhile' do
       fake.define_singleton_method(:missing_entries) { [[101, 'Spirit Defense']] }
       fake.define_singleton_method(:missing_spell_command) { |num| "incant #{num}" }
@@ -6454,6 +6473,53 @@ RSpec.describe 'lode.lic' do
       expect(texts.index('Crusher')).to be < texts.index('COOLDOWNS  1')
       expect(texts).not_to include('Missing Spells')
       expect(texts).to include('Kills')
+    end
+
+    describe 'with the missing spells at the bottom' do
+      let(:tm) do
+        row = ->(name, sec, **more) { { kind: :row, sec: sec, name: name, time: '5s', secs: 5, tip: name, **more } }
+        { live: true, missing_low: true,
+          rows: [row.('Heroism', :spells), row.('Crusher', :buffs), { kind: :stat, text: 'Kills', value: '3', sec: :totals },
+                 { kind: :head, text: 'Missing Spells', sec: :missing }, row.('Benediction', :missing, missing: true), row.('Strength', :missing, missing: true)] }
+      end
+
+      # The top of each word drawn, in a part h tall.
+      def tops(how, timers, h)
+        l = []
+        case how
+        when :list then suite.timers_layers(l, spec.art, timers, 2, 200, h)
+        when :columns then suite.timer_columns(l, timers, 2, 440, h, 2)
+        when :across then suite.timer_columns_across(l, timers, 2, 440, h, 2)
+        when :tiles then suite.timer_tiles(l, timers, 2, 600, h)
+        end
+        l.select { |x| x[:kind] == :label }.to_h { |x| [x[:text].to_s, x[:y]] }
+      end
+
+      it 'ends them at the foot of the part, in every way it is drawn' do
+        rh = suite.row_px
+        foot = 2 + 600
+        last = { list: 'Strength', columns: 'Strength', across: 'Strength', tiles: 'Strength' }
+        last.each do |how, name|
+          at = tops(how, tm, 600)
+          under = how == :tiles ? rh * 2 + 5 : rh # a tile: its name, the time under it and a gap
+          expect(at[name] + under).to eq(foot), "#{how}: #{at}"
+          head = at.keys.grep(/\AMISSING SPELLS|\AMissing Spells/).first
+          expect(at[head]).to be > at['Crusher'] + 400
+          expect(at['Heroism']).to be < 100
+          plain = tops(how, tm.merge(missing_low: false), 600)
+          expect(plain[name]).to be < 300
+        end
+      end
+
+      it 'puts them under the totals, and right after the rest when the list is longer than the part' do
+        at = tops(:list, tm, 600)
+        expect(at['Kills']).to be < at['MISSING SPELLS  2']
+        lines = suite.timer_list_lines(tm)
+        tall = lines.sum { |r| suite.timer_line_h(r) }
+        expect(tops(:list, tm, tall)['Strength']).to eq(2 + tall - suite.row_px) # just fits: no gap
+        long = tops(:list, tm.merge(back: lines.size - 4), suite.row_px * 5)
+        expect(long['MISSING SPELLS  2']).to eq(long['Kills'] + suite.row_px)
+      end
     end
 
     it 'is saved for each part, with the usual one where nothing was picked' do

@@ -52,6 +52,9 @@ module Lode
   LOOT_CAME = %r{\A<pushBold/>(?:[A-Z][a-z]* )?<a exist="(\d+)" noun="[^"]+">(?=[a-z])(?![^<]*'s?</a>)} # (not one with a name of its own, nor something of a creature's)
   LOOT_NAMED = /(?<![.!?] )(?<![.!?]  )\b[A-Z][a-z]{2,}/ # somebody's name in it: their familiar or companion, which BATTLE does not show
   LOOT_CAME_SAYS = /\A(?:An? |The |Another )?.+?(?: just arrived\.| (?:\w+[ -]){0,9}?(?:in|into the (?:area|room))(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b))/
+  # One that comes in a line that opens with something else: "Mad, guttural chanting precedes the arrival of a ...",
+  # "With halting, uneven steps, a ... lurches in, clawing", "... precedes her as she crawls in uncertainly, antennae twitching."
+  LOOT_CAME_MID = %r{the arrival of <pushBold/>|</a><popBold/> \w+ (?:in|into the (?:area|room))(?: \w+ly)?(?:[.,!]| (?:with|before|and|from|on|through|as|while)\b)|\bmaterializ\w+ [^.]*\bshape of <pushBold/>}
   # ... and one that goes: "glides north on rotting wings", "charges east, shaking the ground", "glides off."
   LOOT_WAY = 'north|south|east|west|northeast|northwest|southeast|southwest'
   LOOT_WENT_SAYS = /\A(?:An? |The |Another )?.+? (?:just went (?:#{LOOT_WAY}|up|down|out)\.|\w+ (?:#{LOOT_WAY})(?:[.,!]| (?:on|with|and|through|as|while|into|toward|towards)\b)|\w+ (?:off|away)[.!]\z)/
@@ -125,7 +128,7 @@ module Lode
     return false if plain.empty?
 
     ids = body.scan(/<a exist="(-?\d+)"/).flatten
-    (loot_on?('battle-loot') && loot_find?(plain, ids, events)) || loot_came?(body, plain) || loot_hazard?(body, plain) ||
+    (loot_on?('battle-loot') && loot_find?(plain, ids, events)) || loot_came?(body, plain, ids) || loot_hazard?(body, plain) ||
       loot_pal?(body, plain, ids) || loot_same?(body, plain, ids)
   end
 
@@ -177,8 +180,13 @@ module Lode
 
   # A creature walking in or away. Not one that comes to somebody (a player's
   # name in the line), and not a line with you in it.
-  def self.loot_came?(body, plain)
-    loot_on?('battle-arrivals') && body.match?(LOOT_CAME) && loot_moves?(body, plain) && loot_theirs?(plain)
+  def self.loot_came?(body, plain, ids)
+    return false unless loot_on?('battle-arrivals')
+    return loot_moves?(body, plain) && loot_theirs?(plain) if body.match?(LOOT_CAME)
+
+    # (one creature and nothing else in the line, which is a sentence of its own)
+    body.match?(LOOT_CAME_MID) && ids.uniq.size == 1 && !body.match?(/exist="-|<a exist="\d+" noun="[^"]+">[A-Z]/) && !body.match?(LOOT_ROOM) && plain.match?(/\A[A-Z]/) &&
+      loot_theirs?(plain) && !plain.sub(/\A\w+/, '').match?(LOOT_NAMED)
   end
 
   def self.loot_moves?(body, plain)

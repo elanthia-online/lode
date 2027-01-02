@@ -306,7 +306,7 @@ module Lode
     look[:justify] = settings['battle-justify'] if %w[left right].include?(settings['battle-justify']) && settings['battle-formation'] != 'fixed'
     if battle_map?(l6)
       look[:map] = { opacity: battle_map_opacity / 100.0, clicks: BATTLE_MAP_CLICKS.key?(settings['battle-map-clicks']) ? settings['battle-map-clicks'] : 'creatures',
-                     plates: settings['battle-map-plates'] != false }
+                     plates: settings['battle-map-plates'] != false, pan: battle_map_pan } # (the move by the keys or a drag: drawn again when it changes)
     end
     look[:fixed] = BATTLE_FIXED.to_h { |what, _| [what.to_sym, battle_fixed_get(what)] }.merge(fit: settings['battle-fixed-fit'] != false) if settings['battle-formation'] == 'fixed'
     look[:bars_off] = BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false }

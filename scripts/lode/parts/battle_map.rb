@@ -42,8 +42,10 @@ module Lode
     ox, oy = mv[:offset]
     iw, ih = mv[:size]
     mx, my = mv[:focus] || [ox + (iw / 2), oy + (ih / 2)]
-    dx = battle_map_fit(fx, fw, ox, iw, mx)
-    dy = battle_map_fit(fy, fh, oy, ih, my)
+    # Moved off your room by the keys or a drag, as far as the map goes; on you again with each new room.
+    px, py = battle_map_pan_in([mv[:src], mx, my], [[ox, iw, mx, fw], [oy, ih, my, fh]])
+    dx = battle_map_fit(fx, fw, ox, iw, mx + px)
+    dy = battle_map_fit(fy, fh, oy, ih, my + py)
     out[:under] << { kind: :image, src: mv[:src], x: ox + dx, y: oy + dy, w: iw, h: ih, opacity: set[:opacity] }
     tips, marks = battle_map_marks(map_layers(mv).drop(1), [dx, dy], [fx, fy + title_px, fx + fw, fy + fh], set[:opacity]).partition { |ly| ly[:kind] == :region }
     # Where the page has no room for them all, the crosses go first: the ring and the ways out are what you are here for.
@@ -216,12 +218,97 @@ module Lode
     { x: (x - dx).round, y: (y - dy).round, button: 'primary', modifiers: Array(payload[:modifiers]) }
   end
 
+  # --- moving the map behind the creatures -------------------------------------
+  # It lies with your room in the middle. Shift and an arrow move it a third of
+  # the creatures' side (parts/map_window.rb has the keys), and while clicks
+  # are the map's a drag moves it with the pointer. The centre key, or your
+  # next room, puts it back on you.
+  BATTLE_MAP_DRAG = 4 # part pixels the pointer goes before a press is a drag, not a click
+  BATTLE_MAP_DRAG_MS = 400 # a click this soon after a drag ended is the drag's own
+
+  def self.battle_map_pan = @battle_map_pan || [0, 0]
+
+  # The move in use for the map as it lies now. what: its picture and your room's
+  # place on it; axes: for across and down, where the map starts, its size,
+  # your place on it and the side's room.
+  def self.battle_map_pan_in(what, axes)
+    @battle_map_pan = nil unless @battle_map_pan_for == what
+    @battle_map_pan_for = what
+    # (the middle of the side never leaves the map: the same ends battle_map_fit keeps)
+    @battle_map_room = axes.map { |at, size, mid, room| size < room ? [0, 0] : [at + (room / 2) - mid, at + size - (room / 2) - mid].minmax }
+    @battle_map_step = axes.map { |_, _, _, room| (room / 3.0).round }
+    @battle_map_pan = battle_map_pan.zip(@battle_map_room).map { |by, (low, high)| by.clamp(low, high) }
+  end
+
+  # By the keys: dx, dy of -1, 0 or 1. Nothing before the map was drawn.
+  def self.battle_map_pan_step(dx, dy)
+    return false unless @battle_map_room
+
+    battle_map_pan_to(battle_map_pan[0] + (dx * @battle_map_step[0]), battle_map_pan[1] + (dy * @battle_map_step[1]))
+  end
+
+  # @return [Boolean] whether it moved
+  def self.battle_map_pan_to(x, y)
+    to = [x, y].zip(@battle_map_room || [[0, 0], [0, 0]]).map { |by, (low, high)| by.round.clamp(low, high) }
+    return false if to == battle_map_pan
+
+    @battle_map_pan = to
+    true
+  end
+
+  def self.battle_map_pan_home = battle_map_pan_to(0, 0)
+
+  # For the pointer: the part's place on the page and the page pixels a part pixel takes.
+  def self.battle_map_geometry(place, zoom) = @battle_map_geo = [place[:x].to_f, place[:y].to_f, zoom.to_f].freeze
+
+  # The part's pointer handlers while clicks are the map's. The same procs on
+  # every render: WebUI keeps a drag going across repaints only while its
+  # callbacks are unchanged.
+  def self.battle_map_pointer(events)
+    @battle_map_pointer = nil unless @battle_map_pointer && @battle_map_pointer[:queue].equal?(events)
+    (@battle_map_pointer ||= { queue: events })[:on] ||= {
+      pointer_press: proc { |ev| Lode.battle_map_press(ev.payload[:x].to_f, ev.payload[:y].to_f, ev.payload[:button]) },
+      pointer_motion: proc { |ev| events << [:battle] if Lode.battle_map_drag(ev.payload[:x].to_f, ev.payload[:y].to_f) },
+      pointer_release: proc { |_ev| Lode.battle_map_let_go }
+    }.freeze
+  end
+
+  # A press of the main button on the map starts what may become a drag.
+  def self.battle_map_press(x, y, button)
+    gx, gy, zoom = @battle_map_geo
+    _, _, x1, y1, x2, y2 = @battle_map_at
+    @battle_map_held = nil
+    return unless zoom&.positive? && x1 && button.to_i == 1 # (the main button)
+
+    lx = (x - gx) / zoom
+    ly = (y - gy) / zoom
+    @battle_map_held = { x: x, y: y, zoom: zoom, from: battle_map_pan, moved: false } if lx.between?(x1, x2) && ly.between?(y1, y2)
+  end
+
+  # The pointer moved with the button down: the map goes with it.
+  # @return [Boolean] whether the map moved
+  def self.battle_map_drag(x, y)
+    held = @battle_map_held or return false
+    dx = (x - held[:x]) / held[:zoom]
+    dy = (y - held[:y]) / held[:zoom]
+    held[:moved] ||= dx.abs >= BATTLE_MAP_DRAG || dy.abs >= BATTLE_MAP_DRAG
+    held[:moved] && battle_map_pan_to(held[:from][0] - dx, held[:from][1] - dy)
+  end
+
+  def self.battle_map_let_go
+    @battle_map_dragged = battle_now if @battle_map_held && @battle_map_held[:moved]
+    @battle_map_held = nil
+  end
+
+  # Whether the click that just came is the end of a drag, not a walk to that room.
+  def self.battle_map_dragged? = !@battle_map_dragged.nil? && battle_now - @battle_map_dragged < BATTLE_MAP_DRAG_MS
+
   # What BATTLE's canvas reports through while clicks are the map's.
   def self.battle_map_procs(events)
     @battle_map_procs = nil unless @battle_map_procs && @battle_map_procs[:queue].equal?(events)
     @battle_map_procs ||= {
       queue: events,
-      surface_activate: proc { |ev| (at = battle_map_point(ev.payload)) && events << [:map, :surface, at] },
+      surface_activate: proc { |ev| !battle_map_dragged? && (at = battle_map_point(ev.payload)) && events << [:map, :surface, at] },
       zoom: proc { |ev| events << [:map, :zoom, ev.payload[:direction].to_s] }
     }
   end

@@ -389,6 +389,7 @@ module Lode
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
         check.('show_uid', "The room's unique number (u...) in the heading", mv[:show_uid], :show_uid)
+        check.('shift_keys', 'Shift+arrows move the map, Shift+Home (or Shift+C while not typing) is back on you', mv[:shift_keys], :shift_keys)
         check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
         check.('detached', 'In its own window', mv[:detached], :detached)
         check.('on_top', mv[:detached] ? 'Keep the map window on top' : 'Keep window on top', mn[:on_top], :on_top)

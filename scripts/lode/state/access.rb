@@ -90,6 +90,7 @@ module Lode
   def self.kb_keymap(map)
     return [{ code: 'Escape', state: 0, in_text: true }] if @l6_arrange && @l6_size
 
+    map = map_keys_keymap(map)
     key = kb_key_set
     return map unless key || @kb # its key set to none while it is on: Esc still turns it off
 
@@ -116,6 +117,7 @@ module Lode
       @l6_size = nil
       return true
     end
+    return map_keys_do(key[0]) if map_keys_key?(key) && !(@kb && kb_scrolls(kb_now) == 'map') # (on the map's own part the cursor has them)
     unless @kb
       return false unless key == kb_key_set && !macro_has?(key)
 

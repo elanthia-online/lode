@@ -9439,6 +9439,15 @@ RSpec.describe 'lode.lic' do
                  head.('skull rattle master', 'shakes a rattle up and down.'), %(<pushBold/><a exist="12" noun="Someone">Someone</a><popBold/> marches in with a tired look on her face.\r\n),
                  %(<pushBold/>A <a exist="4711" noun="banshee">mist-wreathed banshee's</a><popBold/> form rapidly disperses into cold mists before drifting away.\r\n),
                  head.('giant warg', 'charges north at you!'), head.('spirit wisp', 'hurries off after Somebody.')]
+        # one that comes in a line that opens with something else
+        cr = ->(name, noun = name.split.last) { %(<pushBold/>a <a exist="4711" noun="#{noun}">#{name}</a><popBold/>) }
+        went += ["Mad, guttural chanting precedes the arrival of #{cr.('halfling bloodspeaker')}.  The bloodspeaker hobbles into the area, #{bold.('her', 'bloodspeaker')} body bent.\r\n",
+                 "With halting, uneven steps, #{cr.('reptilian mutant')} lurches in, clawing at #{bold.('his', 'mutant')} ruined features.\r\n",
+                 "The faint, unearthly glow wicking off of #{cr.("kiramon strandweaver's", 'strandweaver')} carapace precedes #{bold.('her', 'strandweaver')} as #{bold.('she', 'strandweaver')} crawls in uncertainly, antennae twitching.\r\n",
+                 "Eyes like twin pools of ghostly light materialize through the falling snow, illuminating the abominable shape of #{cr.('fork-tongued wendigo')}.\r\n"]
+        stays += ["Strong currents tug at #{cr.('triton radical')}, pulling #{bold.('her', 'radical')} about in an attempt to roll over #{bold.('her', 'radical')}.\r\n",
+                  "Bloodstained light spills down, bathing #{cr.("gigas disciple's", 'disciple')} form in a cascade of transcendent power!\r\n",
+                  "With a grin, #{cr.('reptilian mutant')} lurches in toward you.\r\n", %(<a exist="-5" noun="Somebody">Somebody</a> waves as #{cr.(%q(spirit wisp))} floats in.\r\n)]
         suite.settings.merge!('battle-loot' => false, 'battle-arrivals' => true)
         went.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
@@ -13633,6 +13642,77 @@ RSpec.describe 'lode.lic' do
         expect(grouped.find { |ly| ly[:key] == 'tgt_1' }[:y1]).to be > top * 2
       end
 
+      it 'moves the map off your room by the keys or a drag, never past its ends, and has it on you again with a new room or the centre key' do
+        axes = [[0, 2000, 500, 300], [0, 1500, 400, 200]] # the map from 0, 2000 by 1500, you at 500, 400, the side 300 by 200
+        expect(suite.battle_map_pan_in(['m', 500, 400], axes)).to eq([0, 0])
+        expect(suite.battle_map_pan_step(1, 0)).to be(true)
+        expect(suite.battle_map_pan).to eq([100, 0]) # a third of the side
+        9.times { suite.battle_map_pan_step(-1, -1) }
+        expect(suite.battle_map_pan).to eq([150 - 500, 100 - 400]) # the side's middle stays on the map
+        expect(suite.battle_map_pan_step(-1, 0)).to be(false) # at its end: nothing to draw again
+        expect(suite.battle_map_pan_in(['m', 500, 400], axes)).to eq([-350, -300])
+        expect(suite.battle_map_pan_in(['m', 620, 400], axes)).to eq([0, 0]) # your next room
+        suite.battle_map_pan_step(0, 1)
+        expect(suite.battle_map_pan_home).to be(true)
+        expect(suite.battle_map_pan).to eq([0, 0])
+        expect(suite.battle_map_pan_in(['small', 50, 50], [[0, 100, 50, 300], [0, 100, 50, 200]])).to eq([0, 0])
+        expect(suite.battle_map_pan_step(1, 1)).to be(false) # a map smaller than the side lies in its middle
+        # the map drawn by it: its picture lies that much further left
+        at = ->(pan) { suite.battle_map_pan_to(*pan) && nil || stage.find { |ly| ly[:kind] == :image && ly[:src] == view[:src] }.values_at(:x, :y) }
+        home = at.([0, 0])
+        suite.battle_map_pan_step(1, 0)
+        moved = stage.find { |ly| ly[:kind] == :image && ly[:src] == view[:src] }.values_at(:x, :y)
+        expect([home[0] - moved[0], moved[1]]).to eq([suite.battle_map_pan[0], home[1]])
+        # a drag: the main button on the map, past a few pixels; the click that ends it walks nowhere
+        suite.battle_map_pan_in(['m', 500, 400], axes)
+        suite.instance_variable_set(:@battle_map_at, [0, 0, 0, 14, 300, 200].freeze)
+        suite.battle_map_geometry({ x: 10, y: 20 }, 2.0)
+        suite.battle_map_press(10 + 200, 20 + 100, 3)
+        expect(suite.battle_map_drag(400, 300)).to be(false) # not the main button
+        suite.battle_map_press(10 + 200, 20 + 10, 1)
+        expect(suite.battle_map_drag(400, 300)).to be(false) # on the strip
+        suite.battle_map_press(10 + 200, 20 + 100, 1)
+        expect(suite.battle_map_drag(10 + 206, 20 + 100)).to be(false) # three part pixels: still a click
+        suite.battle_map_let_go
+        expect(suite.battle_map_dragged?).to be(false)
+        suite.battle_map_press(10 + 200, 20 + 100, 1)
+        expect(suite.battle_map_drag(10 + 160, 20 + 120)).to be(true)
+        expect(suite.battle_map_pan).to eq([20, -10]) # the map goes with the pointer
+        suite.battle_map_let_go
+        expect(suite.battle_map_dragged?).to be(true)
+        expect(suite.battle_map_drag(0, 0)).to be(false) # let go: it stays
+        walked = []
+        click = suite.battle_map_procs(walked)[:surface_activate]
+        click.call(Struct.new(:payload).new({ x: 100, y: 100, button: 'primary' }))
+        expect(walked).to be_empty
+      ensure
+        suite.instance_variable_set(:@battle_map_pan, nil)
+        suite.instance_variable_set(:@battle_map_dragged, nil)
+      end
+
+      it 'has Shift and an arrow move the map wherever the caret is, Shift+Home and Shift+C put it back, and leaves a macro its key' do
+        allow(suite).to receive(:map_keys?).and_return(true)
+        allow(suite).to receive(:macro_has?) { |key| key == ['ArrowUp', 1] }
+        keys = suite.map_keys_keymap([{ code: 'F1', state: 0 }, { code: 'Home', state: 1 }])
+        expect(keys.map { |k| k.values_at(:code, :state, :in_text) }).to eq([['ArrowLeft', 1, true], ['ArrowRight', 1, true], ['ArrowDown', 1, true], ['Home', 1, true],
+                                                                            ['KeyC', 1, false], ['F1', 0, nil]]) # (a capital C still types)
+        expect(suite.map_keys_key?(['ArrowLeft', 1])).to be(true)
+        expect([['ArrowLeft', 0], ['ArrowUp', 1], ['KeyC', 0], ['KeyX', 1]].map { |key| suite.map_keys_key?(key) }).to all(be(false))
+        allow(suite).to receive_messages(part_shown?: false, battle_map?: true)
+        suite.battle_map_pan_in(['m', 500, 400], [[0, 2000, 500, 300], [0, 1500, 400, 200]])
+        expect(suite.kb_key('ArrowRight', 1)).to be(true)
+        expect(suite.kb_key('ArrowDown', 1)).to be(true)
+        expect(suite.battle_map_pan).to eq([100, 67])
+        expect(suite.kb_key('KeyC', 1)).to be(true)
+        expect(suite.battle_map_pan).to eq([0, 0])
+        allow(suite).to receive(:map_keys?).and_call_original
+        allow(LodeMap).to receive(:settings).and_return({ 'shift_keys' => false })
+        expect(suite.map_keys?).to be(false)
+        expect(suite.map_keys_keymap([])).to eq([])
+      ensure
+        suite.instance_variable_set(:@battle_map_pan, nil)
+      end
+
       it 'leaves clicks and hovers to the creatures, or gives them to the map: then a click is one on the map, and the creatures take none' do
         l = stage(hazards: ['a roiling gas cloud'])
         expect(keyed(l, 'tgt_').size).to eq(1)
@@ -13715,9 +13795,9 @@ RSpec.describe 'lode.lic' do
           expect(suite.battle_state(shown, { list: [] })).not_to have_key(:map)
           expect(suite.battle_map?(shown)).to be(false)
           suite.settings['battle-map'] = true
-          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.3, clicks: 'creatures', plates: true)
+          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.3, clicks: 'creatures', plates: true, pan: [0, 0])
           suite.settings.merge!('battle-map-opacity' => 70, 'battle-map-clicks' => 'map', 'battle-map-plates' => false)
-          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.7, clicks: 'map', plates: false)
+          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.7, clicks: 'map', plates: false, pan: [0, 0])
           suite.settings.merge!('battle-map-opacity' => 500, 'battle-map-clicks' => 'elsewhere')
           expect(suite.battle_state(shown, { list: [] })[:map]).to include(opacity: 1.0, clicks: 'creatures')
           suite.settings['battle-map-opacity'] = 1
@@ -13851,6 +13931,21 @@ RSpec.describe 'lode.lic' do
           expect(events).to be_empty
           bound(:zoom).call(click.new({ direction: :in }))
           expect(events.pop(true)).to eq([:map, :zoom, 'in'])
+          # and a drag moves the map: the part sits in a holder that hears the pointer, only while clicks are the map's
+          holder = @tree.each.find { |c| c.props[:key] == 'l6b_battle' }
+          expect(holder.props).to include(pointer_events: true, pointer_tracking: true)
+          hears = %i[pointer_press pointer_motion pointer_release].map { |event| @tb.instance_variable_get(:@bindings)[[holder.cid, event]] }
+          expect(hears).to all(be_a(Proc))
+          gx, gy, zoom = suite.instance_variable_get(:@battle_map_geo)
+          hears[0].call(click.new({ x: gx + ((area[:x1] + 40) * zoom), y: gy + ((area[:y1] + 30) * zoom), button: 1 }))
+          hears[1].call(click.new({ x: gx + ((area[:x1] + 10) * zoom), y: gy + ((area[:y1] + 30) * zoom) }))
+          expect(events.pop(true)).to eq([:battle])
+          expect(suite.battle_map_pan[0]).to be_between(1, 30) # (as far as the map goes)
+          hears[2].call(click.new({}))
+          suite.instance_variable_set(:@battle_map_pan, nil)
+          suite.instance_variable_set(:@battle_map_dragged, nil)
+          page(look)
+          expect(@tree.each.find { |c| c.props[:key] == 'l6b_battle' }).to be_nil
           page(look.merge(map: look[:map].merge(clicks: 'map')), nil) # no map's view: nothing of it
           expect(bound(:surface_activate)).to be_nil
           expect(part.props[:layers].none? { |ly| ly[:src] == view[:src] }).to be(true)

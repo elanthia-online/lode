@@ -76,6 +76,44 @@ module Lode
   end
 
   # Shift and an arrow move the map in its own window, Shift+Home goes back to your room, unless a macro has the key.
+  # --- the map's keys, wherever the caret is ------------------------------------
+  # Shift and an arrow move the map, in the MAP part and behind BATTLE's
+  # creatures alike; Shift+Home, or Shift+C while you are not typing, puts it
+  # back on you. (Shift+C in a text field stays a capital C.) A macro on one of
+  # them keeps it. Off in the map's menu (its setting shift_keys).
+  MAP_KEYS_HOME = %w[Home KeyC].freeze
+
+  def self.map_keys?
+    return false if LodeMap.settings['shift_keys'] == false || @l6_arrange || simple?
+
+    l6 = model && model[:l6]
+    part_shown?(l6, 'map') || battle_map?(l6)
+  rescue StandardError
+    false
+  end
+
+  def self.map_keys_key?(key) = key[1] == 1 && (KB_MAP.key?(key[0]) || MAP_KEYS_HOME.include?(key[0])) && map_keys? && !macro_has?(key)
+
+  # The page's keymap with them in it.
+  def self.map_keys_keymap(map)
+    return map unless map_keys?
+
+    mine = (KB_MAP.keys + MAP_KEYS_HOME).reject { |code| macro_has?([code, 1]) }.map { |code| { code: code, state: 1, in_text: code != 'KeyC' } }
+    mine + map.reject { |k| mine.any? { |m| m[:code] == k[:code] && m[:state] == k[:state] } }
+  end
+
+  def self.map_keys_do(code)
+    l6 = model && model[:l6]
+    if MAP_KEYS_HOME.include?(code)
+      LodeMap.center_on_room if part_shown?(l6, 'map')
+      battle_map_pan_home
+    else
+      LodeMap.pan(*KB_MAP[code]) if part_shown?(l6, 'map')
+      battle_map_pan_step(*KB_MAP[code]) if battle_map?(l6)
+    end
+    true
+  end
+
   def self.map_key?(code, state) = state == 1 && (KB_MAP.key?(code) || code == 'Home') && !macro_has?([code, state])
 
   def self.map_keymap(keys)

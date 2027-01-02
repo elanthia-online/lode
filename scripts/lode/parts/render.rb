@@ -463,6 +463,8 @@ module Lode
               canvas.merge!(surface_events: true, on: handler.merge(Lode.battle_map_procs(events).slice(:surface_activate, :zoom))) if m[:battle][:map][:clicks] == 'map'
               # Its menu opens under the strip, and its boxes (find a room, a note) too while the MAP part does not show.
               battle_map_at = [(x * scale).round, ((top + y + (Lode.title_px * 2)) * scale).round, (w * scale).round]
+              battle_drag = m[:battle][:map][:clicks] == 'map' # (a drag moves the map then)
+              Lode.battle_map_geometry(at.(x, y), scale * z) if battle_drag
             end
             if arrange
               overlay(key: "l6m_#{id}", placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: pointer.(id, :move)) do
@@ -508,6 +510,8 @@ module Lode
                 cid = Lode.story_live_button(self, events, id, views[id], x, y, w, scale, page_w, page_h, id != 'story' && !tabbed.include?(id))
                 live = cid if id == 'story'
               end
+            elsif id == 'battle' && battle_drag
+              overlay(key: 'l6b_battle', placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: Lode.battle_map_pointer(events)) { composite(**canvas) }
             elsif id == 'prompt'
               composite(**canvas, placement: at.(x, y))
               cmd = Lode.prompt_controls(self, m, events, x, y, w, h, scale, page_h)

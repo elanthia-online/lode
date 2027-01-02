@@ -13,7 +13,8 @@ module LodeMap
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
     'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room',
     'exit_compass' => false, # the rooms your compass moves lead to, lit on the map
-    'show_uid' => false # the room's unique number in the heading, after Lich's
+    'show_uid' => false, # the room's unique number in the heading, after Lich's
+    'shift_keys' => true # Shift and an arrow move the map wherever the caret is (parts/map_window.rb)
   }.freeze
   # ;map's settings names, for the first run.
   IMPORT = {
@@ -393,7 +394,7 @@ module LodeMap
       room = marker_room
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
-               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
+               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, shift_keys: s['shift_keys'] != false, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
       img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
@@ -606,6 +607,7 @@ module LodeMap
       when :dark then flip.('dark_mode')
       when :scrollbars then flip.('hide_scrollbars')
       when :show_uid then flip.('show_uid')
+      when :shift_keys then flip.('shift_keys')
       when :compass then flip.('exit_compass')
       when :dynamic then flip.('dynamic_indicator_size')
       when :global_scale then flip.('global_scale_enabled'); request_center

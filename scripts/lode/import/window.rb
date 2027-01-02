@@ -68,6 +68,28 @@ module Lode
         api.SetThreadDpiAwarenessContext(before) if before
       end
 
+      # Puts the window's title bar at the top of the screen it is on (under a taskbar kept there), its side and size as they are.
+      # @return [Symbol, nil] :moved, nil when there is no single window of that title or Windows refused
+      def top(title)
+        return unless ready?
+
+        before = api.SetThreadDpiAwarenessContext(PER_MONITOR)
+        hwnd = window(title) or return
+        return :moved unless api.IsZoomed(hwnd).zero? && api.IsIconic(hwnd).zero?
+
+        rect = [0, 0, 0, 0].pack('l4')
+        info = [40, *([0] * 9)].pack('L l8 L')
+        return if api.GetWindowRect(hwnd, rect).zero? || api.GetMonitorInfoW(api.MonitorFromWindow(hwnd, NEAREST), info).zero?
+
+        x, y, right, bottom = rect.unpack('l4')
+        up = info.unpack('L l8 L')[6]
+        return :moved if y == up
+
+        api.SetWindowPos(hwnd, nil, x, up, right - x, bottom - y, NOZORDER_NOACTIVATE).zero? ? nil : :moved
+      ensure
+        api.SetThreadDpiAwarenessContext(before) if before
+      end
+
       private
 
       def on_screen?(x, y, width) = !api.MonitorFromRect([x, y, x + width, y + TITLE_BAR].pack('l4'), 0).null?
@@ -148,9 +170,18 @@ module Lode
     (window_now || settings['window'] || {})[key.delete_prefix('window-')].to_i
   end
 
+  # Once for each window opened, with SETTINGS' "title bar at the top of the screen" on.
+  def self.window_top_tick
+    return if !settings['window-top'] || @window_goal || @window_topped.equal?(@suite_page) || window_now.nil?
+
+    @window_topped = @suite_page
+    WindowMover.top(window_title)
+  end
+
   # From the main loop: a locked window of another size goes back to its own. Locked with
   # no size given, the size it has now is the one.
   def self.window_lock_tick(now = Time.now)
+    window_top_tick
     return if !settings['window-lock'] || @window_goal || (@window_lock_at && now < @window_lock_at)
 
     is = window_now or return

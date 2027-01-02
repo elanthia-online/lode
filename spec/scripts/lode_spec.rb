@@ -7819,6 +7819,15 @@ RSpec.describe 'lode.lic' do
       suite.window_goal_tick(now + 130)
       expect(suite.instance_variable_get(:@window_kept)).to be_nil
       expect(suite.dialog_settings_fields.map { |f| f[:key] }).to include('window-lock', 'window-width', 'window-height', 'window-lock-own')
+      # the title bar goes to the top once for each window opened, and only with its switch on
+      tops = []
+      allow(Lode::WindowMover).to receive(:top) { |title| tops << title; :moved }
+      suite.instance_variable_set(:@window_topped, nil)
+      suite.window_top_tick
+      suite.settings['window-top'] = true
+      2.times { suite.window_top_tick }
+      expect(tops.size).to eq(1)
+      suite.settings['window-top'] = false
       # Okay with that box ticked: the lock is the arrangement's own size, and the box is never kept
       allow(suite).to receive(:window_own_size).and_return([1480, 905])
       fields = suite.dialog_settings_fields

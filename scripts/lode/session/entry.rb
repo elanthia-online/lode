@@ -49,6 +49,7 @@ module Lode
     'on-top'                 => false,
     'auto-resize'            => true,
     'window-lock'            => false,
+    'window-top'             => false,
     'window-width'           => 0,
     'window-height'          => 0,
     'design'                 => 'l6',

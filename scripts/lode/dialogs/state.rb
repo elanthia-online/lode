@@ -138,6 +138,7 @@ module Lode
     when 'training'
       { 'goals' => training_clean_goals(settings['training-goals']), 'filter' => 'all', 'pick' => 0 }
     when 'inventory' then { 'query' => '', 'show' => 'all', 'pick' => nil, 'to' => nil, 'n' => 0 }
+    when 'repeated' then {}
     when 'triggers'
       { 'lines' => settings['triggers'].to_s.lines.map(&:chomp), 'triggers-on' => settings['triggers-on'] != false,
         'trigger-help' => settings['trigger-help'] != false }
@@ -255,7 +256,8 @@ module Lode
       yes_no.('battle-arrivals', 'Leave creatures coming and going out of the story while BATTLE shows (their pictures show them)'),
       yes_no.('battle-hazard-lines', 'Leave hazards forming and fading out of the story while BATTLE shows the hazards'),
       yes_no.('battle-companion', "Leave your companion's following and idling out of the story while BATTLE shows (what it does with your weapon stays)"),
-      yes_no.('battle-flavor', "Show a creature's very same line only five times while BATTLE shows (never a line with you or a player in it)"),
+      yes_no.('battle-flavor', "Show a creature's very same idle line only five times, while BATTLE shows and COMBAT is on ALL or YOU (never a line with you or a player in it; " \
+                               "right-click BATTLE, Repeated lines, lists and clears them)"),
       yes_no.('battle-map', 'The map behind the creatures'),
       { key: 'battle-map-opacity', type: :number_input, label: 'How strong it is drawn (percent; at 100 it is as on MAP)', min: BATTLE_MAP_OPACITY[0], max: BATTLE_MAP_OPACITY[1], step: BATTLE_MAP_STEP },
       pick.('battle-map-clicks', 'Over it', BATTLE_MAP_CLICKS), yes_no.('battle-map-plates', 'Dark plates behind the names and words that stand on it'),
@@ -682,6 +684,8 @@ module Lode
       v[:tr] = training_view(d)
     when 'inventory'
       v[:inv] = inv_find_view(dr)
+    when 'repeated'
+      v[:seen] = loot_seen_view
     when 'triggers'
       v[:on] = dr['triggers-on']
       v[:help] = dr['trigger-help']

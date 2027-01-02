@@ -982,6 +982,7 @@ RSpec.describe 'lode.lic' do
 
     it 'builds every dialog moved and grown' do
       settings['dialog-geo'] = suite::DIALOG_TITLES.keys.to_h { |k| [k, { 'x' => 10, 'y' => 10, 'w' => 900, 'grow' => 300 }] }
+      allow(suite).to receive(:loot_seen_view).and_return(rows: [['A cave troll yawns.', 7], ['A cave troll nods.', 2]], total: 2, out: 1, on: true, combat: true)
       (suite::DIALOG_TITLES.keys - ['training']).each do |kind|
         suite.dialog_close
         suite.dialog_open(kind)
@@ -991,6 +992,10 @@ RSpec.describe 'lode.lic' do
         # Taller too: its list or box by the 300 pixels, or blank room above the buttons.
         tall = tree.values.any? { |c| c.type.to_s == 'scroll' && c.props[:height].to_i >= 300 }
         expect(tall || tree['dlg_spacer']&.props&.dig(:height) == 300).to be(true), kind
+        next unless kind == 'repeated'
+
+        expect(tree.keys).to include('dlg_rep_line', 'dlg_rep_all', 'dlg_rep_word_go').and(satisfy { |keys| keys.any? { |k| k.start_with?('dlg_rep_t_') } })
+        expect(tree).not_to include('dlg_ok')
       end
     end
 
@@ -9714,7 +9719,18 @@ RSpec.describe 'lode.lic' do
         allow(suite).to receive(:loot_seen_path).and_return(File.join(Dir.mktmpdir('lode-seen'), 'lode', suite::LOOT_SEEN_FILE))
         same = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')}'s aura absorbs some of the damage!\r\n".sub("</a><popBold/>'s", "</a><popBold/> glows; its")
         suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
+        # only while the combat filter is on ALL or YOU: with it off nothing is counted
+        LodeFilters.combat_filter_mode = 'off'
+        expect(Array.new(7) { suite.loot_hear(same, heard) }).to all(equal(same))
+        LodeFilters.combat_filter_mode = 'you'
         expect(Array.new(7) { suite.loot_hear(same, heard) }).to eq(([same] * suite::LOOT_SAME) + [nil, nil])
+        # never a death, a spell being prepared, hiding, or a creature's state
+        ['rolls over onto its side with a whimper before surrendering to death.', 'utters a garbled, sibilant phrase.', 'darts into the shadows.', 'is forced out of hiding!',
+         'loses its balance and falls over.', 'stands up with a grunt.', 'is rooted in place!', 'is vulnerable to the heat!', 'slowly comes back to consciousness.',
+         'steeples his clawed fingers together, murmuring a quick incantation.', 'is no longer protected by the shimmering field of energy.'].each do |rest|
+          said = same.sub(/glows; its.*\r\n/, "#{rest}\r\n")
+          expect(Array.new(8) { suite.loot_hear(said, heard) }).to all(equal(said)), rest
+        end
         other = same.sub('glows', 'shudders')
         expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
         at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
@@ -9732,6 +9748,60 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_hear(same, heard)).to equal(same)
       ensure
         suite.settings['battle-flavor'] = false
+        LodeFilters.combat_filter_mode = 'off'
+      end
+
+      it 'lists the repeated lines and clears them: all, the line picked, or every line that names a word, in every LODE on the computer' do
+        allow(suite).to receive_messages(loot_creature?: true, loot_seen_path: File.join(Dir.mktmpdir('lode-seen'), 'lode', suite::LOOT_SEEN_FILE))
+        said = []
+        allow(suite).to receive(:msg) { |t| said << t }
+        allow(suite).to receive(:respond) { |t| said << t }
+        suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
+        LodeFilters.combat_filter_mode = 'all'
+        line = ->(name, rest) { "<pushBold/>A #{bold.(name).delete_prefix('<pushBold/>')} #{rest}\r\n" }
+        [['cave troll', 'scratches its ear.'], ['cave troll', 'yawns widely.'], ['gorefrost golem', 'creaks in the cold.']].each { |name, rest| 7.times { suite.loot_hear(line.(name, rest), heard) } }
+        expect(suite.loot_seen_view).to include(total: 3, out: 3, on: true, combat: true)
+        suite.loot_seen_save
+        stale = JSON.parse(File.read(suite.loot_seen_path)) # what another LODE still holds
+        suite.seen_event(:word, 'golem')
+        expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.', 'A cave troll yawns widely.'])
+        golem = line.('gorefrost golem', 'creaks in the cold.')
+        expect(suite.loot_hear(golem, heard)).to equal(golem) # shows again, and counts from none
+        mine = %i[@loot_seen @loot_clear_at].map { |v| suite.instance_variable_get(v) }
+        # the other LODE writes its whole table after the clearing: the cleared line does not come back
+        suite.instance_variable_set(:@loot_seen, stale.dup)
+        suite.instance_variable_set(:@loot_clear_at, mine[1] - 10)
+        suite.loot_seen_save
+        expect(JSON.parse(File.read(suite.loot_seen_path)).keys).to contain_exactly('A cave troll scratches its ear.', 'A cave troll yawns widely.')
+        suite.instance_variable_set(:@loot_seen, mine[0])
+        suite.instance_variable_set(:@loot_clear_at, mine[1])
+        # the review: a line picked, a word too short, part of a word
+        suite.dialog_open('repeated')
+        d = suite.instance_variable_get(:@dialog)
+        expect(suite.dialog_view[:seen]).to include(total: 3)
+        suite.seen_event(:line)
+        expect(d[:error]).to be(true)
+        d[:sel] = suite.loot_seen_rows.index { |text, _| text.include?('yawns') }
+        suite.seen_event(:line)
+        expect(d).to include(sel: nil, error: false)
+        expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.', 'A gorefrost golem creaks in the cold.'])
+        suite.seen_event(:word, 'go')
+        expect(d[:error]).to be(true)
+        suite.seen_event(:word, 'rol')
+        expect(suite.loot_seen_rows.size).to eq(2)
+        # the typed command, for a front end without the window
+        suite.instance_variable_set(:@dialog, nil)
+        suite.seen_command('')
+        expect(said.join("\n")).to include('scratches its ear').and include('2 counted')
+        suite.seen_command('clear all')
+        expect(suite.loot_seen_rows).to eq([])
+        expect(JSON.parse(File.read(suite.loot_seen_path))).to eq({})
+        expect('*lode repeated clear gorefrost golem').to match(suite::REPEATED_CMD)
+        expect(suite::DIALOG_TITLES).to include('repeated')
+      ensure
+        suite.settings['battle-flavor'] = false
+        LodeFilters.combat_filter_mode = 'off'
+        %i[@loot_seen @loot_clear_at @loot_clear_looked @loot_seen_new @dialog].each { |v| suite.instance_variable_set(v, nil) }
       end
 
       it 'listens only while BATTLE shows with one of them on, after the last-actions listener and ahead of the filter' do

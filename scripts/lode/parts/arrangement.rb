@@ -255,6 +255,7 @@ module Lode
                   clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :doll_click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
                   people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
                            ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
+                  repeated: (@style_procs[[id, :repeated]] ||= proc { @style_queue << [:dialog, :seen, :open] }),
                   switches: [['battle-names', 'Names', now[:names] != false, :battle_set],
                              ['battle-hazards', 'Hazards too, before the creatures', !now[:hazards].nil?, :battle_set],
                              *LOOT_KEYS.map { |key, text| [key, text, settings[key] == true, :battle_set] },
@@ -370,6 +371,7 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
+            button(key: 'battle-repeated', label: 'Repeated lines: see and clear them...', on: { activate: fight[:repeated] })
             group(key: 'battle-dead-menu', menu: :submenu, label: 'Dead creatures') do
               _, ways = fight[:picks]['battle-dead']
               BATTLE_DEADS.each { |k, text| button(key: "battle-dead-#{k}", label: text, indicator: :radio, checked: fight[:dead] == k, on: { activate: ways[k] }) }

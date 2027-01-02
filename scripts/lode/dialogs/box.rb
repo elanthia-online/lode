@@ -17,7 +17,7 @@ module Lode
   DIALOG_TITLES = { 'highlights' => 'Text Highlights', 'triggers' => 'Triggers', 'macros' => 'Macros',
                     'settings' => 'Settings', 'advanced' => 'Advanced Options', 'style' => 'Text Style',
                     'windows' => 'Custom Streams', 'panels' => 'Custom Modules', 'transfer' => 'Import / Export',
-                    'layouts' => 'Layouts', 'training' => 'Training', 'inventory' => 'Inventory' }.freeze
+                    'layouts' => 'Layouts', 'training' => 'Training', 'inventory' => 'Inventory', 'repeated' => 'Repeated Lines' }.freeze
   # The parts a panel of your own can hold: the drawn ones (the story, the
   # streams, the map and the command line are windows of their own).
   L6_PANEL_PARTS = %w[gems room compass players speech thoughts announcements doll bars buffs debuffs hands timers bonuses rt hazards
@@ -228,6 +228,7 @@ module Lode
         when 'layouts' then Lode.dialog_layouts(self, events, d, out)
         when 'training' then Lode.dialog_training(self, events, d, out)
         when 'inventory' then Lode.dialog_inventory(self, events, d, out)
+        when 'repeated' then Lode.dialog_repeated(self, events, d, out)
         else Lode.dialog_settings(self, events, d, out)
         end
         # A dialog with no list to make taller grows by blank room above its buttons.

@@ -1096,6 +1096,55 @@ module Lode
     end
   end
 
+  # REPEATED LINES: what BATTLE's five-times rule has counted, and the ways to clear it. Nothing to save: each button acts at once.
+  def self.dialog_repeated(b, events, d, out)
+    seen = d[:seen] || { rows: [], total: 0, out: 0 }
+    most = Lode::LOOT_SAME
+    state = if !seen[:on] then 'The switch is off (right-click BATTLE, Repeated lines): nothing is counted or left out now.'
+            elsif !seen[:combat] then 'COMBAT is not on ALL or YOU: nothing is counted or left out now.'
+            else 'On: counting, and leaving out what is over the count.'
+            end
+    ti = nil
+    b.instance_exec do
+      text(key: 'dlg_rep_help', tone: :neutral,
+           content: "A creature's idle line is shown #{most} times and left out of the story after that, for every character in LODE on this computer. " \
+                    'A line you clear shows again and counts from none. Never a line with you or a player in it, a death, a spell being prepared or a creature hiding.')
+      text(key: 'dlg_rep_state', content: "#{state} #{seen[:total]} lines counted, #{seen[:out]} left out.")
+      if seen[:rows].empty?
+        text(key: 'dlg_rep_none', content: 'No lines are counted yet.', tone: :neutral)
+      else
+        sel = d[:sel].is_a?(Integer) ? ["r#{d[:sel]}"] : []
+        pick = proc do |ev|
+          row = Array(ev.payload[:rows]).first.to_s
+          events << [:dialog, :select, row.delete_prefix('r').to_i] if row.start_with?('r')
+        end
+        rows = seen[:rows].each_with_index.map do |(line, n), i|
+          { key: "r#{i}", cells: { 'line' => line, 'times' => n > most ? "#{most}+" : n.to_s, 'now' => n > most ? 'left out' : 'shown' },
+            **(n > most ? {} : { cell_foregrounds: %w[line now].map { |c| { column: c, color: Lode.rgb(150, 158, 172, 0.7) } } }) }
+        end
+        scroll(key: "dlg_rep_s_#{d[:rev]}_#{d[:tkey]}", height: Lode.dialog_area(Lode::DIALOG_LIST_H)) do
+          table(key: "dlg_rep_t_#{d[:rev]}_#{d[:tkey]}", headers: true, selection: :single, scrollable: false, grid_lines: :horizontal, sortable: true,
+                columns: [{ key: 'line', label: 'Line', expand: true }, { key: 'times', label: 'Times', align: :end }, { key: 'now', label: 'Now' }],
+                rows: rows, selected: sel, on: { selection_change: pick })
+        end
+        text(key: 'dlg_rep_more', tone: :neutral, content: "The #{seen[:rows].size} most seen of #{seen[:total]}.") if seen[:total] > seen[:rows].size
+      end
+      stack(key: 'dlg_rep_btns', orientation: :horizontal, gap: 8) do
+        button(key: 'dlg_rep_line', label: 'Clear this line', disabled: !d[:sel].is_a?(Integer), tooltip: 'The line picked in the list shows again and counts from none',
+               on: { activate: proc { events << [:dialog, :seen, :line] } })
+        button(key: 'dlg_rep_all', label: 'Clear all...', disabled: seen[:total].zero?, confirm: 'Clear every repeated line? They all show again and count from none.',
+               tooltip: 'Every line shows again', on: { activate: proc { events << [:dialog, :seen, :all] } })
+      end
+      stack(key: 'dlg_rep_word', orientation: :horizontal, gap: 8) do
+        ti = text_input(key: "dlg_rep_w_#{d[:rev]}_#{d[:tkey]}", label: 'A name or a noun', value: '', max_length: 60, placeholder: 'golem, or gorefrost golem')
+        button(key: 'dlg_rep_word_go', label: 'Clear every line that names it', submit: [ti], tooltip: 'Every counted line with that name or noun in it shows again',
+               on: { activate: proc { |ev| events << [:dialog, :seen, :word, ev.submission[ti.cid].to_s] } })
+      end
+    end
+    out[:no_ok] = true
+    out[:cancel] = 'Close'
+  end
+
   # The redrawn maps: how many are on their rooms, and the button for more. Not a setting, so nothing for Okay to keep.
   def self.dialog_map_pack(ui, events)
     maps = MapPack.view

@@ -32,11 +32,27 @@ module Lode
   LOOT_SEEN = 4000 # different lines counted
   LOOT_SEEN_FILE = 'seen_lines.json'
   LOOT_SEEN_EVERY = 30 # seconds between two writes of the counts
+  LOOT_CLEAR_FILE = 'seen_cleared.json' # what was cleared and when, for the other characters' LODE, each of which writes the whole table
+  LOOT_CLEARS = 40 # of them kept
+  LOOT_CLEAR_LOOK = 5 # seconds between two looks at that file
+  LOOT_SEEN_SHOWN = 300 # lines the review lists
+  REPEATED_CMD = /\A\*lode\s+repeated(?:\s+(\S.*?))?\s*\z/i.freeze
+  # Never counted, so never left out: what you act on or the combat filter owns. A death, a spell
+  # being prepared, hiding and being found, and a creature's state (down, up, held, stunned, weakened).
+  LOOT_SAME_NOT = Regexp.union(
+    /\b(?:dies|death|dead|lifeless|life going out|decay(?:s|ing)? (?:away|into)|collapses|crumbles|expires)\b/i,
+    /\b(?:incantation|phrase|chant(?:s|ing)?|prayer|invocation|utters|murmur\w*|mutter\w*|rasps out|gestures?|traces|steeples|raises (?:his|her|its) voice)\b/i,
+    /\b(?:hiding|into the shadows|fades (?:from|into)|slips (?:into|out of)|comes into view|is revealed)\b/i,
+    /\b(?:falls over|knocked (?:down|to the ground|out of)|to the ground|stands up|(?:to|onto|on) (?:his|her|its) feet|standing position|struggles to rise|rises? (?:slowly|fluidly|back)|leaps up|jerks up)\b/i,
+    /\b(?:rooted|stunned|unconscious|consciousness|awareness|recovers|recover (?:his|her|its)|vulnerable|no longer|less protected|protected by|weak and feeble|sluggish\w*|dazed)\b/i,
+    /\b(?:confusion|somehow different|slow down|distracted|panic\w*|terror|recoils|freezes|dodges|evades?|favor (?:his|her|its) wounded|surrounded by|buffeted|convulses|pinned|tumbles)\b/i,
+    /\b(?:webbed|loses (?:an?|his|her|its)|lose an aura|less (?:imposing|confident|nimble)|does not seem to be affected|regain focus)\b/i
+  ).freeze
   LOOT_KEYS = { 'battle-loot'         => 'Treasure: what a search or skinning gave, over its creature and not in the story',
                 'battle-arrivals'     => 'Arrivals and departures: not in the story (the pictures show them)',
                 'battle-hazard-lines' => 'Hazard lines: not in the story (while the hazards show here)',
                 'battle-companion'    => 'Companions: their following and idling not in the story (weapon lines stay)',
-                'battle-flavor'       => "Repeated lines: a creature's very same line only five times in the story" }.freeze
+                'battle-flavor'       => "Repeated lines: a creature's very same idle line only five times (while COMBAT is on ALL or YOU)" }.freeze
   LOOT_SEARCH = /\AYou search the (.+?)\.\z/
   LOOT_OPENS = /\AYou discard the .+? useless equipment\.\z/
   LOOT_SILVER = /\A(?:He|She|It|They) had ([\d,]+) (?:silvers?|coins?) on /
@@ -85,6 +101,7 @@ module Lode
     want = loot_wanted?(model && model[:l6])
     events << [:battle] if @loot_heard && loot_stale?
     loot_seen_save if @loot_seen_new && Time.now.to_f - @loot_seen_at.to_f >= LOOT_SEEN_EVERY
+    loot_clears_apply if @loot_seen
     return if want == (@loot_heard == true)
 
     want ? loot_start(events) : loot_stop
@@ -242,9 +259,12 @@ module Lode
   end
 
   # A line about one creature alone that has been shown LOOT_SAME times already.
+  # Only while the combat filter is on ALL or YOU (it is that filter's cleaning, carried on), and
+  # never a line of LOOT_SAME_NOT.
   def self.loot_same?(body, plain, ids)
-    return false unless loot_on?('battle-flavor') && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
+    return false unless loot_on?('battle-flavor') && loot_combat_hidden? && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
     return false unless loot_creature?(ids.first) # (a thing of yours can be in bold too)
+    return false if plain.match?(LOOT_SAME_NOT) || LodeFilters.combat_death_line?(body)
 
     seen = (@loot_seen ||= loot_seen_read)
     return true if seen[plain].to_i > LOOT_SAME # (counted no further: nothing more to keep)
@@ -254,18 +274,136 @@ module Lode
     (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
   end
 
-  def self.loot_seen_path = File.join(DATA_DIR, 'lode', LOOT_SEEN_FILE)
+  def self.loot_combat_hidden?
+    defined?(LodeFilters) && LodeFilters.hides_combat?(LodeFilters.combat_filter_mode) ? true : false
+  rescue StandardError
+    false
+  end
 
-  # The counts of earlier runs: a line left out once stays out.
+  def self.loot_seen_path = File.join(DATA_DIR, 'lode', LOOT_SEEN_FILE)
+  def self.loot_clear_path = File.join(File.dirname(loot_seen_path), LOOT_CLEAR_FILE)
+
+  # The counts of earlier runs: a line left out once stays out, until it is cleared.
+  # What is cleared from now on is taken out of this table too (loot_clears_apply).
   def self.loot_seen_read
+    @loot_clear_at = Time.now.to_f
+    @loot_clear_looked = nil
     all = JSON.parse(File.read(loot_seen_path))
-    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) }.first(LOOT_SEEN).to_h : {}
+    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) && !line.match?(LOOT_SAME_NOT) }.first(LOOT_SEEN).to_h : {}
   rescue StandardError
     {}
   end
 
+  # What was cleared, the newest last: [{ 'at' => seconds, 'all' => true | 'lines' => [...] | 'word' => '...' }].
+  def self.loot_clears_read
+    all = JSON.parse(File.read(loot_clear_path))
+    all.is_a?(Array) ? all.select { |one| one.is_a?(Hash) && one['at'].is_a?(Numeric) }.last(LOOT_CLEARS) : []
+  rescue StandardError
+    []
+  end
+
+  # Whether a clearing takes the line: all of them, the lines picked, or every line that names the word.
+  def self.loot_cleared?(one, line)
+    return true if one['all'] == true
+    return true if Array(one['lines']).include?(line)
+
+    word = one['word'].to_s.strip
+    word.size >= 3 && line.match?(/(?<![A-Za-z])#{Regexp.escape(word)}(?![A-Za-z])/i)
+  end
+
+  # Takes out of this LODE's table what any LODE cleared since it last looked. Each LODE writes
+  # the whole table, so one that did not clear would put a cleared line back otherwise.
+  # now: look whatever the time (before a write, after a clearing).
+  # @return [Integer] how many lines went
+  def self.loot_clears_apply(now: false)
+    seen = @loot_seen or return 0
+    at = Time.now.to_f
+    return 0 if !now && at - @loot_clear_looked.to_f < LOOT_CLEAR_LOOK
+
+    @loot_clear_looked = at
+    fresh = loot_clears_read.select { |one| one['at'] > @loot_clear_at.to_f }
+    return 0 if fresh.empty?
+
+    @loot_clear_at = fresh.map { |one| one['at'] }.max
+    before = seen.size
+    seen.delete_if { |line, _| fresh.any? { |one| loot_cleared?(one, line) } }
+    before - seen.size
+  end
+
+  # Clears lines for every LODE on this computer: they show again and count from none.
+  # what: { 'all' => true }, { 'lines' => [...] } or { 'word' => 'golem' }.
+  # @return [Integer] how many lines went here
+  def self.loot_seen_clear(what)
+    @loot_seen ||= loot_seen_read
+    loot_clears_apply(now: true)
+    one = what.slice('all', 'lines', 'word').merge('at' => [Time.now.to_f, @loot_clear_at.to_f + 0.001].max)
+    FileUtils.mkdir_p(File.dirname(loot_clear_path))
+    part = "#{loot_clear_path}.#{Process.pid}.part"
+    File.write(part, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS)))
+    File.rename(part, loot_clear_path)
+    gone = loot_clears_apply(now: true)
+    loot_seen_save
+    gone
+  rescue StandardError
+    0
+  end
+
+  # The table for the review: [[line, times]], the most seen first.
+  def self.loot_seen_rows
+    @loot_seen ||= loot_seen_read
+    loot_clears_apply(now: true)
+    @loot_seen.sort_by { |line, n| [-n, line] }
+  end
+
+  def self.loot_seen_view
+    rows = loot_seen_rows
+    { rows: rows.first(LOOT_SEEN_SHOWN), total: rows.size, out: rows.count { |_, n| n > LOOT_SAME }, on: loot_on?('battle-flavor'), combat: loot_combat_hidden? }
+  end
+
+  # The review's buttons, and *lode repeated [clear all | clear <word>].
+  def self.seen_event(what, arg = nil)
+    d = @dialog if @dialog && @dialog[:kind] == 'repeated'
+    case what
+    when :open then return dialog_open('repeated')
+    when :command then return seen_command(arg.to_s.strip)
+    when :all then gone = loot_seen_clear('all' => true)
+    when :line
+      row = loot_seen_rows[d[:sel]] if d && d[:sel].is_a?(Integer)
+      return seen_said(d, 'Pick a line in the list first.', true) unless row
+
+      gone = loot_seen_clear('lines' => [row[0]])
+    when :word
+      word = arg.to_s.strip
+      return seen_said(d, 'Type a name or a noun of three letters or more.', true) if word.size < 3
+
+      gone = loot_seen_clear('word' => word)
+    else return
+    end
+    d&.merge!(sel: nil, tkey: d[:tkey].to_i + 1)
+    seen_said(d, gone == 1 ? '1 line cleared: it shows again and counts from none.' : "#{gone} lines cleared: they show again and count from none.")
+  end
+
+  def self.seen_said(d, text, error = false)
+    d ? d.merge!(note: text, error: error) : msg(text)
+  end
+
+  def self.seen_command(arg)
+    return seen_event(:all) if arg.match?(/\Aclear\s+all\z/i)
+    return seen_event(:word, Regexp.last_match(1)) if arg =~ /\Aclear\s+(\S.*)\z/i
+    return msg('*lode repeated: the list. *lode repeated clear all, or *lode repeated clear <name or noun>.') unless arg.empty?
+
+    rows = loot_seen_rows
+    return msg('No repeated lines are counted yet.') if rows.empty?
+
+    msg("Repeated lines: #{rows.size} counted, #{rows.count { |_, n| n > LOOT_SAME }} left out of the story now (more than #{LOOT_SAME} times).")
+    rows.first(40).each { |line, n| respond format('  %<n>4d%<out>s %<line>s', n: [n, LOOT_SAME + 1].min, out: n > LOOT_SAME ? '+ out' : '     ', line: line) }
+    msg("... and #{rows.size - 40} more: BATTLE's right-click menu, Repeated lines..., lists them all.") if rows.size > 40
+    msg('*lode repeated clear all, or *lode repeated clear <name or noun>, shows them again.')
+  end
+
   # Written from the part's own tick, not while a line of the game waits.
   def self.loot_seen_save
+    loot_clears_apply(now: true)
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
     FileUtils.mkdir_p(File.dirname(loot_seen_path))

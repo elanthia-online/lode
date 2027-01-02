@@ -48,6 +48,7 @@ module Lode
   BATTLE_RING_IN = 0.62 # the cast roundtime's ring inside it
   BATTLE_RING_DONE_MS = 450 # it lights up whole for that long as a roundtime ends
   BATTLE_ACT_FADE = [1.0, 0.8, 0.64, 0.52, 0.42].freeze # the older, the fainter
+  BATTLE_ACT_NEW = [3, 0.16].freeze # the newest one's mark: a bar that wide at its left, and how strong the band behind it is
   BATTLE_ACT_INK = { 'as' => rgb(255, 172, 135), 'atk' => rgb(255, 172, 135), 'uaf' => rgb(255, 172, 135), 'smr' => rgb(255, 172, 135), 'cs' => rgb(146, 214, 255),
                      'heal' => rgb(150, 226, 160), 'buff' => rgb(232, 200, 120), 'hard' => rgb(255, 172, 135), 'cast' => rgb(146, 214, 255) }.freeze
 
@@ -280,7 +281,8 @@ module Lode
   # What you did last, a line each, the newest first and the older ones fainter:
   #   AS - warg - 118     Heal - Somebody     (an hourglass) 3s
   # Each has its room whether or not there is one to show, so the bars under them stay where
-  # they are. A line's tip is what the game said of it.
+  # they are. A line's tip is what the game said of it. Of two or more the newest has a
+  # bar at its left, in the margin, and a band behind it.
   # @return [Integer] where they end
   def self.battle_side_acts(l, src, side, x, y)
     lines = side[:acts].to_i
@@ -292,10 +294,18 @@ module Lode
       ly = y + 1 + (row * i)
       faint = BATTLE_ACT_FADE[i] || BATTLE_ACT_FADE.last
       ink = (mono? ? MONO_INK : BATTLE_ACT_INK[act[:kind]] || CAPTION).merge(a: faint)
+      battle_act_newest(l, x, ly, side[:w], row) if i.zero? && lines > 1
       battle_act_line(l, src, act, { x: x + 4, y: ly, w: room, h: row, ink: ink, faint: faint })
       l << { kind: :region, key: "act_#{i}", x1: x + 2, y1: ly, x2: x + side[:w] - 2, y2: ly + row - 1, label: clip(battle_act_tip(act), 200) }
     end
     y + battle_acts_tall(lines)
+  end
+
+  def self.battle_act_newest(l, x, y, w, h)
+    ink = mono? ? MONO_INK : BATTLE_INK
+    bar, band = BATTLE_ACT_NEW
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w - 2, h: h - 1, color: ink.merge(a: band) }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: bar, h: h - 1, color: ink.merge(a: 1.0) }
   end
 
   # One of them in its box: the kind and whom it was for at the left, what came of it at the right.

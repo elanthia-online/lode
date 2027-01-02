@@ -14855,6 +14855,19 @@ RSpec.describe 'lode.lic' do
           expect(texts.map { |ly| ly[:foreground].slice(:r, :g, :b) }.values_at(0, 2, 4).uniq.size).to eq(3) # each kind its own color
         end
 
+        it 'marks the newest of them with a bar in the margin and a band, and a line alone with nothing' do
+          marks = ->(l) { l.select { |ly| ly[:kind] == :rectangle && ly[:y] == said(l).first[:y1] && ly[:color].slice(:r, :g, :b) == suite::BATTLE_INK.slice(:r, :g, :b) } }
+          l = stage([foe('1')], doll: doll('right', acts: 3), acts: did, h: 420)
+          band, bar = marks.(l)
+          first = l.find { |ly| ly[:kind] == :label && ly[:text] == 'AS - warg' }
+          expect([band[:color][:a], bar[:color][:a]]).to eq([0.16, 1.0])
+          expect(bar[:x] + bar[:w]).to be < first[:x] # clear of the words, which stay where they were
+          expect(l.index(band)).to be < l.index(first) # behind them
+          expect(band[:y] + band[:h]).to be <= said(l)[1][:y1]
+          expect(marks.(stage([foe('1')], doll: doll('right', acts: 1), acts: did, h: 420))).to be_empty
+          expect(said(stage([foe('1')], doll: doll('right', acts: 3), acts: [], h: 420))).to be_empty
+        end
+
         it 'shows a named action as its name and its seconds, and an attack that rolled nothing as Atk' do
           list = [{ n: 9, kind: 'hard', name: 'Hide', text: '4s', secs: 4, soft: false, tip: 'You attempt to blend with the surroundings.' },
                   { n: 8, kind: 'atk', who: 'warg', text: 'evade', secs: 1, soft: false, tip: 'You punch at a warg!' },

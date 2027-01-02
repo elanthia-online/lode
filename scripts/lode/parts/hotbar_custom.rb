@@ -20,7 +20,7 @@ module Lode
       next unless h.is_a?(Hash) && region.to_s.match?(HOT_OWN_RX[bar])
 
       mine = { text: quick_clean(h['text'], HOT_OWN_TEXT), command: quick_clean(h['command'], HOT_OWN_COMMAND),
-               icon: (hot_pic(h['icon']) ? h['icon'].to_s : hot_icon_key(h['icon']).to_s) }.reject { |_, v| v.empty? }
+               icon: hot_icon_kept(h['icon']) }.reject { |_, v| v.empty? }
       out[region.to_s] = mine unless mine.empty?
     end
   end
@@ -131,7 +131,7 @@ module Lode
     end
     if (pic = hot_pic(own[:icon]))
       b.merge!(art: nil, drawn: pic, use: pic.split('.').last, picked: true)
-    elsif own[:icon]
+    elsif hot_icon_key(own[:icon])
       b.merge!(art: hot_icon_key(own[:icon]), drawn: nil, picked: true)
     end
     b.merge!(top: own[:text], cap: nil) if own[:text]
@@ -159,7 +159,7 @@ module Lode
     bar = hot_bar_of(region) or return
     own = hot_own(bar).transform_values { |h| h.transform_keys(&:to_s) }
     mine = { 'text' => quick_clean(text, HOT_OWN_TEXT), 'command' => quick_clean(command, HOT_OWN_COMMAND), 'icon' => icon.to_s }
-           .reject { |k, v| v.empty? || (k == 'icon' && !hot_icon_key(v) && !hot_pic(v)) }
+           .reject { |k, v| v.empty? || (k == 'icon' && hot_icon_kept(v).empty?) }
     mine.empty? ? own.delete(region) : own[region] = mine
     settings[HOT_OWN[bar]] = own.empty? ? nil : own
     save_settings
@@ -211,6 +211,7 @@ module Lode
       @quick_rev = @quick_rev.to_i + 1
       @quick_box = { rev: @quick_rev, hot: ev[2], pos: ev[3], usual: hot_usual(ev[2]), own: hot_own(bar)[ev[2]] || {} }
     when :hot_pic_open then @quick_box = @quick_box.merge(picking: !@quick_box[:picking]) if @quick_box && @quick_box[:hot]
+    when :hot_pack then CustomArt.start
     when :hot_pic then @quick_box = @quick_box.merge(icon: ev[2].to_s, picking: false) if @quick_box && @quick_box[:hot]
     when :hot_save
       hot_save(*ev[2, 4])
@@ -273,16 +274,17 @@ module Lode
   # The customize box. @return [String] the command box's cid
   # The picker's pictures under one heading: [layers, height]. Each is a region named p:<drawn>.
   HOT_PICK_CELL = 52
-  HOT_PICK_ROOM = 480 # the least height the picture box has, if the window has it
+  HOT_PICK_ROOM = 520 # the least height the picture box has, if the window has it
 
   def self.hot_pick_layers(src, list, w, now)
     cols = [(w - 4) / HOT_PICK_CELL, 1].max
     l = []
-    list.each_with_index do |(drawn, name), i|
+    list = list.filter_map { |drawn, name| (url = hot_pic_url(src, drawn)) && [drawn, name, url] }
+    list.each_with_index do |(drawn, name, url), i|
       x = 2 + HOT_PICK_CELL * (i % cols)
       y = 2 + HOT_PICK_CELL * (i / cols)
       l << { kind: :rectangle, mode: :fill, x: x, y: y, w: HOT_PICK_CELL - 4, h: HOT_PICK_CELL - 4, color: rgb(232, 190, 70, 0.35) } if now == drawn
-      l << { kind: :image, src: hot_pic_url(src, drawn), x: x + 2, y: y + 2, w: HOT_PICK_CELL - 8, h: HOT_PICK_CELL - 8 }
+      l << { kind: :image, src: url, x: x + 2, y: y + 2, w: HOT_PICK_CELL - 8, h: HOT_PICK_CELL - 8 }
       l << { kind: :region, key: "p:#{drawn}", x1: x, y1: y, x2: x + HOT_PICK_CELL - 4, y2: y + HOT_PICK_CELL - 4, label: name, activates: true }
     end
     [l, 4 + HOT_PICK_CELL * ((list.size + cols - 1) / cols)]
@@ -343,7 +345,14 @@ module Lode
               text(key: 'hot_pick_title', content: 'Pick a picture (point at one for its name)')
               button(key: 'hot_pick_close', label: 'Close', on: { activate: proc { events << [:quick, :hot_pic_open] } })
             end
-            scroll(key: 'hot_pick_scroll', max_height: [page_h.floor - qy - 70, 160].max) do
+            pack = Lode::CustomArt.view
+            stack(key: 'hot_pick_pack', orientation: :horizontal, gap: 6) do
+              button(key: 'hot_pick_get', disabled: pack[:busy] ? true : false, on: { activate: proc { events << [:quick, :hot_pack] } },
+                     label: pack[:busy] ? "Downloading: #{pack[:busy]}" : (pack[:count].zero? ? 'Get the Custom Hotbars pictures' : 'Look for new ones'),
+                     tooltip: "More pictures for buttons of your own, from LODE's page on GitHub")
+              text(key: 'hot_pick_said', tone: :neutral, content: pack[:busy] ? '' : pack[:said] || (pack[:count].zero? ? 'A free download, and only when you ask.' : "Custom Hotbars: you have #{pack[:count]}."))
+            end
+            scroll(key: 'hot_pick_scroll', max_height: [page_h.floor - qy - 110, 160].max) do
               stack(key: 'hot_pick_groups', gap: 2) do
                 Lode.hot_pic_groups.each_with_index do |(title, list), gi|
                   text(key: "hot_pick_h#{gi}", content: title, tone: :neutral)

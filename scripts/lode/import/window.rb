@@ -125,7 +125,7 @@ module Lode
     end
   end
 
-  def self.window_title = "#{Char.name} - LODE"
+  def self.window_title = "#{who_name} - LODE"
 
   # The window's size and place now, as the page last reported them.
   # @return [Hash, nil] as settings['window'] keeps them

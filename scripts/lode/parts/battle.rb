@@ -109,7 +109,7 @@ module Lode
       names.compact.map { |n| slug(n) }.each do |s|
         return s if all.key?(s)
 
-        near = all.keys.select { |k| s.end_with?("_#{k}") }.max_by(&:size) || shortened(s)
+        near = all.keys.select { |k| s.end_with?("_#{k}") }.max_by(&:size) || shortened(s) || alike(s)
         return near if near
       end
       nil
@@ -117,6 +117,12 @@ module Lode
 
     # These take the place of the first word of a longer name: a masked goliath plunderer comes back as a ghostly goliath plunderer.
     INSTEAD = /\A(?:ghostly|spectral|grizzled|ancient)_(?=[a-z0-9]+_)/.freeze
+
+    # One picture for a kind that has another word in its name for everybody: an urnon shard's fiend is made after
+    # whoever calls it (a demonic human fiend, a demonic empath fiend).
+    ALIKE = { /\Ademonic_[a-z_]+_fiend\z/ => 'demonic_fiend' }.freeze
+
+    def self.alike(slug) = ALIKE.find { |name, art| slug.match?(name) && all.key?(art) }&.last
 
     # The one kind whose name ends the same; nil when there is none, or more than one.
     def self.shortened(slug)
@@ -234,12 +240,12 @@ module Lode
   end
 
   # Those drawn when there are more than places: the first that came, but a
-  # phylactery is never the one left out, since it is the one with a deadline,
+  # phylactery is never the one left out, since it is the one with a deadline, nor is a boss,
   # and the dead that still stand there go before anything living does.
   def self.battle_drawn(list, shown)
-    return list.first(shown) unless list.size > shown && list.any? { |cr| cr[:relic] || cr[:dead] }
+    return list.first(shown) unless list.size > shown && list.any? { |cr| cr[:relic] || cr[:dead] || cr[:boss] }
 
-    list.each_with_index.sort_by { |cr, i| [cr[:relic] ? 0 : (cr[:dead] ? 2 : 1), i] }.first(shown).sort_by(&:last).map(&:first)
+    list.each_with_index.sort_by { |cr, i| [cr[:relic] ? 0 : (cr[:dead] ? 2 : (cr[:boss] ? 0 : 1)), i] }.first(shown).sort_by(&:last).map(&:first)
   end
 
   # A creature's name in width pixels: it loses its first words, never the last, which says what it is.
@@ -274,15 +280,20 @@ module Lode
       bt = battle_group_under(l, src, bt, side && [mine, side[:w]], foot, h) || bt
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
+      # Who is apart from your group: over the map here, or where no map shows at all (MAP can be behind another tab).
+      elsewhere = m[:map] && (m[:map][:detached] || part_shown?(m[:l6], 'map'))
+      over = title_px + (back ? back[:high] : 0)
+      apart, = map_apart(back || !elsewhere ? m[:track] : nil, wide, h - over)
+      apart = apart ? shift(apart, x0, over) : []
       field = []
       found = battle_loot(bt[:loot], x0, wide, title_px + (back ? back[:high] : 0), h, bt[:whole] ? {} : @battle_spots)
       Thread.current[:lode_plate] = back && back[:plate]
       battle_field(field, src, bt.merge(face: side ? (side[:left] ? 'left' : 'right') : bt[:face]), list,
-                   { w: wide, h: h, used: l.size + battle_map_size(back) + found.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
+                   { w: wide, h: h, used: l.size + battle_map_size(back) + found.size + apart.size, strip: back ? back[:high] : 0, none: fallen.empty? || !battle_dead_counted?(bt) })
       field = shift(field, x0, 0)
-      next l.concat(field, found) unless back
+      next l.concat(field, found, apart) unless back
 
-      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found)
+      l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found, apart)
       # (In a box of its own the picture only says so: battle_map_live takes it out.)
       boxed = battle_map_live?(bt[:map]) && l.any? { |ly| ly[:key] == BATTLE_MAP_AREA }
       l.insert(base, *(boxed ? back[:under].first(1) : back[:under]))
@@ -351,10 +362,10 @@ module Lode
 
     at = at.merge(top: top, px: list_px(:battle), under: battle_under_h(bt))
     @battle_fixed_drawn = nil unless bt[:whole]
-    bosses, rest = bt[:whole] || text_mode? ? [[], list] : list.partition { |cr| cr[:boss] }
+    bosses, rest = bt[:whole] || text_mode? ? [[], list] : list.partition { |cr| cr[:boss] == :mega }
     return battle_crowd(l, src, bt, list, hazards, at) if bosses.empty?
 
-    # A boss is as large as there is room for, in the fixed formation too. The
+    # A mega boss is as large as there is room for, in the fixed formation too. The
     # others and the hazards keep their end, the one you are at, and what is
     # left of the width: all of it that the boss's picture has no use for, and
     # never less than BATTLE_BOSS_LEAVES of it.
@@ -410,19 +421,27 @@ module Lode
     from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     least = words ? BATTLE_SLOT_TEXT : BATTLE_SLOT
     spare = bt[:whole] ? Float::INFINITY : LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size
-    shown, wide, = battle_places(list.size, room - from, tall, least)
+    # A boss is twice as wide as the others, and they are half as high while one is there: four of their places.
+    half = !bt[:whole] && !words && list.any? { |cr| cr[:boss] == :boss } ? 2 : 1
+    count = ->(some) { some.sum { |cr| half == 2 && cr[:boss] == :boss ? 2 : 1 } }
+    fit, = battle_places(count.(list), room - from, tall / half, least)
+    shown = list.size
+    shown -= 1 while shown > 1 && count.(battle_drawn(list, shown)) > fit
     line = []
     loop do
-      last = [room - (wide * shown), from].max # (clear of the hazards, which stand at your end)
-      x0 = { 'left' => from, 'right' => last }.fetch(bt[:justify]) { ((w - (wide * shown)) / 2).clamp(from, last) }
-      line = battle_drawn(list, shown).each_with_index.map do |cr, i|
-        battle_creature(src, cr, bt, { x: x0 + (wide * i), w: wide, top: top, floor: floor, tall: tall, h: h, px: px, left: left })
+      some = battle_drawn(list, shown)
+      _, wide, = battle_places(count.(some), room - from, tall / half, least)
+      wide = [wide, [(room - from - 8) / [count.(some), 1].max, 1].max].min # (one boss where there is a single place: it gets no more than that)
+      last = [room - (wide * count.(some)), from].max # (clear of the hazards, which stand at your end)
+      x0 = { 'left' => from, 'right' => last }.fetch(bt[:justify]) { ((w - (wide * count.(some))) / 2).clamp(from, last) }
+      line = some.each_with_index.map do |cr, i|
+        own = count.([cr])
+        battle_creature(src, cr, bt, { x: x0 + (wide * count.(some.first(i))), w: wide * own, top: top, floor: floor, tall: own == half ? tall : tall / half, h: h, px: px, left: left })
       end
-      break if line.sum { |one| one[:layers].size } <= spare
+      break if shown.zero? || line.sum { |one| one[:layers].size } <= spare
 
       sum = 0
       shown = [line.take_while { |one| (sum += one[:layers].size) <= spare }.size, shown - 1].min
-      _, wide, = battle_places(shown, room - from, tall, least)
     end
     battle_effects(l, line, bt[:hits] || {}, top, spare - line.sum { |one| one[:layers].size })
     more = list.size - shown
@@ -440,8 +459,9 @@ module Lode
   # changes size as creatures come and go; only the part's own size counts.
   def self.battle_fixed(l, src, bt, list, hazards, at)
     w, h, top, px, under = at.values_at(:w, :h, :top, :px, :under)
-    # (beside a boss they are as large as without it, if the room that is left holds one)
-    rows, size, step, over = battle_fixed_shape(bt, at.merge(w: at[:of] || w)).values_at(:rows, :size, :step, :over)
+    # A boss stands on four places, two by two (battle_cells). Beside a mega boss they are as large as without it, if the room that is left holds one.
+    want = bt.merge(fixed: bt[:fixed].merge(rows: battle_rows(bt[:fixed][:rows], list)))
+    rows, size, step, over = battle_fixed_shape(want, at.merge(w: at[:of] || w)).values_at(:rows, :size, :step, :over)
     size = [size, [w - 8, 16].max].min if at[:of]
     @battle_fixed_drawn = size
     floor = [h - under, top + 16].max
@@ -455,29 +475,37 @@ module Lode
     from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     ends = [size, step].max # the first one's picture starts at the edge, however close they stand
     cols = [((room - from - 8 - ends) / step) + 1, 1].max
-    # Beside a boss they are smaller before any of them is left out, or stands over the edge.
-    while at[:of] && (cols * rows < list.size || ends > room - from - 8) && size > BATTLE_FIXED_LEAST && !text_mode?
+    # Beside a mega boss they are smaller before any of them is left out, or stands over the edge; and a part too narrow for its bosses makes room for them.
+    need = list.sum { |cr| battle_cells(cr, 0, rows).size }
+    bosses = list.count { |cr| battle_cells(cr, 0, rows).size > 1 }
+    wanted = (bosses / [rows / 2, 1].max.to_f).ceil * 2 # columns
+    while ((at[:of] && (cols * rows < need || ends > room - from - 8)) || cols < wanted) && size > BATTLE_FIXED_LEAST && !text_mode?
       size -= 4
       step = [(size * bt[:fixed][:space] / 100.0).round, 12].max
       ends = [size, step].max
       cols = [((room - from - 8 - ends) / step) + 1, 1].max
     end
     @battle_fixed_drawn = size
-    spots, left_off = battle_fixed_spots(list, cols * rows)
+    spots, left_off = battle_fixed_spots(list, cols * rows, rows)
     spare = LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size
     line = []
-    spots.each_with_index do |cr, slot|
-      next unless cr
+    # (a boss first: none of the others takes the layers it is drawn with)
+    spots.each_with_index.sort_by { |cr, slot| [cr && battle_cells(cr, slot, rows)&.size.to_i > 1 ? 0 : 1, slot] }.each do |cr, slot|
+      next unless cr && spots.index { |one| one.equal?(cr) } == slot
 
+      two = battle_cells(cr, slot, rows).size > 1 ? 2 : 1
       col, row = slot.divmod(rows)
       mid = left ? from + 4 + (ends / 2) + (step * col) : room - 4 - (ends / 2) - (step * col)
+      x = mid - (step / 2) - (two == 2 && !left ? step : 0)
       low = floor - ((over + size + under) * row)
-      one = battle_creature(src, cr, bt, { x: [mid - (step / 2), 0].max, w: step, wide: size, top: [low - size - over, top].max, floor: low, tall: size, h: low + under, px: px, left: left })
+      tall = two == 1 ? size : [(size * 2) + over + under, [low - top - over, size].max].min
+      one = battle_creature(src, cr, bt, { x: [x, 0].max, w: step * two, wide: two == 1 ? size : size + step, top: [low - tall - over, top].max, floor: low, tall: tall, h: low + under, px: px, left: left })
       spare -= one[:layers].size
       next left_off += 1 if spare.negative? # the page holds no more: the nearest are the ones drawn
 
-      line << one
+      line << [slot, one]
     end
+    line = line.sort_by(&:first).map(&:last)
     battle_effects(l, line.reverse, bt[:hits] || {}, top, [spare, 0].max) # the farthest first, so the nearer stand in front
     return unless left_off.positive?
 
@@ -585,22 +613,32 @@ module Lode
 
   # Who stands where in capacity places: each in its slot, and those whose slot
   # is past the last place, or taken, in the free ones. A phylactery is never
-  # the one left out: it takes the farthest place from one that is not.
+  # the one left out: it takes the farthest place from one that is not. Nor is
+  # a boss, which is in each of the places it stands on: the others make room.
   # @return [Array(Array, Integer)] the creature of each place (nil: free), and how many have none
-  def self.battle_fixed_spots(list, capacity)
+  def self.battle_fixed_spots(list, capacity, rows = 1)
     spots = Array.new(capacity)
-    late = []
-    list.each_with_index do |cr, i|
-      slot = cr[:slot] || i
-      slot < capacity && spots[slot].nil? ? spots[slot] = cr : late << cr
+    put = lambda do |cr, slot|
+      cells = battle_cells(cr, slot, rows)
+      next false unless cells && cells.last < capacity && cells.all? { |cell| spots[cell].nil? }
+
+      cells.each { |cell| spots[cell] = cr }
+      true
     end
+    bosses, rest = list.each_with_index.partition { |cr, _| battle_cells(cr, 0, rows).size > 1 }
+    kept = bosses.all? { |cr, i| put.(cr, cr[:slot] || i) || (capacity - 1).downto(0).any? { |slot| put.(cr, slot) } }
+    unless kept # their places leave none for the last one: side by side from the nearest on, they may all fit
+      spots.fill(nil)
+      bosses.sort_by { |cr, i| cr[:slot] || i }.each { |cr, _| (0...capacity).any? { |slot| put.(cr, slot) } }
+    end
+    late = rest.filter_map { |cr, i| cr unless put.(cr, cr[:slot] || i) }
     late.sort_by! { |cr| cr[:relic] ? 0 : 1 }
     spots.each_index { |i| spots[i] ||= late.shift if late.any? }
     late.select { |cr| cr[:relic] }.each do |relic|
-      far = spots.rindex { |cr| !cr[:relic] } or break
+      far = spots.rindex { |cr| !cr[:relic] && battle_cells(cr, 0, rows).size == 1 } or break
       spots[far] = relic
     end
-    [spots, list.size - spots.compact.size]
+    [spots, list.size - spots.compact.uniq(&:object_id).size]
   end
 
   # What a look says of the dead (a look that says nothing counts them, as the first BATTLE did).
@@ -1046,10 +1084,11 @@ module Lode
   # @return [Array(Array, Integer)] where the picture is, and which layer (nil with none)
   def self.battle_picture(l, src, cr, at, mid)
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
-    _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
+    shade = UnknownArt.image(src, cr[:shape], left: at[:left]) if cr[:shape] && !art
+    _, iw, ih = art ? BattleArt.all[art] : shade || [nil, 1, 1]
     up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
     room = (at[:wide] || at[:w]) - 4 # (in the fixed formation a place can be narrower than its picture)
-    ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
+    ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art || shade ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
     pw = ph * iw / ih
     ph, pw = ph * room / pw, room if pw > room
     ph = [ph.round, 8].max
@@ -1065,7 +1104,10 @@ module Lode
                color: mono? ? MONO_INK : GOLD }
       end
     end
-    pic = art ? { src: BattleArt.url(src, art, left: at[:left]) } : (StatusArt.image(src, 'creature') if src[:pics])
+    pic = if art then { src: BattleArt.url(src, art, left: at[:left]) }
+          elsif shade then { src: shade[0] }
+          elsif src[:pics] then StatusArt.image(src, 'creature')
+          end
     l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, **pic } if pic
     layer = l.size - 1 if pic
     skin = cr[:dead] ? battle_dead_pair(l, src, at, mid, y) : nil

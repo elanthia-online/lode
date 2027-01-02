@@ -265,7 +265,8 @@ module Lode
     (@battle_kinds ||= {})[name] ||= begin
       kind = creature_record(id)&.then { |rec| rec.respond_to?(:template) ? rec.template : nil }
       art = BattleArt.find(kind&.name, name)
-      { art: art, **battle_size(art, kind || battle_kind_of(art)) }.freeze
+      shape = art ? nil : UnknownArt.pick(name, kind.respond_to?(:type) ? kind.type : nil)
+      { art: art, shape: shape, **battle_size(art, kind || battle_kind_of(art)) }.compact.freeze
     end
   end
 
@@ -281,15 +282,24 @@ module Lode
   BATTLE_LIKE = { 'wooden_doll' => ['darkly inked fetish master', 0.5], 'treekin_sapling' => ['treekin druid', 0.75], RELIC_ART => ['lich', 0.44],
                   'kobold' => ['big ugly kobold', 0.9] }.freeze
 
-  BATTLE_BOSS_HP = 3000 # the health a boss has at least; nothing that comes in numbers has as much
-  BATTLE_BOSSES = %w[battle_worn_empyrean_captain silver_scaled_cold_wyrm cinereous_chthonian_sybil luminous_masked_seferiath warg_packmother].freeze # (before their health is known)
+  # By the most health a creature can have, whatever its name: a boss takes four places, a mega boss all the room there is.
+  BATTLE_BOSS_HP = 5000
+  BATTLE_MEGA_HP = 10_000
+  BATTLE_MADE_UP_HP = 1_000_000 # people of the town have hundreds of millions, which says nothing of them
 
   # A boss is marked as one, and drawn full size. One that was raised to follow somebody is none.
+  # A dead one has no health to go by: it stays what it was, so it lies where it fell, as large (battle_order forgets it).
   def self.battle_boss(cr)
     return cr if cr[:relic] || cr[:full].to_s.match?(/\Aanimated /i)
-    return cr unless BATTLE_BOSSES.include?(cr[:art]) || (cr[:hp] && cr[:hp][1].to_i >= BATTLE_BOSS_HP)
+    ranks = (@battle_ranks ||= {})
+    ranks[cr[:id]] = battle_rank(cr[:hp][1].to_i) if cr[:hp]
+    ranks[cr[:id]] ? cr.merge(boss: ranks[cr[:id]], grow: 1.0) : cr
+  end
 
-    cr.merge(boss: true, grow: 1.0)
+  def self.battle_rank(most)
+    return if most < BATTLE_BOSS_HP || most >= BATTLE_MADE_UP_HP
+
+    most >= BATTLE_MEGA_HP ? :mega : :boss
   end
 
   def self.battle_template(name) = (Lich::Gemstone::CreatureTemplate[name] rescue nil)
@@ -305,10 +315,11 @@ module Lode
   # Everyone keeps a place in the order they came; a new room starts over.
   def self.battle_order(list)
     room = (XMLData.room_count rescue nil)
-    @battle_places = [] unless @battle_places && room == @battle_room
+    @battle_places = @battle_ranks = nil unless room == @battle_room
     @battle_room = room
     ids = list.map { |cr| cr[:id] }
-    @battle_places = (@battle_places & ids) | ids
+    @battle_places = ((@battle_places || []) & ids) | ids
+    @battle_ranks = (@battle_ranks || {}).slice(*ids)
     list.sort_by { |cr| @battle_places.index(cr[:id]) }
   end
 
@@ -449,19 +460,37 @@ module Lode
   # The fixed formation's places: each living creature keeps the one it took, the first
   # free one counted from you, until it dies or goes. (Another room has other creatures.)
   # dead: the dead stand where they fell, so they keep theirs until they are gone.
-  # A boss takes none: it has a side of its own.
-  def self.battle_slots(list, dead: false)
-    living = list.reject { |cr| (cr[:dead] && !dead) || cr[:boss] }.map { |cr| cr[:id] }
-    held = (@battle_slots || {}).slice(*living)
-    living.each do |id|
-      next if held.key?(id)
+  # A boss takes four, two by two; a mega boss none: it has a side of its own.
+  def self.battle_slots(list, dead: false, rows: battle_fixed_get('rows'))
+    living = list.reject { |cr| (cr[:dead] && !dead) || cr[:boss] == :mega }
+    rows = battle_rows(rows, living)
+    held = (@battle_slots || {}).slice(*living.map { |cr| cr[:id] })
+    taken = {}
+    now = {}
+    take = lambda do |cr, slot|
+      cells = battle_cells(cr, slot, rows)
+      next false if cells.nil? || cells.any? { |cell| taken[cell] }
 
-      slot = 0
-      slot += 1 while held.value?(slot)
-      held[id] = slot
+      cells.each { |cell| taken[cell] = true }
+      now[cr[:id]] = slot
+      true
     end
-    @battle_slots = held
-    list.map { |cr| held.key?(cr[:id]) ? cr.merge(slot: held[cr[:id]]) : cr }
+    # (one that turns out to be a boss keeps its place while the three beside it are free)
+    come = living.reject { |cr| held.key?(cr[:id]) && take.(cr, held[cr[:id]]) }
+    come.each { |cr| (0..).find { |slot| take.(cr, slot) } }
+    @battle_slots = now
+    list.map { |cr| now.key?(cr[:id]) ? cr.merge(slot: now[cr[:id]]) : cr }
+  end
+
+  # A boss is two rows high, so there are two while one is there.
+  def self.battle_rows(rows, list) = !text_mode? && list.any? { |cr| cr[:boss] == :boss } ? [rows, 2].max : rows
+
+  # The places a creature takes from this one on, in columns of so many rows; nil where a boss does not fit.
+  def self.battle_cells(cr, slot, rows)
+    return [slot] if cr[:boss] != :boss || text_mode?
+    return [slot, slot + 1] if rows == 1 # (a part too low for two rows)
+
+    (slot % rows) + 1 < rows ? [slot, slot + 1, slot + rows, slot + rows + 1] : nil
   end
 
   # 1.2.0 had a switch there: saved settings and exported files may still hold it.
@@ -596,7 +625,7 @@ module Lode
       left = max - hits.sum { |hit| hit[:at] <= now ? hit[:amount] : 0 }
       words = BATTLE_TEST_STATUSES[i % BATTLE_TEST_STATUSES.size]
       dead = left <= 0
-      { id: "t#{i}", name: name, full: name, art: art, **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
+      { id: "t#{i}", name: name, full: name, art: art, shape: art ? nil : %w[beast person ghost][i % 3], **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
         badge_lich: dead ? [] : creature_liches(words), hp: [[left, 0].max, max], target: i.zero?, dead: dead, up: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_HIT_MS > now } }
     end
     { list: list.map { |cr| battle_boss(cr.except(:up)) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }

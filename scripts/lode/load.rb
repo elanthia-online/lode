@@ -73,8 +73,10 @@ module LodeFiles
     feeds/loot
     feeds/battle
     feeds/group
+    feeds/track
     feeds/bleed
     feeds/creature_art
+    feeds/custom_art
     feeds/map_pack
     feeds/calendar_engine
     feeds/calendar
@@ -120,6 +122,7 @@ module LodeFiles
     import/warnings
     import/files
     import/window
+    session/early
     main
   ].freeze
 

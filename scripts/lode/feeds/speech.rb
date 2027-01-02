@@ -270,6 +270,7 @@ module Lode
           feed_scan(chunk)
           alert_scan(chunk)
           reconnect_hear(chunk)
+          track_hear(chunk)
         end
       rescue StandardError
         nil

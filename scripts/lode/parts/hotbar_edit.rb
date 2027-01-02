@@ -248,6 +248,7 @@ module Lode
       else
         drawn = (b[:drawn] || spec).split('.').first
         pic = HotArt.url(src, drawn, gray: window_mono?(bar))
+        drawn = HOT_PLAIN[:macro].split('.').first if pic.nil? && drawn.start_with?(CustomArt::PRE) # (deleted a moment ago)
         l << { kind: :image, src: pic || src[:prefix] + Line.file_name(drawn), x: ax, y: ay, w: at, h: at }
         l.last[:tint] = ink unless pic
       end

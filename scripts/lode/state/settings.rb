@@ -3,7 +3,7 @@
 module Lode
   def self.settings
     @settings ||= begin
-      s = (CharSettings[:settings] || ubersuite_settings).dup
+      s = (@early ? @early[:saved] : CharSettings[:settings] || ubersuite_settings).dup
       # 1.28.0's defaults, once over what was saved: extra large effects,
       # large creatures and players, the lich outline doll (a custom doll or
       # the drawn figure stays).
@@ -58,7 +58,10 @@ module Lode
     end
   end
 
-  def self.save_settings = (CharSettings[:settings] = split_bar_groups(settings).dup)
+  # Before the login there is no name to save under (session/early).
+  def self.save_settings
+    CharSettings[:settings] = split_bar_groups(settings).dup unless @early
+  end
 
   def self.debug(text) = (echo(text) if settings['display-debug'])
 
@@ -292,6 +295,11 @@ module Lode
       when 'regional-maps'
         settings['regional-maps'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['regional-maps'] ? 'the map now shows the redrawn maps, where you have them (SETTINGS, Map downloads them)' : 'the map now shows the usual maps')
+      when 'map-track'
+        raise "--map-track is #{TRACK_MODES.keys.join(', ')}" unless TRACK_MODES.key?(value.to_s.downcase)
+
+        track_set(value.to_s.downcase)
+        msg("your characters on this computer: #{TRACK_MODES[track_mode]}")
       when 'map-command'
         settings['map-command'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['map-command'] ? ';map now opens the suite\'s map while the suite is open' : ";map now starts ;map's own window again")
@@ -368,6 +376,7 @@ module Lode
     respond '  --macros=on|off                      the macro keys (MACROS in the toolbar; F-keys, numpad, sets)'
     respond '  --macro-set=<name or number>         the macro set in use (or Alt+0 to Alt+9, or the keyboard button)'
     respond '  --map-command=on|off                 ;map opens the suite\'s map (on) or ;map\'s own window (off); ;map help lists the rest'
+    respond '  --map-track=off|track|group          your characters on this computer on the map; group keeps your group together'
     respond '  --regional-maps=on|off               the redrawn maps (on) or the usual ones (off); SETTINGS, Map downloads them'
     respond '  --font-scale=0.75-3                  text size, in steps of 0.05 (or click A- / A+ at the top)'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *lode read help)'

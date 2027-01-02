@@ -108,16 +108,17 @@ module Lode
     # Every picture is read and checked before the first one is written. One in
     # the folder that is not from an earlier set is your own, and stays; none is
     # ever deleted, as a page that still names it could not be drawn.
+    # at: the folder, for another set than the creatures (CustomArt).
     # @return [Hash] all, new and kept: how many
-    def self.take(bytes, sha)
+    def self.take(bytes, sha, at = folder)
       about = nil
       pics = unpack(bytes) { |text| about = text }
-      was, before = note
-      FileUtils.mkdir_p(folder)
+      was, before = note(at)
+      FileUtils.mkdir_p(at)
       fresh = kept = 0
       here_now = {} # the pictures that are the new set's already
       sums = pics.to_h do |name, png|
-        path = File.join(folder, name)
+        path = File.join(at, name)
         sum = check(png)
         here = File.file?(path) ? check(File.binread(path)) : nil
         if here && here != sum && here != before[name] then kept += 1
@@ -133,14 +134,14 @@ module Lode
         end
         [name, sum]
       end
-      Art.place(File.join(folder, ABOUT), about) if about
-      Art.place(File.join(folder, NOTE), noted(sha, sums))
+      Art.place(File.join(at, ABOUT), about) if about
+      Art.place(File.join(at, NOTE), noted(sha, sums))
       here_now = nil
       { all: pics.size, new: fresh, kept: kept }
     ensure
       # Stopped part-way: the pictures already replaced are noted under the set that was here. The next try then
       # downloads again, and a later set does not take them for your own.
-      (Art.place(File.join(folder, NOTE), noted(was, before.merge(here_now))) rescue nil) if here_now && !here_now.empty?
+      (Art.place(File.join(at, NOTE), noted(was, before.merge(here_now))) rescue nil) if here_now && !here_now.empty?
     end
 
     def self.noted(sha, sums) = "#{sha}\n#{sums.map { |name, sum| "#{name} #{sum}\n" }.join}"
@@ -161,7 +162,7 @@ module Lode
             next
           end
           png = entry.file? && name.match?(NAME) && !pics.key?(name) && size.between?(33, EACH) && total <= MOST ? entry.read : nil
-          raise 'the file holds something that is not a creature picture' unless png && picture?(png)
+          raise 'the file holds something that is not a picture' unless png && picture?(png)
 
           pics[name] = png
         end
@@ -180,8 +181,8 @@ module Lode
     def self.check(bytes) = Zlib.crc32(bytes).to_s(16)
 
     # @return [Array(String, Hash)] the set that is here, and { file name => check }
-    def self.note
-      sha, *rest = File.readlines(File.join(folder, NOTE), chomp: true)
+    def self.note(at = folder)
+      sha, *rest = File.readlines(File.join(at, NOTE), chomp: true)
       [sha, rest.map(&:split).select { |pair| pair.size == 2 }.to_h]
     rescue SystemCallError
       [nil, {}]

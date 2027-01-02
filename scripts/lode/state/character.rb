@@ -108,7 +108,7 @@ module Lode
   end
 
   def self.lichwindows(section)
-    data = yaml_file(File.join(DATA_DIR, XMLData.game.to_s, Char.name.to_s, 'lichwindows.yaml'))
+    data = yaml_file(File.join(DATA_DIR, @early ? @early[:game] : XMLData.game.to_s, who_name, 'lichwindows.yaml'))
     data[section].is_a?(Hash) ? data[section] : {}
   end
 

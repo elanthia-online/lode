@@ -128,8 +128,11 @@ module Lode
   # The picker's headings, as the bars show them: [[title, [[drawn, name], ...]], ...].
   HOT_CIRCLE_NAMES = { 1 => 'MINOR SPIRIT', 2 => 'MAJOR SPIRIT', 3 => 'CLERIC', 4 => 'MINOR ELEMENTAL', 5 => 'MAJOR ELEMENTAL', 6 => 'RANGER',
                        7 => 'SORCERER', 9 => 'WIZARD', 10 => 'BARD', 11 => 'EMPATH', 12 => 'MINOR MENTAL', 16 => 'PALADIN' }.freeze
-  def self.hot_pic_groups
-    @hot_pic_groups ||= begin
+  # The Custom Hotbars pictures first, when there are any (CustomArt).
+  def self.hot_pic_groups = CustomArt.groups + hot_usual_groups
+
+  def self.hot_usual_groups
+    @hot_usual_groups ||= begin
       usual = [['kill.debuff', 'Kill'], ['sacrifice.debuff', 'Sacrifice'], *HOT_STANCE_DRAWN.map { |st, d| [d, "Stance #{st}"] }, ['skin.stun', 'Skin'], ['loot.stun', 'Loot'],
                ['loot_all.stun', 'Loot all'], *HOT_SNEAKS.map { |k, n| [hot_art(k.delete_prefix('hot_')), n] }, [HOT_PLAIN[:script], 'A script'], [HOT_PLAIN[:macro], 'A macro']]
       names = HOT_MOVES.keys.each_with_object({}) do |letter, out|
@@ -147,13 +150,17 @@ module Lode
     end
   end
 
-  def self.hot_pic_set = (@hot_pic_set ||= hot_pic_groups.flat_map { |_, list| list.map(&:first) }.to_h { |d| [d, true] })
+  def self.hot_pic_set = (@hot_pic_set ||= hot_usual_groups.flat_map { |_, list| list.map(&:first) }.to_h { |d| [d, true] })
 
   # A saved picture ('p:heal.alien') as its drawn name, nil for none.
   def self.hot_pic(value)
     v = value.to_s
-    v.start_with?('p:') && hot_pic_set.key?(v[2..]) ? v[2..] : nil
+    v.start_with?('p:') && (hot_pic_set.key?(v[2..]) || (v.match?(CustomArt::SAVED) && CustomArt.name_of(v[2..].delete_suffix('.stun')))) ? v[2..] : nil
   end
+
+  # An icon as a button keeps it, '' for none: one of the Custom Hotbars pictures also
+  # while it is not here, so it shows again once they are downloaded.
+  def self.hot_icon_kept(value) = hot_pic(value) || value.to_s.match?(CustomArt::SAVED) ? value.to_s : hot_icon_key(value).to_s
 
   # Its name, for the box and tips.
   def self.hot_pic_name(drawn) = hot_pic_groups.each { |_, list| list.each { |d, n| return n if d == drawn } } && drawn.to_s

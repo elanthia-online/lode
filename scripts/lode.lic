@@ -225,6 +225,9 @@
         the newest of Saga's or Wrayth's). EXPORT remembers the file you used last and
         lists the others to write over.
       - fix: a locked window could show both scroll bars on a screen scaled to 125%.
+      - feat: your group can stand under your doll in BATTLE, one under the other, where the
+        column has the room (right-click BATTLE, They stand). The room's other players keep the top.
+      - fix: arranging in a narrow window cut HIDDEN off the toolbar. Its tools take a third row then.
     v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
       - Their notes are in the script as 1.2.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic

@@ -3,11 +3,14 @@ html{scroll-behavior:smooth;scroll-padding-top:20px}
 main p,main li,main dd{color:#d8d2c8}
 main .lead{max-width:760px;margin:0 auto 26px;text-align:center}
 h3{font-size:clamp(23px,2.3vw,30px);color:#ffedc6;margin-bottom:12px;line-height:1.2}
-.hero.home{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);padding:38px 0 40px;gap:4%}
-.hero.home h1{font-size:clamp(64px,8.4vw,118px);margin:8px 0 4px}
+.hero.home{grid-template-columns:minmax(0,.52fr) minmax(0,1.48fr);padding:26px 0 40px;gap:3%}
+.hero.home h1{font-size:clamp(54px,6.9vw,88px);margin:8px 0 4px}
 .hero.home h2{display:block;font-size:clamp(20px,2vw,27px);color:#fff;margin-bottom:18px}
 .hero.home h2:before,.hero.home h2:after{display:none}
-.hero.home img{max-width:none;height:auto;border:1px solid #6d5230;border-radius:6px;box-shadow:0 0 70px #e7ba7026}
+.hero.home img{max-width:none;height:auto;border:1px solid #6d5230;border-radius:6px;box-shadow:0 0 90px #e7ba7040}
+@media(min-width:1500px){.hero.home{width:1400px;margin-inline:calc(50% - 700px)}.hero.home h1{font-size:108px}}
+.shot{margin:0;min-width:0}.shot a{display:block}
+.shot figcaption{font:14px/1.5 Arial,sans-serif;color:#b6b3af;margin-top:12px;text-align:center}
 .go{display:flex;gap:10px;flex-wrap:wrap}
 .go a{font:16px Arial,sans-serif;padding:11px 20px;border:1px solid var(--gold);border-radius:4px}
 .go a:first-child{background:var(--gold);color:#140d03}

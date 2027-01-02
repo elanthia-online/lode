@@ -663,10 +663,16 @@ module Lode
     end
   end
 
+  # Where the n-th row goes in two columns: RIGHT, LEFT, PREP and then FEET
+  # down the left, R1-R3 down the right, and more at your feet under those.
+  def self.hands_two(per)
+    [0, 1, 2, per, per + 1, per + 2, *(3...per), *(per + 3...per * 2)]
+  end
+
   # Hands and feet in a part w by h: RIGHT, LEFT, PREP, R1-R3, then FEET and
   # what is there (click one to pick it up), down each column and on into
-  # the next; as many columns as that takes (each at least L6_HAND_W), and
-  # "+N more" when not every item fits.
+  # the next (two columns: hands_two); as many columns as that takes (each at
+  # least L6_HAND_W), and "+N more" when not every item fits.
   def self.l6_hands(l, _src, s, w, h)
     hands = s[:hands] || []
     feet = (s[:treasure] || {})[:feet] || []
@@ -678,7 +684,8 @@ module Lode
     cells = per * cols
     cw = (w - 4) / cols
     nw = [30, (text_w('RIGHT', CAP_SIZE, strong: true) + 5).ceil].max
-    at = ->(i) { [4 + cw * (i / per), 2 + row_px * (i % per)] }
+    order = cols == 2 && per >= 3 && hands.size == 6 ? hands_two(per) : (0...cells).to_a
+    at = ->(i) { [4 + cw * (order[i] / per), 2 + row_px * (order[i] % per)] }
     hands.first(cells).each_with_index do |(name, value, tip), i|
       x, y = at.(i)
       label(l, x, y, nw, row_px, name, CAPTION, size: CAP_SIZE, strong: true)

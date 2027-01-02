@@ -198,6 +198,7 @@
         can show the room's unique number after Lich's in its heading, as u and the number.
         Both are off at first. A room a go command leads to is lit itself, without a frame.
       - feat: INVENTORY can leave your hands out of its list (right-click it, or SETTINGS).
+      - change: HANDS in two columns has FEET under PREP, and R1 to R3 in the second.
       - change: CALENDAR puts BY CALENDAR, the heading and the time on its first row when the
         window is wide enough for them.
       - change: the NOUN DIES line the spam filter prints for each death it hides has a switch:

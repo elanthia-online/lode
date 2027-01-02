@@ -98,6 +98,7 @@ module Lode
                                     'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false', 'creatures-head' => 'true',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
                     'players' => { 'players-head' => 'true' },
+                    'inventory' => { 'inventory-hands' => 'true' },
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
                     'battle' => { 'battle-names' => 'true', 'battle-dead' => 'count', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-loot' => 'false', 'battle-arrivals' => 'false', 'battle-hazard-lines' => 'false', 'battle-companion' => 'false', 'battle-flavor' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',

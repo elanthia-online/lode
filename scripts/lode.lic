@@ -82,6 +82,7 @@
     ;lode --part-titles=on|off  - each part's title
     ;lode --player-icons=<2-72> - player icon size
     ;lode --players-head=on|off - PLAYERS' heading
+    ;lode --inventory-hands=on|off - INVENTORY: your hands
     ;lode --gem-icons=<2-72>    - GEMSTONES icon size
     ;lode --regional-maps=on|off - the redrawn maps
     ;lode --rt-cast=on|off      - ROUNDTIME shows cast roundtime
@@ -196,6 +197,9 @@
       - feat: MAP can light the rooms your compass moves lead to (right-click MAP, Compass), and
         can show the room's unique number after Lich's in its heading, as u and the number.
         Both are off at first. A room a go command leads to is lit itself, without a frame.
+      - feat: INVENTORY can leave your hands out of its list (right-click it, or SETTINGS).
+      - change: CALENDAR puts BY CALENDAR, the heading and the time on its first row when the
+        window is wide enough for them.
       - change: the NOUN DIES line the spam filter prints for each death it hides has a switch:
         SETTINGS, or ;lode --death-lines=off.
       - fix: in a CREATURES part too low for the bounty's button under its words, the button

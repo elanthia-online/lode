@@ -29,6 +29,17 @@ module Lode
   def self.inv_live = (@inv_live ||= InvLive.new)
   def self.inv_open = (@inv_open ||= {})
   def self.item_drag? = settings['item-drag'] == true
+
+  # Whether the list starts with your hands. Off, it is what you wear and what is in it;
+  # a container you hold is still listed, and the hands part shows what you hold.
+  INV_HANDS_NAME = 'Your hands at the top (RIGHT and LEFT)'
+  def self.inventory_hands? = settings['inventory-hands'] != false
+
+  def self.inventory_hands_set(on)
+    settings['inventory-hands'] = on ? true : false
+    save_settings
+  end
+
   def self.inv_name(item) = item.name.to_s.sub(/\A(?:an?|some|the)\s+/i, '')
 
   # What each hand holds, live: { 'right' => { id:, name: } or nil, 'left' => ... }.
@@ -264,7 +275,9 @@ module Lode
     end
 
     inv_settle(snap)
-    base.merge(rows: inv_rows(snap, inv_hands), count: inv_count(snap))
+    rows = inv_rows(snap, inv_hands)
+    rows = rows.reject { |r| r[:kind] == :hand } unless inventory_hands?
+    base.merge(rows: rows, count: inv_count(snap))
   end
 
   # Whether a row can be picked up: something in a hand or inside a container.

@@ -273,6 +273,7 @@ module Lode
       *CAL_LIST.map { |c| yes_no.("cal-show-#{c[:key]}", "The #{c[:name]} calendar") },
       yes_no.('cal-grouped', 'A section for each calendar (off: every calendar in one list)'),
       yes_no.('item-drag', 'Drag items between containers (an item is never put on the ground)'),
+      yes_no.('inventory-hands', INV_HANDS_NAME),
       pick.('hot-stance-1', 'First stance button', HOT_STANCE_NAMES), pick.('hot-stance-2', 'Second stance button', HOT_STANCE_NAMES),
       yes_no.('reconnect', 'Log me back in when the connection to the game drops'),
       pick.('palette', 'Colors to choose from', PALETTE_NAMES),
@@ -427,7 +428,7 @@ module Lode
         note: "Profiles are made and changed in bigshot's own setup window (SETUP in the part): Save Current Settings as... " \
               'saves one. While that window is open, close it before picking a profile, as it saves its own settings when it closes.' },
       { name: 'Inventory', about: 'The containers you wear and hold, and what is in them.',
-        fields: [f.('item-drag')],
+        fields: [f.('item-drag'), f.('inventory-hands')],
         note: "Type *lode inventory to search everything you wear, hold and carry, or *lode inventory and a word (*lode inventory sapphire). " \
               "Pick an item there to see what LOOK, ANALYZE and RECALL say about it, or to move it. FIND in the part opens it too, " \
               "and so does the find items quick link.\n" \

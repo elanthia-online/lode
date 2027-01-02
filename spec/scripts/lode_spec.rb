@@ -1667,6 +1667,28 @@ RSpec.describe 'lode.lic' do
       end
     end
 
+    it 'puts BY CALENDAR, the heading and the time on the first row when there is room, and under the buttons when not' do
+      m = { view: 'upcoming', back: false, nav: false, group_chip: true, grouped: false, heading: 'Next 7 days', status: '7:17 AM CST, updated 4 min ago', lines: [] }
+      draw = lambda do |w|
+        l = []
+        suite.calendar_layers(l, spec.art, m, w, 300)
+        at = ->(text) { l.find { |x| x[:text] == text } }
+        top = l.find { |x| x[:kind] == :region && x[:key] == 'cal_v_upcoming' }[:y1]
+        [top, l.find { |x| x[:kind] == :region && x[:key] == 'cal_group' }, at.('Next 7 days'), at.(m[:status]), l]
+      end
+      top, chip, heading, status, all = draw.(1300)
+      expect(chip[:y1]).to eq(top)
+      expect([heading[:y], status[:y]]).to all(be_between(top, top + 4)) # (words sit a little lower in a row than its buttons)
+      expect(chip[:x2]).to be < heading[:x]
+      expect(heading[:x] + heading[:w]).to be <= status[:x]
+      expect(status[:x] + status[:w]).to be <= 1300
+      expect(all.count { |x| x[:text] == 'Next 7 days' }).to eq(1)
+      top, chip, heading, status, = draw.(600) # the buttons fit one row, the words do not: as before
+      expect(chip[:y1]).to be > top
+      expect(heading[:y]).to be > chip[:y1]
+      expect(status[:y]).to be > heading[:y]
+    end
+
     it 'folds its buttons behind MENU when narrow, beside BACK, so the event shows' do
       d = { ref: 'aaaaaaaaaaaa', title: '[Prime] Crimson Legion - Drill', when: 'Thu Dec 24, 2026, 8:00 PM - 9:00 PM CST', where: 'Town square',
             calendar: 'Prime', alarm: false, mine: nil, rooms: [], description: [] }
@@ -8361,6 +8383,20 @@ RSpec.describe 'lode.lic' do
       expect(suite.inv_open).to eq("1" => true, "3" => true, "6" => true)
       suite.inv_click({ kind: :shut_all })
       expect(suite.inv_open).to be_empty
+    end
+
+    it "lists your hands first, or leaves them out by its switch" do
+      allow(suite).to receive_messages(part_read?: true, inv_feed: :feed, inv_refresh: nil, inv_view: snap_of.new([]), inv_settle: nil, inv_count: 0, inv_note: nil, save_settings: nil,
+                                       inv_hands: { 'right' => { id: '9', name: 'a steel sword', noun: 'sword' } })
+      suite.settings.delete('inventory-hands')
+      expect(suite.inventory_state({})[:rows].map { |r| [r[:kind], r[:side], r[:name]] }).to eq([[:hand, 'right', 'a steel sword'], [:hand, 'left', nil]])
+      suite.inventory_hands_set(false)
+      expect(suite.inventory_state({})[:rows]).to eq([])
+      suite.inventory_hands_set(true)
+      expect(suite.inventory_state({})[:rows].size).to eq(2)
+      expect(suite::PART_SWITCHES['inventory']).to eq('inventory-hands' => 'true')
+    ensure
+      suite.settings.delete('inventory-hands')
     end
 
     it "does nothing before the inventory is read" do

@@ -147,6 +147,7 @@ module Lode
     'bigshot-restart'        => true,
     'bigshot-start'          => false,
     'item-drag'              => false,
+    'inventory-hands'        => true, # INVENTORY: the RIGHT and LEFT rows at its top
     'hot-stance-1'           => 'offensive',
     'hot-stance-2'           => 'defensive',
     'hot-captions'           => true,

@@ -202,6 +202,11 @@ module Lode
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
+      # INVENTORY: your hands at the top of its list, or not.
+      inv_hands = if id == 'inventory'
+                    hands = inventory_hands?
+                    { on: hands, flip: @style_procs[[id, :hands, hands]] ||= proc { @style_queue << [:dialog, :inv_hands, !hands] } }
+                  end
       # Its heading, on or off.
       heading = if HEAD_PARTS.key?(id)
                   shown = settings[HEAD_PARTS[id]] != false
@@ -349,6 +354,10 @@ module Lode
           if heading
             divider(key: 'd_head')
             button(key: 'part_head', label: HEAD_NAMES[id], indicator: :check, checked: heading[:on], on: { activate: heading[:flip] })
+          end
+          if inv_hands
+            divider(key: 'd_inv_hands')
+            button(key: 'inv_hands', label: INV_HANDS_NAME, indicator: :check, checked: inv_hands[:on], on: { activate: inv_hands[:flip] })
           end
           if hero
             divider(key: 'd_hero')

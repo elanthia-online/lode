@@ -293,7 +293,8 @@ module Lode
   # The scroll box and the map in it. Where it starts is said once: for your
   # room, for the keys, for a new size. Each is a box of its own (its key has
   # a number), so the browser takes the new place; else the map stays where
-  # a drag left it through every redraw.
+  # a drag left it through every redraw. One that was off the page (clicks
+  # the creatures', another tab) is new too: it starts where the drag left it.
   def self.battle_map_box(mv, set, side, px, events)
     bw, bh = side
     ox, oy = mv[:offset]
@@ -304,7 +305,7 @@ module Lode
     mx, my = mv[:focus] || [ox + (iw / 2), oy + (ih / 2)]
     pan = battle_map_pan_in([mv[:src], mx, my], [[ox, iw, mx, bw], [oy, ih, my, bh]])
     wide = [(bw * px).round, (bh * px).round]
-    about = [mv[:src], mx, my, wide, px, battle_map_moves]
+    about = [mv[:src], mx, my, wide, px, battle_map_moves, @battle_map_mounts.to_i]
     unless @battle_map_box && @battle_map_box[:about] == about
       home = [mx - ox + off[0], my - oy + off[1]]
       start = [0, 1].map { |i| (((home[i] + pan[i]) * px) - (wide[i] / 2.0)).round.clamp(0, [([cw, ch][i] * px).floor - wide[i], 0].max) }
@@ -317,6 +318,12 @@ module Lode
              initial_scroll: { x: now[:start][0], y: now[:start][1] }, on: { scrolled: now[:scrolled] } },
       canvas: { key: 'l6bmap_canvas', width: cw, height: ch, scale: px, clip_layers: true, surface_events: true,
                 layers: battle_map_sheet(mv, set, off, [cw, ch]), on: battle_map_procs(events).slice(:surface_activate, :zoom) } }
+  end
+
+  # After each page: whether the box was on it.
+  def self.battle_map_on_page(on)
+    @battle_map_mounts = @battle_map_mounts.to_i + 1 if @battle_map_mounted && !on
+    @battle_map_mounted = on
   end
 
   # The map on its own canvas: its picture, and everywhere on it its marks and the places that say something.

@@ -3299,7 +3299,8 @@ RSpec.describe 'lode.lic' do
       reader = Thread.new do
         while (line = lich.gets)
           code = line[/\A;eq .*lode="(\h+) /, 1]
-          code ? lich.write("<output class=\"\" lode=\"#{code} #{@up ? 'yes' : 'no'}\"/>\r\n") : lines << line.chomp
+          @asked = @asked.to_i + 1 if code
+          code ? lich.write("<output class=\"\" lode=\"#{code} #{@up ? 'yes' : (@busy ? 'wait' : 'no')}\"/>\r\n") : lines << line.chomp
         end
       rescue IOError, SystemCallError
         nil
@@ -3360,6 +3361,42 @@ RSpec.describe 'lode.lic' do
         sleep 1.5
         expect(got).to eq([connector::FIRST_LINE, *([''] * connector::WAKES)])
       end
+    end
+
+    it 'sends no more empty lines than that when the character is named late or not at all' do
+      login({ wake: 0.05 }, answers: false, known: false) do |lich, got|
+        sleep 1.5
+        expect(got).to eq([''] * connector::WAKES)
+        lich.write("<playerID id='1'/>\r\n")
+        sleep 0.5
+        expect(got).to eq(([''] * connector::WAKES) + [connector::FIRST_LINE])
+      end
+    end
+
+    it 'waits for an autostart that still runs, and starts the suite once that has ended' do
+      @busy = true
+      lines = typed(autostart: 0.1, settle: 0.1) do |lich|
+        sleep 0.6
+        expect(@asked).to be > 1 # (it asked again, and typed nothing)
+        @busy = false
+        lich.write("--- Lich: autostart has exited.\r\n")
+      end
+      expect(lines.first).to eq(';lode')
+      @busy = true
+      expect(typed(autostart: 0.1, settle: 0.1) { |lich| @up = true; lich.write("--- Lich: autostart has exited.\r\n") }).to eq([]) # autostart had it in its list
+    end
+
+    it 'does not wait for an autostart without end' do
+      @busy = true
+      expect(typed(autostart: 0.1, patience: 0.7, start: 30) { |_| sleep 0.5 }).to eq([';lode'])
+    end
+
+    it 'asks Lich for both in one line, the suite first' do
+      asked = lambda do |*running|
+        stub_const('Script', double('Script')).tap { |one| allow(one).to receive(:running?) { |name| running.any? { |is| is.match?(/^#{name}$/i) } } }
+        eval(connector::QUESTION[/%\[.*\]/], binding, __FILE__, __LINE__)[/lode="CODE (\w+)"/, 1] # rubocop:disable Security/Eval
+      end
+      expect([asked.('lode', 'autostart'), asked.('autostart'), asked.('custom/autostart'), asked.('my_autostart'), asked.()]).to eq(%w[yes wait wait no no])
     end
 
     it 'sends an empty line to a game that says nothing of the character either' do
@@ -5943,6 +5980,30 @@ RSpec.describe 'lode.lic' do
       expect(suite).to receive(:part_hide).with('esphelp')
       suite.esp_module('esphelp', false)
       suite.esp_module('story', false) # not a channel
+    end
+
+    it 'finds a free place from HIDDEN too, where the one it has lies over another part' do
+      store.replace(suite::DEFAULT_SETTINGS.merge('design' => 'l6', 'l6' => suite::L6_IDS.to_h { |id| [id, [0, 0, 200, 150, id == 'map']] }
+                                                                                         .merge('map' => [1242, 0, 400, 300, true], 'esphelp' => [1242, 0, 400, 120, false], 'speech' => [0, 0, 200, 150, false])))
+      allow(suite).to receive(:save_settings)
+      suite.l6_click('l6_show_esphelp')
+      x, y, w, h, on = store['l6']['esphelp']
+      expect(on).to be(true)
+      expect(x >= 1642 || x + w <= 1242 || y >= 300 || y + h <= 0).to be(true)
+      suite.l6_click('l6_show_speech') # any other part goes where it was
+      expect(store['l6']['speech']).to eq([0, 0, 200, 150, true])
+    end
+
+    it 'answers the command with where the channel goes now' do
+      said = []
+      allow(suite).to receive(:msg) { |line| said << line }
+      allow(suite).to receive(:l6_view).and_return({ rects: {} })
+      expect(suite.esp_said('esphelp', true)).to eq('THOUGHTS shows Help')
+      expect(suite.esp_said('esphelp', false)).to eq('THOUGHTS no longer shows Help')
+      allow(suite).to receive(:l6_view).and_return({ rects: { 'esphelp' => [0, 0, 9, 9] } })
+      suite.instance_variable_set(:@esp_apart, nil) # (as at the start, before the board was read)
+      expect(suite.esp_said('esphelp', true)).to match(/set to show Help, but Help goes to its own module/)
+      expect(suite.esp_said('esphelp', false)).to eq('THOUGHTS no longer shows Help')
     end
 
     it 'has both choices in the right-click menu of THOUGHTS, and no other part has them' do
@@ -8865,6 +8926,9 @@ RSpec.describe 'lode.lic' do
       suite.inventory_hands_set(true)
       expect(suite.inventory_state({})[:rows].size).to eq(2)
       expect(suite::PART_SWITCHES['inventory']).to eq('inventory-hands' => 'true')
+      expect(suite.inv_places).to eq('a container or an empty hand')
+      suite.inventory_hands_set(false) # (no hand to let go over)
+      expect(suite.inv_places).to eq('a container')
     ensure
       suite.settings.delete('inventory-hands')
     end
@@ -10320,22 +10384,44 @@ RSpec.describe 'lode.lic' do
         # a command that gets no prompt (one of Lich's own) is owed nothing after a while
         $_CLIENTBUFFER_.push(+';somescript')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
-        suite.instance_variable_set(:@loot_owed_at, Time.now.to_f - suite::LOOT_ANSWER_SECS - 1)
+        suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
         expect(suite.loot_hear(looked, heard)).to be_nil
         # ... and a later command does not renew what was owed: only its own prompt is waited for
         $_CLIENTBUFFER_.push(+';otherscript')
         expect(suite.loot_hear(looked, heard)).to equal(looked)
-        suite.instance_variable_set(:@loot_owed_at, Time.now.to_f - suite::LOOT_ANSWER_SECS - 1)
+        suite.instance_variable_set(:@loot_owed, [Time.now.to_f - suite::LOOT_ANSWER_SECS - 1])
         $_CLIENTBUFFER_.push(+'info')
         expect([suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([prompt, nil])
         # two commands as the first things sent since LODE began to listen: each is owed its prompt too
         $_CLIENTBUFFER_ = []
         suite.instance_variable_set(:@loot_sent, :none)
-        suite.instance_variable_set(:@loot_owed, 0)
+        suite.instance_variable_set(:@loot_owed, [])
         $_CLIENTBUFFER_.push(+'look at golem', +'look at golem')
         expect([suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([looked, prompt, looked, prompt, nil])
+        # one that never gets a prompt is owed nothing after its own five seconds, however busy you are meanwhile
+        start = Time.now
+        clock = ->(secs) { allow(Time).to receive(:now).and_return(start + secs) }
+        clock.(100)
+        $_CLIENTBUFFER_.push(+';quiet')
+        expect(suite.loot_hear(looked, heard)).to equal(looked)
+        after = [4, 8, 12].map do |secs|
+          clock.(100 + secs)
+          $_CLIENTBUFFER_.push(+'info')
+          waiting = suite.loot_hear(looked, heard)
+          suite.loot_hear(prompt, heard)
+          [waiting, suite.loot_hear(looked, heard)]
+        end
+        expect(after).to eq([[looked, looked], [looked, nil], [looked, nil]])
+        # two that are both answered are each waited for
+        clock.(200)
+        $_CLIENTBUFFER_.push(+'info')
+        suite.loot_hear(looked, heard)
+        clock.(202)
+        $_CLIENTBUFFER_.push(+'look')
+        expect([suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard)]).to eq([prompt, looked, prompt, nil])
+        allow(Time).to receive(:now).and_call_original
         $_CLIENTBUFFER_ = sent_was
-        %i[@loot_sent @loot_owed @loot_owed_at].each { |v| suite.instance_variable_set(v, nil) }
+        %i[@loot_sent @loot_owed].each { |v| suite.instance_variable_set(v, nil) }
         other = same.sub('glows', 'shudders')
         expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
         at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
@@ -10437,6 +10523,31 @@ RSpec.describe 'lode.lic' do
         first = as.call(second)
         suite.loot_seen_save
         expect([on_disk.call.key?(plain.('growls')), suite.loot_seen_rows.map(&:first).include?(plain.('growls'))]).to eq([false, false])
+        # another LODE cleared a line this one has counted: with the list of clears unreadable, once or
+        # twice, nothing is written and the line does not come back; what else was counted is kept
+        [1, 2].each do |fails|
+          line = "coughs#{'s' * fails}"
+          other = "sneezes#{'s' * fails}"
+          learn.call(line, 6)
+          suite.loot_seen_save
+          here = as.call({})
+          suite.loot_seen_clear('lines' => [plain.(line)])
+          as.call(here)
+          learn.call(line, 1)
+          learn.call(other, 2)
+          left = fails
+          allow(File).to receive(:read).and_wrap_original do |m, path, *rest|
+            raise Errno::EACCES if path == suite.loot_clear_path && (left -= 1) >= 0
+
+            m.call(path, *rest)
+          end
+          fails.times do
+            suite.loot_seen_save
+            expect([on_disk.call.key?(plain.(line)), on_disk.call.key?(plain.(other)), suite.instance_variable_get(:@loot_seen_new)]).to eq([false, false, true])
+          end
+          suite.loot_seen_save
+          expect([on_disk.call.key?(plain.(line)), on_disk.call[plain.(other)]]).to eq([false, 2])
+        end
         # one LODE is about to write six sightings when another clears that line: it is not written back
         learn.call('paces')
         other = first
@@ -15322,6 +15433,24 @@ RSpec.describe 'lode.lic' do
           expect(events).to be_empty
           hears(canvas, :zoom).call(report(direction: :in))
           expect(events.pop(true)).to eq([:map, :zoom, 'in'])
+        end
+
+        it 'goes on from where a drag left it after clicks were the creatures\' for a while' do
+          page(aimed)
+          first = found(/\Al6bmap_\d+\z/)
+          at = first.props[:initial_scroll]
+          scrolled = hears(first, :scrolled)
+          scrolled.call(report(position_x: at[:x] + 92, position: at[:y] - 62))
+          page(look)
+          expect(found(/\Al6bmap_/)).to be_nil
+          page(aimed)
+          back = found(/\Al6bmap_\d+\z/)
+          expect(back.props[:key]).not_to eq(first.props[:key])
+          expect(back.props[:initial_scroll][:x]).to be_within(1).of(at[:x] + 92)
+          expect(back.props[:initial_scroll][:y]).to be_within(1).of(at[:y] - 62)
+          scrolled.call(report(position_x: 0, position: 0)) # a late word of the box that is gone
+          page(aimed)
+          expect(found(/\Al6bmap_\d+\z/).props.values_at(:key, :initial_scroll)).to eq(back.props.values_at(:key, :initial_scroll))
         end
 
         it 'says where the map starts once: a redraw leaves it where a drag put it, the keys go on from there, and a new room has it on you' do

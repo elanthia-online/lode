@@ -282,7 +282,7 @@ module Lode
         msg "#{L6_NAMES[HEAD_PARTS.key(name)]} #{settings[name] ? 'shows' : 'no longer shows'} its heading"
       when *ESP_KEYS.values
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
-        msg "THOUGHTS #{settings[name] ? 'shows' : 'no longer shows'} #{ESP_CHANNELS[ESP_KEYS.key(name)].last}"
+        msg esp_said(ESP_KEYS.key(name), settings[name])
       when 'inventory-hands'
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg "INVENTORY #{settings[name] ? 'lists' : 'no longer lists'} your hands"

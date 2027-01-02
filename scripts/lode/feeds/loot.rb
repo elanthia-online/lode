@@ -122,7 +122,7 @@ module Lode
   def self.loot_start(events)
     @loot_heard = true
     @loot_sent = $_CLIENTBUFFER_&.last || :none # (only what is sent from now on is waited for)
-    @loot_owed = 0
+    @loot_owed = []
     @loot_open = nil
     hook = proc do |text|
       loot_hear(text, events)
@@ -305,28 +305,29 @@ module Lode
   end
 
   # Whether a command that went to the game, typed or a script's, still waits for its prompt.
-  # Each prompt answers one of them; one that gets none (a Lich command, say) is owed no longer
-  # after LOOT_ANSWER_SECS.
+  # Each has LOOT_ANSWER_SECS of its own, so one that gets no prompt (a Lich command, say) is
+  # owed no longer after them, whatever is sent meanwhile. A prompt does not say what it answers:
+  # it is taken for the newest command's, so that an old one without a prompt runs out.
   def self.loot_answer?
     loot_sent_look
-    return false unless @loot_owed.to_i.positive?
-    return true if Time.now.to_f - @loot_owed_at.to_f < LOOT_ANSWER_SECS
-
-    @loot_owed = 0
-    false
+    loot_owed_now.any?
   end
 
-  # Counts the commands sent since the last look.
+  # When each command that still waits was sent, the oldest first.
+  def self.loot_owed_now
+    late = Time.now.to_f - LOOT_ANSWER_SECS
+    @loot_owed = (@loot_owed || []).select { |at| at > late }
+  end
+
+  # Takes in the commands sent since the last look.
   def self.loot_sent_look
     sent = $_CLIENTBUFFER_
     last = sent&.last
     return if last.nil? || last.equal?(@loot_sent)
 
-    now = Time.now.to_f
-    @loot_owed = 0 if now - @loot_owed_at.to_f >= LOOT_ANSWER_SECS # (what was owed and never came is not renewed by a new command)
     at = @loot_sent == :none ? -1 : (@loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }) # (:none: nothing had been sent when LODE began to listen)
-    @loot_owed = [@loot_owed.to_i + (at ? sent.size - 1 - at : 1), LOOT_OWED_MOST].min
-    @loot_owed_at = now
+    more = [at ? sent.size - 1 - at : 1, LOOT_OWED_MOST].min
+    @loot_owed = (loot_owed_now + ([Time.now.to_f] * more)).last(LOOT_OWED_MOST)
     @loot_sent = last
   rescue StandardError
     nil
@@ -334,7 +335,7 @@ module Lode
 
   def self.loot_prompted
     loot_sent_look
-    @loot_owed = @loot_owed.to_i - 1 if @loot_owed.to_i.positive?
+    @loot_owed = loot_owed_now[0...-1]
   end
 
   def self.loot_combat_hidden?
@@ -440,14 +441,15 @@ module Lode
   # Takes out of this LODE's table what any LODE cleared since it last looked. Each LODE writes
   # the whole table, so one that did not clear would put a cleared line back otherwise.
   # now: look whatever the time (before a write, after a clearing).
+  # log: the clears, where they are read already.
   # @return [Integer] how many lines went
-  def self.loot_clears_apply(now: false)
+  def self.loot_clears_apply(now: false, log: nil)
     seen = @loot_seen or return 0
     at = Time.now.to_f
     return 0 if !now && at - @loot_clear_looked.to_f < LOOT_CLEAR_LOOK
 
     @loot_clear_looked = at
-    fresh = loot_clears_read.select { |one| one['at'] > @loot_clear_at.to_f }
+    fresh = (log || loot_clears_read).select { |one| one['at'] > @loot_clear_at.to_f }
     return 0 if fresh.empty?
 
     @loot_clear_at = fresh.map { |one| one['at'] }.max
@@ -565,18 +567,20 @@ module Lode
   # now, so two that learn different lines keep both, and a line cleared meanwhile stays cleared.
   # All of it is one step under the lock: the clears of the others are taken in, this LODE's own
   # are told, and the table is read, cleared of what it has not taken in yet, added to and written.
-  # A file that is there and cannot be read is never written over: the next turn tries again.
+  # A file that is there and cannot be read is never written over, and without the clears nothing
+  # is added either (it would put back what another LODE cleared): the next turn tries again.
   def self.loot_seen_save
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
     done = loot_locked do
-      loot_clears_apply(now: true)
+      log = loot_clears_read(strict: true) or next false
+      loot_clears_apply(now: true, log: log)
       next false unless loot_clears_tell
 
       disk, taken, none = loot_seen_raw
       next false if disk.nil?
 
-      log = loot_clears_read
+      log = loot_clears_read(strict: true) or next false # (with what was just told)
       late = log.select { |one| one['at'] > taken }
       disk.delete_if { |line, _| late.any? { |one| loot_cleared?(one, line) } }
       taken = [taken, *log.map { |one| one['at'] }].max

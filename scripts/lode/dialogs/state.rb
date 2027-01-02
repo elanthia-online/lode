@@ -439,7 +439,7 @@ module Lode
               "To show the part: CUSTOMIZE LAYOUT, HIDDEN, Inventory. Click a container to list what is in it.\n" \
               "How many items you carry is at its top right. A + after it means a locked container may hold more: click it once " \
               "(INVENTORY QUANTITY) and the game's own count is kept from then on.\n" \
-              "With dragging on, drag an item onto another container (or onto anything inside it), or onto an empty hand. " \
+              "With dragging on, drag an item onto another container (or onto anything inside it), or onto an empty hand while your hands are listed. " \
               "The item goes through a free hand, so one hand must be empty.\n" \
               'Nothing is ever dropped: let go anywhere else and no command is sent, and if the container is closed, full or ' \
               'refuses the item, it stays in your hand.' },

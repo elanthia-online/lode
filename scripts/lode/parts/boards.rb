@@ -179,6 +179,8 @@ module Lode
     return d[id] if d[id]
 
     @board_spots ||= {}
+    return @board_spots[[key, id]] if @board_spots[[key, id]]
+
     want = { 'battle' => BATTLE_START, 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
              'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START,
              **HOT_SPLITS.to_h { |part| [part, HOTMAGIC_START] }, **ESP_CHANNELS.keys.to_h { |part| [part, ESP_START] } }.fetch(id, [400, L6_STREAM_H])

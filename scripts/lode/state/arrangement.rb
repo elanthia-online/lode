@@ -623,7 +623,9 @@ module Lode
       l6_save(hide, on: false)
       @l6_menu = false
       @l6_size = nil if @l6_size && @l6_size[:id] == hide
-    when /\Al6_show_(\w+)\z/ then l6_save(Regexp.last_match(1), on: true)
+    when /\Al6_show_(\w+)\z/
+      id = Regexp.last_match(1)
+      ESP_CHANNELS.key?(id) ? esp_module(id, true) : l6_save(id, on: true)
     end
   end
 

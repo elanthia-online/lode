@@ -409,6 +409,7 @@ module Lode
     end
     Thread.current[:lode_bare] = bare_was
     Thread.current[:lode_map_live] = nil
+    battle_map_on_page(battle_live ? true : false)
     Thread.current[:lode_nolines] = lines_was
     Thread.current[:lode_chips] = chips_was
     Thread.current[:lode_back] = nil

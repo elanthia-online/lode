@@ -35,6 +35,9 @@ module Lode
   INV_HANDS_NAME = 'Your hands at the top (RIGHT and LEFT)'
   def self.inventory_hands? = settings['inventory-hands'] != false
 
+  # Where an item can be let go, in words.
+  def self.inv_places = inventory_hands? ? 'a container or an empty hand' : 'a container'
+
   def self.inventory_hands_set(on)
     settings['inventory-hands'] = on ? true : false
     save_settings
@@ -357,7 +360,7 @@ module Lode
         end
       else
         label(l, x, y, rw, row_px, clip_w(r[:name], rw, BODY_SIZE), moving ? CAPTION : VALUE, size: BODY_SIZE)
-        tip = st[:drag_on] ? "#{r[:name]}: click for its menu, or drag it onto a container or an empty hand" : "#{r[:name]}: click for its menu"
+        tip = st[:drag_on] ? "#{r[:name]}: click for its menu, or drag it onto #{inv_places}" : "#{r[:name]}: click for its menu"
       end
       l << { kind: :region, key: "inv_r_#{i}", x1: 0, y1: y, x2: w - 4, y2: y + row_px, label: tip }
       hits << [0, y, w, y + row_px, r]
@@ -483,7 +486,7 @@ module Lode
       return inv_click(d[:row], ev[2], ev[3]) unless d[:live]
 
       to = inv_target(inv_hit(inv_local(ev[2], ev[3])), d[:row])
-      to ? inv_move_start(d[:row], to) : inv_say('Not moved: let go over a container or an empty hand.')
+      to ? inv_move_start(d[:row], to) : inv_say("Not moved: let go over #{inv_places}.")
       true
     else false
     end

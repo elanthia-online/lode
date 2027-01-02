@@ -113,6 +113,15 @@ module Lode
     save_settings
   end
 
+  # What the command answers: what is set, and where the channel goes now.
+  def self.esp_said(id, on)
+    name = ESP_CHANNELS[id].last
+    safely('channels', nil) { esp_view(l6_view) } # (none was read yet at the start)
+    return "THOUGHTS #{on ? 'shows' : 'no longer shows'} #{name}" unless on && Array(@esp_apart).include?(id.to_sym)
+
+    "THOUGHTS is set to show #{name}, but #{name} goes to its own module while that is on the board"
+  end
+
   # A channel in a module of its own, or back in THOUGHTS.
   def self.esp_module(id, on)
     return unless ESP_CHANNELS.key?(id.to_s)

@@ -598,6 +598,7 @@ module Lode
           wake: 1,      # no prompt yet, and our last line this long ago -> an empty line
           autostart: 3, # first prompt -> start it ourselves if no autostart did
           settle: 0.5,  # autostart has ended -> the same, without waiting longer
+          patience: 60, # first prompt -> start it although autostart still runs
           start: 45,    # start command -> it must be running
           grace: 20,    # exit -> give up waiting for a restart
           answer: 5,    # a question to Lich -> ask again
@@ -619,9 +620,9 @@ module Lode
         ENDED = %r{\A(?:<[^>]*>)*--- Lich: (?:custom/)?#{SCRIPT} (?:has exited\.|was killed\.)}
 
         # Runs quietly in Lich and writes its answer to this connection alone, as a
-        # tag frontends ignore.
+        # tag frontends ignore. wait: it does not run, but autostart does.
         QUESTION = ';eq $_CLIENT_.puts_main_stream(%[<output class="" lode="CODE ' \
-                   "\#{Script.running?('#{SCRIPT}') ? :yes : :no}\"/>])".freeze
+                   "\#{Script.running?('#{SCRIPT}') ? :yes : Script.running?('(?:custom/)?autostart') ? :wait : :no}\"/>])".freeze
 
         class Session
           attr_reader :events
@@ -636,9 +637,10 @@ module Lode
             @lock = Mutex.new
             @prompted_at = nil
             @woken_at = nil # the last line sent to have the game go on
-            @wakes = 0
+            @wakes = 0 # empty lines sent
             @known = false
             @autostarted_at = nil
+            @held_at = nil # the last time autostart was found still running
             @state = :login # then :starting (we started it) and :up
             @start_sent_at = nil
             @exited_at = nil # the first exit line of this wait
@@ -690,8 +692,8 @@ module Lode
                 wake(FIRST_LINE)
               end
               @autostarted_at ||= now if @state == :login && line.match?(AUTOSTARTED)
-              if @code && (answer = line[/<output class="" lode="#{@code} (yes|no)"/, 1])
-                answered(answer == 'yes')
+              if @code && (answer = line[/<output class="" lode="#{@code} (yes|wait|no)"/, 1])
+                answer == 'wait' && hold? ? hold : answered(answer == 'yes')
               elsif @state != :login && line.match?(ENDED)
                 @last_exit = now
                 @exited_at ||= @last_exit
@@ -710,10 +712,10 @@ module Lode
 
                 @asks < ASKS ? ask : answered(false)
               elsif !@prompted_at
-                wake('') if @wakes <= WAKES && t - (@woken_at || @started_at) > @times[:wake]
+                wake('') if @wakes < WAKES && t - (@woken_at || @started_at) > @times[:wake]
                 give_up('the game did not finish logging in') if t - @started_at > @times[:login]
               elsif @state == :login
-                ask if t - @prompted_at > @times[:autostart] || (@autostarted_at && t - @autostarted_at > @times[:settle])
+                ask if login_due?(t)
               elsif @exited_at
                 ask if t - @exited_at > @times[:grace]
               elsif @state == :starting
@@ -724,9 +726,28 @@ module Lode
 
           def wake(line)
             @woken_at = now
-            @wakes += 1
+            @wakes += 1 if line.empty?
             write(line)
             event(:woke)
+          end
+
+          # Whether to ask now: soon after autostart's end, or a while after the
+          # first prompt, and again every while as long as autostart still runs.
+          def login_due?(now)
+            return true if @autostarted_at && now - [@autostarted_at, @held_at].compact.max > @times[:settle]
+
+            now - (@held_at || @prompted_at) > @times[:autostart]
+          end
+
+          # Before the script was first started autostart may still be about to
+          # start it: that is waited for, but not without end.
+          def hold? = @state == :login && now - @prompted_at < @times[:patience]
+
+          def hold
+            @held_at = now
+            @asked_at = @code = nil
+            @asks = 0
+            event(:held)
           end
 
           # Asks Lich whether the script is running.

@@ -35,6 +35,7 @@ module Lode
   def self.simple_px(k = 1.0) = (SIMPLE_TEXT * font_scale * k).round(1).clamp(6, 96)
 
   def self.render_simple(ui, m, src, events)
+    battle_map_on_page(false)
     w, h = m[:window] || [900, 900]
     top_was = Thread.current[:lode_top]
     bare_was = Thread.current[:lode_bare]

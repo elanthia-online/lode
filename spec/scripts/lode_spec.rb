@@ -9531,6 +9531,8 @@ RSpec.describe 'lode.lic' do
         words = l.select { |ly| ly[:kind] == :label }
         expect(words.map { |ly| ly[:text] }).to eq(['+1 crystal wand', '163 silver', 'old boot'])
         expect(words.map { |ly| ly[:emphasis] }).to eq(%i[strong normal normal])
+        ink = suite::BATTLE_LOOT_INK # white where it lies, yellow once you hold it, silver and items alike
+        expect(words.map { |ly| ly[:foreground] }).to eq([ink[:got], ink[:found], ink[:found]])
         over = words.first(2)
         expect(over.map { |ly| ly[:x] + (ly[:w] / 2) }).to all(be_within(3).of(200 + 100 + 40)) # centred on the creature's place
         expect(over.map { |ly| ly[:y] }).to eq([60, 60 + suite.row_px]) # from the top of its picture down, the newest first

@@ -276,7 +276,8 @@ module Lode
   end
 
   BATTLE_LOOT_W = 240 # the most the list of what a search gave takes, across
-  BATTLE_LOOT_INK = { 'silver' => GOLD, 'boost' => rgb(120, 214, 150) }.freeze
+  # A find is white where it lies and yellow once you hold it; a boost, which is given and not picked up, green.
+  BATTLE_LOOT_INK = { found: rgb(255, 255, 255), got: rgb(255, 220, 90), 'boost' => rgb(120, 214, 150) }.freeze
 
   # What your searches and skinning gave (feeds/loot.rb): each find over the
   # creature it came from, where that one was last drawn (spots), the newest
@@ -314,7 +315,7 @@ module Lode
   # One find: its words on a plate of their own width. One in your hands is said brighter.
   def self.battle_find(l, one, text, x, y, w)
     l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: row_px, color: rgb(8, 10, 14, 0.78) }
-    label(l, x + 4, y, w - 8, row_px, text, BATTLE_LOOT_INK[one[:kind]] || VALUE, align: :center, size: BODY_SIZE, strong: one[:got] == true)
+    label(l, x + 4, y, w - 8, row_px, text, BATTLE_LOOT_INK[one[:kind]] || BATTLE_LOOT_INK[one[:got] ? :got : :found], align: :center, size: BODY_SIZE, strong: one[:got] == true)
   end
 
   # The players along the top, the creatures and the hazards, in at[:w] by at[:h]

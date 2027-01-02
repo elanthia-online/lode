@@ -123,154 +123,27 @@
   game: Gemstone
   Required: Lich >= 5.28.0
   Tags: lode, uberbar, suite, vitals, paperdoll, experience, players, creatures, effects, calendar, webui
-  Version: 1.3.0
+  Version: 1.4.0
 
   Recently changed:
-    v1.3.0 (2027-01-01)
-      - feat: BATTLE shows the phylactery a lich leaves behind. Its picture cracks as you
-        strike it, and under it are the seconds until the lich rises, in gold for the last ten.
-        It keeps its place however full the room is. GET PICTURES in BATTLE brings the
-        new pictures.
-      - change: in BATTLE a wooden doll is half as tall as its fetish master, and a treekin sapling
-        three quarters as tall as its druid. A kobold is smaller than a big ugly kobold.
-      - feat: BATTLE shows your injury doll at its right (right-click BATTLE, Your injury doll, to
-        have it at the left or not at all). Your statuses are over it, your debuffs at its left and
-        your buffs at its right, and the damage you take rises over it as a red number, twice the
-        size of a creature's, and stays twice as long. The doll has a size of its own, a click on
-        a wound cures or tends it, and the creatures face it.
-      - feat: your bars in BATTLE can go under that doll, plain or compact: two a row as BARS draws
-        them, with your roundtime and cast roundtime as bars that run down. LUM, FASH, RPA and 50%
-        are there too, each on or off apart from BARS.
-      - feat: a fixed formation for BATTLE (right-click BATTLE, Creature formation): every creature
-        one size, each in the place it took, the first one nearest you, in one to four rows. Nothing
-        moves or changes size as creatures come and go. Its menu has a sketch of it. In the
-        dynamic formation, which is how it starts, they stand at the left, in the middle or at
-        the right.
-      - feat: your group along the top of BATTLE shows where each one is hurt, in words (R arm 2 is
-        a rank 2 wound of the right arm), and the statuses only they can see, for your own characters
-        in LODE on the same computer: the small file each LODE keeps there now has its injuries and
-        statuses too. The row stands at the left, in the middle or at the right, and says "Someone
-        is hiding" when the room does.
-      - change: in BATTLE the dead are counted in the heading by kind and leave their place (click
-        one to loot it), which is how it starts, or stay greyed out where they stood (a click loots
-        that one), or both, or are not shown: right-click BATTLE, Dead creatures. A creature's
-        health numbers are inside its bar, and the creatures can face left or right. The room's
-        hazards are half the size, one over the other, before the creatures.
-      - feat: the map can be drawn behind BATTLE's creatures (right-click BATTLE, The map behind the
-        creatures), as faint or as strong as you set it. A strip over it has its zoom, and whether
-        a click and the mouse go to the creatures or to the map's rooms. It is MAP's own map, and
-        MAP need not show.
-      - feat: the doll marks a wound that bleeds with a red drop and one that is bandaged with a
-        cross, in DOLL and in BATTLE. The game says which only in HEALTH, so LODE reads every
-        HEALTH that goes by, and quietly sends HEALTH itself while you bleed or have a deep wound
-        it has read no HEALTH for: when the bleeding starts or stops, when your wounds change,
-        after you tend one, when a bandage comes off, and every 30 seconds. Right-click the doll to turn the marks off.
-      - change: a click on a wound of the doll sends TEND MY and the area, unless you are an Empath,
-        who keeps CURE. It was CURE for everyone. Right-click the doll, A click on a wound, picks
-        cure, tend or nothing. TEND is not sent for a wound that HEALTH says is not bleeding, is
-        bandaged or is beyond your skill: its tip says why.
-      - feat: CREATURES draws each creature's own picture in its rows and the target row, where
-        BATTLE has one, in the art look (right-click CREATURES, Creature pictures).
-      - change: the pictures are drawn facing right. For the creatures to face left, or the doll to
-        stand at the left, LODE draws each one again the other way round, once, into
-        data/lode/creatures_left. It says first how many and how large (about as large again as
-        the pictures) and asks. That folder can be deleted while nothing faces left.
-      - change: a bar that is switched off wherever it could show no longer has the window drawn
-        again when its number changes: no redraw for a mana tick with no mana bar, and the like.
-      - feat: redrawn maps, as a download of their own: SETTINGS, Map, Download the maps. Each town
-        is on one map with its surroundings, and the guilds, halls, hunting grounds and festivals
-        are redrawn in the same style. They show as soon as they are there. Click a room to go
-        to it, as before, and the go, climb and door commands of your room are on the map.
-        The same button looks for newer ones. Untick "Use the redrawn maps" there, or
-        ;lode --regional-maps=off, for the usual maps. LODE does not change the saved map database; if
-        you save or upload it yourself, switch the redrawn maps off first.
-      - feat: under the feet of BATTLE's doll, a ring shows your roundtime with your cast roundtime
-        inside it, and under that are the last things you did, newest first: the roll and its
-        target with the damage (AS - warg - 118), a cure, a spell cast at someone, or a short
-        name and its seconds (Hide - 4s). Right-click BATTLE, Your injury doll, turns each off and
-        picks how many lines. LODE only reads the game's lines for this and sends nothing.
-      - feat: an Empath can click a wound of one of the group along the top of BATTLE to take it
-        over: LODE sends TRANSFER with the name and the area. The tip says what a click sends.
-      - change: BATTLE's doll can be as large as BATTLE has room for, and your statuses have a row
-        of their own over it (a switch; off, they head the debuffs). The two roundtime bars
-        among the compact bars have a switch too, now that the ring shows the same.
-      - change: a dead creature left greyed where it stood shows the LOOT and SKIN pictures over
-        it: a click on SKIN skins it, a click anywhere else loots it.
-      - feat: MAP can light the rooms your compass moves lead to (right-click MAP, Compass), and
-        can show the room's unique number after Lich's in its heading, as u and the number.
-        Both are off at first. A room a go command leads to is lit itself, without a frame.
-      - feat: THOUGHTS can leave out a channel (Help, General, Merchant...), and each channel can
-        have a module of its own (right-click THOUGHTS, or HIDDEN).
-      - feat: INVENTORY can leave your hands out of its list (right-click it, or SETTINGS).
-      - change: HANDS in two columns has FEET under PREP, and R1 to R3 in the second.
-      - fix: TIMERS' missing spells stand at the module's foot or on top, as set.
-      - fix: login waited 6 seconds too long.
-      - change: CALENDAR puts BY CALENDAR, the heading and the time on its first row when the
-        window is wide enough for them.
-      - change: the NOUN DIES line the spam filter prints for each death it hides has a switch:
-        SETTINGS, or ;lode --death-lines=off.
-      - fix: in a CREATURES part too low for the bounty's button under its words, the button
-        stands at the right of them.
-      - change: AS/CS/DS/TD can leave out REFRESH and the stance line, use the shorthand names
-        always (pAS, bDS, elemTD), which lets more stats into a row, and draw a line between
-        each stat: right-click it, or SETTINGS.
-      - change: HOTBAR, MAGIC and FAVORITES can each go without their title, and CREATURES and
-        PLAYERS without their heading; the buttons and rows take that room. Right-click the part.
-      - change: BATTLE can take lines out of the story, each by a switch that starts off
-        (right-click BATTLE, or SETTINGS): what a search or skinning gave you, shown over
-        its creature instead, with a +1 once you hold it; creatures coming and going; hazards
-        forming and fading; your companion following and idling (what it does with your weapon
-        stays); and a creature's very same line from the sixth time on. No other line with you
-        or a player in it.
-      - change: the last-action lines say your own number where there is room: AS 512 - warg - 118.
-      - change: Shift and an arrow move the map wherever the caret is, in MAP and behind BATTLE's
-        creatures; Shift+Home (or Shift+C while you are not typing) puts it back on you. Behind
-        BATTLE, with clicks on the map, a drag moves it too. Off in the map's menu.
-      - change: COMBAT ALL and YOU hide what your own abilities and worn things do by themselves
-        (barbs in any colour, answering shadows, living earth, absorbed strength); the flare
-        filter knows the barbs and the shadows too.
-      - feat: SETTINGS, Window frame: lock the window to a width and height of your own.
-      - fix: COMBAT YOU hid a trap of the room striking you (the boltstone apparatus), and
-        a fight line hidden just before you die comes back.
-      - fix: COMBAT ALL and YOU showed your roundtime when the creature died of your attack. It is
-        hidden with the rest of the attack now.
-      - feat: the Magic hotbar's second and third circle can each be a hotbar of its own
-        (CUSTOMIZE LAYOUT, HIDDEN), with its own place, icon size and fill order. While
-        one shows, its circle is off the Magic hotbar.
-      - feat: BATTLE writes the time left under each status, debuff and buff beside your
-        doll (right-click BATTLE, or SETTINGS, Battle, to turn it off).
-      - feat: SETTINGS, Window frame can lock the window to your arrangement's size, and
-        open it with the title bar at the top.
-      - feat: IMPORT/EXPORT lists LODE's own files first and opens on your newest one (else
-        the newest of Saga's or Wrayth's). EXPORT remembers the file you used last and
-        lists the others.
-      - fix: a locked window could show both scroll bars on a screen scaled to 125%.
-      - fix: picking a hotbar button's picture closed LODE. The button is Choose Art now.
-      - feat: your group can stand under your doll in BATTLE, one under the other, where the
-        column has the room (right-click BATTLE, They stand). The room's other players keep the top.
-      - fix: arranging in a narrow window cut HIDDEN off the toolbar.
-      - change: COMBAT ALL and YOU hide what another player does to a creature where it is no attack to
-        Lich (a weapon technique's opening, the flourishes between its blows), and "You are now targeting".
-      - change: the five-times rule works only with COMBAT ALL or YOU, and never on deaths, spell
-        preps, hiding or states. Right-click BATTLE, Repeated lines (or *lode repeated) to review and clear.
-      - fix: a ghostly, spectral, grizzled or ancient creature had no picture where that word takes the
-        place of the first one of its name (ghostly goliath plunderer). It has the living one's now.
-      - change: a boss (the Empyrean captain, the wyrm, the sybil, the seferiath, or any creature with 3000
-        health) fills as much of BATTLE as it can, in the fixed formation too. The others keep their end.
-      - fix: COMBAT ALL and YOU hid the room's player list with a rider in it, a creature coming
-        through an arch, a companion following its owner and a player at a shop. Only another player's
-        move on a creature you can fight is hidden; what a creature does to a player shows.
-      - fix: "Someone is hiding" was lost in BATTLE with your group under the doll.
-      - fix: BATTLE's line switches took a companion's line with you in it, its death, a creature's
-        speech and a thing of yours named like a hazard. The five-times rule leaves more states and
-        spell preparations alone and never counts between a command and its prompt. "Clear this
-        line" cleared another line when the list had moved.
-      - fix: a stop or a bad file while the redrawn maps went on could leave rooms on them; a map
-        fix begun before they were on could write over one. Two LODEs saving repeated lines keep
-        both. Two commands sent at once each keep their answer. A negative SMR keeps its roll.
-    v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
-      - Their notes are in the script as 1.2.0 had it, to leave this list room:
-        https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic
+    v1.4.0 (2027-01-02)
+      - feat: TRACK and GROUP over the map (also in the map's menu and in SETTINGS, Map, or
+        ;lode --map-track=off|track|group). TRACK shows all your characters on this computer
+        on the map. GROUP also keeps a group of them together: one who is left behind pauses its
+        scripts (healing ones go on), walks to the leader with go2, joins again, and lets the
+        scripts go on, with a warning over the map or BATTLE and a sound until it has. The
+        leader is left alone. LEAVE or DISBAND ends it; LEAVE first to go off alone. In town it
+        waits until both have stood still for 30 seconds, runs no errand and goes no long way:
+        Bring my group to its leader now, in the map's menu, calls it at once. One switch for all
+        your characters, off at first. Each LODE keeps its room in data/<game>/lode_track/
+        meanwhile; nothing is sent anywhere.
+      - feat: LODE picked on the launcher opens its window while the game still logs you in, in your
+        own layout and empty, and fills it as the game answers.
+      - feat: a gold bar marks the newest of your last actions under BATTLE's doll.
+
+    v1.3.0 (2027-01-02), v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
+      - Their notes are in the script as 1.3.0 had it, to leave this list room:
+        https://github.com/elanthia-online/lode/blob/v1.3.0/scripts/lode.lic
 =end
 
 # The suite itself is the files in scripts/lode/, loaded in order.

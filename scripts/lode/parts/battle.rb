@@ -1078,10 +1078,11 @@ module Lode
   # @return [Array(Array, Integer)] where the picture is, and which layer (nil with none)
   def self.battle_picture(l, src, cr, at, mid)
     art = cr[:art] && BattleArt.all[cr[:art]] ? cr[:art] : nil
-    _, iw, ih = art ? BattleArt.all[art] : [nil, 1, 1]
+    shade = UnknownArt.image(src, cr[:shape], left: at[:left]) if cr[:shape] && !art
+    _, iw, ih = art ? BattleArt.all[art] : shade || [nil, 1, 1]
     up = !cr[:dead] && (cr[:statuses] || []).any? { |s| BATTLE_UP.include?(s.to_s) }
     room = (at[:wide] || at[:w]) - 4 # (in the fixed formation a place can be narrower than its picture)
-    ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
+    ph = (art && cr[:like] ? battle_like(cr[:like], at[:tall], room) : at[:tall] * (art || shade ? cr[:grow] || 1.0 : 0.45)) * (up ? 0.88 : 1.0)
     pw = ph * iw / ih
     ph, pw = ph * room / pw, room if pw > room
     ph = [ph.round, 8].max
@@ -1097,7 +1098,10 @@ module Lode
                color: mono? ? MONO_INK : GOLD }
       end
     end
-    pic = art ? { src: BattleArt.url(src, art, left: at[:left]) } : (StatusArt.image(src, 'creature') if src[:pics])
+    pic = if art then { src: BattleArt.url(src, art, left: at[:left]) }
+          elsif shade then { src: shade[0] }
+          elsif src[:pics] then StatusArt.image(src, 'creature')
+          end
     l << { kind: :image, x: x, y: y, w: pw, h: ph, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, **pic } if pic
     layer = l.size - 1 if pic
     skin = cr[:dead] ? battle_dead_pair(l, src, at, mid, y) : nil

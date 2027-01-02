@@ -10,7 +10,7 @@ module Lode
     GRAY = 'gray1' # in data/lode; the next number after a change to gray_png
     # A folder's grayscale: where in data/lode, and what makes it.
     GRAYS = { 'hotbar' => [GRAY, :gray_png], 'status' => ['gray_status1', :white_png], 'bars' => ['gray_bars1', :plain_gray_png],
-              'hazards' => ['gray_hazards1', :gray_png] }.freeze
+              'hazards' => ['gray_hazards1', :gray_png], 'unknown' => ['gray_unknown1', :plain_gray_png] }.freeze
     GRAY_LIST = 'made.txt'
 
     # Forgotten when LODE is loaded again: an update can bring other pictures.
@@ -266,6 +266,56 @@ module Lode
       return { src: Pictures.url(src, 'status', name) } unless Lode.mono? && Pictures.gray?('status', name)
 
       { src: Pictures.url(src, 'status', name, gray: true), tint: ink || MONO_INK }
+    end
+  end
+
+  # --- a creature without a picture (pictures/unknown) -------------
+  # A shadow of its build, as large as a creature is: each faces right, and
+  # left in the one named _left.
+  module UnknownArt
+    # What a word of its name says. Its last word is asked first, which says what it is (a ghost wolf is a beast).
+    WORDS = {
+      'ghost'     => /\b(?:ghosts?|ghostly|spirits?|spectres?|spectral|wraiths?|phantoms?|phantasm\w*|shades?|apparitions?|banshees?|souls?|ethereal|wisps?)\b/,
+      'undead'    => /\b(?:zombies?|skeletons?|skeletal|corpses?|ghouls?|mummy|mummies|wights?|ghasts?|revenants?|lich|liches|undead|rotting|rotted|decay\w*|putr\w+|cadavers?|cadaverous)\b/,
+      'spider'    => /\b(?:spiders?|arachnids?|scorpions?|spinners?|tarantulas?|webspinners?)\b/,
+      'insect'    => /\b(?:insects?|ants?|beetles?|wasps?|hornets?|mosquitos?|mosquitoes|kiramon|kresh|mantis|roach\w*|locusts?|moths?|fly|flies|centipedes?)\b/,
+      'crab'      => /\b(?:crabs?|lobsters?|crayfish|veaba)\b/,
+      'snake'     => /\b(?:snakes?|vipers?|cobras?|rattlesnakes?|serpents?|asps?|adders?|pythons?|sidewinders?|moccasins?|eels?|basilisks?)\b/,
+      'worm'      => /\b(?:worms?|grubs?|maggots?|leech\w*|crawlers?|wormlings?|larvae?|slugs?|caedera|roa'?ter|tentacles?)\b/,
+      'bird'      => /\b(?:birds?|eagles?|hawks?|owls?|vultures?|ravens?|crows?|rocs?|raptors?|phoenix|firebirds?|bats?|harpy|harpies|falcons?|valravns?|griffins?|griffons?|grifflets?|cockatrices?|drakes?|wyrms?|wyverns?|dragons?)\b/,
+      'lizard'    => /\b(?:lizards?|crocodiles?|alligators?|salamanders?|geckos?|tegus?|newts?|toads?|frogs?|turtles?|tortoises?|burgees?|thraks?)\b/,
+      'plant'     => /\b(?:trees?|treekin|shrubs?|bush|bushes|vines?|creepers?|plants?|fungus|fungi|mushrooms?|shoots?|moulis|darkwoode|tumbleweeds?|roots?|thorns?|brambles?)\b/,
+      'ooze'      => /\b(?:oozes?|oozelings?|slimes?|slush|jelly|jellies|puddings?|puddles?|mass|blobs?|sludges?)\b/,
+      'elemental' => /\b(?:elementals?|flames?|embers?|vortex|vorteces?|vortece|infernos?|whirlwinds?)\b/,
+      'golem'     => /\b(?:golems?|constructs?|gargoyles?|grotesques?|statues?|automatons?|sentinels?|colossus|juggernauts?)\b/,
+      'brute'     => /\b(?:trolls?|ogres?|giants?|gigas|titans?|cyclops|yetis?|krags?|minotaurs?|apes?|gorillas?|ettins?|wendigos?|behemoths?|hulks?|fiends?|demons?|abyran\w*|oculoths?|vruuls?)\b/,
+      'beast'     => /\b(?:wolf|wolves|hounds?|dogs?|mastiffs?|wargs?|direwol\w+|bears?|cats?|lions?|tigers?|panthers?|leopards?|pumas?|cougars?|lynx|bobcats?|boars?|hogs?|swine|warthogs?|rats?|rodents?|weasels?|wolverines?|badgers?|horses?|warhorses?|steeds?|mares?|stags?|elks?|deer|caribou|goats?|sheep|roltons?|gaks?|urghs?|relnaks?|velnalins?|mammoths?|mastodons?|squirrels?|monkeys?|coyotes?|manticores?|chimeras?|beasts?|packmothers?|fox|foxes)\b/
+    }.freeze
+    # Lich's word for a kind's body, where its name says nothing.
+    TYPES = { 'quadruped' => 'beast', 'avian' => 'bird', 'arachnid' => 'spider', 'insect' => 'insect', 'ophidian' => 'snake', 'worm' => 'worm',
+              'plantlife' => 'plant', 'globoid' => 'ooze', 'crustacean' => 'crab', 'elemental' => 'elemental' }.freeze
+    USUAL = 'person'.freeze # most of what walks in has two legs
+
+    @sizes = {}
+
+    # @param name [String] the creature's, as the game has it
+    # @param type [String, nil] its body, when Lich knows its kind
+    # @return [String] which shadow it is
+    def self.pick(name, type = nil)
+      words = name.to_s.downcase.tr('_-', ' ')
+      by_word(words[/\S+\z/]) || TYPES[type.to_s.downcase] || by_word(words) || USUAL
+    end
+
+    def self.by_word(words) = words && WORDS.find { |_, says| words.match?(says) }&.first
+
+    # A shadow's picture for a page, with its size.
+    # @return [Array(String, Integer, Integer), nil] nil without pictures, or when this one is not there
+    def self.image(src, shape, left: false)
+      name = left ? "#{shape}_left" : shape.to_s
+      return unless src[:pics] && Pictures.have?('unknown', name)
+
+      w, h = (@sizes[name] ||= File.binread(File.join(Pictures::DIR, 'unknown', "#{name}.png"), 24).unpack('x16NN'))
+      [Pictures.url(src, 'unknown', name, gray: Lode.mono?), w, h]
     end
   end
 

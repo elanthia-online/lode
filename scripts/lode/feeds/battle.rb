@@ -265,7 +265,8 @@ module Lode
     (@battle_kinds ||= {})[name] ||= begin
       kind = creature_record(id)&.then { |rec| rec.respond_to?(:template) ? rec.template : nil }
       art = BattleArt.find(kind&.name, name)
-      { art: art, **battle_size(art, kind || battle_kind_of(art)) }.freeze
+      shape = art ? nil : UnknownArt.pick(name, kind.respond_to?(:type) ? kind.type : nil)
+      { art: art, shape: shape, **battle_size(art, kind || battle_kind_of(art)) }.compact.freeze
     end
   end
 
@@ -616,7 +617,7 @@ module Lode
       left = max - hits.sum { |hit| hit[:at] <= now ? hit[:amount] : 0 }
       words = BATTLE_TEST_STATUSES[i % BATTLE_TEST_STATUSES.size]
       dead = left <= 0
-      { id: "t#{i}", name: name, full: name, art: art, **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
+      { id: "t#{i}", name: name, full: name, art: art, shape: art ? nil : %w[beast person ghost][i % 3], **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
         badge_lich: dead ? [] : creature_liches(words), hp: [[left, 0].max, max], target: i.zero?, dead: dead, up: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_HIT_MS > now } }
     end
     { list: list.map { |cr| battle_boss(cr.except(:up)) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }

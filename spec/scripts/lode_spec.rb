@@ -5506,7 +5506,7 @@ RSpec.describe 'lode.lic' do
     end
 
     it 'can make every one: 8 bits, a palette, no interlace, no row filters' do
-      expect(Dir.children(pictures::DIR)).to match_array(%w[bars dolls feed hazards hotbar looks status]) # no grayscale copies
+      expect(Dir.children(pictures::DIR)).to match_array(%w[bars dolls feed hazards hotbar looks status unknown]) # no grayscale copies
       Dir.glob(File.join(pictures::DIR, "{#{pictures::GRAYS.keys.join(',')}}", '*.png')).each do |path|
         parts = pictures.chunks(File.binread(path)).to_h
         width, height, depth, type, _, _, lace = parts['IHDR'].unpack('NNC5')
@@ -5540,7 +5540,7 @@ RSpec.describe 'lode.lic' do
     it 'makes them once, and again only the ones that changed or are gone' do
       allow(pictures).to receive(:names).and_call_original
       allow(pictures).to receive(:names).with('hotbar').and_return({ '901' => true, '902' => true, '903' => true })
-      %w[status bars hazards].each { |kind| allow(pictures).to receive(:names).with(kind).and_return({}) }
+      %w[status bars hazards unknown].each { |kind| allow(pictures).to receive(:names).with(kind).and_return({}) }
       gray = File.join(dir, pictures::GRAY)
       expect(pictures.ensure_gray(dir)).to eq(3)
       expect(pictures.ensure_gray(dir)).to eq(0)
@@ -5561,7 +5561,7 @@ RSpec.describe 'lode.lic' do
 
     it 'shows one in color when its grayscale could not be made, and still makes the others' do
       allow(pictures).to receive(:names).and_call_original
-      { 'hotbar' => %w[gone 901], 'status' => %w[stun sleep], 'bars' => [], 'hazards' => [] }.each do |kind, list|
+      { 'hotbar' => %w[gone 901], 'status' => %w[stun sleep], 'bars' => [], 'hazards' => [], 'unknown' => [] }.each do |kind, list|
         allow(pictures).to receive(:names).with(kind).and_return(list.to_h { |n| [n, true] })
       end
       allow(suite::Art).to receive(:place).and_wrap_original { |real, path, data| path.end_with?('stun.png') ? raise(Errno::EACCES) : real.call(path, data) }
@@ -5579,7 +5579,7 @@ RSpec.describe 'lode.lic' do
     end
 
     describe 'a damaged file' do
-      let(:few) { { 'hotbar' => %w[901 902 903], 'status' => %w[stun sleep], 'bars' => %w[rim], 'hazards' => %w[hazard_acid_mist] } }
+      let(:few) { { 'hotbar' => %w[901 902 903], 'status' => %w[stun sleep], 'bars' => %w[rim], 'hazards' => %w[hazard_acid_mist], 'unknown' => [] } }
 
       before do
         allow(pictures).to receive(:names).and_call_original
@@ -11691,6 +11691,53 @@ RSpec.describe 'lode.lic' do
     def drawn(list, w: 600, h: 200, **more) = suite.l6_part_layers('battle', { battle: { list: list, hits: {}, names: true, health: 'numbers' }.merge(more) }, src, w, h)
     def pictures(layers) = layers.select { |ly| ly[:kind] == :image && ly[:src].include?('/creatures/') && !ly[:tint] }
     def words(layers) = layers.filter_map { |ly| ly[:text] }
+
+    describe 'a creature without a picture' do
+      def shadow(layers) = layers.select { |ly| ly[:src].to_s.include?('unknown') && !ly[:tint] }
+      def stranger(more = {}) = foe('5', { name: 'wolf', full: 'strange wolf', art: nil, shape: 'beast' }.merge(more))
+
+      it 'is a shadow of its build, by the last word of its name, its body, its other words, or a person' do
+        pick = ->(*of) { suite::UnknownArt.pick(*of) }
+        expect(['ghost wolf', 'Stone Giant', 'troll wraith', 'demonic human fiend', 'kiramon worker', "Roa'ter", 'wolf-spider'].map(&pick)).to eq(%w[beast brute ghost brute insect worm spider])
+        expect([pick.('whiptail', 'arachnid'), pick.('spectral raknar', 'quadruped'), pick.('spectral raknar', 'biped')]).to eq(%w[spider beast ghost])
+        expect([pick.('pumpkin'), pick.(''), pick.(nil), pick.('catapult rider')]).to all(eq('person'))
+      end
+
+      it 'has every shadow there is, facing both ways, and WORDS and TYPES name no other' do
+        all = [*suite::UnknownArt::WORDS.keys, *suite::UnknownArt::TYPES.values, suite::UnknownArt::USUAL].uniq
+        expect(Dir.children(File.join(suite::Pictures::DIR, 'unknown'))).to match_array(all.flat_map { |name| ["#{name}.png", "#{name}_left.png"] })
+      end
+
+      it 'stands as large as one with a picture, at the side it faces' do
+        with = pictures(drawn([foe('1', art: 'gigas_shield_maiden')]))[0]
+        right = shadow(drawn([stranger(shape: 'person')]))
+        expect(right.map { |ly| ly[:src] }).to eq(['/pics/unknown/person.png'])
+        expect(right[0][:h]).to be_within(3).of(with[:h])
+        expect(shadow(drawn([stranger(shape: 'person')], face: 'left')).map { |ly| ly[:src] }).to eq(['/pics/unknown/person_left.png'])
+        expect(shadow(drawn([stranger(shape: 'person', grow: 0.6)]))[0][:h]).to be_within(3).of(with[:h] * 0.6)
+      end
+
+      it 'has the grayscale one in grayscale, once it is made' do
+        allow(suite).to receive(:mono?).and_return(true)
+        expect(shadow(drawn([stranger]))[0][:src]).to eq('/data/gray_unknown1/beast.png')
+        suite::Pictures.instance_variable_get(:@unmade)[%w[unknown beast]] = true
+        expect(shadow(drawn([stranger]))[0][:src]).to eq('/pics/unknown/beast.png')
+      ensure
+        suite::Pictures.instance_variable_get(:@unmade).clear
+      end
+
+      it 'names no picture that is not there: the old sign stands for it, and nothing on a page without pictures' do
+        expect(drawn([stranger(shape: 'unheard_of')]).filter_map { |ly| ly[:src] }).to include('/pics/status/creature.png')
+        bare = suite.l6_part_layers('battle', { battle: { list: [stranger], hits: {}, names: true, health: 'numbers' } }, src.except(:pics), 600, 200)
+        expect(bare.filter_map { |ly| ly[:src] }.grep(/unknown|status/)).to be_empty
+      end
+
+      it 'is found once a name, and only for one with no picture' do
+        allow(suite).to receive(:creature_record).and_return(nil)
+        expect(suite.battle_kind('1', 'strange wolf')[:shape]).to eq('beast')
+        expect(suite.battle_kind('2', 'niveous giant warg')).not_to have_key(:shape)
+      end
+    end
 
     describe 'a boss' do
       let(:arts) { super().merge('battle_worn_empyrean_captain' => ['battle-worn_empyrean_captain.png', 340, 360]) }

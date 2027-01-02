@@ -57,6 +57,7 @@ end
 def LodeFilters.downstream_proc
   @pw_skip_next_line = false
   @pw_combat_block_active = false
+  @pw_block_died = false
   # DMG mode totals since the last prompt, per attacker: name => [damage, hits, flares]
   @pw_damage_totals = {}
   @pw_damage_actor = nil
@@ -68,6 +69,7 @@ def LodeFilters.downstream_proc
   @pw_other_attack = false
   @pw_held_roll = nil
   @pw_held_opener = nil
+  @pw_hidden_block = []
 
   downstream_proc = proc { |line, _server_string|
     line = line.to_s # Ensure line is always a String.
@@ -91,6 +93,7 @@ def LodeFilters.downstream_proc
 
     if LodeFilters.prompt_line?(line)
       @pw_combat_block_active = false
+      @pw_block_died = false
       @pw_inbound_attack_active = false
       @pw_named_you = false
       @pw_inbound_resolved = false
@@ -99,6 +102,7 @@ def LodeFilters.downstream_proc
       @pw_other_attack = false
       @pw_held_roll = nil
       @pw_held_opener = nil
+      @pw_hidden_block.clear
       # The "second line" of a cast or item use comes before the prompt; a flag
       # still set here would hide some unrelated later line instead.
       @pw_skip_next_line = false
@@ -133,7 +137,10 @@ def LodeFilters.downstream_proc
     if plain_line.match?(LodeFilters::OWN_DEATH)
       @pw_combat_block_active = false
       @pw_inbound_attack_active = false
-      next line
+      # Never a silent death: what this prompt's block hid comes back above it.
+      shown = @pw_hidden_block.map { |held| held.end_with?("\n") ? held : "#{held}\n" }.join
+      @pw_hidden_block.clear
+      next shown + line
     end
 
     # Combat message filtering -- recognized via lich-5's own Gemstone combat
@@ -160,9 +167,9 @@ def LodeFilters.downstream_proc
     #   "all"     - hides attack/damage/resolution lines too, on top of
     #               everything "numbers" already drops; no damage summary
     #               either, since there's nothing left to total.
-    #   "you"     - like "all", but a creature's attack on you shows whole,
-    #               from its first line until another attack, your gear
-    #               striking back, or the prompt.
+    #   "you"     - like "all", but a creature's attack on you or on another
+    #               player shows whole, from its first line until another
+    #               attack, gear striking back, or the prompt.
     # Unlike combatstream.lic, nothing here gets moved to another window:
     # this filter only omits.
     mode = LodeFilters.combat_filter_mode
@@ -189,6 +196,13 @@ def LodeFilters.downstream_proc
         next nil
       end
 
+      # ... and what your own abilities and worn things do by themselves.
+      # (never what somebody says, who may be quoting one)
+      if LodeFilters.hides_combat?(mode) && !plain_line.include?('"') && plain_line.strip.match?(LodeFilters::COMBAT_OWN_PROCS)
+        LodeFilters.debug_filter("COMBAT #{mode.upcase} (your own proc)", line)
+        next nil
+      end
+
       family, result = LodeFilters::CombatClassifier.classify(LodeFilters.combat_families, line)
 
       # Each new attack sets the direction for its following rolls and hits.
@@ -197,9 +211,13 @@ def LodeFilters.downstream_proc
                 LodeFilters.inbound_attack_text?(plain_line)
       flare_hit = LodeFilters.flare_line?(line) unless family == :flare
       flare = family == :flare || flare_hit
+      next line if flare && plain_line.include?('"') # somebody quoting a flare is speech: no part of the fight, whatever COMBAT is
       held = nil
       if mode == "you"
         mine = LodeFilters.creature_attack_on_you(line, plain_line, family, result)
+        # A creature's attack on another player shows as one on you does.
+        on_player = mine == false && LodeFilters.creature_attack_on_player?(line, family, result)
+        mine = true if on_player
         # A dodge or a block right after an attack known to be somebody else's belongs to that attack.
         mine = nil if mine && family == :outcome && @pw_other_attack
         # An attack Lich has no words for: a roll or damage right after a line that names you. Inside a hidden block
@@ -215,17 +233,21 @@ def LodeFilters.downstream_proc
           held = @pw_held_roll
         end
         @pw_held_roll = nil
-        @pw_not_yours ||= mine == false || (mine.nil? && plain_line.match?(/\AYou [a-z]/))
+        @pw_not_yours ||= mine == false || on_player || (mine.nil? && plain_line.match?(/\AYou [a-z]/))
         if mine.nil? && family == :resolution && !@pw_inbound_attack_active && !@pw_combat_block_active && !@pw_not_yours
           @pw_held_roll = line
         end
         unless mine.nil?
           @pw_inbound_resolved = @pw_inbound_answered = false if mine # each attack on you starts over
           @pw_inbound_attack_active = mine
+          @pw_player_attacked = on_player
           @pw_other_attack = !mine unless family == :outcome
         end
         @pw_other_attack = false if %i[resolution damage].include?(family) # that attack has moved on
-        @pw_inbound_resolved = true if @pw_inbound_attack_active && (family == :damage || plain_line.match?(LodeFilters::ATTACK_OVER))
+        # (another player's dodge, block or parry is an outcome to Lich, whatever its words)
+        if @pw_inbound_attack_active && (family == :damage || plain_line.match?(LodeFilters::ATTACK_OVER) || (@pw_player_attacked && family == :outcome))
+          @pw_inbound_resolved = true
+        end
         # Your armor answering between the line that names you and the roll changes nothing.
         unless flare
           @pw_named_you = mine != false && family.nil? && LodeFilters.happens_to_you?(line, plain_line)
@@ -302,6 +324,13 @@ def LodeFilters.downstream_proc
       # combat-block drop below instead of passing through or being buffered.
       @pw_combat_block_active = true if family == :attack || family == :damage || family == :resolution
 
+      # The death let the rest of the block through, and with it the roundtime of the attack
+      # that killed: that was hidden with the attack, and stays hidden.
+      if @pw_block_died && !@pw_combat_block_active && plain_line.match?(LodeFilters::COMBAT_ROUNDTIME)
+        LodeFilters.debug_filter("COMBAT BLOCK (roundtime after a death)", line)
+        next nil
+      end
+
       if @pw_combat_block_active
         if LodeFilters.combat_death_line?(line)
           # A death ends the block, as the mode descriptions above say it
@@ -309,11 +338,12 @@ def LodeFilters.downstream_proc
           # next prompt: arrivals, the dying creature's own flavor line, dodge
           # messages (80 such lines in one 30,000-line hunt).
           @pw_combat_block_active = false
+          @pw_block_died = true
 
           if LodeFilters.filter_spam
             death_noun = LodeFilters.extract_noun_from_line(line)
             if death_noun && death_noun.downcase != Char.name.downcase
-              respond "#{death_noun} dies {?}".upcase.center(45)
+              respond "#{death_noun} dies {?}".upcase.center(45) if LodeFilters.death_lines?
               next nil
             end
           end
@@ -322,11 +352,20 @@ def LodeFilters.downstream_proc
         end
 
         LodeFilters.debug_filter("COMBAT BLOCK (...)", line)
+        @pw_hidden_block << line if @pw_hidden_block.size < LodeFilters::HIDDEN_BLOCK_MOST
         next nil
       end
 
       if family
         LodeFilters.debug_filter("COMBAT (#{family})", line)
+        next nil
+      end
+
+      # Last, a line no rule above took and that would show: what another player does to a
+      # creature, and a few lines of the fight that are not an attack. Hidden here, after
+      # all that reads a line for what follows it, so nothing else changes by it.
+      if LodeFilters.hides_combat?(mode) && LodeFilters.others_move?(line, plain_line)
+        LodeFilters.debug_filter("COMBAT #{mode.upcase} (another player's move)", line)
         next nil
       end
     end
@@ -410,7 +449,8 @@ def LodeFilters.downstream_proc
     # room/container listing, which never holds a flare).
     if LodeFilters.flare_filter_mode != "off" && !LodeFilters.non_combat_xml_line?(line) &&
        (flare_hit.nil? ? LodeFilters.flare_line?(line) : flare_hit)
-      if LodeFilters.hide_flare?(line, plain_line)
+      # (never what somebody says, who may be quoting a flare)
+      if !plain_line.include?('"') && LodeFilters.hide_flare?(line, plain_line)
         LodeFilters.debug_filter("FLARE (...)", line)
         next nil
       end
@@ -464,7 +504,7 @@ def LodeFilters.downstream_proc
     if LodeFilters.combat_death_line?(line)
       death_noun = LodeFilters.extract_noun_from_line(line)
       if death_noun && death_noun.downcase != Char.name.downcase
-        respond "#{death_noun} dies {?}".upcase.center(45)
+        respond "#{death_noun} dies {?}".upcase.center(45) if LodeFilters.death_lines?
         next nil
       end
     end

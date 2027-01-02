@@ -332,8 +332,10 @@ module Lode
                 'weekly' => ['bar-weekly', "Your profession's resource, this week"], 'total' => ['bar-total', "Your profession's resource, in all"],
                 'lum' => ['bar-lum', 'LUM: Gift of Lumnis'], 'fash' => ['bar-fash', "FASH: Fash'lo'nae's Tutelage"], 'rpa' => ['bar-rpa', 'RPA'],
                 'scroll' => ['bar-scroll', '50%: experience scroll'] }.freeze
-  # Your bars in BATTLE, each on or off there: BARS' first seven.
-  BATTLE_BAR_SHOWS = BAR_SHOWS.first(7).to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
+  # Your bars and bonus chips in BATTLE, each on or off there, whatever the BARS part shows: all but the resource's two.
+  BATTLE_BAR_SHOWS = BAR_SHOWS.except('weekly', 'total').to_h { |what, (key, name)| [what, ["battle-#{key}", name]] }.freeze
+  # The two roundtime bars among the compact ones: a switch of their own, as the ring under the doll shows the same.
+  BATTLE_BAR_RT = ['battle-bar-rt', 'Roundtime and cast roundtime (with the compact bars)'].freeze
 
   # The two switches 1.0.0 had for several at once. ;lode --display-bonuses=off
   # and a settings file from then still turn off all of theirs.
@@ -390,6 +392,19 @@ module Lode
     save_settings
   end
 
+  # The creatures' right-click menu: each creature's own picture, or the sign every creature has.
+  # A part's heading, from its right-click menu.
+  def self.part_head_set(id, on)
+    key = HEAD_PARTS[id.to_s] or return
+    settings[key] = on ? true : false
+    save_settings
+  end
+
+  def self.creature_pictures_set(on)
+    settings['creature-pictures'] = on ? true : false
+    save_settings
+  end
+
   def self.target_row_set(on)
     settings['target-row'] = on ? true : false
     save_settings
@@ -409,6 +424,12 @@ module Lode
     settings['doll-looks'] = on ? true : false
     save_settings
     @looks_wanted = true
+  end
+
+  # The doll's right-click menu: the eyes, BACK and NERVES always, or only where you are hurt.
+  def self.doll_hurt_set(on)
+    settings['doll-hurt-only'] = on ? true : false
+    save_settings
   end
 
   # The doll's right-click menu: PROFILE FULL read again, for new hair or a new color.

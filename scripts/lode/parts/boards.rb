@@ -179,8 +179,12 @@ module Lode
     return d[id] if d[id]
 
     @board_spots ||= {}
+    return @board_spots[[key, id]] if @board_spots[[key, id]]
+
     want = { 'battle' => BATTLE_START, 'map' => MAP_START, 'rt' => RT_START, 'bigshot' => BIGSHOT_START, 'calendar' => CAL_START, 'inventory' => INV_START,
-             'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START }.fetch(id, [400, L6_STREAM_H])
+             'hotbar' => HOTBAR_START, 'hotmagic' => HOTMAGIC_START, 'hotfav' => HOTFAV_START,
+             **HOT_SPLITS.to_h { |part| [part, HOTMAGIC_START] }, **ESP_CHANNELS.keys.to_h { |part| [part, ESP_START] } }.fetch(id, [400, L6_STREAM_H])
+    d = esp_before(id) { |other| board_default(key, other) }.merge(d) if ESP_CHANNELS.key?(id)
     d = d.merge(HOT_BARS.to_h { |b| [b, board_default(key, b)] }) if id == 'hotfav' # clear of the bars
     @board_spots[[key, id]] ||= l6_free_spot(d, *want).freeze
   end
@@ -215,6 +219,17 @@ module Lode
   def self.l6_bar_live(v)
     d = v[:drag]
     d && d[:id] == 'toolbar' ? d[:now] : v[:bar]
+  end
+
+  # Whether a toolbar put on the board has room for a second row: no part lies
+  # there, and the board reaches as far down without it.
+  def self.l6_bar_deep?(v)
+    bx, by, bw = l6_bar_live(v)
+    return false unless bx
+
+    from, to = by + l6_bar_h(1), by + l6_bar_h(2)
+    parts = l6_live_rects(v).values + (v[:tabs] || []).map { |g| g[:rect] }
+    parts.any? { |_, y, _, h| y + h >= to } && parts.none? { |x, y, w, h| x < bx + bw && x + w > bx && y < to && y + h > from }
   end
 
   # The toolbar's layers turned over, for a toolbar near the bottom: its
@@ -359,7 +374,7 @@ module Lode
   L6_ROOMY = [80, TITLE_H + ROW + 2].freeze
   L6_ROOMY_PARTS = {
     'creatures' => [150, 72], 'battle' => [160, 110], 'timers' => [100, 34], 'hands' => [100, 2 * ROW + 2], 'quick' => [80, QUICK_ROW + 2], 'room' => [110, 2 * ROW + 16],
-    'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'bigshot' => [110, 60],
+    'prompt' => [80, 24], 'map' => [150, 90], 'inventory' => [130, 60], 'hotbar' => [70, 66], 'hotmagic' => [70, 80], 'hotfav' => [70, 66], 'hotmagic2' => [70, 80], 'hotmagic3' => [70, 80], 'bigshot' => [110, 60],
     'calendar' => [150, 90],
     'buffs' => [46, 58], 'debuffs' => [46, 58], 'rt' => [80, 50], 'bonuses' => [90, 60]
   }.freeze
@@ -425,16 +440,17 @@ module Lode
     when 'room' then l6_room(l, s, w, h)
     when 'compass' then l6_compass(l, src, s)
     when 'players'
-      players_layers(l, src, s, 0, [(h - title_px - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
+      players_layers(l, src, s, 0, [(h - (no_head?('players') ? 0 : title_px) - 2) / pc_row, 1].max, w: w, cols: [(w - 8) / wide_px(96), 1].max, filters: false,
                                                                      scroll: lists['players'].to_i)
-    when 'speech', 'thoughts', 'announcements'
-      kind, _top, _h, title, none = l4_feed_boxes.find { |k, *| k.to_s == id }
-      feed_layers(l, src, 0, w, h, title, (s[:feed] || {})[kind], none, kind)
+    when *L6_FEEDS
+      title, none = feed_words(id)
+      feed_layers(l, src, 0, w, h, title, (s[:feed] || {})[id.to_sym], none, id.to_sym)
     when 'doll'
       d = []
-      body = figure_layers(d, m, src, nerves_top: true)
+      body = figure_layers(d, m, src, nerves_top: true, hurt_only: m[:doll_hurt] == true)
       body.each do |area, (name, cx, cy)|
-        d << { kind: :region, key: area, x1: cx - 6, y1: cy - 6, x2: cx + 6, y2: cy + 6, label: "cure #{name}", activates: true }
+        cmd, tip = doll_act(area, m)
+        d << { kind: :region, key: area, x1: cx - 6, y1: cy - 6, x2: cx + 6, y2: cy + 6, label: tip || name, activates: !cmd.nil? }
       end
       l.concat(shift(d, 0, L6_DOLL_DY))
     when 'bars' then l6_bars(l, src, m, *(bar_rows || l6_bars_fit(m, w, h)[1, 2]))
@@ -473,6 +489,7 @@ module Lode
     when 'inventory' then inventory_layers(l, src, m[:inventory], w, h)
     when 'hotbar' then hotbar_layers(l, src, m[:hotbar], w)
     when 'hotmagic' then hotmagic_layers(l, src, m[:hotmagic], w)
+    when *HOT_SPLITS then hotmagic_layers(l, src, m[id.to_sym], w, id)
     when 'hotfav' then hotfav_layers(l, src, m[:hotfav], w)
     when 'hazards'
       s = { creatures: { hazards: hazard_test_arts.map { |art| hazard_test_name(art) } } } if m.dig(:hazard_corner, :test)
@@ -660,10 +677,16 @@ module Lode
     end
   end
 
+  # Where the n-th row goes in two columns: RIGHT, LEFT, PREP and then FEET
+  # down the left, R1-R3 down the right, and more at your feet under those.
+  def self.hands_two(per)
+    [0, 1, 2, per, per + 1, per + 2, *(3...per), *(per + 3...per * 2)]
+  end
+
   # Hands and feet in a part w by h: RIGHT, LEFT, PREP, R1-R3, then FEET and
   # what is there (click one to pick it up), down each column and on into
-  # the next; as many columns as that takes (each at least L6_HAND_W), and
-  # "+N more" when not every item fits.
+  # the next (two columns: hands_two); as many columns as that takes (each at
+  # least L6_HAND_W), and "+N more" when not every item fits.
   def self.l6_hands(l, _src, s, w, h)
     hands = s[:hands] || []
     feet = (s[:treasure] || {})[:feet] || []
@@ -675,7 +698,8 @@ module Lode
     cells = per * cols
     cw = (w - 4) / cols
     nw = [30, (text_w('RIGHT', CAP_SIZE, strong: true) + 5).ceil].max
-    at = ->(i) { [4 + cw * (i / per), 2 + row_px * (i % per)] }
+    order = cols == 2 && per >= 3 && hands.size == 6 ? hands_two(per) : (0...cells).to_a
+    at = ->(i) { [4 + cw * (order[i] / per), 2 + row_px * (order[i] % per)] }
     hands.first(cells).each_with_index do |(name, value, tip), i|
       x, y = at.(i)
       label(l, x, y, nw, row_px, name, CAPTION, size: CAP_SIZE, strong: true)
@@ -744,7 +768,8 @@ module Lode
          'Those three drawn with a picture before each line; the wheel scrolls them (no select, find or links there)'],
         ['story-split', 'Scrolling back splits the window', 'The lines you scrolled to above, the live ones below'],
         ['story-times', 'The time of each line', 'Each line in the story windows shows when it came'],
-        ['story-prompt', 'The game\'s > prompt', 'The prompt after each reply, with its status (R> in roundtime), as Saga shows it']
+        ['story-prompt', 'The game\'s > prompt', 'The prompt after each reply, with its status (R> in roundtime), as Saga shows it'],
+        ['death-lines', 'A line for each death the spam filter hides', 'NOUN DIES in place of a creature\'s death; off, the death is only hidden']
       ]],
       ['LINKS', [
         ['links', 'Clickable links and object menus', 'Alt+L too: off, linked text is plain and runs nothing'],

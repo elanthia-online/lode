@@ -32,7 +32,7 @@ module Lode
   }.freeze
   # Never among the preferences: the last import's notes, the window (its own
   # category), the migrations, and what scripts may do: no file decides that.
-  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich].freeze
+  TRANSFER_SKIP = %w[saga defaults-rev window text-base training-goals training-seen script-lich export-name].freeze
   TRANSFER_ORDER = %w[window prefs styles text highlights ignores triggers macros streams modules layout scripts].freeze # layout after the parts: its places win
   TRANSFER_FORMAT = 'lode-settings'.freeze
   TRANSFER_FORMATS = [TRANSFER_FORMAT, 'ubersuite-settings'].freeze # read; the first is written
@@ -159,6 +159,7 @@ module Lode
     when 'variables' then vars_clean(v)
     when 'script-sign' then v.is_a?(String) && v.match?(/\A[^\w\s;*]{1,3}\z/) ? v : :bad
     when 'saga.text' then saga_color(v) || :bad
+    when 'battle-dead' then BATTLE_DEADS.key?(v = battle_dead_read(v)) ? v : :bad
     when 'triggers', 'macros' then v.is_a?(String) ? v[0, 200_000] : (v.nil? ? nil : :bad)
     when 'map' then v.is_a?(Hash) ? v : :bad
     when 'design' then board?(v) ? v.to_s : :bad

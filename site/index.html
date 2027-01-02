@@ -53,7 +53,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <p class="lead">Right-click any part for its own menu.</p>
 <div class="part"><div class="pics"><img loading="lazy" src="p-creatures.webp" width="460" height="185" alt="The Creatures part: two creatures with health bars and status icons"><img loading="lazy" src="p-hotbars.webp" width="1000" height="250" alt="The magic hotbar, hotbar and favorites"><img loading="lazy" src="p-bigshot.webp" width="460" height="72" alt="Bigshot profiles as buttons"></div>
 <div><h3>The fight</h3><dl>
-<dt>Creatures</dt><dd>Everything in the room, with an icon for each status: stunned, webbed, knocked down, dead and more. Click one to target it. Your target can have a larger row of its own.</dd>
+<dt>Creatures</dt><dd>Everything in the room, with an icon for each status: stunned, webbed, knocked down, dead and more. Click one to target it. Your target can have a larger row of its own. With the Battle pictures installed, each creature has its own picture here too.</dd>
 <dt>Creature health in numbers</dt><dd>Current, maximum and percent beside the health bar, when the health is known.</dd>
 <dt>Magic hotbar</dt><dd>A button for every spell you know, with a picture of what it does. A gold ring means the spell is on you. A dim button means you're short of mana.</dd>
 <dt>Hotbar and favorites</dt><dd>Attack, stances, skin, loot and your maneuvers, and SACRIFICE for a sorcerer. Mark favorites, set keys, or add buttons of your own.</dd>
@@ -64,7 +64,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 
 <div class="part"><div class="pics"><img loading="lazy" src="p-you.webp" width="460" height="360" alt="The character doll with a numbered wound, status bars and roundtime dials"><img loading="lazy" src="p-timers.webp" width="460" height="190" alt="Active spells, buffs, cooldowns and debuffs with their time left"></div>
 <div><h3>Your character</h3><dl>
-<dt>The doll</dt><dd>Your race and gender, with hair and skin read from your PROFILE. Wounds and scars show where they are and how bad they are. Click one to send CURE for it.</dd>
+<dt>The doll</dt><dd>Your race and gender, with hair and skin read from your PROFILE. Wounds and scars show where they are and how bad they are. A red drop marks a wound that is bleeding, and a cross marks one that is bandaged. Click a wound to tend it with first aid, or to CURE it if you are an Empath.</dd>
 <dt>Bars</dt><dd>Health, mana, stamina, spirit, stance, encumbrance, mind and your profession's resource. Turn each one on or off.</dd>
 <dt>Timers</dt><dd>Active spells, cooldowns, buffs and debuffs with time left, bonus totals, and spells that have run out.</dd>
 <dt>Hands and feet</dt><dd>What you're holding, your prepared spell, and what's lying at your feet.</dd>
@@ -75,7 +75,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <dt>Story and command line</dt><dd>Game text with clickable links and your own highlights. You can scroll back, search with Ctrl+F, and recall earlier commands.</dd>
 <dt>Speech, thoughts and announcements</dt><dd>Each has a part of its own, so a conversation doesn't scroll away in a fight.</dd>
 <dt>Players</dt><dd>Who's here, their profession, and whether they're stunned, kneeling, hidden or dead.</dd>
-<dt>Map</dt><dd>It follows you from room to room. Click a room to walk there. Drag to pan and Ctrl+wheel to zoom.</dd>
+<dt>Map</dt><dd>It follows you from room to room. Click a room to walk there. Drag to pan and Ctrl+wheel to zoom. Its menu can light the rooms your compass moves lead to.</dd>
 <dt>A window for the map</dt><dd>DETACH moves the map to a window of its own, for a second monitor.</dd>
 <dt>Room and compass</dt><dd>Exits light up when they're open, and you can click them to walk.</dd>
 <dt>Filters</dt><dd>SPAM, FLARES, COMBAT and ANIMALS on the toolbar cut the noise from the story, one click each. Set COMBAT to YOU to hide the fight but keep every creature's attack on you.</dd></dl></div></div>
@@ -92,9 +92,13 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <li>Silver scaled cold wyrm and cinereous chthonian sybil. Both are still standing at the end.</li></ol></div></details>
 <dl class="two"><div><dt>Statuses and damage</dt><dd>Statuses show over a creature's head. The damage it takes rises off its body, and a bigger hit has a bigger number.</dd></div>
 <div><dt>Click to target</dt><dd>Click a creature to target it, or a dead one to loot it. Your target has a gold ring.</dd></div>
-<div><dt>The people with you</dt><dd>Right-click Battle to show your group along the top, or everyone in the room, each with their status. Health shows only for your own characters, when each runs LODE on the same computer.</dd></div>
-<div><dt>Your own bars</dt><dd>Health, mana, stamina, spirit, stance, encumbrance and mind can show along the bottom. Each one turns on or off.</dd></div>
-<div><dt>Turn it on</dt><dd>Open CUSTOMIZE LAYOUT, then HIDDEN, then Battle. It takes its room from the foot of the story, which gets it back when you hide Battle.</dd></div>
+<div><dt>Turn it on</dt><dd>Open CUSTOMIZE LAYOUT, then HIDDEN, then Battle. It takes space from the bottom of the story. Hide Battle to give that space back. Right-click Battle for its settings.</dd></div>
+<div><dt>The people with you</dt><dd>Show your group or everyone in the room, with their statuses. Your group can sit along the top or under the injury doll when there is room. Health and injuries are shared by your own characters running LODE on the same computer. An Empath with Cure selected can click a group member's wound to TRANSFER it.</dd></div>
+<div><dt>Your side of the fight</dt><dd>Your injury doll can stand beside the creatures, with statuses, buffs and debuffs around it. Damage rises over the doll in red. A ring shows your roundtime and a list shows your recent actions.</dd></div>
+<div><dt>Your own bars</dt><dd>Health, mana, stamina, spirit, stance, encumbrance and mind can show along the bottom. Choose each bar separately, or put bars under the doll.</dd></div>
+<div><dt>Where they stand</dt><dd>Let creatures fill the space on the left, in the middle or on the right, or give each a fixed place so the others stay put as creatures come and go.</dd></div>
+<div><dt>The dead</dt><dd>The heading can count dead creatures. You can also keep them where they fell. Click SKIN to skin one or elsewhere on it to loot it.</dd></div>
+<div><dt>The map behind them</dt><dd>Show the map behind the creatures and choose how faint it looks. A switch sends clicks to creatures or to rooms on the map.</dd></div>
 <div><dt>Creatures with pictures</dt><dd>Over 800, from the Hinterwilds to Kraken's Fall. <a class="u" href="creatures.html">See them all by region</a>, or read <a class="u" href="#get-art">how to get the pictures</a>. Any creature without a picture shows a plain creature sign, with the same statuses, damage and health.</dd></div></dl></div>
 
 <div class="part" id="hazards"><div class="pics"><img loading="lazy" src="z-story.webp" width="1000" height="262" alt="The story during a hunt. A gas cloud marked x2, a fire cloud and a frigid cyclone are drawn faded behind the text in the bottom right corner."><img loading="lazy" src="z-list.webp" width="460" height="52" alt="The Hazards part lists a frigid cyclone, a fire cloud and two gas clouds, each with a small picture."></div>
@@ -161,7 +165,7 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <ul class="plain">
 <li>The map is in words: your room, each way out and where it leads. Each way out is a button that walks you there.</li>
 <li>Right-click menus are ordinary buttons, under each module's options.</li>
-<li>Wounds are listed with their severity, each with a button to cure it.</li>
+<li>Wounds are listed with their severity, each with a button to tend or cure it.</li>
 <li>Browser zoom works, and the page never needs sideways scrolling, even at 320 pixels wide.</li>
 </ul></div></div>
 
@@ -258,11 +262,11 @@ section{padding:24px 0 64px}.title{margin-bottom:27px;gap:16px}.title:after,.tit
 <p>LODE treats pictures you add this way as your own. It won't replace one with a newer version unless you delete yours first. To use your own drawing, save it there as a PNG named after the creature, such as <code>cave_troll.png</code>.</p></details>
 <div class="title art-title"><h2 id="get-maps">Get the Maps</h2></div>
 <div class="two"><div><h3>Maps in LODE</h3>
-<p>The <a class="u" href="maps.html">redrawn maps</a> are a separate download of about 33 MB. The button for them comes with LODE 1.3.0, which isn't released yet. Until then you can look at the town maps on this site. The download also has the guilds, halls, hunting grounds and festivals.</p></div>
-<div><h3>Once you have LODE 1.3.0</h3>
+<p>The <a class="u" href="maps.html">redrawn maps</a> are a separate download. You can preview the town maps here. The download also includes guilds, halls, hunting grounds and festivals.</p></div>
+<div><h3>Once you have LODE 1.3.0 or later</h3>
 <ol><li>Open SETTINGS, then Map.</li>
 <li>Press "Download the maps". LODE downloads them from GitHub, checks them and shows them.</li>
-<li>To go back to the usual maps, untick "Use the redrawn maps" on the same page. Your saved map database isn't changed.</li></ol></div></div>
+<li>To go back to the usual maps, untick "Use the redrawn maps" on the same page. Your saved map database isn't changed. If you save or upload that database yourself, untick it first.</li></ol></div></div>
 <p class="notice">LODE is provided free of charge, as is, without warranty of any kind. Use it at your own discretion. Players are responsible for complying with the current GemStone IV Terms of Service and game policies.</p>
 </section></main>
 <footer>

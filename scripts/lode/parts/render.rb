@@ -144,7 +144,8 @@ module Lode
       map_on = (v[:rects] || {}).key?('map') || v[:map_out] == true
       tool.('MAP', map_on, 'map_toggle', map_on ? 'Hide the map' : 'Show the map (as ;map does)', 'on')
     end
-    # Too wide for one row: the filters go under MENUS. Too wide without them
+    # Too wide for one row: the filters go under MENUS, unless the toolbar was
+    # put where a second row is free (l6_bar_deep?) and holds them. Too wide without them
     # as well (a very narrow window or toolbar): they stay, and the filters and
     # the tools go to a second row, under the first, which keeps the layout
     # buttons and the dialogs.
@@ -152,15 +153,22 @@ module Lode
     menus_w = fixed_chip_width('MENUS')
     over = x + 8 + menus_w > right
     spare = tools_at[1] - (left_end + 9)
-    filters_in = over && x - spare + 8 + menus_w <= right
+    filters_in = over && x - spare + 8 + menus_w <= right && !(l6_bar_deep?(v) && x + 4 - (left_end + 9) <= right)
     rows = over && !filters_in ? 2 : 1
     dx, dy = rows == 2 ? [4 - (left_end + 9), TOOLBAR_H] : [filters_in ? -spare : 0, 0]
+    # Too wide for that second row as well (arranging, in a narrow window): the tools get a third, under the filters.
+    rows = 3 if rows == 2 && x + dx > right
     if over
       seg = l.slice!(mark..)
       seg = seg.drop(tools_at[0] - mark) if filters_in
+      if rows == 3
+        l.concat(shift(seg.first(tools_at[0] - mark), dx, dy))
+        seg = seg.drop(tools_at[0] - mark)
+        dx, dy = 4 - tools_at[1], TOOLBAR_H * 2
+      end
       l.concat(shift(seg, dx, dy))
       menus.concat(tool_menus.map { |menu| shift(menu, dx, dy) })
-      x = rows == 2 ? left_end : x - spare
+      x = rows > 1 ? left_end : x - spare
     else
       menus.concat(tool_menus)
     end
@@ -325,6 +333,7 @@ module Lode
     panel_slots = {}
     corner_art = {} # the hazards behind the story
     corner_names = [] # how many and what they are, over it
+    battle_live = nil # BATTLE taken apart, while its map is in a box of its own
     tabs = v[:tabs] || []
     tabbed = arrange ? [] : tabs.flat_map { |g| g[:ids] }
     parts = order.map do |id|
@@ -362,6 +371,7 @@ module Lode
         corner_art[id], corner_names = hazard_corner_layers(m, src, pw, ph, listed)
       end
       layers.concat(corner_art[id]) if corner_art[id] && !window.(id)
+      Thread.current[:lode_map_live] = id == 'battle' && !arrange
       if window.(id)
         section(layers, 0, l6_name(v, id).upcase, w: pw) unless id == 'story' || tabbed.include?(id) # its tab names it
       else
@@ -381,6 +391,14 @@ module Lode
       end
       layers += corner_names if id == 'story' && !window.(id)
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
+      if id == 'battle'
+        # The map behind its creatures runs to the part's edge: the outline again, over it.
+        layers << layers[1] if outline && m[:battle_map] && (m[:battle] || {})[:map]
+        # Clicks the map's: the browser moves it, in a box of its own.
+        battle_live = Thread.current[:lode_map_live] && battle_map_live(layers, m[:battle_map], (m[:battle] || {})[:map] || {}, (scale * z).round(4), events)
+        Thread.current[:lode_map_live] = nil
+        layers = battle_live[:part] if battle_live
+      end
       live = drag && drag[:id] == id
       if arrange
         layers = layers.reject { |ly| ly[:kind] == :region }
@@ -391,6 +409,8 @@ module Lode
       [id, x, y, w, h, z, pw, ph, trim(layers)]
     end
     Thread.current[:lode_bare] = bare_was
+    Thread.current[:lode_map_live] = nil
+    battle_map_on_page(battle_live ? true : false)
     Thread.current[:lode_nolines] = lines_was
     Thread.current[:lode_chips] = chips_was
     Thread.current[:lode_back] = nil
@@ -416,7 +436,7 @@ module Lode
     windows = parts.filter_map { |id, *| id if window.(id) }
     cmd = nil
     live = nil
-    map_focus = map_at = nil
+    map_focus = map_at = battle_map_at = nil
     page_w = cw * scale
     page_h = ch * scale
     views = m[:story] || {}
@@ -452,6 +472,10 @@ module Lode
                               end
                             end))
             elsif menus.include?(id) || (id == 'prompt' && !arrange) then canvas.merge!(surface_events: true, context_menu: "l6cm_#{id}")
+            end
+            if id == 'battle' && !arrange && m[:battle_map] && (m[:battle] || {})[:map]
+              # Its menu opens under the strip, and its boxes (find a room, a note) too while the MAP part does not show.
+              battle_map_at = [(x * scale).round, ((top + y + (Lode.title_px * 2)) * scale).round, (w * scale).round]
             end
             if arrange
               overlay(key: "l6m_#{id}", placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: pointer.(id, :move)) do
@@ -497,12 +521,29 @@ module Lode
                 cid = Lode.story_live_button(self, events, id, views[id], x, y, w, scale, page_w, page_h, id != 'story' && !tabbed.include?(id))
                 live = cid if id == 'story'
               end
+            elsif id == 'battle' && battle_live
+              # The part, the map in its box, what stands on the map (the pointer goes through it), and your group's buttons.
+              composite(**canvas, placement: at.(x, y))
+              grow = canvas[:scale]
+              spot = at.(x, y).then { |pt| { x: pt[:x] + (battle_live[:at][0] * grow).round, y: pt[:y] + (battle_live[:at][1] * grow).round } }
+              own = { width: battle_live[:at][2], scale: grow, clip_layers: true }
+              menu = canvas.slice(:context_menu)
+              scroll(**battle_live[:box], placement: spot) { composite(**battle_live[:canvas], **menu) }
+              composite(key: 'l6bmap_over', placement: spot.merge(pass_through: true), height: battle_live[:at][3], layers: battle_live[:over], **own)
+              if battle_live[:band].any?
+                composite(key: 'l6bmap_band', placement: spot, height: battle_live[:band_h], layers: battle_live[:band], on: handler, surface_events: true, **menu, **own)
+              end
             elsif id == 'prompt'
               composite(**canvas, placement: at.(x, y))
               cmd = Lode.prompt_controls(self, m, events, x, y, w, h, scale, page_h)
             else
               composite(**canvas, placement: at.(x, y))
             end
+          end
+          if battle_map_at
+            bx, by, bw = battle_map_at
+            map_at = [(bx + bw - (180 * scale).round).clamp(0, 65_536), by] if map_at.nil? || m[:battle_map][:menu_from] == :battle
+            map_focus ||= Lode.map_dialog(self, m[:battle_map][:dialog], Lode.map_procs(events), events, bx + 4, by + 4, [[bw - 8, 200].max, 460].min) unless m[:map]
           end
           tabs.each { |g| Lode.tab_strip(self, events, g, v[:names] || {}, scale, Lode.part_back(styles[g[:on]], bg), at) } unless arrange
           # A part's size, typed (a corner double-clicked).
@@ -516,7 +557,6 @@ module Lode
           end
           boxes << Lode.disarm_box(self, events, m[:disarm_box], scale, page_w) if m[:disarm_box] && !arrange && !m[:dialog]
           boxes << Lode.gone_draw(self, events, m[:gone_box], scale, page_w) if m[:gone_box] && !arrange && !m[:dialog]
-          quick_focus = Lode.quick_box(self, events, m[:quick_box], scale, page_w, page_h, src: src) if m[:quick_box] && !arrange && !m[:dialog]
         end
         Lode.l6_backdrop(self, m, scale, cw, ch, events, bar, bar_place, bar_zoom) if Lode.l6_menu_open?(m) && !arrange_drag
         overlay(key: 'l6_bar_box', placement: bar_place, disabled: behind) do
@@ -535,6 +575,8 @@ module Lode
             end
           end
         end
+        # Over the toolbar too: a box opened at the bottom of the window reaches it.
+        quick_focus = Lode.quick_box(self, events, m[:quick_box], scale, page_w, page_h, src: src) if m[:quick_box] && !arrange && !m[:dialog]
         # The keyboard cursor, over the board and the toolbar.
         if kb && !behind
           drawn = windows.any? ? parts.map { |pt| windows.include?(pt[0]) ? pt[0, 8] + [[]] : pt } : parts
@@ -558,7 +600,7 @@ module Lode
         dialog_focus = Lode.dialog_box(self, events, m[:dialog], scale, cw, ch, page_w) if m[:dialog]
       end
       # The map's menu sits outside the board: a menu places itself.
-      Lode.map_menu(self, events, m[:map], map_at, tabbed: tabbed.include?('map')) if map_at && !arrange && m[:map]
+      Lode.map_menu(self, events, m[:map] || m[:battle_map], map_at, tabbed: tabbed.include?('map')) if map_at && !arrange && (m[:map] || m[:battle_map])
       Lode.tab_menus(self, events, tabs) unless arrange
       if (mn = v[:attach]) && !arrange
         spot = (tabs.find { |g| g[:ids].include?(mn[:id]) } || {})[:rect] || rects[mn[:id]] || [0, 0]
@@ -630,7 +672,7 @@ module Lode
     keys << { keys: 'ctrl+end', target: live, event: 'activate' } if live
     ui.facility(:accelerators, keys)
   ensure
-    Thread.current[:lode_back] = Thread.current[:lode_face] = nil
+    Thread.current[:lode_back] = Thread.current[:lode_face] = Thread.current[:lode_map_live] = nil
     Thread.current[:lode_top] = top_was
     Thread.current[:lode_bare] = bare_was # as they were, should the parts raise
     Thread.current[:lode_nolines] = lines_was
@@ -650,9 +692,9 @@ module Lode
     fit = case id
           when 'story' then [4, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
           when /\Acs_/ then [title + 2, ([(BODY_SIZE * font_scale).round(2), 6].max * 1.25).ceil]
-          when 'speech', 'thoughts', 'announcements', 'hazards', 'treasure' then [title + 1, row_px]
+          when *L6_FEEDS, 'hazards', 'treasure' then [title + 1, row_px]
           when 'room' then [title, row_px]
-          when 'players' then [title + 2, pc_row]
+          when 'players' then [(no_head?('players') ? 0 : title) + 2, pc_row]
           when 'buffs', 'debuffs' then [title, text_window?(id) ? row_px : fx_row(id)]
           when 'creatures' then [2 + creatures_top(0, m.dig(:suite, :creatures, :shows, 'bounty') == false ? creatures_extra(m[:suite][:creatures], 0) : 0), cr_h(L3_WIDE[:creature_h])]
           when 'hands' then [2, row_px]

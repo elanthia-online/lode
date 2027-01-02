@@ -71,6 +71,8 @@ module Lode
       reader_command(rm[1])
     elsif text.match?(SIMPLE_CMD)
       lode_event([:region, 'design_simple'])
+    elsif (pm = text.match(REPEATED_CMD))
+      lode_event([:dialog, :seen, :command, pm[1].to_s])
     elsif (im = text.match(INV_CMD))
       lode_event([:dialog, :inv_open, im[1]])
     elsif (gm = text.match(GONE_CMD))
@@ -104,6 +106,7 @@ module Lode
     respond '  *lode messaging test|anntest|help            try the story markers'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'
     respond '  *lode simple                                 the simple page: text and plain buttons in one column (again: back)'
+    respond '  *lode repeated [<name>|clear all|clear <name>]  the lines BATTLE shows only five times: list them, or show them again'
     respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
     respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'
     respond '  *lode disarms                                the rooms you were disarmed or lost an item in'

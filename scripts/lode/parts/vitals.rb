@@ -200,6 +200,39 @@ module Lode
     item_rows(l, src, list, y0 + title_px, rows, 'get', 'No treasure here', w: w, cols: cols, scroll: scroll, scroll_id: 'treasure')
   end
 
+  # What the model holds for each bar.
+  VITAL_MODEL = { health: %i[health], mana: %i[mana], stamina: %i[stamina], spirit: %i[spirit], stance: %i[stance_value stance_text],
+                  burden: %i[enc_value enc_text], mind: %i[mind_value mind_text fxp] }.freeze
+
+  # The bars nobody sees now: off in the BARS part, or that part hidden, and off among BATTLE's
+  # own, or no bars there. (The simple page reads the bars out on terms of its own, and a layout
+  # being arranged is left alone: nothing is idle then.)
+  # @return [Array<Symbol>]
+  def self.vitals_idle(l6)
+    return [] if simple? || @l6_arrange
+
+    idle = VITAL_MODEL.keys
+    idle &= bars_off if part_shown?(l6, 'bars')
+    idle &= BATTLE_BAR_SHOWS.filter_map { |what, (key, _)| what.to_sym if settings[key] == false } if part_shown?(l6, 'battle') && settings['battle-bars'] == true
+    idle
+  end
+
+  # Your vitals for the model: each one only while a bar shows it. One that no bar shows is
+  # nil, so the page is not drawn again every time it changes.
+  def self.vitals_state(l6)
+    idle = vitals_idle(l6)
+    read = {
+      health: -> { [Char.health, Char.max_health] }, mana: -> { [Char.mana, Char.max_mana] },
+      stamina: -> { [Char.stamina, Char.max_stamina] }, spirit: -> { [Char.spirit, Char.max_spirit] },
+      stance_value: -> { XMLData.stance_value.to_i }, stance_text: -> { XMLData.stance_text.to_s },
+      enc_value: -> { XMLData.encumbrance_value.to_i }, enc_text: -> { XMLData.encumbrance_text.to_s },
+      mind_value: -> { XMLData.mind_value.to_i },
+      mind_text: -> { settings['display-fxp'] ? "#{XMLData.mind_text} (#{Experience.fxp_current}/#{Experience.fxp_max})" : XMLData.mind_text.to_s },
+      fxp: -> { [Experience.fxp_current.to_i, Experience.fxp_max.to_i] rescue nil }
+    }
+    VITAL_MODEL.each_with_object({}) { |(bar, keys), now| keys.each { |key| now[key] = idle.include?(bar) ? nil : read.fetch(key).call } }
+  end
+
   # The bars vital_bars draws, as [kind, gradient, name, fraction, value,
   # tip], and the one text size they share. With art (src) the names are in
   # the tips, so only the values share the size.
@@ -251,6 +284,14 @@ module Lode
     h = title_px + 1 + row_px * L4_FEED_LINES
     [[:speech, top, h, 'SPEECH', 'Nothing said yet'], [:thoughts, top + h, h, 'THOUGHTS', 'No thoughts heard yet'],
      [:announcements, top + 2 * h, l3_wide_h - top - 2 * h, 'ANNOUNCEMENTS', 'No announcements yet']]
+  end
+
+  # A feed's [title, empty text], by its module's id; nil for another module.
+  def self.feed_words(id)
+    _, name = ESP_CHANNELS[id.to_s]
+    return [name.upcase, "Nothing heard on #{name} yet"] if name
+
+    l4_feed_boxes.find { |kind, *| kind.to_s == id.to_s }&.last(2)
   end
 
   # One feed: lines ending back messages before the newest (0 = the newest at

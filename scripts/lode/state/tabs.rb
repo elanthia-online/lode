@@ -98,8 +98,12 @@ module Lode
   # The group a part is in, from the view.
   def self.tab_group_of(l6, id) = ((l6 || {})[:tabs] || []).find { |g| g[:ids].include?(id) }
 
-  # Whether a part is on the board: drawn, or behind another part's tab.
-  def self.part_on_board?(l6, id) = part_shown?(l6, id) || !tab_group_of(l6, id).nil?
+  # Whether a part is on the board: drawn, or behind another part's tab, by itself or in a module of your own.
+  def self.part_on_board?(l6, id)
+    return true if part_shown?(l6, id) || tab_group_of(l6, id)
+
+    ((l6 || {})[:panels] || {}).any? { |panel, pn| Array(pn[:parts]).include?(id) && tab_group_of(l6, panel) }
+  end
 
   # What the strips show besides: the lines that came while a tab was behind,
   # and the tab being dragged.

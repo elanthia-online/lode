@@ -65,12 +65,12 @@ module Lode
     end
 
     # What GitHub has: where, how large, and its SHA-256.
-    def self.offer
-      release = JSON.parse(get(RELEASE, EACH))
-      asset = Array(release['assets']).find { |a| a['name'] == PACK && a['state'] == 'uploaded' } or raise 'there are none on GitHub yet'
+    def self.offer(from = RELEASE, pack = PACK, most = MOST)
+      release = JSON.parse(get(from, EACH))
+      asset = Array(release['assets']).find { |a| a['name'] == pack && a['state'] == 'uploaded' } or raise 'there are none on GitHub yet'
       sha = asset['digest'].to_s[/\Asha256:(\h{64})\z/, 1] or raise 'GitHub gave no checksum for them'
       size = asset['size'].to_i
-      raise 'the file on GitHub has a size it should not have' unless size.between?(1, MOST)
+      raise 'the file on GitHub has a size it should not have' unless size.between?(1, most)
 
       { url: asset['browser_download_url'].to_s, size: size, sha: sha.downcase }
     end

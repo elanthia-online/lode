@@ -87,17 +87,19 @@ module Lode
       counts << ['alien.alien', aliens, 'Empyrean kills'] if aliens.positive?
       counts << ['saucer.saucer', ships, 'Skyship kills since the last captain'] if ships.positive?
     end
+    # Its own picture, the one BATTLE draws, where the pictures are asked for and it has one.
+    art = settings['creature-pictures'] == false ? ->(_t) {} : ->(t) { safely('creature pictures', nil) { battle_kind(t.id.to_s, t.name.to_s)[:art] } }
     list = targets.map do |t|
       words = creature_statuses(t, cw)
       { id: t.id.to_s, name: t.name.to_s, full: t.name.to_s, noun: t.noun.to_s, icon: 'claw.creature',
         statuses: words,
         badges: creature_marks(words), badge_lich: creature_liches(words),
-        hp: creature_hp(t.id), target: t.id.to_s == target_id, dead: false }
+        hp: creature_hp(t.id), target: t.id.to_s == target_id, dead: false, art: art.(t) }
     end
     list += dead.map do |t|
       { id: t.id.to_s, name: t.name.to_s, full: t.name.to_s, noun: t.noun.to_s, icon: 'skull.dead', statuses: ['dead'],
         badges: [], hp: nil, target: false,
-        dead: true }
+        dead: true, art: art.(t) }
     end
     shows = creature_shows
     counts = counts.select { |spec,| shows.fetch(spec, true) }

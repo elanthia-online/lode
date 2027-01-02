@@ -11,7 +11,10 @@ module LodeMap
   DEFAULTS = {
     'follow' => true, 'keep_centered' => true, 'expanded_canvas' => true, 'dark_mode' => false, 'opacity' => 1.0,
     'global_scale' => 1.0, 'global_scale_enabled' => false, 'map_scale' => {}, 'hide_scrollbars' => false,
-    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room'
+    'dynamic_indicator_size' => false, 'detached' => false, 'window_on_top' => false, 'exit_labels' => 'room',
+    'exit_compass' => false, # the rooms your compass moves lead to, lit on the map
+    'show_uid' => false, # the room's unique number in the heading, after Lich's
+    'shift_keys' => true # Shift and an arrow move the map wherever the caret is (parts/map_window.rb)
   }.freeze
   # ;map's settings names, for the first run.
   IMPORT = {
@@ -51,6 +54,7 @@ module LodeMap
       @events = events
       @map = @fake_room = @followed_count = @active_tag = @active_location = @dialog = nil
       @center = @center_sig = @center_point = @note_target = @menu_full = @geom = nil
+      @backdrop = @link_point = @menu_from = nil
       @fix_mode = @fix_click = @diag = @menu_open = @temp_unfollow = nil
       @exit_map = @exit_view = @exit_words = @ways = nil
       @menu_rev = @dialog_rev = @center_rev = 0
@@ -278,6 +282,20 @@ module LodeMap
       @mapdata_lock.synchronize { @mapdata ||= build_mapdata }
     end
 
+    # The rooms have other pictures now (MapPack): what was remembered about them goes, here and in ;map.
+    def pictures_changed(names)
+      return unless @mapdata_lock
+
+      menu = build_mapdata
+      @mapdata_lock.synchronize { @mapdata = menu }
+      @images&.delete_if { |(name, _dark), _| names.include?(name) }
+      [@rooms, @marks, @tag_lists].each { |kept| kept&.clear }
+      @exit_map = @exit_view = @exit_words = nil
+      @map = nil if @map && rooms_on(@map).empty?
+      @followed_count = nil # your room's map again
+      ElanthiaMap::MapData.instance_variable_set(:@data, nil) if defined?(ElanthiaMap::MapData)
+    end
+
     def map_key(file) = file.to_s.sub(/\.[^.]*\z/, '').sub(/-\d+\z/, '')
 
     def build_mapdata
@@ -355,16 +373,28 @@ module LodeMap
     end
 
     # --- what the part draws (the snapshot's map:) ----------------------------
-    def state
-      return nil unless Lode.board?(suite['design']) && shown?
+    # behind: BATTLE draws the map behind its creatures, so it is wanted while the part is hidden too.
+    def state(behind: false)
+      @backdrop = nil
+      return nil unless Lode.board?(suite['design']) && (shown? || behind)
 
+      view = drawn
+      @backdrop = view if behind
+      shown? ? view : nil
+    end
+
+    # What state last made, for BATTLE's background (nil where it was not asked for that):
+    # the same view, so the map, its zoom, FOLLOW and its menu are the part's own.
+    def backdrop = @backdrop
+
+    def drawn
       s = settings
       tick_follow
       @map ||= Room.current&.image
       room = marker_room
       view = { detached: detached?, follow: follow?, fix: @fix_mode ? true : false, hide_scrollbars: s['hide_scrollbars'] ? true : false,
                menu_key: "map_menu_#{@menu_rev}", menu_open: @menu_open ? true : false, dialog: @dialog,
-               room: room&.id, file: @map, global: s['global_scale_enabled'] ? true : false }
+               room: room&.id, uid: (heading_uid(room) if s['show_uid']), show_uid: s['show_uid'] ? true : false, shift_keys: s['shift_keys'] != false, file: @map, global: s['global_scale_enabled'] ? true : false, menu_from: @menu_from }
       img, plain = @map && map_picture(@map, s['dark_mode'] ? true : false)
       unless img
         @geom = nil
@@ -387,8 +417,17 @@ module LodeMap
                   opacity: s['opacity'].to_f, marker: marker, exits: exit_view(room, plain, scale, ox, oy), links: links(scale, ox, oy), notes: note_marks(scale, ox, oy),
                   tags: marks(:tag, @active_tag, scale, ox, oy), locations: marks(:location, @active_location, scale, ox, oy),
                   tip: "#{map_name(@map)} (#{@map})#{room ? " - room #{room.id}#{room.title&.first ? ": #{room.title.first}" : ''}" : ''}",
-                  center: center(room, marker, scale, expanded, ox, oy, iw, ih))
+                  center: center(room, marker, scale, expanded, ox, oy, iw, ih), focus: focus(marker, scale, ox, oy, iw, ih))
       view.merge(menu: menu_state(room))
+    end
+
+    # The spot BATTLE keeps in the middle of its background: the ring, else where
+    # a link to this map led, else the middle of the map.
+    def focus(marker, scale, ox, oy, iw, ih)
+      return [marker[0] + (marker[2] / 2), marker[1] + (marker[3] / 2)] if marker
+      return [(@link_point[1] * scale).to_i + ox, (@link_point[2] * scale).to_i + oy] if @link_point && @link_point[0] == @map
+
+      [ox + (iw / 2), oy + (ih / 2)]
     end
 
     # ;map's ring: 58 pixels, or the room's own size grown when zoomed out.
@@ -533,6 +572,14 @@ module LodeMap
       @center_point = [(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0]
     end
 
+    # The game's own number of a room (a room met from several sides has more: the first).
+    def heading_uid(room)
+      uid = Array(room&.uid).first
+      uid && "u#{uid.to_s.sub(/\Au/i, '')}"
+    rescue StandardError
+      nil
+    end
+
     # --- the menu ----------------------------------------------------------------
     def menu_state(room)
       s = settings
@@ -542,7 +589,7 @@ module LodeMap
             dark: s['dark_mode'] ? true : false, dynamic: s['dynamic_indicator_size'] ? true : false,
             global: s['global_scale_enabled'] ? true : false, scale: scale_for(@map), opacity: s['opacity'].to_f,
             on_top: (detached? ? s['window_on_top'] : suite['on-top']) ? true : false, diag: @diag ? true : false,
-            exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
+            compass: s['exit_compass'] ? true : false, exit_labels: exit_mode, exit_choice: @map && exit_map(@map) ? true : false,
             note_room: note_room, note_exists: note_room ? notes.key?(note_room.to_s) : false }
       return m unless full
 
@@ -559,6 +606,9 @@ module LodeMap
       when :expanded then flip.('expanded_canvas'); request_center
       when :dark then flip.('dark_mode')
       when :scrollbars then flip.('hide_scrollbars')
+      when :show_uid then flip.('show_uid')
+      when :shift_keys then flip.('shift_keys')
+      when :compass then flip.('exit_compass')
       when :dynamic then flip.('dynamic_indicator_size')
       when :global_scale then flip.('global_scale_enabled'); request_center
       when :scale then set_scale(arg)
@@ -600,6 +650,9 @@ module LodeMap
     end
 
     def fix_mode(on)
+      # What fix mode sets is meant for the map database, and these maps are not in it.
+      return respond('[map fix: switch the redrawn maps off first (SETTINGS, Map, or ;lode --regional-maps=off; and stop ;regional_maps if it runs)]') if on && Lode::MapPack.redrawn?
+
       @fix_mode = on ? true : false
       @fix_click = nil
       respond(on ? '[map fix: on. Ctrl+Shift+click two opposite corners of the room you are in (or the room found).]' : '[map fix: off]')
@@ -648,6 +701,7 @@ module LodeMap
       elsif (link = link_at(mx, my))
         change_map(link[5])
         @center_point = [link[6], link[7]]
+        @link_point = [link[5], link[6], link[7]]
       elsif (room = room_at(mx, my))
         start_script('go2', [room.id.to_s, '_disable_confirm_'])
       else
@@ -657,15 +711,25 @@ module LodeMap
 
     # ;map fix: two corners set the room's square on this map (in memory, as ;map does).
     def fix_click(x, y)
+      # (asked again at every click: the redrawn maps may have been put on since fix mode began)
+      if Lode::MapPack.redrawn?
+        @fix_mode = false
+        @fix_click = nil
+        return respond('[map fix: off. The redrawn maps are on now: switch them off first (SETTINGS, Map, or ;lode --regional-maps=off; and stop ;regional_maps if it runs)]')
+      end
       unless @fix_click
-        @fix_click = [x, y]
+        @fix_click = [x, y, @map, marker_room]
         return respond("[map fix: First corner set at (#{x.round}, #{y.round}). Click second corner.]")
       end
 
-      fx, fy = @fix_click
+      fx, fy, on, first = @fix_click
       @fix_click = nil
+      return respond('[map fix: the map shown is another one now. Click the first corner again.]') unless on == @map
+
       room = marker_room
       return respond('[map fix: no room to set]') unless room
+      # (both corners are one room's: you walked on, or the map database was read anew)
+      return respond('[map fix: the room is another one now. Click the first corner again.]') unless room.equal?(first)
 
       size = (((x - fx).abs + (y - fy).abs) / 2).round
       respond "#{room.id}; x: #{((x + fx) / 2).round}, y: #{((y + fy) / 2).round}, size: #{size}"
@@ -724,7 +788,9 @@ module LodeMap
       when 'map_follow' then set_follow(!follow?)
       when 'map_zoom_in' then step_zoom(true)
       when 'map_zoom_out' then step_zoom(false)
-      when 'map_menu'
+      when 'map_menu', 'bmap_menu'
+        # (bmap_menu: MENU over BATTLE's background, where the menu then opens)
+        @menu_from = key == 'bmap_menu' ? :battle : nil
         @menu_rev += 1
         @menu_open = true
         @menu_full = now

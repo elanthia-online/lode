@@ -10,10 +10,19 @@ module Lode
   # combat-order, also --combat-show= / --combat-order=). Narrow, the blocks
   # stagger down one column: name, caption, value under it. Wider, they flow
   # into side-by-side columns. Names are the timers' shorthand (pAS, bDS,
-  # elemTD) unless every long name fits. REFRESH asks now; the caption beside
+  # elemTD) unless every long name fits, or always by a switch, which also
+  # lets more columns into a row; another switch draws a line between the
+  # stats (combat-short, combat-lines). REFRESH asks now; the caption beside
   # it says how old the reading is. The id stays 'bonuses' so saved layouts
   # keep its place.
   COMBAT_SIDE_W = 190 # a column this wide shows a stat's two values side by side
+  COMBAT_SHORT_W = 120 # the same with shorthand names asked for: more columns in a row
+  COMBAT_LINE_GAP = 4 # room for a line between two stats of a column
+  COMBAT_SWITCHES = { 'combat-head' => 'REFRESH and how old the reading is', 'combat-stance' => 'The stance line (Offensive: AS 100% / DS 0%)',
+                      'combat-short' => 'Shorthand names always (pAS, bDS, elemTD)', 'combat-lines' => 'A line between each stat' }.freeze
+  COMBAT_USUAL = { 'combat-head' => true, 'combat-stance' => true }.freeze # the switches that start on
+
+  def self.combat_switch?(key) = settings[key].nil? ? COMBAT_USUAL[key] == true : settings[key] == true
   COMBAT_CAPTIONS = %w[Average Current].freeze
   COMBAT_SHOWS = %w[both average current].freeze
   COMBAT_ORDERS = %w[together grouped].freeze
@@ -25,6 +34,10 @@ module Lode
 
   # The right-click menu's picks (and --combat-show= / --combat-order=).
   def self.combat_set(key, value)
+    if COMBAT_SWITCHES.key?(key.to_s)
+      settings[key.to_s] = value == :flip ? !combat_switch?(key.to_s) : value == true
+      return save_settings
+    end
     list = { 'combat-show' => COMBAT_SHOWS, 'combat-order' => COMBAT_ORDERS }[key.to_s]
     return unless list&.include?(value.to_s)
 
@@ -34,13 +47,17 @@ module Lode
 
   def self.combat_layers(l, src, cs, w, h)
     cs ||= {}
-    cw = fixed_chip_width('REFRESH')
-    chip(l, src, 4, 2, cw, 'REFRESH', false, key: 'combat_refresh', dim: cs[:reading],
-                                             tip: 'Ask the game for COMBAT OFFENSE and COMBAT DEFENSE now', fixed: true)
-    sx = 4 + cw + 6
-    label(l, sx, 2, w - sx - 4, chip_h(fixed: true), clip_w(cs[:status].to_s, w - sx - 6, CAP_SIZE), CAPTION, size: CAP_SIZE)
-    y = 2 + chip_h(fixed: true) + 2
-    if cs[:stance]
+    on = cs[:switches] || {}
+    y = 2
+    unless on['combat-head'] == false
+      cw = fixed_chip_width('REFRESH')
+      chip(l, src, 4, 2, cw, 'REFRESH', false, key: 'combat_refresh', dim: cs[:reading],
+                                               tip: 'Ask the game for COMBAT OFFENSE and COMBAT DEFENSE now', fixed: true)
+      sx = 4 + cw + 6
+      label(l, sx, 2, w - sx - 4, chip_h(fixed: true), clip_w(cs[:status].to_s, w - sx - 6, CAP_SIZE), CAPTION, size: CAP_SIZE)
+      y = 2 + chip_h(fixed: true) + 2
+    end
+    if cs[:stance] && on['combat-stance'] != false
       label(l, 4, y, w - 8, row_px, clip_w(cs[:stance], w - 10, CAP_SIZE), CAPTION, size: CAP_SIZE)
       l << { kind: :region, key: 'tip_cs_stance', x1: 4, y1: y, x2: w - 4, y2: y + row_px,
              label: "Averages and current are for #{cs[:stance]}" }
@@ -51,7 +68,7 @@ module Lode
       return label(l, 4, y, w - 8, row_px, clip_w(cs[:none].to_s, w - 10, BODY_SIZE), CAPTION, size: BODY_SIZE)
     end
 
-    combat_grid(l, blocks, y, w, h - y - 2, cs[:back].to_i)
+    combat_grid(l, blocks, y, w, h - y - 2, cs[:back].to_i, short: on['combat-short'] == true, lines: on['combat-lines'] == true)
   end
 
   # What to draw, in order: a stat with captioned cells (both, together),
@@ -81,26 +98,34 @@ module Lode
   # The blocks from block back on, down each column then across. Narrower
   # than one side-by-side column: one staggered column. Wider: as many
   # side-by-side columns as fit.
-  def self.combat_grid(l, blocks, y0, w, h, back)
-    side = w - 8 >= COMBAT_SIDE_W
-    n = side ? ((w - 8) / COMBAT_SIDE_W).clamp(1, blocks.size) : 1
+  # short: shorthand names whatever fits, and narrower columns. lines: a
+  # line between two stats of a column and between two columns.
+  def self.combat_grid(l, blocks, y0, w, h, back, short: false, lines: false)
+    least = short ? COMBAT_SHORT_W : COMBAT_SIDE_W
+    side = w - 8 >= least
+    n = side ? ((w - 8) / least).clamp(1, blocks.size) : 1
     cw = (w - 8) / n
-    long = blocks.all? { |b| b[:kind] != :stat || text_w(b[:long], BODY_SIZE, strong: true) <= cw - 8 }
+    long = !short && blocks.all? { |b| b[:kind] != :stat || text_w(b[:long], BODY_SIZE, strong: true) <= cw - 8 }
     lh = row_px
     col = 0
     y = y0
     shown = 0
     blocks.drop(back).each do |b|
       bh = combat_block_h(b, side, lh)
-      if y + bh > y0 + h && y > y0
+      gap = lines && y > y0 ? COMBAT_LINE_GAP : 0
+      if y + gap + bh > y0 + h && y > y0
         col += 1
         break if col >= n
 
         y = y0
+        gap = 0
       end
       break if y + bh > y0 + h
 
       x = 2 + col * cw
+      l << { kind: :rectangle, mode: :fill, x: x + 2, y: y + (gap / 2), w: cw - 8, h: 1, color: track } if gap.positive?
+      l << { kind: :rectangle, mode: :fill, x: x - 2, y: y0, w: 1, h: h, color: track } if lines && col.positive? && y == y0
+      y += gap
       if b[:kind] == :head
         label(l, x + 2, y, cw - 6, lh, b[:text].upcase, CAPTION, size: CAP_SIZE, strong: true)
         l << { kind: :rectangle, mode: :fill, x: x + 2, y: y + lh - 2, w: cw - 8, h: 1, color: track }
@@ -174,7 +199,7 @@ module Lode
     @bonus_rows = blocks.size
     # Averages only, none yet: they come from combat, not from asking.
     none = blocks.empty? && show == 'average' && v[:items].any? ? 'No combat rolls yet: averages start with the next attack.' : v[:none]
-    v.merge(blocks: blocks, show: show, order: order, none: none, back: [bonus_back, [@bonus_rows - 1, 0].max].min)
+    v.merge(blocks: blocks, show: show, order: order, switches: COMBAT_SWITCHES.keys.to_h { |k| [k, combat_switch?(k)] }, none: none, back: [bonus_back, [@bonus_rows - 1, 0].max].min)
   end
 
   # Whether the left hand holds a weapon (gameobj-data's type), so the

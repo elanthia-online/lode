@@ -5,6 +5,7 @@ module Lode
   WINDOW_SETTLE = 0.6 # seconds for the page to report where a move left it
   WINDOW_NEAR = 2 # pixels off that still count as there
   WINDOW_SIZES = (100..16_384)
+  WINDOW_LOCK_WAIT = 5 # seconds before a window that did not take its locked size is tried again
   WINDOW_PLACES = (-65_536..65_536)
 
   # Moves this script's window. Windows only: a page may not move itself to
@@ -67,6 +68,28 @@ module Lode
         api.SetThreadDpiAwarenessContext(before) if before
       end
 
+      # Puts the window's title bar at the top of the screen it is on (under a taskbar kept there), its side and size as they are.
+      # @return [Symbol, nil] :moved, nil when there is no single window of that title or Windows refused
+      def top(title)
+        return unless ready?
+
+        before = api.SetThreadDpiAwarenessContext(PER_MONITOR)
+        hwnd = window(title) or return
+        return :moved unless api.IsZoomed(hwnd).zero? && api.IsIconic(hwnd).zero?
+
+        rect = [0, 0, 0, 0].pack('l4')
+        info = [40, *([0] * 9)].pack('L l8 L')
+        return if api.GetWindowRect(hwnd, rect).zero? || api.GetMonitorInfoW(api.MonitorFromWindow(hwnd, NEAREST), info).zero?
+
+        x, y, right, bottom = rect.unpack('l4')
+        up = info.unpack('L l8 L')[6]
+        return :moved if y == up
+
+        api.SetWindowPos(hwnd, nil, x, up, right - x, bottom - y, NOZORDER_NOACTIVATE).zero? ? nil : :moved
+      ensure
+        api.SetThreadDpiAwarenessContext(before) if before
+      end
+
       private
 
       def on_screen?(x, y, width) = !api.MonitorFromRect([x, y, x + width, y + TITLE_BAR].pack('l4'), 0).null?
@@ -111,6 +134,65 @@ module Lode
     g && { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => g[:position].to_a.map(&:to_i) }
   end
 
+  # The size the window is locked to (SETTINGS, Window frame).
+  # @return [Array<Integer>, nil] width and height, nil while it is not locked or has no size yet
+  def self.window_lock
+    return nil unless settings['window-lock']
+
+    size = %w[window-width window-height].map { |k| settings[k].to_i }
+    size.all? { |n| WINDOW_SIZES.cover?(n) } ? size : nil
+  end
+
+  # The size the arrangement has with nothing shrunk or grown to fit a window.
+  # @return [Array<Integer>] width and height, [0, 0] before there is a page
+  def self.window_own_size
+    model ? page_size(model) : [0, 0]
+  rescue StandardError
+    [0, 0]
+  end
+
+  # Locks the window to that size.
+  # @return [Array<String>] the settings it changed
+  def self.window_lock_own
+    size = window_own_size
+    return [] unless size.all? { |n| WINDOW_SIZES.cover?(n) }
+
+    @window_lock_at = nil
+    now = { 'window-lock' => true, 'window-width' => size[0], 'window-height' => size[1] }
+    now.reject { |k, v| settings[k] == v }.each { |k, v| settings[k] = v }.keys
+  end
+
+  # What SETTINGS shows for a side of the lock: the one given, else the window's now.
+  def self.window_lock_value(key)
+    given = settings[key].to_i
+    return given if WINDOW_SIZES.cover?(given)
+
+    (window_now || settings['window'] || {})[key.delete_prefix('window-')].to_i
+  end
+
+  # Once for each window opened, with SETTINGS' "title bar at the top of the screen" on.
+  def self.window_top_tick
+    return if !settings['window-top'] || @window_goal || @window_topped.equal?(@suite_page) || window_now.nil?
+
+    @window_topped = @suite_page
+    WindowMover.top(window_title)
+  end
+
+  # From the main loop: a locked window of another size goes back to its own. Locked with
+  # no size given, the size it has now is the one.
+  def self.window_lock_tick(now = Time.now)
+    window_top_tick
+    return if !settings['window-lock'] || @window_goal || (@window_lock_at && now < @window_lock_at)
+
+    is = window_now or return
+    %w[width height].each { |k| settings["window-#{k}"] = is[k] unless WINDOW_SIZES.cover?(settings["window-#{k}"].to_i) }
+    lock = window_lock
+    return if lock.nil? || !WindowMover.ready? || [lock[0] - is['width'], lock[1] - is['height']].all?(&:zero?) # (to the pixel: one short and the page scrolls)
+
+    @window_lock_at = now + WINDOW_LOCK_WAIT
+    @window_goal = { want: { 'width' => lock[0], 'height' => lock[1] }, tries: 0, at: now + WINDOW_SETTLE, lock: true }
+  end
+
   # A window from a file, or :bad. Its place may be missing, not half there.
   def self.window_clean(v)
     return :bad unless v.is_a?(Hash) && %w[width height].all? { |k| v[k].is_a?(Integer) && WINDOW_SIZES.cover?(v[k]) }
@@ -151,7 +233,8 @@ module Lode
     want = goal[:want]
     off = ->(k, i = nil) { i ? want[k][i] - is[k][i] : want[k] - is[k] }
     move = (want['position'] ? [off.('position', 0), off.('position', 1)] : [0, 0]) + [off.('width'), off.('height')]
-    return @window_goal = nil if move.all? { |n| n.abs <= WINDOW_NEAR } || goal[:tries] >= WINDOW_TRIES
+    near = goal[:lock] ? 0 : WINDOW_NEAR
+    return @window_goal = nil if move.all? { |n| n.abs <= near } || goal[:tries] >= WINDOW_TRIES
 
     goal[:tries] += 1
     goal[:at] = now + WINDOW_SETTLE
@@ -161,6 +244,8 @@ module Lode
       goal[:at] = now
       msg 'The file\'s window was on a screen this computer does not have, so it is on the nearest one.'
     when nil
+      return @window_goal = nil if goal[:lock] # tried again in a while
+
       window_later(want)
       msg 'The window could not be moved from here: it takes the file\'s size and place when LODE starts again.'
     end

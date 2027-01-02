@@ -16,7 +16,9 @@ module Lode
     %w[timers Timers fit], ['bonuses', 'AS/CS/DS/TD', 'fit'], %w[rt Roundtime fit], %w[hazards Hazards fit], %w[creatures Creatures fit], %w[battle Battle fit], %w[treasure Treasure fit],
     %w[bigshot Bigshot fit], %w[calendar Calendar fit], %w[inventory Inventory fit],
     %w[hotbar Hotbar fit], ['hotmagic', 'Magic hotbar', 'fit'], ['hotfav', 'Favorites hotbar', 'fit'],
-    %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit]
+    ['hotmagic2', 'Magic hotbar: second circle', 'fit'], ['hotmagic3', 'Magic hotbar: third circle', 'fit'],
+    %w[story Story fit], ['prompt', 'Command line', 'fit'], ['quick', 'Quick links', 'fit'], %w[map Map fit],
+    *ESP_CHANNELS.map { |id, (_, name)| [id, "Thoughts: #{name}", 'fit'] }
   ].freeze
   L6_IDS = L6_PARTS.map(&:first).freeze
   L6_NAMES = L6_PARTS.to_h { |id, name, _| [id, name] }.freeze
@@ -173,6 +175,10 @@ module Lode
                    [k, @style_procs[[id, :doll, k]] ||= proc { @style_queue << [:dialog, :doll_pick, k] }]
                  end,
                  file: @style_procs[[id, :doll_file]] ||= proc { @style_queue << [:dialog, :open, 'settings'] },
+                 hurt: (hurt = settings['doll-hurt-only'] == true), flip_hurt: @style_procs[[id, :hurt, hurt]] ||= proc { @style_queue << [:dialog, :doll_hurt, !hurt] },
+                 bleed: (bleed = settings['doll-bleed'] != false), flip_bleed: @style_procs[[id, :bleed, bleed]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-bleed', !bleed] },
+                 click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',
+                 clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
                  looks: if (src || {})[:looks]
                           on = settings['doll-looks'] != false
                           { on: on, flip: @style_procs[[id, :looks, on]] ||= proc { @style_queue << [:dialog, :doll_looks, !on] },
@@ -191,11 +197,31 @@ module Lode
                           on = cr_shows[k] != false
                           [k, text, on, @style_procs[[id, :show, k, on]] ||= proc { @style_queue << [:dialog, :creature_show, k, !on] }]
                         end,
+                 pics: (pics = settings['creature-pictures'] != false), flip_pics: @style_procs[[id, :pics, pics]] ||= proc { @style_queue << [:dialog, :creature_pictures, !pics] },
                  brief: brief, flip_brief: @style_procs[[id, :brief, brief]] ||= proc { @style_queue << [:dialog, :creature_brief, !brief] },
                  on: target_row != false,
                  flip: @style_procs[[id, :target_row, target_row != false]] ||=
                          proc { @style_queue << [:dialog, :target_row, target_row == false] } }
              end
+      # INVENTORY: your hands at the top of its list, or not.
+      inv_hands = if id == 'inventory'
+                    hands = inventory_hands?
+                    { on: hands, flip: @style_procs[[id, :hands, hands]] ||= proc { @style_queue << [:dialog, :inv_hands, !hands] } }
+                  end
+      # THOUGHTS: each channel in it or not, and each in a module of its own or not.
+      esp = if id == 'thoughts'
+              ESP_CHANNELS.map do |ch, (_, name)|
+                inside = settings[ESP_KEYS[ch]] != false
+                apart = Array(@esp_apart).include?(ch.to_sym)
+                [ch, name, inside, apart, @style_procs[[id, :esp, ch, inside]] ||= proc { @style_queue << [:dialog, :esp_set, ch, !inside] },
+                 @style_procs[[id, :esp_mod, ch, apart]] ||= proc { @style_queue << [:dialog, :esp_module, ch, !apart] }]
+              end
+            end
+      # Its heading, on or off.
+      heading = if HEAD_PARTS.key?(id)
+                  shown = settings[HEAD_PARTS[id]] != false
+                  { on: shown, flip: @style_procs[[id, :head, shown]] ||= proc { @style_queue << [:dialog, :part_head, id, !shown] } }
+                end
       # BARS: each of them on or off.
       gauges = if id == 'bars'
                  BAR_SHOWS.map do |k, (key, text); on|
@@ -218,14 +244,36 @@ module Lode
                 flip = lambda do |key, on, action|
                   @style_procs[[id, key, on]] ||= proc { @style_queue << (%i[battle_test hazard_test].include?(action) ? [:dialog, action, !on] : [:dialog, action, key, !on]) }
                 end
-                { own: BATTLE_BAR_SHOWS.map { |k, (key, text)| [key, text, !(now[:bars_off] || []).include?(k.to_sym)] }.map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
+                { own: BATTLE_BAR_SHOWS.map { |k, (key, text)| [key, text, !(now[:bars_off] || []).include?(k.to_sym)] }.push([*BATTLE_BAR_RT, settings[BATTLE_BAR_RT[0]] != false])
+                                       .map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
                   bars: now[:bars], flip_bars: flip.('battle-bars', !now[:bars].nil?, :battle_set), steps: [1, -1].to_h { |way| [way, @style_procs[[id, :bars, way]] ||= proc { @style_queue << [:dialog, :battle_bars_step, way] }] },
                   health: now[:health], art: now[:art] || {}, get: @style_procs[[id, :art]] ||= proc { @style_queue << [:dialog, :creature_art] },
                   healths: BATTLE_HP_SHOWS.to_h { |k, _| [k, @style_procs[[id, :health, k]] ||= proc { @style_queue << [:dialog, :battle_set, 'battle-health', k] }] },
-                  switches: [['battle-names', 'Names', now[:names] != false, :battle_set], ['battle-dead', 'The dead too, until they are gone', now[:dead] != false, :battle_set],
-                             ['battle-group', 'Your group along the top', now.dig(:people, :group) == true, :battle_set],
-                             ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true, :battle_set],
-                             ['battle-hazards', 'Hazards too, at the right end', !now[:hazards].nil?, :battle_set],
+                  # (what is chosen, also while the part has no room for it)
+                  picks: BATTLE_PICKS.except('battle-health').to_h do |key, names|
+                    [key, [names.key?(settings[key]) ? settings[key] : (names.key?(DEFAULT_SETTINGS[key]) ? DEFAULT_SETTINGS[key] : names.keys.first),
+                           names.to_h { |k, _| [k, @style_procs[[id, key, k]] ||= proc { @style_queue << [:dialog, :battle_set, key, k] }] }]]
+                  end,
+                  map: { on: settings['battle-map'] == true, flip: flip.('battle-map', settings['battle-map'] == true, :battle_set), opacity: battle_map_opacity,
+                         plates: settings['battle-map-plates'] != false, flip_plates: flip.('battle-map-plates', settings['battle-map-plates'] != false, :battle_set),
+                         steps: [1, -1].to_h { |way| [way, @style_procs[[id, :map, way]] ||= proc { @style_queue << [:dialog, :battle_map_step, way] }] } },
+                  doll_size: battle_doll_size, doll_drawn: battle_doll_drawn, left_ask: battle_left_ask, dead: battle_dead_show,
+                  fixed: BATTLE_FIXED.to_h { |what, _| [what, battle_fixed_get(what)] }, fixed_drawn: battle_fixed_drawn,
+                  fit: settings['battle-fixed-fit'] != false, flip_fit: flip.('battle-fixed-fit', settings['battle-fixed-fit'] != false, :battle_set), form_pic: battle_form_preview(src),
+                  fixed_steps: BATTLE_FIXED.keys.product([1, -1]).to_h { |what, way| [[what, way], @style_procs[[id, :fixed, what, way]] ||= proc { @style_queue << [:dialog, :battle_fixed_step, what, way] }] },
+                  doll_fill: [settings['battle-doll-fill'] == true, flip.('battle-doll-fill', settings['battle-doll-fill'] == true, :battle_set)],
+                  doll_steps: [1, -1].to_h { |way| [way, @style_procs[[id, :doll_size, way]] ||= proc { @style_queue << [:dialog, :battle_doll_step, way] }] },
+                  doll: [['battle-doll-status', 'Your statuses in a row of their own over it'], ['battle-doll-debuffs', 'Your debuffs at its left'], ['battle-doll-buffs', 'Your buffs at its right'], ['battle-doll-times', 'Their time left under each'],
+                         ['battle-doll-hurt-only', 'Eyes, BACK and NERVES only where you are hurt'], ['battle-doll-hits', 'The damage you take, as numbers over it'],
+                         ['battle-doll-ring', 'Your roundtime as a ring under its feet']].map { |key, text| [key, text, settings[key] != false, flip.(key, settings[key] != false, :battle_set)] }.push(['doll-bleed', 'The wounds that bleed or are bandaged, marked (on DOLL too)', settings['doll-bleed'] != false, flip.('doll-bleed', settings['doll-bleed'] != false, :doll_set)]),
+                  click: DOLL_CLICKS.key?(settings['doll-click']) ? settings['doll-click'] : 'auto',
+                  clicks: DOLL_CLICKS.to_h { |k, _| [k, @style_procs[[id, :doll_click, k]] ||= proc { @style_queue << [:dialog, :doll_set, 'doll-click', k] }] },
+                  people: [['battle-group', 'Your group along the top', now.dig(:people, :group) == true], ['battle-room', 'Everyone else in the room too', now.dig(:people, :room) == true],
+                           ['battle-group-hurt', "Your group's injuries in words, and all their statuses", settings['battle-group-hurt'] != false]].map { |key, text, on| [key, text, on, flip.(key, on, :battle_set)] },
+                  repeated: (@style_procs[[id, :repeated]] ||= proc { @style_queue << [:dialog, :seen, :open] }),
+                  switches: [['battle-names', 'Names', now[:names] != false, :battle_set],
+                             ['battle-hazards', 'Hazards too, before the creatures', !now[:hazards].nil?, :battle_set],
+                             *LOOT_KEYS.map { |key, text| [key, text, settings[key] == true, :battle_set] },
                              (['battle-haz-test', 'Test: show every hazard', now[:hazard_test] == true, :hazard_test] if now[:hazards]),
                              ['battle-test', 'Test: show every creature picture', now[:test] == true, :battle_test]].compact.map { |key, text, on, action| [key, text, on, flip.(key, on, action)] } }
               end
@@ -256,7 +304,8 @@ module Lode
                  now = combat_now || {}
                  show = COMBAT_SHOWS.include?(now[:show]) ? now[:show] : 'both'
                  order = COMBAT_ORDERS.include?(now[:order]) ? now[:order] : 'together'
-                 { show: show, order: order,
+                 { show: show, order: order, on: COMBAT_SWITCHES.keys.to_h { |k| [k, (now[:switches] || {})[k] == true] },
+                   flips: COMBAT_SWITCHES.keys.to_h { |k| [k, @style_procs[[id, :cflip, k]] ||= proc { @style_queue << [:dialog, :combat_set, k, :flip] }] },
                    shows: COMBAT_SHOWS.to_h { |k| [k, @style_procs[[id, :cshow, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-show', k] }] },
                    orders: COMBAT_ORDERS.to_h { |k| [k, @style_procs[[id, :corder, k]] ||= proc { @style_queue << [:dialog, :combat_set, 'combat-order', k] }] } }
                end
@@ -312,10 +361,32 @@ module Lode
             button(key: 'st_down', label: 'Smaller icons', disabled: status[:min], on: { activate: status[:down] })
             button(key: 'st_size', label: 'Icon size (2-72)...', on: { activate: open })
           end
+          if heading
+            divider(key: 'd_head')
+            button(key: 'part_head', label: HEAD_NAMES[id], indicator: :check, checked: heading[:on], on: { activate: heading[:flip] })
+          end
+          if esp
+            divider(key: 'd_esp')
+            group(key: 'esp_in_menu', menu: :submenu, label: 'Channels shown here') do
+              esp.each do |ch, name, inside, apart, flip, _|
+                button(key: "esp_in_#{ch}", label: apart ? "#{name} (in its own module)" : name, indicator: :check, checked: inside && !apart, disabled: apart, on: { activate: flip })
+              end
+            end
+            group(key: 'esp_mod_menu', menu: :submenu, label: 'Channels in modules of their own') do
+              esp.each do |ch, name, _, apart, _, flip|
+                button(key: "esp_mod_#{ch}", label: name, indicator: :check, checked: apart, on: { activate: flip })
+              end
+            end
+          end
+          if inv_hands
+            divider(key: 'd_inv_hands')
+            button(key: 'inv_hands', label: INV_HANDS_NAME, indicator: :check, checked: inv_hands[:on], on: { activate: inv_hands[:flip] })
+          end
           if hero
             divider(key: 'd_hero')
             button(key: 'target_row', label: 'Target on its own row', indicator: :check, checked: hero[:on],
                    on: { activate: hero[:flip] })
+            button(key: 'cr_pics', label: 'Creature pictures', indicator: :check, checked: hero[:pics], on: { activate: hero[:flip_pics] })
             button(key: 'cr_brief', label: 'Only counts and bounty while BATTLE shows', indicator: :check, checked: hero[:brief],
                    on: { activate: hero[:flip_brief] })
             divider(key: 'd_shows')
@@ -332,14 +403,103 @@ module Lode
             BATTLE_HP_SHOWS.each { |k, text| button(key: "bhp_#{k}", label: text, indicator: :radio, checked: fight[:health] == k, on: { activate: fight[:healths][k] }) }
             divider(key: 'd_battle_shows')
             fight[:switches].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, on: { activate: go }) }
-            group(key: 'battle-bars-menu', menu: :submenu, label: 'Your bars along the bottom') do
+            button(key: 'battle-repeated', label: 'Repeated lines: see and clear them...', on: { activate: fight[:repeated] })
+            group(key: 'battle-dead-menu', menu: :submenu, label: 'Dead creatures') do
+              _, ways = fight[:picks]['battle-dead']
+              BATTLE_DEADS.each { |k, text| button(key: "battle-dead-#{k}", label: text, indicator: :radio, checked: fight[:dead] == k, on: { activate: ways[k] }) }
+            end
+            face, faces = fight[:picks]['battle-face']
+            side, sides = fight[:picks]['battle-doll']
+            form, forms = fight[:picks]['battle-formation']
+            group(key: 'battle-people-menu', menu: :submenu, label: 'Players along the top') do
+              none = fight[:people].first(2).none? { |_, _, on,| on }
+              fight[:people].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: key == 'battle-group-hurt' && none, on: { activate: go }) }
+              divider(key: 'battle-people-d1')
+              edge, edges = fight[:picks]['battle-group-align']
+              BATTLE_GROUP_ALIGNS.each { |k, text| button(key: "battle-people-#{k}", label: text, indicator: :radio, checked: edge == k, disabled: none, on: { activate: edges[k] }) }
+            end
+            group(key: 'battle-form-menu', menu: :submenu, label: 'Creature formation') do
+              composite(key: 'battle-form-pic', width: BATTLE_FORM_PIC[0], height: BATTLE_FORM_PIC[1], scale: 1, layers: fight[:form_pic])
+              BATTLE_FORMATIONS.each { |k, text| button(key: "battle-form-#{k}", label: text, indicator: :radio, checked: form == k, on: { activate: forms[k] }) }
+              loose = form != 'fixed'
+              divider(key: 'battle-form-d0')
+              stand, stands = fight[:picks]['battle-justify']
+              BATTLE_JUSTIFIES.each { |k, text| button(key: "battle-form-stand-#{k}", label: text, indicator: :radio, checked: stand == k, disabled: !loose, on: { activate: stands[k] }) }
+              divider(key: 'battle-form-d1')
+              size, space, rows = fight[:fixed].values_at('size', 'space', 'rows')
+              seen = loose ? nil : fight[:fixed_drawn]
+              tight = seen ? seen < size : false
+              least = ->(what) { BATTLE_FIXED[what][1][0] }
+              most = ->(what) { BATTLE_FIXED[what][1][1] }
+              fit = fight[:fit]
+              button(key: 'battle-form-fit', label: 'Creatures as large as their rows have room for', indicator: :check, checked: fit, disabled: loose, on: { activate: fight[:flip_fit] })
+              now = if fit && !loose then "now #{seen || size} px: they fill their rows"
+                    else tight ? "now #{seen} px: BATTLE has no room for more" : "now #{size} px"
+                    end
+              button(key: 'battle-form-size-up', label: "Larger creatures (#{now})", disabled: loose || fit || tight || size >= most.('size'), on: { activate: fight[:fixed_steps][['size', 1]] })
+              button(key: 'battle-form-size-down', label: 'Smaller creatures', disabled: loose || fit || [size, seen || size].min <= least.('size'), on: { activate: fight[:fixed_steps][['size', -1]] })
+              button(key: 'battle-form-space-up', label: "Farther apart (now #{space}% of their size)", disabled: loose || space >= most.('space'), on: { activate: fight[:fixed_steps][['space', 1]] })
+              button(key: 'battle-form-space-down', label: 'Closer together (under 100% they overlap)', disabled: loose || space <= least.('space'), on: { activate: fight[:fixed_steps][['space', -1]] })
+              button(key: 'battle-form-rows-up', label: "More rows (now #{rows})", disabled: loose || rows >= most.('rows'), on: { activate: fight[:fixed_steps][['rows', 1]] })
+              button(key: 'battle-form-rows-down', label: 'Fewer rows', disabled: loose || rows <= least.('rows'), on: { activate: fight[:fixed_steps][['rows', -1]] })
+            end
+            group(key: 'battle-face-menu', menu: :submenu, label: side == 'off' ? 'The creatures face' : 'The creatures face (your doll, while it shows)') do
+              # (left asks first, while its pictures are not made)
+              BATTLE_FACES.each do |k, text|
+                button(key: "battle-face-#{k}", label: text, indicator: :radio, checked: face == k, **(k == 'left' && face != k && fight[:left_ask] ? { confirm: fight[:left_ask] } : {}), on: { activate: faces[k] })
+              end
+            end
+            group(key: 'battle-doll-menu', menu: :submenu, label: 'Your injury doll') do
+              BATTLE_DOLL_SIDES.each do |k, text|
+                button(key: "battle-doll-#{k}", label: text, indicator: :radio, checked: side == k, **(k == 'left' && side != k && fight[:left_ask] ? { confirm: fight[:left_ask] } : {}), on: { activate: sides[k] })
+              end
+              divider(key: 'battle-doll-d1')
+              fight[:doll].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: side == 'off', on: { activate: go }) }
+              group(key: 'battle-doll-acts-menu', menu: :submenu, label: 'What you did last, in lines under its feet') do
+                lines, ways = fight[:picks]['battle-doll-actions']
+                ACT_LINES.each { |k, text| button(key: "battle-doll-acts-#{k}", label: text, indicator: :radio, checked: lines == k, disabled: side == 'off', on: { activate: ways[k] }) }
+              end
+              group(key: 'battle-doll-click-menu', menu: :submenu, label: 'A click on a wound (on DOLL too)') do
+                DOLL_CLICKS.each { |k, text| button(key: "battle-doll-click-#{k}", label: text, indicator: :radio, checked: fight[:click] == k, disabled: side == 'off', on: { activate: fight[:clicks][k] }) }
+              end
+              divider(key: 'battle-doll-d2')
+              # Its size: what is asked, and what is drawn where the part has no room for that.
+              size = fight[:doll_size]
+              seen = side == 'off' ? nil : fight[:doll_drawn]
+              tight = seen ? seen < size : false
+              roomy, flip_roomy = fight[:doll_fill]
+              button(key: 'battle-doll-fill', label: 'As large as BATTLE has room for', indicator: :check, checked: roomy, disabled: side == 'off', on: { activate: flip_roomy })
+              larger = if roomy then seen ? "Larger (now #{seen}%: it fills BATTLE)" : 'Larger'
+                       else tight ? "Larger (now #{seen}%: BATTLE has no room for more)" : "Larger (now #{size}%)"
+                       end
+              button(key: 'battle-doll-up', label: larger,
+                     disabled: side == 'off' || roomy || tight || size >= BATTLE_DOLL_SIZE[1], on: { activate: fight[:doll_steps][1] })
+              button(key: 'battle-doll-down', label: 'Smaller', disabled: side == 'off' || (roomy ? (seen || size) : [size, seen || size].min) <= BATTLE_DOLL_SIZE[0],
+                     on: { activate: fight[:doll_steps][-1] })
+            end
+            group(key: 'battle-bars-menu', menu: :submenu, label: 'Your bars') do
               size = fight[:bars]
+              place, places = fight[:picks]['battle-bars-place']
               button(key: 'battle-bars', label: 'Show them', indicator: :check, checked: !size.nil?, on: { activate: fight[:flip_bars] })
+              BATTLE_BARS_PLACES.each do |k, text|
+                button(key: "battle-bars-#{k}", label: text, indicator: :radio, checked: place == k, disabled: size.nil? || (k != 'bottom' && side == 'off'), on: { activate: places[k] })
+              end
               divider(key: 'battle-bars-d1')
               fight[:own].each { |key, text, on, go| button(key: key, label: text, indicator: :check, checked: on, disabled: size.nil?, on: { activate: go }) }
               divider(key: 'battle-bars-d2')
               button(key: 'battle-bars-up', label: size ? "Larger (now #{size}%)" : 'Larger', disabled: size.nil? || size >= BATTLE_BARS_SIZE[1], on: { activate: fight[:steps][1] })
               button(key: 'battle-bars-down', label: 'Smaller', disabled: size.nil? || size <= BATTLE_BARS_SIZE[0], on: { activate: fight[:steps][-1] })
+            end
+            group(key: 'battle-map-menu', menu: :submenu, label: 'The map behind the creatures') do
+              map = fight[:map]
+              aim, aims = fight[:picks]['battle-map-clicks']
+              button(key: 'battle-map', label: 'Show it', indicator: :check, checked: map[:on], on: { activate: map[:flip] })
+              divider(key: 'battle-map-d1')
+              BATTLE_MAP_CLICKS.each { |k, text| button(key: "battle-map-clicks-#{k}", label: text, indicator: :radio, checked: aim == k, disabled: !map[:on], on: { activate: aims[k] }) }
+              divider(key: 'battle-map-d2')
+              button(key: 'battle-map-up', label: "Stronger (now #{map[:opacity]}%)", disabled: !map[:on] || map[:opacity] >= BATTLE_MAP_OPACITY[1], on: { activate: map[:steps][1] })
+              button(key: 'battle-map-down', label: 'Fainter', disabled: !map[:on] || map[:opacity] <= BATTLE_MAP_OPACITY[0], on: { activate: map[:steps][-1] })
+              button(key: 'battle-map-plates', label: 'Dark plates behind the names and words on it', indicator: :check, checked: map[:plates], disabled: !map[:on], on: { activate: map[:flip_plates] })
             end
             divider(key: 'd_battle_art')
             busy = fight[:art][:busy]
@@ -377,6 +537,10 @@ module Lode
               button(key: "corder_#{k}", label: COMBAT_ORDER_NAMES[k], indicator: :radio, checked: combat[:order] == k,
                      disabled: combat[:show] != 'both', on: { activate: combat[:orders][k] })
             end
+            divider(key: 'd_cflip')
+            COMBAT_SWITCHES.each do |k, text|
+              button(key: k.tr('-', '_'), label: text, indicator: :check, checked: combat[:on][k], on: { activate: combat[:flips][k] })
+            end
           end
           if fill
             divider(key: 'd_fill')
@@ -404,6 +568,11 @@ module Lode
                      checked: doll[:now] == kind, disabled: !have, on: { activate: doll[:picks][kind] })
             end
             button(key: 'doll_file', label: 'Pick my doll image...', on: { activate: doll[:file] })
+            button(key: 'doll_hurt', label: 'Eyes, BACK and NERVES only where I am hurt', indicator: :check, checked: doll[:hurt], on: { activate: doll[:flip_hurt] })
+            button(key: 'doll_bleed', label: 'Mark the wounds that bleed or are bandaged', indicator: :check, checked: doll[:bleed], on: { activate: doll[:flip_bleed] })
+            group(key: 'doll_click_menu', menu: :submenu, label: 'A click on a wound') do
+              DOLL_CLICKS.each { |k, text| button(key: "doll_click_#{k}", label: text, indicator: :radio, checked: doll[:click] == k, on: { activate: doll[:clicks][k] }) }
+            end
             if doll[:looks]
               button(key: 'doll_looks', label: 'My hair and skin (from PROFILE)', indicator: :check, checked: doll[:looks][:on],
                      on: { activate: doll[:looks][:flip] })
@@ -511,7 +680,7 @@ module Lode
   def self.l6_min(id) = id == 'quick' ? [60, QUICK_ROW + 2] : L6_MIN
 
   # Parts with a wheel of their own.
-  def self.l6_wheel?(id) = %w[speech thoughts announcements timers bonuses story].include?(id) || l6_story_id?(id) ||
+  def self.l6_wheel?(id) = %w[timers bonuses story].include?(id) || L6_FEEDS.include?(id) || l6_story_id?(id) ||
     L6_LISTS.include?(id) || L6_PANES.include?(id)
 
   def self.l6_story_id?(id) = id == 'story' || id.start_with?('cs_')
@@ -520,9 +689,10 @@ module Lode
   L6_ROOM_LISTS = %w[players creatures treasure hazards].freeze # back to the top in a new room
   # Parts that show everything they have when they fit: when they do not,
   # the wheel moves their contents by pixels (gems, room, hands and the quick links).
-  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav].freeze
+  L6_PANES = %w[gems room hands quick bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3].freeze
   # The feeds: story windows when Lich has them (story_native?).
-  L6_FEEDS = %w[speech thoughts announcements].freeze
+  L6_FEEDS = (%w[speech thoughts announcements] + ESP_CHANNELS.keys).freeze
+  ESP_START = [400, 120].freeze # a channel's own module, when first shown
   LIST_STEP = 3 # rows a wheel notch moves a list, as the feeds
 
   # A part's name: its own, or the custom stream's (from the view).

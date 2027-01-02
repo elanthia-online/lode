@@ -30,7 +30,14 @@ module Lode
   GLYPHS = {}
   U8 = ->(*cps) { GLYPHS[cps] ||= cps.pack('U*').freeze }
 
+  # The ESP channels THOUGHTS can leave out, each a module of its own too:
+  # the module's id => [the channel's word in the game's line, its name].
+  ESP_CHANNELS = { 'esphelp' => %w[help Help], 'espgeneral' => %w[general General], 'espmerchant' => %w[merchant Merchant], 'espinvoker' => %w[invoker Invoker],
+                   'espwyrmwatch' => %w[wyrmwatch Wyrmwatch], 'esponslaughts' => %w[onslaughts Onslaughts], 'esprealm' => %w[realm Realm] }.freeze
+  ESP_KEYS = ESP_CHANNELS.to_h { |id, (word, _)| [id, "thoughts-#{word}"] }.freeze # THOUGHTS' switch for each
+
   DEFAULT_SETTINGS = {
+    **ESP_KEYS.values.to_h { |key| [key, true] }, # the channel shows in THOUGHTS
     'display-silver'         => true,
     'display-bounty'         => true,
     'display-room'           => true,
@@ -48,6 +55,10 @@ module Lode
     'scale'                  => 1.0,
     'on-top'                 => false,
     'auto-resize'            => true,
+    'window-lock'            => false,
+    'window-top'             => false,
+    'window-width'           => 0,
+    'window-height'          => 0,
     'design'                 => 'l6',
     'icons'                  => 'icons',
     'icon-color'             => 'full',
@@ -57,9 +68,15 @@ module Lode
     'gem-icons'              => 24,
     'doll'                   => 'auto',
     'doll-looks'             => true,
+    'doll-hurt-only'         => false, # the eyes, BACK and NERVES only where there is a wound or a scar
+    'doll-bleed'             => true, # a mark on each wound that bleeds or is bandaged (a quiet HEALTH while you bleed)
+    'doll-click'             => 'auto', # DOLL_CLICKS: what a click on a wound does
     'palette'                => 'modern',
     'doll-file'              => '',
     'target-row'             => true,
+    'creatures-head'         => true, # CREATURES' heading: its title, NAME / NOUN and the counts
+    'players-head'           => true, # PLAYERS' heading: its title and how many
+    'creature-pictures'      => true, # each creature's own picture in CREATURES, where it has one
     'creature-hp-current'    => false,
     'creature-hp-max'        => false,
     'creature-hp-percent'    => false,
@@ -83,12 +100,42 @@ module Lode
     'bar-scroll'             => true,
     'battle-names'           => true,
     'battle-health'          => 'numbers', # BATTLE_HP_SHOWS
-    'battle-dead'            => true,
+    'battle-dead'            => 'count', # BATTLE_DEADS
     'battle-hazards'         => false,
+    'battle-loot'            => false, # what a search gave you over the creatures, its lines out of the story
+    'battle-arrivals'        => false, # creatures coming and going left out of the story while BATTLE shows
+    'battle-hazard-lines'    => false, # ... hazards forming and fading
+    'battle-companion'       => false, # ... your companion following and idling
+    'battle-flavor'          => false, # ... a creature's very same line after five times
     'battle-group'           => false,
     'battle-room'            => false, # everyone else in the room too
+    'battle-group-hurt'      => true, # your group's injuries in words, and all their statuses
+    'battle-group-align'     => 'center', # BATTLE_GROUP_ALIGNS
     'battle-bars'            => false,
     'battle-bars-size'       => 100, # percent, BATTLE_BARS_SIZE
+    'battle-bars-place'      => 'bottom', # BATTLE_BARS_PLACES
+    'battle-face'            => 'right', # BATTLE_FACES; with your doll there, they face it
+    'battle-formation'       => 'dynamic', # BATTLE_FORMATIONS
+    'battle-justify'         => 'center', # BATTLE_JUSTIFIES: where the dynamic formation stands
+    'battle-fixed-size'      => 96, # pixels; these three: BATTLE_FIXED
+    'battle-fixed-space'     => 100, # percent of the size between two of them; under 100 they overlap
+    'battle-fixed-rows'      => 1,
+    'battle-fixed-fit'       => true, # a creature as large as its row has room for, in place of the size
+    'battle-doll'            => 'right', # BATTLE_DOLL_SIDES: the pictures face right, so nothing is made for it there
+    'battle-doll-size'       => 100, # percent, BATTLE_DOLL_SIZE
+    'battle-doll-debuffs'    => true, # your statuses and debuffs at its left
+    'battle-doll-buffs'      => true, # your buffs at its right
+    'battle-doll-hurt-only'  => true,
+    'battle-doll-hits'       => true, # the damage you take, over it
+    'battle-doll-fill'       => false, # as large as the part has room for, whatever its size
+    'battle-doll-status'     => true, # your statuses in a row of their own over it
+    'battle-doll-times'      => true, # the time left under each status, debuff and buff beside it
+    'battle-doll-ring'       => true, # your roundtime as a ring under its feet
+    'battle-doll-actions'    => '3', # ACT_LINES: how many of your last actions are listed under it
+    'battle-map'             => false, # the map behind the creatures
+    'battle-map-opacity'     => 30, # percent, BATTLE_MAP_OPACITY
+    'battle-map-clicks'      => 'creatures', # BATTLE_MAP_CLICKS
+    'battle-map-plates'      => true, # dark plates behind the words that stand on it
     'battle-bar-health'      => true, # BATTLE_BAR_SHOWS
     'battle-bar-mana'        => true,
     'battle-bar-stamina'     => true,
@@ -96,15 +143,24 @@ module Lode
     'battle-bar-stance'      => true,
     'battle-bar-burden'      => true,
     'battle-bar-mind'        => true,
+    'battle-bar-lum'         => true, # the bonus chips, among the compact bars
+    'battle-bar-fash'        => true,
+    'battle-bar-rpa'         => true,
+    'battle-bar-scroll'      => true,
+    'battle-bar-rt'          => true, # the two roundtime bars among the compact ones
     'rt-style'               => 'dial',
     'rt-layout'              => 'auto',
     'rt-cast'                => true,
     'bigshot-restart'        => true,
     'bigshot-start'          => false,
     'item-drag'              => false,
+    'inventory-hands'        => true, # INVENTORY: the RIGHT and LEFT rows at its top
     'hot-stance-1'           => 'offensive',
     'hot-stance-2'           => 'defensive',
     'hot-captions'           => true,
+    'hot-title'              => true, # each bar's own title: HOTBAR, MAGIC, FAVORITES
+    'hot-magic-title'        => true,
+    'hot-fav-title'          => true,
     'hot-magic-captions'     => true,
     'hot-magic-times'        => false,
     'hot-fav-captions'       => true,
@@ -138,6 +194,10 @@ module Lode
     'quick-finditems'        => false,
     'combat-show'            => 'both',
     'combat-order'           => 'together',
+    'combat-head'            => true,  # AS/CS/DS/TD: REFRESH and how old the reading is
+    'combat-stance'          => true,  # AS/CS/DS/TD: the stance the numbers are for
+    'combat-short'           => false, # AS/CS/DS/TD: shorthand names even where the long ones fit
+    'combat-lines'           => false, # AS/CS/DS/TD: a line between each stat
     'timers-hide'            => '', # the kinds the Timers part leaves out, by TIMER_SECTIONS' names
     'creatures-fill'         => 'across', # each part's fill order (FILL_PARTS): across, down, or auto (timers)
     'players-fill'           => 'across',
@@ -147,6 +207,8 @@ module Lode
     'hotbar-fill'            => 'across',
     'hotmagic-fill'          => 'across',
     'hotfav-fill'            => 'across',
+    'hotmagic2-fill'         => 'across',
+    'hotmagic3-fill'         => 'across',
     'creatures-bottom'       => false, # BOTTOM_PARTS: start at the part's bottom and fill upward
     'players-bottom'         => false,
     'buffs-bottom'           => false,
@@ -164,12 +226,14 @@ module Lode
     'story-native'           => true,
     'feed-pictures'          => true,
     'story-times'            => false,
+    'death-lines'            => true, # NOUN DIES for each death the spam filter takes out of the story
     'story-hazards'          => 'auto',
     'story-hazard-names'     => true,
     'story-hazard-size'      => 180,
     'story-hazard-strength'  => 50,
     'story-prompt'           => false,
     'map-command'            => true,
+    'regional-maps'          => true, # on their rooms, once they are downloaded
     # Read aloud (1.47.0): new game text to your screen reader, the computer's voice or both.
     'reader'                 => false,
     'reader-to'              => 'auto',
@@ -260,14 +324,14 @@ module Lode
   DOLL_POINTS = {
     'head'      => [530, 50],
     'neck'      => [530, 225],
-    'chest'     => [520, 330],
-    'abdomen'   => [525, 425],
-    'rightArm'  => [372, 430],
-    'leftArm'   => [688, 430],
+    'chest'     => [522, 360],
+    'abdomen'   => [525, 455],
+    'rightArm'  => [368, 450],
+    'leftArm'   => [692, 450],
     'rightHand' => [300, 715],
     'leftHand'  => [752, 715],
-    'rightLeg'  => [482, 790],
-    'leftLeg'   => [580, 790],
+    'rightLeg'  => [478, 880],
+    'leftLeg'   => [584, 880],
     'rightFoot' => [466, 1415],
     'leftFoot'  => [596, 1415]
   }.freeze

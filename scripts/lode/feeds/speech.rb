@@ -10,7 +10,11 @@ module Lode
   FEED_HOOK = 'lode_feed'.freeze
   FEED_KEEP = 5000 # per feed: a long session, and a bound on memory
   FEED_STREAMS = { 'speech' => :speech, 'thoughts' => :thoughts, 'announcements' => :announcements }.freeze
-  FEED_KINDS = FEED_STREAMS.values.freeze
+  # An ESP channel's lines are kept beside the thoughts they came in, so a
+  # channel's own module has the session's history when it is first shown.
+  ESP_KINDS = ESP_CHANNELS.to_h { |id, (word, _)| [word, id.to_sym] }.freeze
+  ESP_TAG = /\A\s*\[([A-Za-z]+)\]/.freeze
+  FEED_KINDS = (FEED_STREAMS.values + ESP_KINDS.values).freeze
   FEED_STEP = 3 # messages per wheel notch
   FEED_TOKEN = /<pushStream\b[^>]*\bid=['"]([^'"]+)['"][^>]*>|(<popStream\b[^>]*>)|<prompt\b[^>]*>.*?<\/prompt>|<[^>]*>|([^<]+)/m.freeze
   ENTITIES = { 'lt' => '<', 'gt' => '>', 'amp' => '&', 'quot' => '"', 'apos' => "'" }.freeze
@@ -59,21 +63,100 @@ module Lode
     return if text.empty?
 
     alert_feed(kind, text)
+    channel = kind == :thoughts ? esp_kind(text) : nil
+    apart = channel && esp_out.include?(channel)
+    runs = segs.map { |t, k| [t.freeze, k].freeze }.freeze
     feed_mutex.synchronize do
-      list = feed_lines[kind]
-      list << text
-      src = feed_sources[kind]
-      src << segs.map { |t, k| [t.freeze, k].freeze }.freeze
-      times = feed_times[kind]
-      times.unshift(nil) while times.size < list.size - 1 # lines from before an update that began keeping times
-      times << Time.now.to_i
-      list.shift while list.size > FEED_KEEP
-      src.shift while src.size > list.size
-      times.shift while times.size > list.size
-      # Scrolled back, the view stays on the same lines as new ones arrive.
-      feed_back[kind] = [feed_back[kind] + 1, list.size - 1].min if feed_back[kind].positive?
+      feed_keep(kind, text, runs, seen: !apart)
+      feed_keep(channel, text, runs) if channel
     end
-    feed_story(kind, segs)
+    feed_story(kind, segs) unless apart
+    feed_story(channel, segs) if channel
+  end
+
+  # One more line of a feed (feed_mutex held). seen: whether the feed shows it.
+  def self.feed_keep(kind, text, runs, seen: true)
+    list = (feed_lines[kind] ||= [])
+    list << text
+    src = (feed_sources[kind] ||= [])
+    src << runs
+    times = (feed_times[kind] ||= [])
+    times.unshift(nil) while times.size < list.size - 1 # lines from before an update that began keeping times
+    times << Time.now.to_i
+    list.shift while list.size > FEED_KEEP
+    src.shift while src.size > list.size
+    times.shift while times.size > list.size
+    @feed_count = @feed_count.to_i + 1
+    # Scrolled back, the view stays on the same lines as new ones arrive.
+    feed_back[kind] = [feed_back[kind].to_i + 1, list.size - 1].min if seen && feed_back[kind].to_i.positive?
+  end
+
+  # The module of the ESP channel a thought came over, or nil: a channel
+  # without one, or a thought sent to you alone.
+  def self.esp_kind(text) = (m = ESP_TAG.match(text.to_s)) && ESP_KINDS[m[1].downcase]
+
+  # The channels THOUGHTS leaves out: switched off there, or in a module of
+  # their own that shows (@esp_apart, read from the board at each look).
+  def self.esp_out = ESP_KEYS.filter_map { |id, key| id.to_sym if settings[key] == false } | Array(@esp_apart)
+
+  # What the board says of the channels, for the model: [id] with a module
+  # that shows, and [id] switched off in THOUGHTS.
+  def self.esp_view(l6)
+    @esp_apart = ESP_CHANNELS.keys.select { |id| part_on_board?(l6, id) }.map(&:to_sym).freeze
+    { apart: @esp_apart, off: ESP_KEYS.filter_map { |id, key| id if settings[key] == false } }
+  end
+
+  # THOUGHTS with a channel in it or not, from its right-click menu.
+  def self.esp_set(id, on)
+    key = ESP_KEYS[id.to_s] or return
+    settings[key] = on ? true : false
+    save_settings
+  end
+
+  # What the command answers: what is set, and where the channel goes now.
+  def self.esp_said(id, on)
+    name = ESP_CHANNELS[id].last
+    safely('channels', nil) { esp_view(l6_view) } # (none was read yet at the start)
+    return "THOUGHTS #{on ? 'shows' : 'no longer shows'} #{name}" unless on && Array(@esp_apart).include?(id.to_sym)
+
+    "THOUGHTS is set to show #{name}, but #{name} goes to its own module while that is on the board"
+  end
+
+  # A channel in a module of its own, or back in THOUGHTS.
+  def self.esp_module(id, on)
+    return unless ESP_CHANNELS.key?(id.to_s)
+    return esp_back(id.to_s) unless on
+
+    # Where you left it, while that is clear. (A layout that was copied or
+    # imported has a place for every part, one on the other.) Else where nothing shows.
+    rects, = l6_framed(arrange: true)
+    x, y, w, h = settings[l6_slot].is_a?(Hash) ? settings[l6_slot][id.to_s] : nil
+    clear = x && rects.except(id.to_s).values.none? { |rx, ry, rw, rh| rx < x + w && rx + rw > x && ry < y + h && ry + rh > y }
+    l6_save(id.to_s, clear ? nil : l6_free_spot(rects, *ESP_START), on: true)
+  end
+
+  # Its module hidden. In a module of your own it is that one's to let go, so that is said instead.
+  def self.esp_back(id)
+    l6 = l6_view
+    panel, = (l6[:panels] || {}).find { |one, pn| Array(pn[:parts]).include?(id) && part_on_board?(l6, one) }
+    return part_hide(id) if panel.nil? || (l6[:rects] || {}).key?(id) || tab_group_of(l6, id)
+
+    msg "#{L6_NAMES[id]} is in your module #{l6_name({ names: custom_names }, panel)}: take it out there (CUSTOMIZE LAYOUT, CUSTOM MODULES) to have it in THOUGHTS again."
+  end
+
+  # Which lines of a feed it shows (feed_mutex held): nil for all of them, else their places in it.
+  def self.feed_shown(kind)
+    return nil unless kind == :thoughts
+
+    out = esp_out
+    return nil if out.empty?
+
+    key = [@feed_count, feed_lines[kind].size, out]
+    return @feed_shown[1] if @feed_shown && @feed_shown[0] == key
+
+    list = feed_lines[kind]
+    @feed_shown = [key, list.each_index.reject { |i| out.include?(esp_kind(list[i])) }.freeze]
+    @feed_shown[1]
   end
 
   # The line in the feed's story window too (L6, with Lich's story window):
@@ -92,8 +175,8 @@ module Lode
     return unless FEED_KINDS.include?(kind)
 
     feed_mutex.synchronize do
-      last = [feed_lines[kind].size - 1, 0].max
-      feed_back[kind] = notches.nil? ? 0 : (feed_back[kind] - notches * FEED_STEP).clamp(0, last)
+      last = [(feed_shown(kind) || feed_lines[kind] || []).size - 1, 0].max
+      feed_back[kind] = notches.nil? ? 0 : (feed_back[kind].to_i - notches * FEED_STEP).clamp(0, last)
     end
   end
 
@@ -204,9 +287,17 @@ module Lode
     # Only the lines a view can reach: those before the scroll point, enough to fill it.
     cut = feed_mutex.synchronize do
       FEED_KINDS.to_h do |kind|
-        list = feed_lines[kind]
-        back = feed_back[kind]
-        src = feed_sources[kind]
+        list = (feed_lines[kind] ||= [])
+        src = (feed_sources[kind] ||= [])
+        if (shown = feed_shown(kind))
+          size = shown.size
+          # (a channel taken out or put back: never scrolled past what is there)
+          back = feed_back[kind] = feed_back[kind].to_i.clamp(0, [size - 1, 0].max)
+          at = shown[0, size - back].last(40)
+          lead = list.size - src.size
+          next [kind, [at.map { |i| list[i] }, at.map { |i| i < lead ? nil : src[i - lead] }, back, size, nil]]
+        end
+        back = feed_back[kind].to_i
         n = list.size - back
         reach = [n - 40, 0].max...[n, 0].max
         [kind, [list[0, n].last(40), src[reach], back, list.size, kind == :announcements ? feed_times[kind][reach] : nil]]

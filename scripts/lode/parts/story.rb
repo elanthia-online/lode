@@ -189,7 +189,7 @@ module Lode
 
   # What an empty story window says: a feed's own words, else a stream's.
   def self.story_placeholder(id)
-    l4_feed_boxes.find { |kind, *| kind.to_s == id }&.last || 'Nothing here yet'
+    feed_words(id)&.last || 'Nothing here yet'
   end
 
   STORY_LIVE_BUTTON = 34 # the page's button, square, in page pixels

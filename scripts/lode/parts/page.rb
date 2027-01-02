@@ -90,7 +90,15 @@ module Lode
     unless m[:window]
       mode = options.key?(:side) ? :side : options.keys.first
       w, h = options[mode]
-      return [m[:scale].to_f, w, h, mode]
+      s = m[:scale].to_f
+      # At its own size in a window of just that size (a locked one): on a screen scaled 125% the window's inside is a
+      # fraction of a pixel short of the whole number it reports, and both scroll bars would come for it. The last
+      # pixel of the page goes instead.
+      if (inner = m[:inner]) && s.positive?
+        w = ((inner[0] - 1) / s).floor if ((w * s).ceil - inner[0]).between?(0, 1)
+        h = ((inner[1] - 2) / s).floor if ((h * s).ceil + 1 - inner[1]).between?(0, 1)
+      end
+      return [s, w, h, mode]
     end
 
     ww, wh = m[:window]
@@ -117,7 +125,7 @@ module Lode
   def self.page_size(m)
     apply_icon_sizes(m)
     s = m[:scale].to_f
-    _s, w, h, = fit(m.merge(window: nil))
+    _s, w, h, = fit(m.merge(window: nil, inner: nil))
     [(w * s).ceil, (h * s).ceil + 1]
   end
 

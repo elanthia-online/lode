@@ -48,6 +48,7 @@ module Lode
       %w[icon-art hot-tint hot-magic-tint].each { |k| s.delete(k) } # one set of pictures, one color switch
       s.delete('layout')
       s['familiar-speech'] = s['messaging'] != false if s['familiar-speech'].nil?
+      s['battle-dead'] = battle_dead_read(s['battle-dead'])
       DEFAULT_SETTINGS.each { |k, v| s[k] = v if s[k].nil? }
       split_bar_groups(s)
       # 100% became Fira Code at 12 in v1.15.0 (older sizes were for smaller text).
@@ -181,6 +182,9 @@ module Lode
 
         settings[name] = want
         msg "the hazard pictures in the story are now #{want}#{size ? ' pixels' : '% strong'}"
+      when 'death-lines'
+        settings['death-lines'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "the spam filter #{settings['death-lines'] ? 'now says' : 'no longer says'} NOUN DIES for a death it hides"
       when 'story-times'
         settings['story-times'] = BOOLEAN.fetch(value.to_s.downcase, false)
         msg "the story #{settings['story-times'] ? 'now shows' : 'no longer shows'} the time of each line (the story window only)"
@@ -252,6 +256,9 @@ module Lode
 
         settings['combat-show'] = want
         msg "AS/CS/DS/TD shows: #{COMBAT_SHOW_NAMES[want].downcase}"
+      when *COMBAT_SWITCHES.keys
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, COMBAT_USUAL[name] == true)
+        msg "AS/CS/DS/TD: #{COMBAT_SWITCHES[name]} #{settings[name] ? 'on' : 'off'}"
       when 'combat-order'
         want = value.to_s.downcase
         raise "--combat-order takes #{COMBAT_ORDERS.join(', ')}" unless COMBAT_ORDERS.include?(want)
@@ -270,9 +277,21 @@ module Lode
         settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
         list_tops[id] = 0
         msg "#{L6_NAMES[id] || id} #{settings[name] ? 'starts from the bottom and fills upward' : 'starts from the top'}"
+      when *HEAD_PARTS.values
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "#{L6_NAMES[HEAD_PARTS.key(name)]} #{settings[name] ? 'shows' : 'no longer shows'} its heading"
+      when *ESP_KEYS.values
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg esp_said(ESP_KEYS.key(name), settings[name])
+      when 'inventory-hands'
+        settings[name] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg "INVENTORY #{settings[name] ? 'lists' : 'no longer lists'} your hands"
       when 'target-row'
         settings['target-row'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['target-row'] ? "your target is on a row of its own at the #{settings['creatures-bottom'] == true ? 'bottom' : 'top'} of CREATURES" : 'your target is listed with the rest')
+      when 'regional-maps'
+        settings['regional-maps'] = BOOLEAN.fetch(value.to_s.downcase, true)
+        msg(settings['regional-maps'] ? 'the map now shows the redrawn maps, where you have them (SETTINGS, Map downloads them)' : 'the map now shows the usual maps')
       when 'map-command'
         settings['map-command'] = BOOLEAN.fetch(value.to_s.downcase, true)
         msg(settings['map-command'] ? ';map now opens the suite\'s map while the suite is open' : ";map now starts ;map's own window again")
@@ -308,6 +327,10 @@ module Lode
     respond '  --effect-icons=<2-72>                buff and debuff icon size in pixels (a window can have its own)'
     respond '  --combat-show=both|average|current   AS/CS/DS/TD: averages from combat rolls, COMBAT\'s current, or both (both)'
     respond '  --combat-order=together|grouped      AS/CS/DS/TD with both: each stat\'s two together, or all averages then all current'
+    respond '  --combat-head=on|off                 AS/CS/DS/TD: REFRESH and how old the reading is (on)'
+    respond '  --combat-stance=on|off               AS/CS/DS/TD: the stance line over the numbers (on)'
+    respond '  --combat-short=on|off                AS/CS/DS/TD: shorthand names always, and more stats in a row (off)'
+    respond '  --combat-lines=on|off                AS/CS/DS/TD: a line between each stat (off)'
     respond '  --creature-icons=<2-72>              creature status icon size in pixels'
     respond '  --player-icons=<2-72>                player icon size in pixels'
     respond '  --gem-icons=<2-72>                   GEMSTONES icon size in pixels'
@@ -318,6 +341,10 @@ module Lode
     respond '                                       and timers-fill (auto, across or down; auto: columns down, tiles across)'
     respond '  --creatures-bottom=on|off            start from the bottom and fill upward; also players-bottom,'
     respond '                                       buffs-bottom, debuffs-bottom (off)'
+    respond '  --creatures-head=on|off              CREATURES\' heading: its title, NAME / NOUN and the counts (on)'
+    respond '  --players-head=on|off                PLAYERS\' heading: its title and how many (on)'
+    respond '  --inventory-hands=on|off             INVENTORY: the RIGHT and LEFT rows at its top (on)'
+    respond "  --thoughts-<channel>=on|off          THOUGHTS: #{ESP_CHANNELS.values.map(&:first).join(', ')} (on)"
     respond '  --target-row=on|off                  your target on a row of its own in CREATURES, at the top (at the bottom with --creatures-bottom) (on)'
     respond '  --doll-file=<path>                   your own doll image (empty: scripts/customuberbarwebuidoll.png)'
     respond '  --creature-names=full|noun           full creature names or nouns only (or click NAME/NOUN)'
@@ -331,6 +358,7 @@ module Lode
     respond '  --story-native=on|off                the story as a scrolling window, when this Lich has one (selection, find, links)'
     respond '  --feed-pictures=on|off               speech, thoughts and announcements drawn with their pictures'
     respond '  --story-times=on|off                 the time of each line in the story window'
+    respond '  --death-lines=on|off                 NOUN DIES for each death the spam filter hides'
     respond "  --story-hazards=auto|both|off        the room's hazards behind the story's corner: while no module shows them, always, never"
     respond '  --story-hazard-size=60-400, --story-hazard-strength=1-100   their pixels, and how solid (percent)'
     respond '  --story-hazard-names=on|off          each one\'s name on its picture there'
@@ -340,6 +368,7 @@ module Lode
     respond '  --macros=on|off                      the macro keys (MACROS in the toolbar; F-keys, numpad, sets)'
     respond '  --macro-set=<name or number>         the macro set in use (or Alt+0 to Alt+9, or the keyboard button)'
     respond '  --map-command=on|off                 ;map opens the suite\'s map (on) or ;map\'s own window (off); ;map help lists the rest'
+    respond '  --regional-maps=on|off               the redrawn maps (on) or the usual ones (off); SETTINGS, Map downloads them'
     respond '  --font-scale=0.75-3                  text size, in steps of 0.05 (or click A- / A+ at the top)'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends] read new game text aloud (READ at the top; *lode read help)'
     respond '  --import-saga[=file]                 Saga highlights, sounds, toasts, triggers, text presets, ignores and custom streams'
@@ -392,6 +421,7 @@ module Lode
     fields << { key: 'story-native', type: :checkbox, label: 'The story as a scrolling window when Lich has it (select, find, click links)', group: 'Window' }
     fields << { key: 'feed-pictures', type: :checkbox, label: 'Speech, thoughts and announcements with their pictures (no select, find or links there)', group: 'Window' }
     fields << { key: 'story-times', type: :checkbox, label: 'Show the time of each line in the story window', group: 'Window' }
+    fields << { key: 'death-lines', type: :checkbox, label: 'Say NOUN DIES for each death the spam filter hides', group: 'Window' }
     fields << { key: 'story-hazards', type: :select, label: "The room's hazards behind the story's bottom right corner", group: 'Window',
                 options: HAZARD_CORNER_MODES.map { |k, text| { value: k, label: text } } }
     fields << { key: 'story-hazard-names', type: :checkbox, label: "Each hazard's name on its picture in the story", group: 'Window' }

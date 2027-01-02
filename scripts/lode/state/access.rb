@@ -14,9 +14,10 @@ module Lode
   # take turns, those of your own after these by their name's first letter.
   # (Alt and a digit stays the macro sets'.)
   KB_LETTERS = { 'announcements' => 'A', 'buffs' => 'B', 'bigshot' => 'B', 'battle' => 'B', 'creatures' => 'C', 'debuffs' => 'D', 'treasure' => 'E', 'hotfav' => 'F',
-                 'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
+                 'gems' => 'G', 'hotbar' => 'H', 'hotmagic' => 'H', 'hotmagic2' => 'H', 'hotmagic3' => 'H', 'inventory' => 'I', 'doll' => 'J', 'calendar' => 'L', 'map' => 'M', 'hands' => 'N',
                  'compass' => 'O', 'players' => 'P', 'quick' => 'Q', 'room' => 'R', 'story' => 'S', 'timers' => 'T', 'rt' => 'U', 'bars' => 'V',
-                 'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z' }.freeze
+                 'speech' => 'W', 'bonuses' => 'X', 'thoughts' => 'Y', 'hazards' => 'Z',
+                 **ESP_CHANNELS.transform_values { 'Y' } }.freeze
   # The map, by the cursor on it: a third of its window a press.
   KB_MAP = { 'ArrowLeft' => [-1, 0], 'ArrowRight' => [1, 0], 'ArrowUp' => [0, -1], 'ArrowDown' => [0, 1] }.freeze
   KB_MENU = [['ContextMenu', 0], ['F10', 1]].freeze
@@ -90,6 +91,7 @@ module Lode
   def self.kb_keymap(map)
     return [{ code: 'Escape', state: 0, in_text: true }] if @l6_arrange && @l6_size
 
+    map = map_keys_keymap(map)
     key = kb_key_set
     return map unless key || @kb # its key set to none while it is on: Esc still turns it off
 
@@ -116,6 +118,7 @@ module Lode
       @l6_size = nil
       return true
     end
+    return map_keys_do(key[0]) if map_keys_key?(key) && !(@kb && kb_scrolls(kb_now) == 'map') # (on the map's own part the cursor has them)
     unless @kb
       return false unless key == kb_key_set && !macro_has?(key)
 
@@ -264,7 +267,7 @@ module Lode
     return false unless x
 
     if state.zero?
-      l6_save(id, [(x + (dx * KB_NUDGE)).clamp(0, L6_MAX), (y + (dy * KB_NUDGE)).clamp(0, L6_MAX), w, h])
+      l6_save(id, [(x + (dx * KB_NUDGE)).clamp(0, L6_FAR), (y + (dy * KB_NUDGE)).clamp(0, L6_FAR), w, h])
     else
       kb_size(id, [x, y, w, h], dx, dy)
     end

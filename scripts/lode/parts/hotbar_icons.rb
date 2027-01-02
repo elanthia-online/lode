@@ -90,7 +90,9 @@ module Lode
   }.freeze
   HOT_BARS = %w[hotbar hotmagic].freeze
   # The bars and FAVORITES, which holds buttons of both and none of its own.
-  HOT_PARTS = (HOT_BARS + ['hotfav']).freeze
+  # The magic bar's other circles as bars of their own (your profession's second and third), off the magic bar while they show.
+  HOT_SPLITS = %w[hotmagic2 hotmagic3].freeze
+  HOT_PARTS = (HOT_BARS + ['hotfav'] + HOT_SPLITS).freeze
   # The usual icons' colors say what a button is for: red attacks, yellow
   # is utility, blue buffs and green heals. [the line over it, by the icon's color]
   HOT_USE_LINES = { 'debuff' => [214, 92, 92], 'stun' => [232, 196, 64], 'spell' => [96, 150, 224], 'alien' => [96, 190, 110] }.freeze
@@ -141,7 +143,7 @@ module Lode
       spells = HOT_SPELL_DRAWN.keys.group_by { |n| n / 100 }.sort.map do |circle, nums|
         [HOT_CIRCLE_NAMES[circle] || "CIRCLE #{circle}", nums.sort.map { |n| [HOT_SPELL_DRAWN[n], "#{n} #{safely('spell name', nil) { (Spell[n] || HOT_UNLISTED[n])&.then { |s| hot_spell_name(s) } }}".strip] }]
       end
-      ([['HOTBAR', usual.select(&:first)]] + moves + spells).reject { |_, list| list.empty? }.freeze
+      ([['HOTBAR', usual.select(&:first)]] + moves + spells).map { |title, list| [title, list.select { |d, _| hot_pic_url({ prefix: '', pics: '' }, d) }] }.reject { |_, list| list.empty? }.freeze
     end
   end
 
@@ -156,8 +158,12 @@ module Lode
   # Its name, for the box and tips.
   def self.hot_pic_name(drawn) = hot_pic_groups.each { |_, list| list.each { |d, n| return n if d == drawn } } && drawn.to_s
 
-  # Its picture in full color.
-  def self.hot_pic_url(src, drawn) = HotArt.url(src, drawn) || src[:prefix] + Line.file_name(drawn.split('.').first)
+  # Its picture in full color ('kill.debuff': the picture is kill, the rest its use). Nil when
+  # there is none: Lich takes no page that names a missing one.
+  def self.hot_pic_url(src, drawn)
+    name = drawn.split('.').first
+    HotArt.url(src, name) || (src[:prefix] + Line.file_name(name) if hot_lines.include?(name))
+  end
 
   # A saved icon ('fire', or 'd:fire' from before) as its HOT_ART name, nil for none.
   def self.hot_icon_key(value) = HOT_PICKS.key?(k = value.to_s.delete_prefix('d:').to_sym) ? k : nil

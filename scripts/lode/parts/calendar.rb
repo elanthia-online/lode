@@ -234,6 +234,19 @@ module Lode
       y = cal_chips(l, src, y, w, [menu] + (m[:tools_open] ? tools : nav))
       y = cal_chips(l, src, y, w, nav) if m[:tools_open] && !nav.empty?
     else
+      # Wide enough: the buttons, the heading and the time are one row, and the events get the two rows under it.
+      status = m[:status].to_s
+      row = tools + nav
+      x = row.sum(4) { |text, *| chip_width(text == 'REFRESH' ? 'UPDATING' : text) + 10 } + 6
+      hw = text_w(m[:heading].to_s, BODY_SIZE, strong: true).ceil
+      sw = text_w(status, CAP_SIZE).ceil
+      if x + hw + 12 + sw <= w - 4
+        cal_chips(l, src, y, w, row)
+        label(l, x, y, hw + 2, chip_h, m[:heading].to_s, VALUE, size: BODY_SIZE, strong: true)
+        label(l, x + hw + 12, y, sw + 2, chip_h, status, CAPTION, size: CAP_SIZE)
+        y += chip_h + 4
+        return calendar_body(l, src, m, y, w)
+      end
       y = cal_chips(l, src, y, w, tools)
       y = cal_chips(l, src, y, w, nav) unless nav.empty?
     end
@@ -245,6 +258,12 @@ module Lode
     label(l, 4, y, w - 8, rh, clip_w(shown, w - 8, CAP_SIZE), CAPTION, size: CAP_SIZE)
     l << { kind: :region, key: 'cal_status', x1: 4, y1: y, x2: w - 4, y2: y + rh, label: status } if shown != status
     y += rh
+    calendar_body(l, src, m, y, w)
+  end
+
+  # Under the buttons, the heading and the time: the note on your time zone, and the view.
+  def self.calendar_body(l, src, m, y, w)
+    rh = row_px
     if m[:zone_note]
       label(l, 4, y, w - 8, rh, clip_w(m[:zone_note], w - 8, CAP_SIZE), GOLD, size: CAP_SIZE)
       y += rh

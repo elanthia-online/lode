@@ -19,7 +19,7 @@ module Lode
   EXIT_WORD = { 'nw' => 'northwest', 'n' => 'north', 'ne' => 'northeast', 'w' => 'west', 'out' => 'out', 'e' => 'east', 'sw' => 'southwest',
                 's' => 'south', 'se' => 'southeast', 'up' => 'up', 'down' => 'down' }.freeze
   MODE_SHORT = { 'all' => 'ALL', '3p' => '3P', 'off' => 'OFF', 'you' => 'YOU', 'numbers' => 'NUM', 'damage' => 'DMG' }.freeze
-  COMBAT_MODE_TIPS = { 'all' => 'every attack is hidden, also those on you', 'you' => "only creatures' attacks on you show",
+  COMBAT_MODE_TIPS = { 'all' => 'every attack is hidden, also those on you', 'you' => "only creatures' attacks on you and other players show",
                        'numbers' => 'attacks, rolls and damage show', 'damage' => 'attacks show, with their damage added up', 'off' => 'everything shows' }.freeze
 
   # One type scale for the panels, in Fira Code (Saga's font): captions
@@ -74,7 +74,7 @@ module Lode
   # a board part's right-click menu or Text style its own (its style's
   # 'status', 'ink' and 'icons'). A combined effects window goes by buffs. Taken
   # from the model by page_size and render (apply_icon_sizes).
-  STATUS_WINDOWS = %w[buffs debuffs players creatures battle hotbar hotmagic hotfav gems].freeze
+  STATUS_WINDOWS = %w[buffs debuffs players creatures battle hotbar hotmagic hotfav hotmagic2 hotmagic3 gems].freeze
   STATUS_MODES = %w[text icons].freeze
   STATUS_MODE_NAMES = { 'text' => 'text only', 'icons' => 'art' }.freeze
   STATUS_INKS = %w[full bw].freeze
@@ -84,7 +84,7 @@ module Lode
   # (down). The usual one of each part: TIMERS' fills as it fits (its columns
   # go down a kind at a time, its tiles across).
   FILL_PARTS = { 'creatures' => 'across', 'players' => 'across', 'timers' => 'auto', 'buffs' => 'across', 'debuffs' => 'across',
-                 'hotbar' => 'across', 'hotmagic' => 'across', 'hotfav' => 'across' }.freeze
+                 'hotbar' => 'across', 'hotmagic' => 'across', 'hotfav' => 'across', 'hotmagic2' => 'across', 'hotmagic3' => 'across' }.freeze
   FILL_ORDERS = %w[across down].freeze
   FILL_NAMES = { 'auto' => 'As it fits (columns top to bottom, tiles left to right)', 'across' => 'Left to right, row by row',
                  'down' => 'Top to bottom, column by column' }.freeze
@@ -94,29 +94,37 @@ module Lode
   BOTTOM_PARTS = %w[creatures players buffs debuffs].freeze
   # The switches a part's own buttons set (NAME / NOUN), back to these by
   # its right-click Reset to default settings.
-  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-hp-current' => 'false',
-                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false',
+  PART_SWITCHES = { 'creatures' => { 'creature-names' => 'full', 'target-row' => 'true', 'creature-pictures' => 'true', 'creature-hp-current' => 'false',
+                                    'creature-hp-max' => 'false', 'creature-hp-percent' => 'false', 'creature-brief' => 'false', 'creatures-head' => 'true',
                                     **%w[count hazards dead bounty].to_h { |k| ["creature-show-#{k}", 'true'] } },
+                    'players' => { 'players-head' => 'true' },
+                    'inventory' => { 'inventory-hands' => 'true' },
+                    'thoughts' => ESP_KEYS.values.to_h { |key| [key, 'true'] },
                     'bars' => %w[health mana stamina spirit stance burden mind weekly total lum fash rpa scroll].to_h { |k| ["bar-#{k}", 'true'] },
-                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'true', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-group' => 'false',
+                    'battle' => { 'battle-names' => 'true', 'battle-dead' => 'count', 'battle-health' => 'numbers', 'battle-hazards' => 'false', 'battle-loot' => 'false', 'battle-arrivals' => 'false', 'battle-hazard-lines' => 'false', 'battle-companion' => 'false', 'battle-flavor' => 'false', 'battle-group' => 'false',
                                   'battle-room' => 'false', 'battle-bars' => 'false', 'battle-bars-size' => '100',
-                                  **%w[health mana stamina spirit stance burden mind].to_h { |k| ["battle-bar-#{k}", 'true'] } },
-                    'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true' },
+                                  'battle-bars-place' => 'bottom', 'battle-face' => 'right', 'battle-formation' => 'dynamic', 'battle-justify' => 'center', 'battle-fixed-size' => '96',
+                                  'battle-fixed-space' => '100', 'battle-fixed-rows' => '1', 'battle-doll' => 'right', 'battle-doll-size' => '100', 'battle-doll-debuffs' => 'true',
+                                  'battle-doll-buffs' => 'true', 'battle-doll-times' => 'true', 'battle-doll-hurt-only' => 'true', 'battle-doll-hits' => 'true', 'battle-doll-ring' => 'true', 'battle-doll-fill' => 'false', 'battle-doll-status' => 'true', 'battle-doll-actions' => '3',
+                                  'battle-map' => 'false', 'battle-map-opacity' => '30', 'battle-map-clicks' => 'creatures', 'battle-map-plates' => 'true',
+                                  'battle-fixed-fit' => 'true', 'battle-group-hurt' => 'true', 'battle-group-align' => 'center',
+                                  **%w[health mana stamina spirit stance burden mind lum fash rpa scroll rt].to_h { |k| ["battle-bar-#{k}", 'true'] } },
+                    'hazards' => { 'story-hazards' => 'auto', 'story-hazard-names' => 'true' }, 'treasure' => { 'treasure-names' => 'full' }, 'doll' => { 'doll' => 'auto', 'doll-looks' => 'true', 'doll-hurt-only' => 'false', 'doll-bleed' => 'true', 'doll-click' => 'auto' },
                     'rt' => { 'rt-style' => 'dial', 'rt-layout' => 'auto', 'rt-cast' => 'true' },
-                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together' }, 'timers' => { 'timers-hide' => '' },
+                    'bonuses' => { 'combat-show' => 'both', 'combat-order' => 'together', 'combat-head' => 'true', 'combat-stance' => 'true', 'combat-short' => 'false', 'combat-lines' => 'false' }, 'timers' => { 'timers-hide' => '' },
                     'hotbar' => { 'hot-stance-1' => 'offensive', 'hot-stance-2' => 'defensive', 'hot-own' => '',
-                                  'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true' },
+                                  'hot-order' => '', 'hot-hidden' => '', 'hot-folded' => '', 'hot-captions' => 'true', 'hot-title' => 'true' },
                     'hotmagic' => { 'hot-magic-own' => '', 'hot-magic-order' => '', 'hot-magic-hidden' => '',
-                                    'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true',
+                                    'hot-magic-folded' => '', 'hot-magic-uses-off' => '', 'hot-magic-captions' => 'true', 'hot-magic-title' => 'true',
                                     'hot-magic-times' => 'false', 'hot-magic-hide-running' => 'false' },
                     'hotfav' => { 'hot-favorites' => '', 'hot-magic-favorites' => '', 'hot-favorites-order' => '',
-                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false' } }
+                                  'hot-fav-captions' => 'true', 'hot-fav-times' => 'false', 'hot-fav-title' => 'true' } }
                   .merge(FILL_PARTS.to_h { |id, usual| [id, { "#{id}-fill" => usual }] }) { |_, own, fill| own.merge(fill) }
                   .merge(BOTTOM_PARTS.to_h { |id| [id, { "#{id}-bottom" => 'false' }] }) { |_, own, low| own.merge(low) }.freeze
   # What those switches are, as Reset to default settings names them.
   PART_SWITCH_NAMES = { 'creatures' => 'NAME or NOUN, the target row, the health numbers, the counts and bounty, and whether BATTLE takes its list away', 'treasure' => 'NAME or NOUN',
-                        'bars' => 'which bars it shows',
-                        'battle' => 'its names, health numbers, the dead, the hazards, the players along the top and your bars',
+                        'bars' => 'which bars it shows', 'thoughts' => 'which channels it shows', 'inventory' => 'whether it lists your hands',
+                        'battle' => 'its names, health numbers, the dead, the hazards, the players along the top, your bars, your doll and the way the creatures face',
                         'hazards' => 'whether they show behind the story too, and their names there',
                         'doll' => 'which doll, and your own looks on it', 'rt' => 'its look and gauges',
                         'bonuses' => 'average, current and their order', 'timers' => 'the kinds it hides', 'hotbar' => 'what it shows, its stances, its keys, and the buttons you added, customized, moved or removed',
@@ -124,7 +132,7 @@ module Lode
                         'hotfav' => 'what it shows, and which buttons are favorites and their order' }
                       .merge(FILL_PARTS.to_h { |id, _| [id, 'its fill order'] }) { |_, own, fill| "#{own}, #{fill}" }.freeze
   ICON_PX_RANGE = [2, 72].freeze
-  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'battle' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'gems' => 24 }.freeze
+  ICON_PX_DEFAULTS = { 'buffs' => 36, 'debuffs' => 36, 'players' => 24, 'creatures' => 24, 'battle' => 24, 'hotbar' => 36, 'hotmagic' => 36, 'hotfav' => 36, 'hotmagic2' => 36, 'hotmagic3' => 36, 'gems' => 24 }.freeze
   ICON_SIZE_SETTING = { 'buffs' => :effects, 'debuffs' => :effects, 'players' => :players, 'creatures' => :creatures, 'gems' => :gems }.freeze
   # The sizes by name before 1.39.0 (--effect-icons=large still works).
   LEGACY_ICON_PX = { 'xxlarge' => 48, 'xlarge' => 40, 'large' => 32, 'medium' => 24, 'small' => 16 }.freeze
@@ -167,7 +175,16 @@ module Lode
 
   def self.icon_sizes = @icon_sizes || (@icon_sizes_default ||= status_windows({}))
 
+  # The parts that can do without their heading, each by a switch of its own.
+  HEAD_PARTS = { 'creatures' => 'creatures-head', 'players' => 'players-head' }.freeze
+  HEAD_NAMES = { 'creatures' => 'Its heading (CREATURES, NAME / NOUN and the counts)', 'players' => 'Its heading (PLAYERS and how many)' }.freeze
+
+  # The parts with their heading off, for the model; and as the render half reads it.
+  def self.headless_view(s = settings) = HEAD_PARTS.select { |_, key| s[key] == false }.keys
+  def self.no_head?(id) = Array(@headless).include?(id.to_s)
+
   def self.apply_icon_sizes(m)
+    @headless = (m[:l6] || {})[:headless]
     @fill = m[:fill]
     @fill_bottom = m[:fill_bottom]
     @icon_sizes = status_windows(m)
@@ -225,9 +242,15 @@ module Lode
   def self.l4_player_h = [L4_PLAYER_H, pc_row].max
 
   def self.players_h(rows) = title_px + 2 + pc_row * rows
+
   # The creatures heading: the title, or the counts' icons when they are
   # taller (text only: the title).
-  def self.cr_head_h = text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
+  def self.cr_head_h
+    return 0 if no_head?('creatures')
+
+    text_window?(:creatures) ? title_px : [title_px, list_px(:creatures) + 4].max
+  end
+
   # The heading, two lines, the bounty button row, the rows.
   # extra: the onslaught and bounty lines' wrapped lines (cr_info_extra).
   def self.creatures_top(y0, extra = 0) = y0 + cr_head_h + 2 * cr_line_h + extra + chip_h + 3 # under the bounty's chip
@@ -345,7 +368,7 @@ module Lode
   end
 
   # The parts drawn in the game's own colours or yours.
-  MONO_NEVER = %w[story map quick speech thoughts announcements].freeze
+  MONO_NEVER = (%w[story map quick speech thoughts announcements] + ESP_CHANNELS.keys).freeze
   def self.part_mono?(id)
     return false if MONO_NEVER.include?(id) || id.start_with?('cs_', 'cp_')
 

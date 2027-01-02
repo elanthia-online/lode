@@ -11,7 +11,7 @@ module Lode
   SIMPLE_TIP = 'One column of text and plain buttons: for a screen reader, the keyboard, or very large text (Ctrl and + zooms it)'.freeze
   SIMPLE_CMD = /\A\*lode\s+simple\s*\z/i.freeze
   SIMPLE_ORDER = %w[bars rt hands room compass map creatures battle players doll hazards treasure buffs debuffs timers bonuses hotmagic hotbar hotfav
-                    gems bigshot calendar inventory quick speech thoughts announcements].freeze
+                    gems bigshot calendar inventory quick speech thoughts announcements].concat(ESP_CHANNELS.keys).freeze
   SIMPLE_OPEN = %w[bars rt hands room compass creatures players doll].freeze # those open until you say
   SIMPLE_W = 620 # each part is drawn this wide, and as tall as it needs, so no name is cut
   SIMPLE_H = 6000
@@ -35,6 +35,7 @@ module Lode
   def self.simple_px(k = 1.0) = (SIMPLE_TEXT * font_scale * k).round(1).clamp(6, 96)
 
   def self.render_simple(ui, m, src, events)
+    battle_map_on_page(false)
     w, h = m[:window] || [900, 900]
     top_was = Thread.current[:lode_top]
     bare_was = Thread.current[:lode_bare]
@@ -333,7 +334,7 @@ module Lode
     end
   end
 
-  # The wounds and scars, and a button to cure each.
+  # The wounds and scars, and a button to cure or tend each, as a click on the doll does.
   def self.simple_doll(m)
     hurt = (m[:wounds] || {}).select { |_, (wound, scar)| wound.to_i.positive? || scar.to_i.positive? }
     return [[:text, 'No wounds or scars']] if hurt.empty?
@@ -341,7 +342,12 @@ module Lode
     hurt.map do |area, (wound, scar)|
       name = BODY.dig(area, 0) || (area == 'nsys' ? 'nerves' : area)
       what = [("wound #{wound}" if wound.to_i.positive?), ("scar #{scar}" if scar.to_i.positive?)].compact.join(', ')
-      [:button, "#{name}: #{what}. Cure", "#{name}: #{what}. Cure #{name}", area, [:region, area]]
+      cmd, = doll_act(area, m)
+      what = [what, bleed_words((m[:bleed] || {})[area])].compact.join(', ')
+      next [:text, "#{name}: #{what}"] unless cmd
+
+      verb = cmd.split.first.capitalize
+      [:button, "#{name}: #{what}. #{verb}", "#{name}: #{what}. #{verb} #{name}", area, [:region, area]]
     end
   end
 

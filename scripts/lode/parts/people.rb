@@ -3,8 +3,9 @@
 module Lode
   def self.players_layers(l, src, s, y0, rows, w: SUITE_W, cols: 2, row_h: nil, filters: true, scroll: nil)
     p = s[:players] || {}
-    section(l, y0, "PLAYERS #{p[:count]}", w: w)
-    chips, dim = filters ? filter_chips(s) : [[], false]
+    th = no_head?('players') ? 0 : title_px # its heading, unless its switch is off: the rows have that room
+    section(l, y0, "PLAYERS #{p[:count]}", w: w) if th.positive?
+    chips, dim = filters && th.positive? ? filter_chips(s) : [[], false]
     widths = chips.map { |c| chip_width(c[1]) }
     # Larger text can crowd the chips into the title; then they keep their size.
     room = w - 8 - (8 + text_w("PLAYERS #{p[:count]}", CAP_SIZE, strong: true))
@@ -22,11 +23,11 @@ module Lode
     dy = ((row_h - px - 1) / 2.0).floor # icons centred in taller rows
     list = p[:list] || []
     placed, first, total = grid_place(list, cols, rows, fill_down?('players'), scroll_id: 'players', scroll: scroll)
-    list_bar_for('players', l, w - 3, y0 + title_px, rows * row_h, first, rows, total) if scroll
+    list_bar_for('players', l, w - 3, y0 + th, rows * row_h, first, rows, total) if scroll
     in_window('players') do
       placed.each do |pc, at, c, r|
         x = 4 + cw * c
-        y = y0 + title_px + row_h * view_row('players', r, rows)
+        y = y0 + th + row_h * view_row('players', r, rows)
         if text_mode?
           # Text only: the name, then the status in its own color.
           name = clip_w(pc[:name], cw - 4, BODY_SIZE)
@@ -55,10 +56,10 @@ module Lode
       end
     end
     if list.size > cells && !scroll
-      label(l, 4 + cw * (cols - 1), y0 + title_px + row_h * view_row('players', rows - 1, rows), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
+      label(l, 4 + cw * (cols - 1), y0 + th + row_h * view_row('players', rows - 1, rows), cw - 4, row_h - 1, "+#{list.size - cells + 1} more", CAPTION,
             size: BODY_SIZE)
     end
-    label(l, 4, y0 + title_px, w - 8, row_px, 'Nobody else here', CAPTION, size: BODY_SIZE) if list.empty?
+    label(l, 4, y0 + th, w - 8, row_px, 'Nobody else here', CAPTION, size: BODY_SIZE) if list.empty?
   end
 
   # The target's own row, over the rest of CREATURES, the whole part wide:
@@ -109,6 +110,19 @@ module Lode
     tw + 6
   end
 
+  # A creature's own picture in the square its sign has, whole and standing on the square's floor,
+  # faded when it is dead; the sign itself where it has no picture, or pictures are off.
+  def self.creature_face(l, src, cr, x, y, size)
+    pic = cr[:art] && src[:prefix] && BattleArt.all[cr[:art]]
+    return icon(l, src, cr[:icon], x, y, size) unless pic && size.positive?
+
+    _, iw, ih = pic
+    k = [size / iw.to_f, size / ih.to_f].min
+    w = [(iw * k).round, 1].max
+    h = [(ih * k).round, 1].max
+    l << { kind: :image, x: x + ((size - w) / 2), y: y + size - h, w: w, h: h, opacity: cr[:dead] ? BATTLE_DEAD_FADE : 1.0, src: BattleArt.url(src, cr[:art]) }
+  end
+
   def self.target_row(l, src, cr, y, w)
     h = target_row_h
     outlined(l, {}, 4, y, [w - 8, 0].max, h - 1, GOLD)
@@ -124,7 +138,7 @@ module Lode
     else
       # A very narrow part shrinks the portrait so the name keeps some room.
       ipx = [[w - 96, 16].max, TARGET_PX].min
-      icon(l, src, cr[:icon], 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
+      creature_face(l, src, cr, 9, y + ((h - 2 - ipx) / 2.0).floor, ipx)
       nx = 9 + ipx + 8
       tw = [w - nx - 8, 0].max
       nw = tw - hp_numbers(l, cr, cr[:hp_show], nx + tw, y + 3, tw)
@@ -227,7 +241,7 @@ module Lode
       end
     else
       nx = px + 12
-      icon(l, src, cr[:icon], 8, y + dy, px + 1)
+      creature_face(l, src, cr, 8, y + dy, px + 1)
       all = cr[:badges] || []
       hpw = hp_numbers(l, cr, opts[:hp_show], cw - 6, ty, cw - nx - 8) # at the right end, the statuses before them
       bpx, per, _lines, keep = creature_badge_fit(all.size, px, cw - nx - 8 - 40 - hpw, h - 2)
@@ -341,7 +355,7 @@ module Lode
     most = text_window?(:creatures) ? 0 : list_px(:creatures)
     return { per: 1, px: most, fits: true } if counts.empty?
 
-    room = h - title_px - creature_bounty_h(c, w)
+    room = h - (no_head?('creatures') ? 0 : title_px) - creature_bounty_h(c, w)
     wide = ->(px) { in_window('creatures') { counts.map { |spec, n, _| creature_count_w(spec, n, text_mode? ? 1 : 2, px) }.max } }
     fit = ->(px) { (1..counts.size).find { |per| (w - 8) / per >= wide.(px) && cr_count_h(px) * (counts.size / per.to_f).ceil <= room } }
     per = fit.(most)
@@ -355,6 +369,17 @@ module Lode
 
   # The bounty's lines and button, right under each other.
   def self.creature_bounty_h(c, w) = cr_info(c[:lines], w).sum { |i| i[4] } + (c[:action] ? chip_h + 4 : 0)
+
+  # Whether the bounty's button goes beside its words: where the part (h high; nil, not known) ends before a
+  # button under them would, and the words keep at least half the width. top: where the words start.
+  def self.creature_action_beside?(c, w, h, top, act_w, brief)
+    return false unless c[:action] && h.to_i.positive? && !Array(c[:lines]).empty? && act_w + 6 <= w / 2
+
+    under = if brief then top + cr_info(c[:lines], w).sum { |i| i[4] } + 2
+            else top + (2 * in_window('creatures') { cr_line_h }) + creatures_extra(c, w)
+            end
+    under + chip_h > h
+  end
 
   # Whether every count has room in the heading, at its smallest.
   def self.creature_heading_fits?(c, w)
@@ -390,9 +415,10 @@ module Lode
   def self.creatures_layers(l, src, s, y0, opts, w: SUITE_W, cols: 1, scroll: nil, across: false)
     c = s[:creatures] || {}
     per, px = creature_lines(c, w, opts[:h].to_i).values_at(:per, :px) if opts[:brief]
-    head = per ? title_px : cr_head_h
+    bare = no_head?('creatures') # its switch: no title, NAME / NOUN or counts in a heading, the rows have that room
+    head = per && !bare ? title_px : cr_head_h
     noun = c[:names] == 'noun'
-    with_font(in_window('creatures') { creatures_head_font(per ? [] : c[:counts] || [], w) }) do
+    bare || with_font(in_window('creatures') { creatures_head_font(per ? [] : c[:counts] || [], w) }) do
       section(l, y0, 'CREATURES', w: w, h: head)
       cx = no_titles? ? 4 : [50, (8 + text_w('CREATURES', CAP_SIZE, strong: true)).ceil].max
       ty = y0 + (head - title_px) / 2 # the title's line in the heading
@@ -406,16 +432,25 @@ module Lode
     # The onslaught and bounty lines, each wrapped onto as many lines as it needs.
     y = y0 + head
     info = cr_info(c[:lines], w)
+    # A part too low for the button under the bounty's words has it beside them, at the right, and
+    # the words wrap in what is left: low and wide, it all still shows.
+    beside = creature_action_beside?(c, w, opts[:h], y0 + head, act_w, per ? true : false)
+    tw = beside ? w - act_w - 6 : w
+    info = cr_info(c[:lines], tw) if beside
     info.each do |texts, tone, spec, x, lh|
       color = tone == :gold ? GOLD : (tone == :dim ? CAPTION : VALUE)
       line_h, ipx = in_window('creatures') { [cr_line_h, cr_line_px] }
       in_window('creatures') { icon(l, src, spec, 4, y + ((line_h - ipx) / 2), ipx) if spec && !text_mode? && src[:prefix] }
       ty = y + (line_h - row_px) / 2 # the first line in the icon's middle
-      texts.each_with_index { |t, j| label(l, x, ty + row_px * j, w - 4 - x, row_px, t, color, size: BODY_SIZE) }
+      texts.each_with_index { |t, j| label(l, x, ty + row_px * j, tw - 4 - x, row_px, t, color, size: BODY_SIZE) }
       y += lh
     end
     extra = creatures_extra(c, w)
-    chip(l, src, 4, per ? y + 2 : y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1]) if act
+    if act && beside
+      chip(l, src, w - 4 - act_w, y0 + head + [(in_window('creatures') { cr_line_h } - chip_h) / 2, 0].max, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1])
+    elsif act
+      chip(l, src, 4, per ? y + 2 : y0 + head + 2 * in_window('creatures') { cr_line_h } + extra, act_w, act[0], act[2], key: act[2] ? 'cw_action' : nil, tip: act[1])
+    end
     return list_clamp('creatures', 0, 0) if opts[:brief] # BATTLE has the list
 
     rows = opts[:creatures]

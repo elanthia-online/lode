@@ -12,6 +12,7 @@ module Lode
   # DETACH opens it in a window of its own (parts/map_window.rb).
   MAP_GRIP = 12 # the size grip in the map's corner, board pixels
   MAP_RING = rgb(255, 0, 0, 0.8) # ;map's red ring on your room
+  MAP_COMPASS = rgb(255, 58, 58) # the rooms your compass moves lead to: the ring's red, sharp on a dimmed map
   MAP_TAG = rgb(0, 0, 255, 0.8) # blue crosses: rooms with the chosen tag
   MAP_LOCATION = rgb(0, 255, 0, 0.8) # green crosses: rooms in the chosen location
   MAP_EXIT_BACK = rgb(10, 12, 16, 0.9)
@@ -90,7 +91,7 @@ module Lode
     tool.('MENU', mv[:menu_open], 'map_menu', 'Every map option: maps, tags, scale, notes... (or right-click the map)')
     tool.(mv[:detached] ? 'ATTACH' : 'DETACH', false, 'map_detach',
           mv[:detached] ? 'Put the map back in the LODE window' : 'Open the map in a window of its own')
-    title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
+    title = ['MAP', mv[:title], mv[:room] ? "##{mv[:room]}" : nil, mv[:uid], mv[:fix] ? 'FIX MODE' : nil].compact.join('  ')
     tw = [x - 8, 1].max
     label(l, 4, 0, tw, title_px - 2, clip_w(title, tw, CAP_SIZE, strong: true), mv[:fix] ? GOLD : CAPTION, size: CAP_SIZE, strong: true)
     hairline(l, 4, title_px - 2, w - 8)
@@ -111,7 +112,8 @@ module Lode
     exits = mv[:exits] || {}
     (exits[:tips] || []).each_with_index { |(x1, y1, x2, y2, words), i| l << { kind: :region, key: "map_exit_#{i}", x1: x1, y1: y1, x2: x2, y2: y2, label: words } }
     (exits[:dots] || []).each { |x, y, c| l << { kind: :rectangle, mode: :fill, x: x, y: y, w: 3, h: 3, color: c ? MAP_EXIT_COLORS[c] : MAP_EXIT_TEXT } }
-    (exits[:rooms] || []).each { |square| map_exit_room(l, *square, mv[:zoom].to_f) }
+    (exits[:compass] || []).each { |x, y, w, h, number| map_exit_room(l, x, y, w, h, MAP_COMPASS, number, mv[:zoom].to_f) }
+    (exits[:rooms] || []).each { |x, y, w, h, c, number| map_exit_room(l, x, y, w, h, MAP_EXIT_COLORS[c], number, mv[:zoom].to_f) }
     { tags: MAP_TAG, locations: MAP_LOCATION }.each do |k, color|
       (mv[k] || []).each { |x, y, w, h| l << { kind: :marker, shape: :cross, x: x, y: y, w: w, h: h, line_width: 2, color: color } }
     end
@@ -131,13 +133,10 @@ module Lode
     trim(l)
   end
 
-  # A room one of your exits leads to: filled in its colour with a frame
-  # round it, and the number printed on it (a shop's) written again.
+  # A room one of your exits leads to: filled in its colour (no frame round it: the room
+  # itself is lit), and the number printed on it (a shop's) written again.
   def self.map_exit_room(l, x, y, w, h, color, number, zoom)
-    e = LodeMap::EXIT_EDGE
-    fx, fy = [x - e, y - e].map { |v| [v, 0].max }
-    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: MAP_EXIT_COLORS[color] }
-    l << { kind: :rectangle, mode: :stroke, x: fx, y: fy, w: x + w + e - fx, h: y + h + e - fy, line_width: 2, color: MAP_EXIT_COLORS[color] }
+    l << { kind: :rectangle, mode: :fill, x: x, y: y, w: w, h: h, color: color }
     size = 13 * zoom
     label(l, x, y, w, h, number.to_s, MAP_EXIT_BACK, align: :center, size: size, strong: true, fixed: true) if number && size >= 6
   end
@@ -385,9 +384,12 @@ module Lode
             waiting.('(printed on this map)')
           end
         end
+        check.('compass', 'Compass: the rooms north, south, east... of you, in red', mn[:compass], :compass)
         check.('dark', 'Dark Mode', mn[:dark], :dark)
         check.('expanded', 'Expanded Canvas', mn[:expanded], :expanded)
         check.('scrollbars', 'Hide Scrollbars', mv[:hide_scrollbars], :scrollbars)
+        check.('show_uid', "The room's unique number (u...) in the heading", mv[:show_uid], :show_uid)
+        check.('shift_keys', 'Shift+arrows move the map, Shift+Home (or Shift+C while not typing) is back on you', mv[:shift_keys], :shift_keys)
         check.('dynamic', 'Dynamic Indicator Size', mn[:dynamic], :dynamic)
         check.('detached', 'In its own window', mv[:detached], :detached)
         check.('on_top', mv[:detached] ? 'Keep the map window on top' : 'Keep window on top', mn[:on_top], :on_top)

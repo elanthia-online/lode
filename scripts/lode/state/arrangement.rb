@@ -46,6 +46,7 @@ module Lode
   # motion is drawn, at most 25 times a second, and release saves it.
   L6_PAINT = 0.04 # seconds between redraws while dragging
   L6_MAX = 4000 # no part larger than this
+  L6_FAR = 8000 # nor further right or down: the widest board is 5120
   L6_DOUBLE = 0.45 # seconds: a second click on a corner this soon opens its size box
 
   def self.l6_lock = (@l6_lock ||= Mutex.new)
@@ -58,7 +59,7 @@ module Lode
     r = saved['toolbar']
     return nil unless r.is_a?(Array) && r.size >= 3 && r[0, 3].all?(Integer)
 
-    [r[0].clamp(0, L6_MAX), r[1].clamp(0, L6_MAX), r[2].clamp(L6_BAR_MIN_W, L6_MAX), l6_bar_h]
+    [r[0].clamp(0, L6_FAR), r[1].clamp(0, L6_FAR), r[2].clamp(L6_BAR_MIN_W, L6_MAX), l6_bar_h]
   end
 
   # Saves where the toolbar is (page pixels), or nil: back across the top.
@@ -141,7 +142,11 @@ module Lode
 
   # Whether a part not moved yet shows: on Custom 1 every part but those
   # added since (L6_ADDED, hidden until shown), on a board those it lays out.
-  L6_ADDED = %w[battle rt bigshot calendar inventory hotbar hotmagic hotfav].freeze
+  L6_ADDED = (%w[battle rt bigshot calendar inventory hotbar hotmagic hotfav hotmagic2 hotmagic3] + ESP_CHANNELS.keys).freeze
+
+  # Where the channels listed before this one start, so that showing several covers none.
+  def self.esp_before(id, &at) = ESP_CHANNELS.keys.take_while { |other| other != id }.to_h { |other| [other, at.call(other)] }
+
   def self.l6_default_on?(id)
     key = settings['design'].to_s
     BOARD_KEYS.include?(key) ? board_defaults(key).key?(id) : !L6_ADDED.include?(id)
@@ -168,7 +173,7 @@ module Lode
         w = w.clamp(l6_min(id)[0], L6_MAX)
         h = h.clamp(l6_min(id)[1], L6_MAX)
       end
-      on == false ? hidden << id : rects[id] = [x.clamp(0, L6_MAX), y.clamp(0, L6_MAX), w, h]
+      on == false ? hidden << id : rects[id] = [x.clamp(0, L6_FAR), y.clamp(0, L6_FAR), w, h]
     end
     # Bonuses (1.28.0) never placed, with the timers moved: where nothing else is.
     if slot == 'l6' && rects.key?('bonuses') && !saved.key?('bonuses') && saved.key?('timers')
@@ -250,6 +255,10 @@ module Lode
     return (@l6_cal_default ||= l6_free_spot(l6_defaults, *CAL_START).freeze) if id == 'calendar'
     return (@l6_hot_default ||= l6_free_spot(l6_defaults, *HOTBAR_START).freeze) if id == 'hotbar'
     return (@l6_hotmagic_default ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze) if id == 'hotmagic'
+    return (@l6_hotsplit_default ||= {})[id] ||= l6_free_spot(l6_defaults, *HOTMAGIC_START).freeze if HOT_SPLITS.include?(id)
+    if ESP_CHANNELS.key?(id)
+      return (@l6_esp_default ||= {})[id] ||= l6_free_spot(l6_defaults.merge(esp_before(id) { |other| l6_default(other) }), *ESP_START).freeze
+    end
     # Favorites: clear of where the two bars start, so showing all three covers none.
     return (@l6_hotfav_default ||= l6_free_spot(l6_defaults.merge(HOT_BARS.to_h { |b| [b, l6_default(b)] }), *HOTFAV_START).freeze) if id == 'hotfav'
 
@@ -319,7 +328,7 @@ module Lode
       panels: own_panels.to_h { |p| [p['id'], { parts: Array(p['parts']), across: p['across'] == true }] },
       menu: @l6_menu && @l6_arrange && !hidden.empty? ? true : false, dlg_menu: @dlg_menu ? true : false,
       options: @l6_options && @l6_arrange ? l6_options_state : nil, size: size,
-      titles: l6_option_on?('part-titles'), dividers: l6_option_on?('part-dividers'), outlines: l6_option_on?('part-outlines'),
+      headless: headless_view, titles: l6_option_on?('part-titles'), dividers: l6_option_on?('part-dividers'), outlines: l6_option_on?('part-outlines'),
       drag: d && { id: d[:id], kind: d[:kind], now: d[:now] }, frozen: @l6_arrange || d ? @l6_frozen : nil }
   end
 
@@ -615,7 +624,9 @@ module Lode
       l6_save(hide, on: false)
       @l6_menu = false
       @l6_size = nil if @l6_size && @l6_size[:id] == hide
-    when /\Al6_show_(\w+)\z/ then l6_save(Regexp.last_match(1), on: true)
+    when /\Al6_show_(\w+)\z/
+      id = Regexp.last_match(1)
+      ESP_CHANNELS.key?(id) ? esp_module(id, true) : l6_save(id, on: true)
     end
   end
 
@@ -684,6 +695,7 @@ module Lode
       # The open dialog's own chip closes it, as Cancel does.
       @dialog && @dialog[:kind] == Regexp.last_match(1) ? dialog_close : dialog_open(Regexp.last_match(1))
     when /\Amap_/ then LodeMap.click(region)
+    when /\Abmap_/ then battle_map_click(region)
     when /\Abgs_/ then bigshot_click(region)
     when /\Acal_/ then cal_click(region)
     when /\Ahot_/ then hot_click(region)
@@ -709,7 +721,11 @@ module Lode
       settings['treasure-names'] = settings['treasure-names'] == 'noun' ? 'full' : 'noun'
       save_settings
     when /\Atgt_(\d+)\z/ then put "target ##{Regexp.last_match(1)}"
-    when /\Aloot_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
+    when BATTLE_TRANSFER_KEY
+      cmd = battle_transfer_cmd(region, (model || {})[:battle])
+      put cmd if cmd
+    when /\A(?:loot|dead)_(\d+)\z/ then put "loot ##{Regexp.last_match(1)}"
+    when /\Askin_(\d+)\z/ then put "skin ##{Regexp.last_match(1)}"
     when /\Aexit_(\w+)\z/
       dir = Regexp.last_match(1)
       put dir if EXIT_LABEL.key?(dir)
@@ -718,8 +734,8 @@ module Lode
       cmd = creature_window&.bounty_action_cmd.to_s
       cmd =~ /\Abounty:\w+\z/ ? bounty_action(cmd) : msg('No bounty turn-in for this step.')
     else
-      name = BODY.dig(region, 0)
-      put "cure #{name}" if name
+      cmd, = doll_act(region, model || {})
+      put cmd if cmd
     end
   end
 end

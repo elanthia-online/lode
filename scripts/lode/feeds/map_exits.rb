@@ -6,7 +6,8 @@
 # the words itself: only for the room the ring is on, the same size at every
 # zoom. Each way out has a colour of its own: its words, the dots along its
 # line and the room it leads to. Pointing at another room lists its commands. Menu > Exit labels: this room, all (the picture
-# with every word on it) or none.
+# with every word on it) or none. Menu > Compass: the rooms your compass
+# moves lead to (north, southeast...) are lit too, all in the ring's red.
 module LodeMap
   EXIT_MODES = %w[room all none].freeze
   EXIT_COMPASS = /\A(?:n|s|e|w|ne|nw|se|sw|north|south|east|west|northeast|northwest|southeast|southwest)\z/i
@@ -114,7 +115,7 @@ module LodeMap
 
       on_map = rooms_on(@map)
       font = (suite['font-scale'] || 1).to_f.clamp(*Lode::FONT_RANGE)
-      key = [@map, room&.id, scale, ox, oy, font, plain.object_id, on_map.object_id]
+      key = [@map, room&.id, scale, ox, oy, font, plain.object_id, on_map.object_id, settings['exit_compass'] ? true : false]
       return @exit_view[1] if @exit_view && @exit_view[0] == key
 
       @exit_view = [key, build_exit_view(room, on_map, plain, font, scale, ox, oy).freeze]
@@ -130,6 +131,7 @@ module LodeMap
       view = { size: (EXIT_SIZE * font).round(1), labels: [], dots: [], rooms: [], tips: exit_tips(room, on_map, plain[:hidden], here, scale, ox, oy) }
       return view unless here
 
+      view[:compass] = exit_compass(room, plain, scale, ox, oy) if settings['exit_compass']
       ring = MARKER / 2
       ways = exits_of(room, plain[:hidden]).first(EXIT_LABELS_MAX).map do |id, words|
         there = Room[id]
@@ -165,6 +167,18 @@ module LodeMap
       end
       view[:dots] = (ways.flat_map { |w| w[:dots].map { |d| [*d, w[:color]] } } + view[:dots]).first(EXIT_DOTS_MAX)
       view
+    end
+
+    # The rooms a compass move takes you to from here, on this map. @return [Array] [[x, y, w, h, number]]
+    def exit_compass(room, plain, scale, ox, oy)
+      room.wayto.filter_map do |to, way|
+        next unless way.is_a?(String) && way.strip.match?(EXIT_COMPASS)
+
+        there = Room[to.to_i]
+        next if there.nil? || there.image != @map || plain[:hidden].include?(there.id) || (c = coords(there)).nil?
+
+        [*exit_square(c, scale, ox, oy), plain[:numbers][there.id]]
+      end
     end
 
     # The command with the room it leads to.

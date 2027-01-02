@@ -39,8 +39,9 @@ module Lode
     'doll' => 'Doll', 'bars' => 'Bars', 'buffs' => 'Buffs and debuffs', 'debuffs' => 'Buffs and debuffs',
     'hands' => 'Frontend', 'timers' => 'Timers', 'bonuses' => 'AS/CS/DS/TD', 'rt' => 'Roundtime', 'hazards' => 'Hazards',
     'creatures' => 'Creatures', 'battle' => 'Battle', 'treasure' => 'Treasure', 'bigshot' => 'Bigshot', 'calendar' => 'Calendar',
-    'inventory' => 'Inventory', 'hotbar' => 'Hotbars', 'hotmagic' => 'Hotbars', 'hotfav' => 'Hotbars',
-    'story' => 'Story', 'prompt' => 'Command line', 'quick' => 'Quick links', 'map' => 'Map'
+    'inventory' => 'Inventory', 'hotbar' => 'Hotbars', 'hotmagic' => 'Hotbars', 'hotfav' => 'Hotbars', 'hotmagic2' => 'Hotbars', 'hotmagic3' => 'Hotbars',
+    'story' => 'Story', 'prompt' => 'Command line', 'quick' => 'Quick links', 'map' => 'Map',
+    **ESP_CHANNELS.transform_values { 'Communication' }
   }.freeze
 
   def self.part_settings(id) = PART_SETTINGS[id.to_s] || (l6_story_id?(id.to_s) ? 'Story' : 'Frontend')

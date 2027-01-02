@@ -9,17 +9,19 @@ module Lode
     return if @window_kept
 
     at = g[:position].to_a
-    settings['window'] = @scale_changed ? { 'position' => at } : { 'width' => g[:width].to_i, 'height' => g[:height].to_i, 'position' => at }
+    wide, high = window_lock || [g[:width].to_i, g[:height].to_i] # a locked window opens at its own size, whatever it was left at
+    settings['window'] = @scale_changed && !window_lock ? { 'position' => at } : { 'width' => wide, 'height' => high, 'position' => at }
   end
 
   def self.snapshot
     s = settings
-    mind = XMLData.mind_text.to_s
-    mind += " (#{Experience.fxp_current}/#{Experience.fxp_max})" if s['display-fxp']
     l6 = l6_view
+    esp = esp_view(l6) # before the feeds are read: THOUGHTS leaves a channel to its own module
     suite = suite_state
     {
-      scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
+      esp: esp,
+      scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: s['auto-resize'] ? @window : nil, # (unticked in SETTINGS: at its own size at once)
+      inner: s['auto-resize'] ? nil : @window,
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
       bonuses: exp_bonuses&.reject { |key,| bars_off.include?(key) }, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
@@ -28,20 +30,16 @@ module Lode
       room: s['display-room'] ? (Room.current&.id rescue nil) : nil,
       silver: s['display-silver'] ? daily_silvers : 0, bounty: s['display-bounty'] ? bounty_points : 0,
       favor: s['display-favor'] && Society.status.to_s =~ /Voln/ ? Resources.voln_favor.to_i : nil,
-      health: [Char.health, Char.max_health], mana: [Char.mana, Char.max_mana],
-      stamina: [Char.stamina, Char.max_stamina], spirit: [Char.spirit, Char.max_spirit],
+      **vitals_state(l6),
       atp_next: @asc[:next_atp], atp_total: @asc[:total_points], tp_value: @exp[:value], tp_text: @exp[:text],
-      mind_value: XMLData.mind_value.to_i, mind_text: mind,
-      stance_value: XMLData.stance_value.to_i, stance_text: XMLData.stance_text.to_s,
-      enc_value: XMLData.encumbrance_value.to_i, enc_text: XMLData.encumbrance_text.to_s,
       percentcap: s['display-percentcap'] ? (Experience.txp.to_f / 7_572_500 * 100).round(2) : nil,
       resources: bar_group_on?('display-resources') && @resources_known ? [Resources.weekly.to_i, Resources.total.to_i] : nil,
       essence: s['display-shadow-essence'] && Stats.prof == 'Sorcerer' ? Resources.shadow_essence.to_i : nil,
-      wounds: wounds, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
+      wounds: wounds, bleed: safely('bleeding', nil) { bleed_state(l6) }, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
       map_words: simple? && simple_open.include?('map') ? safely('map in words', nil) { LodeMap.words } : nil,
-      hazard_corner: hazard_corner_state, creature_art: CreatureArt.view,
-      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, battle: safely('battle', nil) { battle_state(l6, suite[:creatures], suite[:players]) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, fill: fill_view(s), fill_bottom: bottom_view(s), dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state }, icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], look: @look, gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil), profession: (Stats.prof.to_s rescue nil),
-      fxp: ([Experience.fxp_current.to_i, Experience.fxp_max.to_i] rescue nil)
+      hazard_corner: hazard_corner_state, creature_art: CreatureArt.view, map_pack: MapPack.view,
+      design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, battle: safely('battle', nil) { battle_state(l6, suite[:creatures], suite[:players]) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) },
+      **HOT_SPLITS.to_h { |part| [part.to_sym, safely('magic hotbar', nil) { hotmagic_state(l6, part) }] }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, fill: fill_view(s), fill_bottom: bottom_view(s), dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state(behind: battle_map?(l6)) }, battle_map: (LodeMap.backdrop if battle_map?(l6)), icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], doll_hurt: s['doll-hurt-only'] == true, look: @look, gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil), profession: (Stats.prof.to_s rescue nil)
     }
   end
 
@@ -58,7 +56,7 @@ module Lode
     @refused = nil
     true
   rescue StandardError => e
-    raise unless e.class.name.to_s.end_with?('SchemaViolationError')
+    raise unless page_refused?(e)
 
     now = Time.now
     if @refused.nil? || @refused[0] != e.message || now - @refused[1] >= REFUSED_EVERY
@@ -68,6 +66,11 @@ module Lode
       Lich.log "lode: page refused: #{e.message}" rescue nil
     end
     false
+  end
+
+  # Whether Lich would not take the page for what is on it: a bad value, or a picture that is not there.
+  def self.page_refused?(error)
+    error.class.name.to_s.end_with?('SchemaViolationError') || error.message.to_s.include?('image source is not a registered served file')
   end
 
   def self.run
@@ -115,16 +118,19 @@ module Lode
     LodeCharManager.start
     start_creatures
     safely('map start', nil) { LodeMap.start(events) }
+    safely('redrawn maps', nil) { MapPack.start }
     watch_commands
     filters_tick
     experience_tick
     quiet_job { periodic_checks } unless LodeCharManager.open? || Script.running?('go2')
     last_check = Time.now
     auto = settings['auto-resize']
-    saved = settings['window'] if auto
-    @window = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
+    lock = window_lock
+    saved = settings['window'] if auto || lock
+    kept = saved && saved['width'].to_i.positive? ? [saved['width'].to_i, saved['height'].to_i] : nil
+    @window = auto ? lock || kept : nil
     self.model = snapshot
-    props = { bare: true, theme: :dark, size: @window || page_size(model) }
+    props = { bare: true, theme: :dark, size: @window || lock || page_size(model) }
     props[:position] = saved['position'] if saved && saved['position']
     props[:icon] = "#{art[:prefix]}#{AppIcon::FILE}" if AppIcon.page_icon? && File.file?(File.join(dir, AppIcon::FILE))
     handlers = { close: proc { events << [:close] } }
@@ -134,7 +140,7 @@ module Lode
     handlers[:keymap] = proc { |ev| events << [:keymap, ev.payload[:code].to_s, ev.payload[:state].to_i] } if macro_keys?
     # With a configure handler the page owns its geometry: Lich stops saving
     # it, so the size and position are kept in this script's settings.
-    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto
+    handlers[:configure] = proc { |ev| events << [:configure, ev.payload] } if auto || lock
     geometry_dirty = nil
     # The title names the suite, so Task Manager (expand the browser) and the
     # taskbar tell this window from an ordinary browser one.
@@ -158,6 +164,7 @@ module Lode
     loop do
       safely('map window', nil) { map_page_tick(events, owner) }
       safely('map centre', nil) { map_push(map_page || page) }
+      safely('window lock', nil) { window_lock_tick }
       safely('window', nil) { window_goal_tick }
       ev = events.pop(timeout: 0.25)
       if ev
@@ -281,7 +288,10 @@ module Lode
         if ev[0] == :battle
           # Health and the damage at once: a fight does not wait for the next full look.
           suite = (model[:suite] || {}).merge(creatures: safely('creatures', {}) { creatures_state })
-          self.model = model.merge(suite: suite, battle: safely('battle', nil) { battle_state(model[:l6], suite[:creatures], suite[:players]) })
+          fresh = model.merge(suite: suite, battle: safely('battle', nil) { battle_state(model[:l6], suite[:creatures], suite[:players]) })
+          next if fresh == model && !toast_pending? # (nothing of it shows: nothing is drawn again)
+
+          self.model = fresh
           redraw(page)
           next
         end
@@ -364,6 +374,7 @@ module Lode
       combat_tick
       safely('battle', nil) { battle_tick(events) }
       safely('group', nil) { group_tick }
+      safely('bleeding', nil) { bleed_tick }
       story_menu_tick
       safely('calendar', nil) { calendar_tick }
       fresh = snapshot
@@ -383,8 +394,10 @@ module Lode
     LodeCombatStats.stop rescue nil
     battle_stop rescue nil
     group_stop rescue nil
+    bleed_stop rescue nil
     voice_shutdown rescue nil
     map_page_close rescue nil
+    MapPack.stop rescue nil
     LodeMap.stop rescue nil
     DownstreamHook.remove(FEET_HOOK) rescue nil
     stop_disarms rescue nil

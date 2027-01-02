@@ -672,7 +672,14 @@ module Lode
            content: 'Saves what you tick to a file that IMPORT/EXPORT brings in, on another character or in another computer\'s Lich.')
       Lode.dialog_tx_count(self, events, rows, :out)
       Lode.dialog_tx_cats(self, events, d, rows, :out)
-      ti = text_input(key: "dlg_ex_name_#{k}_#{d[:tkey]}", label: 'File name', value: t[:name].to_s, max_length: 1000,
+      outs = t[:outs] || []
+      unless outs.empty?
+        component(:select, key: "dlg_ex_sel_#{k}", label: 'File', options: outs.map { |v, l| { value: v, label: l } },
+                           tooltip: 'One of your LODE files to save over',
+                           **(t[:out_file] ? { value: t[:out_file].to_s } : { placeholder: 'A new file: name it below' }),
+                           on: { change: proc { |ev| events << [:dialog, :tx, :out_file, ev.payload[:value].to_s] } })
+      end
+      ti = text_input(key: "dlg_ex_name_#{k}_#{d[:tkey]}", label: outs.empty? ? 'File name' : 'Or a new file\'s name', value: t[:name].to_s, max_length: 1000,
                       placeholder: 'lode-settings.json')
       text(key: 'dlg_ex_where', tone: :neutral, content: 'In the Lich folder, unless you type a whole path. Settings for your own ' \
                                                          'eyes: a file can hold sound file paths and what your triggers send.')
@@ -1089,6 +1096,78 @@ module Lode
     end
   end
 
+  # REPEATED LINES: what BATTLE's five-times rule has counted, and the ways to clear it. Nothing to save: each button acts at once.
+  def self.dialog_repeated(b, events, d, out)
+    seen = d[:seen] || { rows: [], total: 0, out: 0 }
+    most = Lode::LOOT_SAME
+    state = if !seen[:on] then 'The switch is off (right-click BATTLE, Repeated lines): nothing is counted or left out now.'
+            elsif !seen[:combat] then 'COMBAT is not on ALL or YOU: nothing is counted or left out now.'
+            else 'On: counting, and leaving out what is over the count.'
+            end
+    ti = nil
+    b.instance_exec do
+      text(key: 'dlg_rep_help', tone: :neutral,
+           content: "A creature's idle line is shown #{most} times and left out of the story after that, for every character in LODE on this computer. " \
+                    'A line you clear shows again and counts from none. Never a line with you or a player in it, a death, a spell being prepared or a creature hiding.')
+      text(key: 'dlg_rep_state', content: "#{state} #{seen[:total]} lines counted, #{seen[:out]} left out.")
+      if seen[:rows].empty?
+        text(key: 'dlg_rep_none', content: 'No lines are counted yet.', tone: :neutral)
+      else
+        # (the line picked, not its row: the list sorts itself again as the counts go up)
+        at = d[:line] ? seen[:rows].index { |line, _| line == d[:line] } : d[:sel]
+        sel = at.is_a?(Integer) ? ["r#{at}"] : []
+        pick = proc do |ev|
+          row = Array(ev.payload[:rows]).first.to_s
+          i = row.delete_prefix('r').to_i
+          events << [:dialog, :select, i] << [:dialog, :seen, :pick, (seen[:rows][i] || []).first] if row.start_with?('r')
+        end
+        rows = seen[:rows].each_with_index.map do |(line, n), i|
+          { key: "r#{i}", cells: { 'line' => line, 'times' => n > most ? "#{most}+" : n.to_s, 'now' => n > most ? 'left out' : 'shown' },
+            **(n > most ? {} : { cell_foregrounds: %w[line now].map { |c| { column: c, color: Lode.rgb(150, 158, 172, 0.7) } } }) }
+        end
+        scroll(key: "dlg_rep_s_#{d[:rev]}_#{d[:tkey]}", height: Lode.dialog_area(Lode::DIALOG_LIST_H)) do
+          table(key: "dlg_rep_t_#{d[:rev]}_#{d[:tkey]}", headers: true, selection: :single, scrollable: false, grid_lines: :horizontal, sortable: true,
+                columns: [{ key: 'line', label: 'Line', expand: true }, { key: 'times', label: 'Times', align: :end }, { key: 'now', label: 'Now' }],
+                rows: rows, selected: sel, on: { selection_change: pick })
+        end
+        text(key: 'dlg_rep_more', tone: :neutral, content: "The #{seen[:rows].size} most seen of #{seen[:total]}. *lode repeated <name or noun> lists the others that name it.") if seen[:total] > seen[:rows].size
+      end
+      stack(key: 'dlg_rep_btns', orientation: :horizontal, gap: 8) do
+        button(key: 'dlg_rep_line', label: 'Clear this line', disabled: !d[:sel].is_a?(Integer), tooltip: 'The line picked in the list shows again and counts from none',
+               on: { activate: proc { events << [:dialog, :seen, :line] } })
+        button(key: 'dlg_rep_all', label: 'Clear all...', disabled: seen[:total].zero?, confirm: 'Clear every repeated line? They all show again and count from none.',
+               tooltip: 'Every line shows again', on: { activate: proc { events << [:dialog, :seen, :all] } })
+      end
+      stack(key: 'dlg_rep_word', orientation: :horizontal, gap: 8) do
+        ti = text_input(key: "dlg_rep_w_#{d[:rev]}_#{d[:tkey]}", label: 'A name or a noun', value: '', max_length: 60, placeholder: 'golem, or gorefrost golem')
+        button(key: 'dlg_rep_word_go', label: 'Clear every line that names it', submit: [ti], tooltip: 'Every counted line with that name or noun in it shows again',
+               on: { activate: proc { |ev| events << [:dialog, :seen, :word, ev.submission[ti.cid].to_s] } })
+      end
+    end
+    out[:no_ok] = true
+    out[:cancel] = 'Close'
+  end
+
+  # The redrawn maps: how many are on their rooms, and the button for more. Not a setting, so nothing for Okay to keep.
+  def self.dialog_map_pack(ui, events)
+    maps = MapPack.view
+    have = if maps[:script] then ';regional_maps is running and puts them on itself, whatever is ticked above.'
+           elsif maps[:count].positive? then "#{maps[:count]} are on."
+           elsif maps[:have] then 'You have them; they are off.'
+           else 'You have none yet.'
+           end
+    ui.divider(key: 'dlg_map_pack_d')
+    ui.text(key: 'dlg_map_pack_h', content: 'Redrawn maps', emphasis: :strong)
+    ui.text(key: 'dlg_map_pack_m', content: "Each town with its surroundings on one map, and the guilds, halls and hunting grounds, all in one style. About 35 MB, from LODE's page on GitHub, and only when you ask.\n" \
+                                            'They follow the maps players have drawn over the years, and name their makers where the old map did. They are unofficial, and your saved map database is not changed. ' \
+                                            'If you save or upload the map database yourself, untick "Use the redrawn maps" first: saved with them on, they stay in it.', tone: :neutral)
+    ui.stack(key: 'dlg_map_pack', orientation: :horizontal, gap: 8) do
+      button(key: 'dlg_map_pack_get', label: maps[:busy] ? "Downloading: #{maps[:busy]}" : (maps[:have] ? 'Look for new ones' : 'Download the maps'), disabled: maps[:busy] ? true : false,
+             on: { activate: proc { events << [:dialog, :map_pack] } })
+      text(key: 'dlg_map_pack_said', content: maps[:busy] ? '' : maps[:said] || have, tone: :neutral)
+    end
+  end
+
   # SETTINGS: a tab down the left for the whole window and for each part
   # with options, one plain line on what it covers, its everyday choices,
   # then the rest under headings (all shown: nothing folded away), and a
@@ -1147,6 +1226,7 @@ module Lode
                   list.each { |f| field.(self, f) }
                 end
                 Lode.dialog_creature_art(self, events) if s[:creature_art]
+                Lode.dialog_map_pack(self, events) if s[:map_pack]
                 text(key: "dlg_sn_#{slug}", content: s[:note], tone: :neutral) if s[:note]
               end
             end

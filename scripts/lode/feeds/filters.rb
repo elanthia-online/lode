@@ -135,8 +135,26 @@ module LodeFilters
   # doesn't fit this shape.
   GENERIC_FLARE_PATTERN = /(?:\*\*[^\r\n]*(?:!|\.\.\.)\s*\*\*|\*\*\s*Exploding in a tumbling current of frothy foam|suddenly lights up with hundreds of tiny blue sparks!|You hear the soft tinkle of rolling dice, followed by the sound of coins dropping!)/.freeze
 
+  # Flares the shared flare_patterns.rb does not know, read from play: the
+  # jewelry's barbs in the colours other than its "Fiery red", and the three
+  # lines of a worn thing's shadows answering an attack that missed you.
+  # Never a line of something striking you.
+  LODE_FLARE_PATTERNS = [
+    /\b[a-z]+ barbs uncoil from the shadows nearby and lash out at (?!you\b)/,
+    /Shadows ripple across your [^.!]+? as the attack slips past you, coiling back outward in a hungry, retaliatory lash\./,
+    /Tendrils of darkness lurch forward, striking (?!you\b)/,
+    /The restless shadows surrounding your [^.!]+? withdraw, slipping back into stillness\./
+  ].freeze
+
+  # What your own abilities and worn things do by themselves, hidden by COMBAT
+  # ALL and YOU whatever the flare filter is set to: the flares above, a
+  # gemstone's living earth, and the strength an absorbed spell gives you.
+  # Never a line of something striking you.
+  COMBAT_OWN_PROCS = Regexp.union(*LODE_FLARE_PATTERNS, /\ALiving earth erupts around (?!you\b)/,
+                                  /\AYour strength swells and you are fortified by the absorbed energy!/).freeze
+
   def load_flare_filter_patterns
-    patterns = [GENERIC_FLARE_PATTERN]
+    patterns = [GENERIC_FLARE_PATTERN, *LODE_FLARE_PATTERNS]
     patterns.concat(DMGFLARE_PATTERNS.values) if defined?(DMGFLARE_PATTERNS) && DMGFLARE_PATTERNS.is_a?(Hash)
     patterns.concat(NODMGFLARE_PATTERNS.values) if defined?(NODMGFLARE_PATTERNS) && NODMGFLARE_PATTERNS.is_a?(Hash)
     patterns.select { |pattern| pattern.is_a?(Regexp) }
@@ -492,11 +510,15 @@ module LodeFilters
     when :attack
       found = result.is_a?(Hash) ? result : {}
       # Lich can miss that it is you ("tries to bite into you!"): then it names no other creature.
+      told = at_you
       at_you ||= found[:inbound] || (found.dig(:target, :id).nil? && line.match?(CREATURE_LINK) && happens_to_you?(line, plain_line))
       return false unless at_you
 
       by = found[:attacker]
       return true if by && by[:id].to_i.positive?
+      # A thing of the room that strikes you ("a bolt of electricity streaks toward you!") is an attack on you as well;
+      # the weather names no thing and stays out.
+      return true if told && by && by[:name] == 'environment' && line.match?(/<a exist="\d/)
       return false if by && (by[:id].to_i.negative? || %w[self environment].include?(by[:name]))
     when :outcome
       return true if plain_line.match?(YOU_DEFEND)
@@ -508,6 +530,15 @@ module LodeFilters
     end
     # No name to go by: a hidden creature's attack names nobody, a player's has their link.
     !line.match?(/<a exist="-/)
+  end
+
+  # A creature's attack on another player: YOU shows that as well. Lich names the
+  # creature, and says that whom it went for is no creature (foreign_target).
+  def creature_attack_on_player?(line, family, result)
+    return false unless family == :attack && result.is_a?(Hash) && result[:foreign_target] && !result[:inbound]
+
+    by = result[:attacker]
+    by.is_a?(Hash) && by[:id].to_i.positive? && line.match?(/<a exist="-\d/)
   end
 
   # Something a creature or a spell does to you ("Flames erupt to consume you!"), by no player.
@@ -557,6 +588,8 @@ module LodeFilters
 
   # Your own death and the time left: no filter hides them, nor what comes with them.
   # (The SPAM filter takes a line that ends in "..." for a spell prep.)
+  # How many lines of a hidden block are kept, to show again should you die before the prompt.
+  HIDDEN_BLOCK_MOST = 40
   OWN_DEATH = /\A(?:It seems you have died\b|\.\.\.departing in \d+ )/.freeze
 
   # Lich's combat definitions, built once. If they can't be built (an older
@@ -610,8 +643,8 @@ module LodeFilters
   # The Combat Filter, cycled in this order by *lode filter combat:
   #   "all"     - hides every recognized combat line, even AS/DS/CS/TD/SMR
   #               resolution rolls and damage numbers.
-  #   "you"     - "all", but a creature's attack on you shows, with its rolls,
-  #               its damage and all it does to you. Nobody else's does.
+  #   "you"     - "all", but a creature's attack on you or on another player
+  #               shows, with its rolls and its damage. No player's does.
   #   "numbers" - keeps attack/resolution lines and every damage line as-is
   #               (uncondensed); drops only the combat flavor in between.
   #   "damage"  - same as "numbers", but damage lines are rolled into one
@@ -619,8 +652,53 @@ module LodeFilters
   #   "off"     - no filtering or condensing at all.
   COMBAT_FILTER_MODES = %w[all you numbers damage off].freeze
 
-  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on you).
+  # Whether a mode hides attacks, rolls and damage (YOU: but for a creature's on a player).
   def hides_combat?(mode) = %w[all you].include?(mode)
+
+  # What somebody else does to a creature, which no attack rule knows as one (the
+  # opening of a weapon technique, a flourish between two blows): the line opens with
+  # another player of the room, names a creature you can fight and says nothing of you,
+  # or is the end of such a move. Never speech, never a search or a skinning (BATTLE's
+  # own switch is for those), never the room's own text, and never what a creature does
+  # to a player: that line opens with the creature.
+  OTHERS_MOVE_TARGET = /\AYou are now targeting .+\.\z/.freeze
+  OTHERS_MOVE_ENDS = Regexp.union(/\ABloodstained light spills down from the heavens in an undulating deluge, bathing /,
+                                  /\AFlowing with deadly grace, \w+ smoothly reverses the direction of \w+ blade and slashes again!\z/,
+                                  /\AThe mesmerizing sway of body and blade glides to its inevitable end with one final twirl of \w+'s /,
+                                  /\AWith a broad flourish, \w+ sweeps \w+ .+ into a whirling display /).freeze
+  OTHERS_MOVE_NOT = /"|\b(?:you|your|yours|yourself)\b|\b(?:search|skinn|gather|loot|point|nod|wave|smile|bow|whisper)(?:s|es|d|ed|ded|ing|ding)?\b/i.freeze
+  # What a creature does, told with the player's name first: never this rule's to hide.
+  OTHERS_MOVE_FOE = /\A\s*(?:[A-Z][a-z]+ (?:manages to (?:evade|dodge|block|parry)|notices|is \w+(?: \w+){0,4} by)\b|An empty void opens beside)|\bmental struggle\b|\bglances in \w+ direction\b/.freeze
+  OTHERS_MOVE_ROOM = /<style|<component|<inv |You also see|Also here/.freeze # (a room's own text, or a list)
+
+  def others_move?(line, plain_line)
+    plain = plain_line.strip
+    return true if plain.match?(OTHERS_MOVE_TARGET)
+    return false if plain.match?(OTHERS_MOVE_NOT) || plain.match?(OTHERS_MOVE_FOE) || line.match?(OTHERS_MOVE_ROOM)
+    return true if plain.match?(OTHERS_MOVE_ENDS)
+
+    # (scenery has an id below zero as a player has: the first link has to be somebody in the room)
+    first = line.match(/<a exist="(-?\d+)" noun="([^"]+)"/) or return false
+    return false unless first[1].start_with?('-') && others_here.include?(first[2])
+
+    foes = others_foes
+    line.scan(%r{<pushBold/>[^<]*<a exist="(\d+)"}).flatten.any? { |id| foes.include?(id) }
+  end
+
+  # The room's other players by name, and the ids of what can be fought or lies dead here:
+  # a mount, a companion or a shopkeeper is none of those.
+  def others_here
+    me = Char.name.to_s
+    (GameObj.pcs || []).map { |pc| pc.noun.to_s }.reject { |name| name.empty? || name == me }
+  rescue StandardError
+    []
+  end
+
+  def others_foes
+    [GameObj.targets, GameObj.dead].flat_map { |all| all.to_a.map { |one| one.id.to_s } }
+  rescue StandardError
+    []
+  end
 
   # Reads the persisted mode, migrating the old boolean "filter_combat_math"
   # setting (true -> "numbers", false/missing -> "off") for anyone upgrading
@@ -668,6 +746,8 @@ module LodeFilters
   # mace's mana drain spilling into you), so one flare isn't counted twice.
   FLARE_FOLLOW_ON = /overflows into you!/.freeze
 
+  # Your roundtime, as an action's last lines say it.
+  COMBAT_ROUNDTIME = /\A\s*(?:Roundtime: \d+ sec\.|Roundtime changed to \d+ seconds?\.|Cast Roundtime \d+ Seconds?\.)\s*\z/.freeze
   COMBAT_ROLL_LINE = /\A\s*(?:AS: [+-]?\d+ vs DS:|UAF: [+-]?\d+ vs UDF:|CS: [+-]?\d+ - TD:|\[(?:SMR|SSR|Roll) result:|\d+d100: -?\d+ \+ Modifiers:)/.freeze
 
   # Extra combat-adjacent noise hidden only in Combat ALL mode -- the stance
@@ -1061,6 +1141,9 @@ module LodeFilters
 
     spell_falloff_patterns.any? { |pattern| matcher.call(pattern) }
   end
+
+  # Whether a death the spam filter hides is said in a line of LODE's own (death-lines).
+  def self.death_lines? = (Lode.settings['death-lines'] != false rescue true)
 
   def extract_noun_from_line(line)
     xml_nouns = line.scan(/noun="([^"]+)"/i).flatten

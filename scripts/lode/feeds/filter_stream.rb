@@ -197,7 +197,8 @@ def LodeFilters.downstream_proc
       end
 
       # ... and what your own abilities and worn things do by themselves.
-      if LodeFilters.hides_combat?(mode) && plain_line.strip.match?(LodeFilters::COMBAT_OWN_PROCS)
+      # (never what somebody says, who may be quoting one)
+      if LodeFilters.hides_combat?(mode) && !plain_line.include?('"') && plain_line.strip.match?(LodeFilters::COMBAT_OWN_PROCS)
         LodeFilters.debug_filter("COMBAT #{mode.upcase} (your own proc)", line)
         next nil
       end

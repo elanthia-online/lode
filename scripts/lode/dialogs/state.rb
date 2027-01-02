@@ -686,6 +686,11 @@ module Lode
       v[:inv] = inv_find_view(dr)
     when 'repeated'
       v[:seen] = loot_seen_view
+      if d[:line] # the line picked keeps its mark wherever it is now; gone from the list, nothing is picked
+        at = v[:seen][:rows].index { |line, _| line == d[:line] }
+        d[:line] = nil unless at
+        v.merge!(sel: d[:sel] = at, line: d[:line])
+      end
     when 'triggers'
       v[:on] = dr['triggers-on']
       v[:help] = dr['trigger-help']

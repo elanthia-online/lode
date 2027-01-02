@@ -116,13 +116,14 @@ module Lode
       @bleed_sig = sig
       return
     end
-    return if (@bleed_asked && now - @bleed_asked < BLEED_GAP) || bleed_dead? || LodeCharManager.open? || Script.running?('go2')
+    # (when the last one went to the game, which switching the marks off and on does not forget)
+    return if (@bleed_sent && (now - @bleed_sent).between?(0, BLEED_GAP - 0.001)) || bleed_dead? || LodeCharManager.open? || Script.running?('go2')
 
     asked = quiet_job do
       rows = bleed_read(Lich::Util.quiet_command_xml('health', /#{Regexp.escape(BLEED_OPENS)}/, /<prompt time=/))
       bleed_take(rows) if rows
     end
-    @bleed_asked, @bleed_sig = now, sig if asked
+    @bleed_asked, @bleed_sent, @bleed_sig = now, now, sig if asked
   end
 
   def self.bleed_stop

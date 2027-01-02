@@ -711,13 +711,21 @@ module LodeMap
 
     # ;map fix: two corners set the room's square on this map (in memory, as ;map does).
     def fix_click(x, y)
+      # (asked again at every click: the redrawn maps may have been put on since fix mode began)
+      if Lode::MapPack.view[:count].positive?
+        @fix_mode = false
+        @fix_click = nil
+        return respond('[map fix: off. The redrawn maps are on now: switch them off first (SETTINGS, Map, or ;lode --regional-maps=off)]')
+      end
       unless @fix_click
-        @fix_click = [x, y]
+        @fix_click = [x, y, @map]
         return respond("[map fix: First corner set at (#{x.round}, #{y.round}). Click second corner.]")
       end
 
-      fx, fy = @fix_click
+      fx, fy, on = @fix_click
       @fix_click = nil
+      return respond('[map fix: the map shown is another one now. Click the first corner again.]') unless on == @map
+
       room = marker_room
       return respond('[map fix: no room to set]') unless room
 

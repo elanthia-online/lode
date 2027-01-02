@@ -3708,6 +3708,10 @@ RSpec.describe 'lode.lic' do
         %w[nods waved bowing].each { |verb| line = "#{ally} #{verb} at #{troll}."; expect(filters.others_move?(line, filters.plain_text(line))).to be(false), verb }
         blade = "#{ally} swings a nodachi at #{troll} from his bowstring, unwavering!"
         expect(filters.others_move?(blade, filters.plain_text(blade))).to be(true) # (a word that only starts like one of those)
+        # what your own things do by themselves goes; somebody quoting such a line is speech, and stays
+        shadow = 'Tendrils of darkness lurch forward, striking a cave troll!'
+        quoted = %(#{ally} says, "Tendrils of darkness lurch forward, striking a cave troll.")
+        %w[all you].each { |mode| expect(left(mode, shadow, quoted)).to eq([quoted]), mode }
         # NUMBERS and DAMAGE hide no move of anybody's
         %w[numbers dmg].each { |mode| expect(left(mode, moves[0])).to eq([moves[0]]), mode }
         # a line about yourself is never another's move
@@ -9404,6 +9408,10 @@ RSpec.describe 'lode.lic' do
       expect(last).to eq(['smr', 'warg', nil, 3])
       expect(suite.acts_now.first).to include(own: '86')
       expect(suite.acts_now.first).not_to include(:total) # an SMR's result is all it has
+      hear("You attempt to trip #{warg}!", '[SMR result: -12 (Open d100: 3, Penalty: 40)]', 'The giant warg evades the attack with ease!', 'Roundtime: 3 sec.')
+      expect(last).to eq(['smr', 'warg', nil, 3]) # a result below nothing is a roll too
+      expect(suite.acts_now.first).to include(own: '-12')
+      expect('AS: -12 vs DS: +341 with AvD: +35 + d100 roll: +60 = -258'[suite::ACTS_ROLL_OWN, 1]).to eq('-12')
       hear("You gesture at #{warg}.", '  CS: +448 - TD: +363 + CvA: +10 + d100: +3 == +98', 'Warded off!', 'Cast Roundtime 3 Seconds.')
       expect(suite.acts_now.first).to include(kind: 'cs', own: '448', total: '+98')
       hear("You swing a spiked mace at #{warg}!", ' ** Your <a exist="9" noun="mace">spiked mace</a> glows brightly for a moment! **', ' [SMR result: 210 (Open d100: 95, Bonus: 45)]',
@@ -9779,12 +9787,22 @@ RSpec.describe 'lode.lic' do
         # never a line between a command and the next prompt: it may be the game's answer (a LOOK at the creature)
         looked = same.sub('glows', 'is roughly the height of a halfling')
         sent_was = $_CLIENTBUFFER_
+        prompt = "<prompt time=\"1\">&gt;</prompt>\r\n"
         $_CLIENTBUFFER_ = ['look at golem']
         expect(Array.new(8) { suite.loot_hear(looked, heard) }).to all(equal(looked))
-        suite.loot_hear("<prompt time=\"1\">&gt;</prompt>\r\n", heard)
+        suite.loot_hear(prompt, heard)
         expect(Array.new(7) { suite.loot_hear(looked, heard) }).to eq(([looked] * suite::LOOT_SAME) + [nil, nil])
+        # two commands sent before either answer, the very same words too: each is owed its own prompt
+        $_CLIENTBUFFER_.push(+'look at golem', +'look at golem')
+        expect([suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard), suite.loot_hear(looked, heard), suite.loot_hear(prompt, heard)]).to eq([looked, prompt, looked, prompt])
+        expect(suite.loot_hear(looked, heard)).to be_nil
+        # a command that gets no prompt (one of Lich's own) is owed nothing after a while
+        $_CLIENTBUFFER_.push(+';somescript')
+        expect(suite.loot_hear(looked, heard)).to equal(looked)
+        suite.instance_variable_set(:@loot_owed_at, Time.now.to_f - suite::LOOT_ANSWER_SECS - 1)
+        expect(suite.loot_hear(looked, heard)).to be_nil
         $_CLIENTBUFFER_ = sent_was
-        suite.instance_variable_set(:@loot_sent, sent_was&.last)
+        %i[@loot_sent @loot_owed @loot_owed_at].each { |v| suite.instance_variable_set(v, nil) }
         other = same.sub('glows', 'shudders')
         expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
         at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
@@ -9803,6 +9821,64 @@ RSpec.describe 'lode.lic' do
       ensure
         suite.settings['battle-flavor'] = false
         LodeFilters.combat_filter_mode = 'off'
+      end
+
+      it 'keeps what two LODEs learn at the same time, and a line one of them cleared stays cleared when the other saves' do
+        allow(suite).to receive_messages(loot_creature?: true, loot_seen_path: File.join(Dir.mktmpdir('lode-seen'), 'lode', suite::LOOT_SEEN_FILE))
+        allow(suite).to receive(:sleep)
+        suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
+        LodeFilters.combat_filter_mode = 'all'
+        vars = %i[@loot_seen @loot_base @loot_clear_at @loot_clear_looked @loot_seen_new @loot_seen_at]
+        as = ->(state) { vars.to_h { |v| [v, suite.instance_variable_get(v)] }.tap { vars.each { |v| suite.instance_variable_set(v, state[v]) } } }
+        line = ->(does) { "<pushBold/>A #{bold.('cave troll').delete_prefix('<pushBold/>')} #{does}.\r\n" }
+        plain = ->(does) { "A cave troll #{does}." }
+        learn = ->(does, times = suite::LOOT_SAME + 1) { times.times { suite.loot_hear(line.(does), heard) } }
+        on_disk = -> { JSON.parse(File.read(suite.loot_seen_path)) }
+        as.call({})
+        suite.loot_seen_rows # the first LODE opens the empty table
+        first = as.call({})
+        suite.loot_seen_rows # ... and so does the second, before either has written
+        learn.call('yawns')
+        suite.loot_seen_save
+        second = as.call(first)
+        learn.call('scratches its ear')
+        suite.loot_seen_save
+        expect(on_disk.call.keys).to contain_exactly(plain.('yawns'), plain.('scratches its ear'))
+        expect(suite.loot_seen_rows.map(&:first)).to contain_exactly(plain.('yawns'), plain.('scratches its ear')) # the other's lines are known here now
+        # a line both saw is counted once for each time it was seen, up to the count and no further
+        learn.call('sniffs the air', 2)
+        first = as.call(second)
+        learn.call('sniffs the air', 2)
+        suite.loot_seen_save
+        second = as.call(first)
+        suite.loot_seen_save
+        expect(on_disk.call[plain.('sniffs the air')]).to eq(4)
+        # the first clears a line and cannot tell the others: the file loses it, and the second's next write does not bring it back
+        allow(File).to receive(:rename).and_wrap_original { |m, from, to| to.end_with?(suite::LOOT_CLEAR_FILE) ? raise(Errno::EACCES) : m.call(from, to) }
+        expect(suite.loot_seen_clear('lines' => [plain.('yawns')])).to eq(1)
+        expect(suite.instance_variable_get(:@loot_clear_told)).to be(false)
+        expect(on_disk.call).not_to have_key(plain.('yawns'))
+        as.call(second)
+        expect(suite.loot_seen_rows.map(&:first)).to include(plain.('yawns')) # (it was not told)
+        learn.call('growls', 1)
+        suite.loot_seen_save
+        expect(on_disk.call.keys).to contain_exactly(plain.('scratches its ear'), plain.('sniffs the air'), plain.('growls'))
+        expect(suite.loot_seen_rows.map(&:first)).not_to include(plain.('yawns'))
+        # the lock held by another LODE: nothing is written, and the next turn tries again
+        held = File.open("#{suite.loot_seen_path}.lock", File::RDWR | File::CREAT)
+        held.flock(File::LOCK_EX)
+        learn.call('stretches', 1)
+        suite.loot_seen_save
+        expect([on_disk.call.key?(plain.('stretches')), suite.instance_variable_get(:@loot_seen_new)]).to eq([false, true])
+        held.flock(File::LOCK_UN)
+        held.close
+        suite.loot_seen_save
+        expect(on_disk.call).to have_key(plain.('stretches'))
+      ensure
+        held&.close unless held&.closed?
+        suite.settings['battle-flavor'] = false
+        LodeFilters.combat_filter_mode = 'off'
+        (vars + %i[@loot_clear_told]).each { |v| suite.instance_variable_set(v, nil) }
       end
 
       it 'lists the repeated lines and clears them: all, the line picked, or every line that names a word, in every LODE on the computer' do
@@ -9838,6 +9914,13 @@ RSpec.describe 'lode.lic' do
         # the line as it was picked, whatever row it has by the time of the click
         d[:sel] = 0
         suite.seen_event(:pick, suite.loot_seen_rows.find { |text, _| text.include?('yawns') }.first)
+        # the page marks that line and no other, and nothing once it is gone from the list
+        view = suite.dialog_view
+        expect(view[:seen][:rows][view[:sel]].first).to include('yawns')
+        expect(view[:line]).to include('yawns')
+        d[:line] = 'A line nobody counted.'
+        expect(suite.dialog_view).to include(sel: nil, line: nil)
+        suite.seen_event(:pick, suite.loot_seen_rows.find { |text, _| text.include?('yawns') }.first)
         suite.seen_event(:line)
         expect(d).to include(sel: nil, error: false)
         expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.', 'A gorefrost golem creaks in the cold.'])
@@ -9849,12 +9932,17 @@ RSpec.describe 'lode.lic' do
         suite.instance_variable_set(:@dialog, nil)
         suite.seen_command('')
         expect(said.join("\n")).to include('scratches its ear').and include('2 counted')
+        said.clear
+        suite.seen_command('golem') # a name lists its lines, which reaches what the lists leave out
+        expect(said.join("\n")).to include('creaks in the cold').and(satisfy { |s| !s.include?('scratches its ear') })
         suite.seen_command('clear golem') # a name clears its lines only
         expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.'])
         # a clear that cannot be told to the others is still done here, and says so; a time that cannot be is not read
         allow(File).to receive(:rename).and_wrap_original { |m, from, to| to.end_with?(suite::LOOT_CLEAR_FILE) ? raise(Errno::EACCES) : m.call(from, to) }
         allow(suite).to receive(:sleep)
-        expect(suite.loot_seen_clear('lines' => ['A cave troll scratches its ear.'])).to eq(1)
+        said.clear
+        suite.seen_command('clear troll')
+        expect(said.join("\n")).to include('1 line cleared').and include('could not be told now')
         expect(suite.loot_seen_rows).to eq([])
         allow(File).to receive(:rename).and_call_original
         File.write(suite.loot_clear_path, JSON.generate([{ 'at' => 1e300, 'all' => true }]))
@@ -10116,7 +10204,7 @@ RSpec.describe 'lode.lic' do
       { 'back' => { rate: 1, bandaged: false, tend: true, time: '3s' }, 'rightArm' => { rate: 0, bandaged: true, tend: false, time: nil },
         'abdomen' => { rate: 12, bandaged: false, tend: false, time: '-' } }
     end
-    let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_news @bleed_block @bleed_heard @bleed_read] }
+    let(:vars) { %i[@bleed @bleed_sig @bleed_asked @bleed_sent @bleed_news @bleed_block @bleed_heard @bleed_read] }
 
     around do |example|
       was = suite.settings.slice('doll-bleed', 'doll-click', 'battle-doll')
@@ -10220,6 +10308,16 @@ RSpec.describe 'lode.lic' do
         suite.bleed_hear('After some effort you manage to stop the bleeding.')
         suite.bleed_ask(t0 + (suite::BLEED_GAP * 2))
         expect(suite).to have_received(:quiet_job).exactly(3).times
+        # the marks switched off and on again forget what was read, not when the last one was sent
+        last = t0 + (suite::BLEED_GAP * 2)
+        suite.bleed_listen(false)
+        suite.bleed_listen(true)
+        suite.bleed_ask(last + 1)
+        expect(suite).to have_received(:quiet_job).exactly(3).times
+        suite.bleed_ask(last + suite::BLEED_GAP)
+        expect(suite).to have_received(:quiet_job).exactly(4).times
+      ensure
+        suite.bleed_listen(false)
       end
 
       it 'asks once more when the bleeding stops, to learn whether it was bandaged or healed' do
@@ -11937,8 +12035,54 @@ RSpec.describe 'lode.lic' do
         allow(::LodeMap).to receive(:respond)
         ::LodeMap.fix_mode(true)
         expect(::LodeMap).to have_received(:respond).with(/switch the redrawn maps off first/)
+        # ... and a fix begun before they were on: the second corner writes nothing, and fix mode ends
+        ::LodeMap.instance_variable_set(:@fix_mode, true)
+        ::LodeMap.instance_variable_set(:@fix_click, [1, 1, 'old.png'])
+        box = rooms[4].image_coords.dup
+        ::LodeMap.fix_click(60, 60)
+        expect(::LodeMap).to have_received(:respond).with(/map fix: off\. The redrawn maps are on now/)
+        expect([rooms[4].image_coords, ::LodeMap.instance_variable_get(:@fix_mode), ::LodeMap.instance_variable_get(:@fix_click)]).to eq([box, false, nil])
         pack.stop
         expect(rooms[4].image).to eq('old.png')
+      end
+
+      it 'puts every room back as it was after an error or a stop halfway, time after time, and leaves out a room file that is not one' do
+        before = rooms.compact.map { |r| [r.image, r.image_coords, r.tags.dup] }
+        now = -> { rooms.compact.map { |r| [r.image, r.image_coords, r.tags] } }
+        pack.take(packed(set), 'a' * 64)
+        settled
+        good = pack.read_all
+        expect(good.size).to eq(2)
+        # the second map breaks after its first room
+        half = lambda do |after|
+          all = good[1]['rooms']
+          Object.new.tap { |o| o.define_singleton_method(:filter_map) { |&change| change.call(*all.first).tap { after.call } && [] } }
+        end
+        3.times do
+          expect { pack.put_on([good[0], good[1].merge('rooms' => half.(-> { raise 'halfway' }))]) }.to raise_error('halfway')
+          expect(now.call).to eq(before)
+          expect(pack.view[:count]).to eq(0)
+        end
+        # the worker is stopped there
+        reached = Queue.new
+        worker = Thread.new { pack.put_on([good[0], good[1].merge('rooms' => half.(-> { reached << true; sleep 30 }))]) }
+        pack.instance_variable_set(:@keeper, worker)
+        Timeout.timeout(5) { reached.pop }
+        expect(now.call).not_to eq(before)
+        pack.stop
+        expect(worker.alive?).to be(false)
+        expect(now.call).to eq(before)
+        # a file of the folder that is no room file is left out, and the others go on as before
+        [{ 'rooms' => 'unfinished' }, good[0].merge('rooms' => { '1' => [1, 2, 3] }), good[0].merge('rooms' => { 'x' => [1, 2, 3, 4] }), good[0].merge('title' => nil), [1]].each_with_index do |bad, i|
+          File.write(File.join(pack.folder, "zz#{i}.json"), JSON.generate(bad))
+        end
+        expect(pack.read_all).to eq(good)
+        settled
+        pack.tick
+        expect(pack.view[:count]).to eq(2)
+        settings['regional-maps'] = false
+        pack.tick
+        expect(now.call).to eq(before)
       end
 
       it 'leaves out a map whose picture is another one, and everything to ;regional_maps where that runs' do

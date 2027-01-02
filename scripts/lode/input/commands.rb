@@ -106,7 +106,7 @@ module Lode
     respond '  *lode messaging test|anntest|help            try the story markers'
     respond '  *lode read [on|off|auto|screen|voice|both|stop|test|friends|help] read game text aloud'
     respond '  *lode simple                                 the simple page: text and plain buttons in one column (again: back)'
-    respond '  *lode repeated [clear all|clear <name>]      the lines BATTLE shows only five times: list them, or show them again'
+    respond '  *lode repeated [<name>|clear all|clear <name>]  the lines BATTLE shows only five times: list them, or show them again'
     respond '  *lode inventory [words]                      search what you wear, hold and carry (or *lode inv)'
     respond '  *lode gone [words]                           the items that left you, and where (or *lode lost)'
     respond '  *lode disarms                                the rooms you were disarmed or lost an item in'

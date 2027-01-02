@@ -35,8 +35,11 @@ module Lode
   LOOT_CLEAR_FILE = 'seen_cleared.json' # what was cleared and when, for the other characters' LODE, each of which writes the whole table
   LOOT_CLEARS = 200 # of them kept
   LOOT_CLEAR_TRIES = 4
+  LOOT_ANSWER_SECS = 5 # a command is owed its answer this long
+  LOOT_OWED_MOST = 20
   LOOT_CLEAR_LOOK = 5 # seconds between two looks at that file
   LOOT_SEEN_SHOWN = 300 # lines the review lists
+  LOOT_SEEN_SAID = 40 # lines the command prints
   REPEATED_CMD = /\A\*lode\s+repeated(?:\s+(\S.*?))?\s*\z/i.freeze
   # Never counted, so never left out: what you act on or the combat filter owns. A death, a spell
   # being prepared, hiding and being found, and a creature's state (down, up, held, stunned, weakened).
@@ -153,7 +156,7 @@ module Lode
   # Whether a line is BATTLE's own now.
   def self.loot_line?(line, events)
     if line.include?('<prompt ')
-      @loot_sent = loot_sent
+      loot_prompted
       return (@loot_open = nil)
     end
 
@@ -296,13 +299,35 @@ module Lode
     (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
   end
 
-  # Whether a command went to the game since the last prompt, typed or a script's.
-  def self.loot_answer? = !loot_sent.equal?(@loot_sent)
+  # Whether a command that went to the game, typed or a script's, still waits for its prompt.
+  # Each prompt answers one of them; one that gets none (a Lich command, say) is owed no longer
+  # after LOOT_ANSWER_SECS.
+  def self.loot_answer?
+    loot_sent_look
+    return false unless @loot_owed.to_i.positive?
+    return true if Time.now.to_f - @loot_owed_at.to_f < LOOT_ANSWER_SECS
 
-  def self.loot_sent
-    $_CLIENTBUFFER_.last
+    @loot_owed = 0
+    false
+  end
+
+  # Counts the commands sent since the last look.
+  def self.loot_sent_look
+    sent = $_CLIENTBUFFER_
+    last = sent&.last
+    return if last.nil? || last.equal?(@loot_sent)
+
+    at = @loot_sent && sent.rindex { |one| one.equal?(@loot_sent) }
+    @loot_owed = [@loot_owed.to_i + (at ? sent.size - 1 - at : 1), LOOT_OWED_MOST].min
+    @loot_owed_at = Time.now.to_f
+    @loot_sent = last
   rescue StandardError
     nil
+  end
+
+  def self.loot_prompted
+    loot_sent_look
+    @loot_owed = @loot_owed.to_i - 1 if @loot_owed.to_i.positive?
   end
 
   def self.loot_combat_hidden?
@@ -319,10 +344,52 @@ module Lode
   def self.loot_seen_read
     @loot_clear_at = Time.now.to_f
     @loot_clear_looked = nil
+    @loot_base = loot_seen_disk || {} # (what the file had: only what is counted over it is added at a write)
+    @loot_base.dup
+  end
+
+  # The table as the file has it now; nil where there is none to read.
+  def self.loot_seen_disk
     all = JSON.parse(File.read(loot_seen_path))
-    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) && !line.match?(LOOT_SAME_NOT) }.first(LOOT_SEEN).to_h : {}
+    all.is_a?(Hash) ? all.select { |line, n| line.is_a?(String) && n.is_a?(Integer) && !line.match?(LOOT_SAME_NOT) }.first(LOOT_SEEN).to_h : nil
   rescue StandardError
-    {}
+    nil
+  end
+
+  # One LODE at a time reads and writes the shared files. Not had after a few tries: nil, and the next turn tries again.
+  def self.loot_locked
+    FileUtils.mkdir_p(File.dirname(loot_seen_path))
+    File.open("#{loot_seen_path}.lock", File::RDWR | File::CREAT) do |lock|
+      LOOT_CLEAR_TRIES.times do |n|
+        if lock.flock(File::LOCK_EX | File::LOCK_NB)
+          begin
+            return yield
+          ensure
+            lock.flock(File::LOCK_UN)
+          end
+        end
+        sleep(0.02 * (n + 1))
+      end
+    end
+    nil
+  rescue SystemCallError
+    nil
+  end
+
+  # A whole file or none; a reader may hold the old one for an instant: tried again.
+  def self.loot_write(path, text)
+    part = "#{path}.#{Process.pid}.part"
+    LOOT_CLEAR_TRIES.times do |n|
+      File.write(part, text)
+      File.rename(part, path)
+      return true
+    rescue SystemCallError
+      sleep(0.02 * (n + 1))
+    end
+    File.delete(part) if File.exist?(part)
+    false
+  rescue StandardError
+    false
   end
 
   # What was cleared, the newest last: [{ 'at' => seconds, 'all' => true | 'lines' => [...] | 'word' => '...' }].
@@ -358,7 +425,7 @@ module Lode
 
     @loot_clear_at = fresh.map { |one| one['at'] }.max
     before = seen.size
-    seen.delete_if { |line, _| fresh.any? { |one| loot_cleared?(one, line) } }
+    [seen, @loot_base].compact.each { |table| table.delete_if { |line, _| fresh.any? { |one| loot_cleared?(one, line) } } }
     before - seen.size
   end
 
@@ -371,28 +438,20 @@ module Lode
     one = what.slice('all', 'lines', 'word').merge('at' => [Time.now.to_f, @loot_clear_at.to_f + 0.001].max)
     # Here first, so that what is said is what was done; then told to the others.
     before = @loot_seen.size
-    @loot_seen.delete_if { |line, _| loot_cleared?(one, line) }
+    [@loot_seen, @loot_base].compact.each { |table| table.delete_if { |line, _| loot_cleared?(one, line) } }
+    gone = before - @loot_seen.size
     @loot_clear_at = one['at']
-    loot_clear_tell(one)
-    loot_seen_save
-    before - @loot_seen.size
+    @loot_clear_told = loot_clear_tell(one)
+    loot_seen_save([one]) # (out of the file too, whether or not the others could be told)
+    gone
   rescue StandardError
     0
   end
 
-  # Writes a clear where every LODE reads it. Another LODE may hold the file for an instant: tried again.
+  # Writes a clear where every LODE reads it within LOOT_CLEAR_LOOK seconds.
+  # @return [Boolean] whether it was written
   def self.loot_clear_tell(one)
-    FileUtils.mkdir_p(File.dirname(loot_clear_path))
-    part = "#{loot_clear_path}.#{Process.pid}.part"
-    LOOT_CLEAR_TRIES.times do |n|
-      File.write(part, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS)))
-      File.rename(part, loot_clear_path)
-      return true
-    rescue SystemCallError
-      sleep(0.02 * (n + 1))
-    end
-    File.delete(part) if File.exist?(part)
-    false
+    loot_locked { loot_write(loot_clear_path, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS))) } ? true : false
   rescue StandardError
     false
   end
@@ -431,7 +490,9 @@ module Lode
     else return
     end
     d&.merge!(sel: nil, line: nil, tkey: d[:tkey].to_i + 1)
-    seen_said(d, gone == 1 ? '1 line cleared: it shows again and counts from none.' : "#{gone} lines cleared: they show again and count from none.")
+    said = gone == 1 ? '1 line cleared: it shows again and counts from none.' : "#{gone} lines cleared: they show again and count from none."
+    said += ' Another LODE that is open could not be told now: it learns it when it next saves its counts.' if @loot_clear_told == false
+    seen_said(d, said)
   end
 
   def self.seen_said(d, text, error = false)
@@ -441,28 +502,59 @@ module Lode
   def self.seen_command(arg)
     return seen_event(:all) if arg.match?(/\Aclear\s+all\z/i)
     return seen_event(:word, Regexp.last_match(1)) if arg =~ /\Aclear\s+(\S.*)\z/i
-    return msg('*lode repeated: the list. *lode repeated clear all, or *lode repeated clear <name or noun>.') unless arg.empty?
-
     rows = loot_seen_rows
     return msg('No repeated lines are counted yet.') if rows.empty?
 
+    unless arg.empty? # *lode repeated <name or noun>: the lines that name it, which reaches what the lists below leave out
+      named = rows.select { |line, _| loot_cleared?({ 'word' => arg }, line) }
+      return msg("No counted line names \"#{arg}\" (three letters or more). *lode repeated: the list; *lode repeated clear all, or clear <name or noun>.") if named.empty?
+
+      msg("Repeated lines that name \"#{arg}\": #{named.size}.")
+      named.first(LOOT_SEEN_SAID).each { |line, n| respond format('  %<n>4d%<out>s %<line>s', n: [n, LOOT_SAME + 1].min, out: n > LOOT_SAME ? '+ out' : '     ', line: line) }
+      return msg(named.size > LOOT_SEEN_SAID ? "... and #{named.size - LOOT_SEEN_SAID} more. *lode repeated clear #{arg} shows all of them again." : "*lode repeated clear #{arg} shows them again.")
+    end
+
     msg("Repeated lines: #{rows.size} counted, #{rows.count { |_, n| n > LOOT_SAME }} left out of the story now (more than #{LOOT_SAME} times).")
-    rows.first(40).each { |line, n| respond format('  %<n>4d%<out>s %<line>s', n: [n, LOOT_SAME + 1].min, out: n > LOOT_SAME ? '+ out' : '     ', line: line) }
-    msg("... and #{rows.size - 40} more: BATTLE's right-click menu, Repeated lines..., lists them all.") if rows.size > 40
+    rows.first(LOOT_SEEN_SAID).each { |line, n| respond format('  %<n>4d%<out>s %<line>s', n: [n, LOOT_SAME + 1].min, out: n > LOOT_SAME ? '+ out' : '     ', line: line) }
+    if rows.size > LOOT_SEEN_SAID
+      msg("... and #{rows.size - LOOT_SEEN_SAID} more. BATTLE's right-click menu, Repeated lines..., lists the #{LOOT_SEEN_SHOWN} most seen; *lode repeated <name or noun> lists those that name it.")
+    end
     msg('*lode repeated clear all, or *lode repeated clear <name or noun>, shows them again.')
   end
 
-  # Written from the part's own tick, not while a line of the game waits.
-  def self.loot_seen_save
+  # Written from the part's own tick, not while a line of the game waits. Every character's LODE
+  # shares the file: what this one counted since it last read it is added to what the file has
+  # now, so two that learn different lines keep both, and a line cleared meanwhile stays cleared.
+  # clears: what this LODE has just cleared, taken out of the file too.
+  def self.loot_seen_save(clears = [])
     loot_clears_apply(now: true)
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
-    FileUtils.mkdir_p(File.dirname(loot_seen_path))
-    part = "#{loot_seen_path}.#{Process.pid}.part" # (each character's LODE writes its own, the last one stays)
-    File.write(part, JSON.generate((@loot_seen || {}).dup))
-    File.rename(part, loot_seen_path)
+    done = loot_locked do
+      mine = (@loot_seen || {}).dup
+      base = @loot_base || {}
+      if (disk = loot_seen_disk)
+        disk.delete_if { |line, _| clears.any? { |one| loot_cleared?(one, line) } }
+        mine.each do |line, n|
+          more = n - base[line].to_i
+          disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min if more.positive?
+        end
+        disk = disk.to_a.last(LOOT_SEEN).to_h
+      else
+        disk = mine.dup # (no file, or one that cannot be read: this LODE's table is all there is)
+      end
+      next false unless loot_write(loot_seen_path, JSON.generate(disk))
+
+      # (a line counted while this was written is not lost)
+      (@loot_seen || {}).each { |line, n| (more = n - mine[line].to_i).positive? && (disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min) }
+      @loot_base = disk.dup
+      @loot_seen = disk
+      true
+    end
+    @loot_seen_new = true unless done # (the next turn writes it)
+    nil
   rescue StandardError
-    @loot_seen_new = true # (a line was counted meanwhile, say: the next turn writes it)
+    @loot_seen_new = true
     nil
   end
 

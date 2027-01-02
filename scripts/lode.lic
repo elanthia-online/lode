@@ -51,10 +51,16 @@
     ;lode                       - open the suite
     ;lode --auto-resize=on|off  - scale it to fit the window
     ;lode --background=#rrggbb  - background color
+    ;lode --combat-head=on|off  - AS/CS/DS/TD: REFRESH row
+    ;lode --combat-lines=on|off - AS/CS/DS/TD: divider lines
     ;lode --combat-order=together|grouped - AS/CS/DS/TD order
+    ;lode --combat-short=on|off - AS/CS/DS/TD: short names
     ;lode --combat-show=both|average|current - AS/CS/DS/TD values
+    ;lode --combat-stance=on|off - AS/CS/DS/TD: stance line
     ;lode --creature-icons=<2-72> - creature status icon size
     ;lode --creature-names=full|noun - creature names or nouns
+    ;lode --creatures-head=on|off - CREATURES' heading
+    ;lode --death-lines=on|off  - NOUN DIES for a hidden death
     ;lode --design=custom1|<name>|<board> - the layout
     ;lode --display-<name>=on|off - a bar display option
     ;lode --doll=auto|male|female|outline|robed|custom|figure
@@ -75,7 +81,9 @@
     ;lode --part-outlines=on|off - an outline around each part
     ;lode --part-titles=on|off  - each part's title
     ;lode --player-icons=<2-72> - player icon size
+    ;lode --players-head=on|off - PLAYERS' heading
     ;lode --gem-icons=<2-72>    - GEMSTONES icon size
+    ;lode --regional-maps=on|off - the redrawn maps
     ;lode --rt-cast=on|off      - ROUNDTIME shows cast roundtime
     ;lode --rt-layout=auto|across|down - ROUNDTIME's gauges
     ;lode --rt-style=dial|blocks|hourglass - ROUNDTIME's look
@@ -103,6 +111,7 @@
     *lode messaging help        - messaging markers
     *lode roster <profession|all> - refresh player professions
     *lode read [on|off|screen|voice|both|stop|test|help] - read text aloud
+    *lode repeated [<name>|clear all|clear <name>] - BATTLE's repeated lines
     *lode simple                - the simple page: text and plain buttons
     *lode stop                  - STOP every active spell you do not track
     *lode track|untrack|macros|run ... - timers (*lode help lists them)
@@ -244,6 +253,9 @@
         speech and a thing of yours named like a hazard. The five-times rule leaves more states and
         spell preparations alone and never counts between a command and its prompt. "Clear this
         line" cleared another line when the list had moved.
+      - fix: a stop or a bad file while the redrawn maps went on could leave rooms on them; a map
+        fix begun before they were on could write over one. Two LODEs saving repeated lines keep
+        both. Two commands sent at once each keep their answer. A negative SMR keeps its roll.
     v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
       - Their notes are in the script as 1.2.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic

@@ -28,6 +28,7 @@ module Lode
     EACH = 8 * 1024 * 1024 # one picture or room file
     SIDE = 16_384 # and a picture's longest side, in pixels
     CHECK_SECS = 3
+    STOP_WAIT = 2 # seconds for the worker to end
 
     @said = nil # how the last try ended
     @step = nil # what it is doing now
@@ -202,9 +203,14 @@ module Lode
       end
     end
 
+    # (the worker is gone before the maps are taken off: what it had put on so far is on record)
     def self.stop
-      @keeper&.kill
+      keeper = @keeper
       @keeper = nil
+      if keeper && keeper != Thread.current
+        keeper.kill
+        keeper.join(STOP_WAIT)
+      end
       take_off
     end
 
@@ -228,12 +234,20 @@ module Lode
       @seen = at
     end
 
-    def self.reloaded? = @on.any? { |_, _, room| !Room.list[room.id].equal?(room) }
+    def self.reloaded? = @on.any? { |_, _, room| room && !Room.list[room.id].equal?(room) }
+
+    # A room file as put_on needs it: names, and every room a box of four whole numbers.
+    def self.sound?(map)
+      map.is_a?(Hash) && %w[image title short].all? { |key| map[key].is_a?(String) && !map[key].empty? } && map['rooms'].is_a?(Hash) && !map['rooms'].empty? &&
+        map['rooms'].all? { |id, box| id.to_s.match?(/\A\d+\z/) && box.is_a?(Array) && box.size == 4 && box.all?(Integer) }
+    end
 
     # The maps whose pictures are the ones their click boxes were made for.
     def self.read_all
       Dir[File.join(folder, '*.json')].sort.filter_map do |file|
         map = JSON.parse(File.read(file, encoding: 'UTF-8'))
+        raise 'not a room file' unless sound?(map)
+
         wrong = [%w[image md5], %w[plain plain_md5]].find do |name, sum|
           map[name] && !(File.file?(File.join(MAP_DIR, map[name])) && Digest::MD5.file(File.join(MAP_DIR, map[name])).hexdigest == map[sum])
         end
@@ -254,8 +268,12 @@ module Lode
       list = Room.list
       return if list.nil? || list.empty? # not read yet: at the next look
 
-      @before = {}.compare_by_identity
-      @on = maps.filter_map do |map|
+      # Each change is on record before it is made: a stop or an error halfway leaves
+      # take_off everything it needs to put the rooms back as they were.
+      @before ||= {}.compare_by_identity
+      @on ||= []
+      maps.each do |map|
+        @on << (one = [map, [], nil])
         rooms = map['rooms'].filter_map do |id, box|
           room = list[id.to_i] or next
           @before[room] ||= [room.image, room.image_coords]
@@ -264,28 +282,34 @@ module Lode
           room
         end
         first = rooms.min_by(&:id) or next
-        names = ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"]
-        first.tags.unshift(*names)
-        [map, names, first]
+        one[2] = first
+        ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"].reverse_each do |tag|
+          one[1].unshift(tag)
+          first.tags.unshift(tag)
+        end
       end
+      @on.select! { |_, _, first| first }
       LodeMap.pictures_changed(names_of(@on)) unless @on.empty?
+    rescue StandardError
+      take_off
+      raise
     end
 
     # The usual maps again. A room something else has given another picture since is left as it is.
     def self.take_off
       on = @on
-      @on = nil
+      before = @before
+      @on = @before = nil
       return if on.nil? || on.empty?
 
       ours = on.to_h { |map, _, _| [map['image'], true] }
-      on.each { |_, names, first| names.each { |tag| (i = first.tags.index(tag)) && first.tags.delete_at(i) } }
-      @before.each do |room, (image, box)|
+      on.each { |_, names, first| names.each { |tag| first && (i = first.tags.index(tag)) && first.tags.delete_at(i) } }
+      (before || {}).each do |room, (image, box)|
         next unless ours[room.image]
 
         room.image = image # nil where it was on no map
         room.image_coords = box
       end
-      @before = nil
       LodeMap.pictures_changed(names_of(on))
     end
 

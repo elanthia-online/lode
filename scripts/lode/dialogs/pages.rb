@@ -1130,7 +1130,7 @@ module Lode
                 columns: [{ key: 'line', label: 'Line', expand: true }, { key: 'times', label: 'Times', align: :end }, { key: 'now', label: 'Now' }],
                 rows: rows, selected: sel, on: { selection_change: pick })
         end
-        text(key: 'dlg_rep_more', tone: :neutral, content: "The #{seen[:rows].size} most seen of #{seen[:total]}.") if seen[:total] > seen[:rows].size
+        text(key: 'dlg_rep_more', tone: :neutral, content: "The #{seen[:rows].size} most seen of #{seen[:total]}. *lode repeated <name or noun> lists the others that name it.") if seen[:total] > seen[:rows].size
       end
       stack(key: 'dlg_rep_btns', orientation: :horizontal, gap: 8) do
         button(key: 'dlg_rep_line', label: 'Clear this line', disabled: !d[:sel].is_a?(Integer), tooltip: 'The line picked in the list shows again and counts from none',

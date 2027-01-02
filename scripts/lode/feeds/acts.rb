@@ -21,9 +21,9 @@ module Lode
   #   CS: +562 - TD: +373 + CvA: +20 + d100: +51 == +260
   #   UAF: 542 vs UDF: 479 = 1.131 * MM: 119 + d100: 2 = 136
   # [SMR result: 259 (Open d100: 117)]
-  ACTS_ROLL = /\A(?:(AS|CS|UAF): [+-]?\d|\[(SMR) result: \d)/
+  ACTS_ROLL = /\A(?:(AS|CS|UAF): [+-]?\d|\[(SMR) result: -?\d)/ # (a result below nothing is one too)
   # Your own number in it, and what the roll came to: 512 and +266, 562 and +260, 542 and 136; an SMR's result alone.
-  ACTS_ROLL_OWN = /\A(?:(?:AS|CS|UAF): [+-]?(\d+)|\[SMR result: (-?\d+))/
+  ACTS_ROLL_OWN = /\A(?:(?:AS|CS|UAF): \+?(-?\d+)|\[SMR result: (-?\d+))/
   ACTS_ROLL_END = /==? ([+-]?\d+)\s*\z/
   #   ... and hit for 28 points of damage!        ... 15 points of damage!
   ACTS_DAMAGE = /\A\.\.\. (?:and hits? for )?(\d+) points? of damage!/

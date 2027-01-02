@@ -10545,7 +10545,8 @@ RSpec.describe 'lode.lic' do
         boss = ->(more) { suite.battle_boss(foe('1', more))[:boss] == true }
         expect(boss.({ hp: [1, 3000] })).to be(true)
         expect(boss.({ hp: nil, art: 'silver_scaled_cold_wyrm' })).to be(true)
-        expect([{ hp: [2700, 2700] }, { hp: nil }, { full: 'animated snowy warg packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([false] * 4)
+        expect(boss.({ hp: nil, full: 'snowy warg packmother', art: 'warg_packmother' })).to be(true)
+        expect([{ hp: [2700, 2700] }, { hp: nil }, { full: 'animated snowy warg packmother', art: 'warg_packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([false] * 4)
       end
 
       it 'fills the part in the fixed formation as it does in the other, alone' do

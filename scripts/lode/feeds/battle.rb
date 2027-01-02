@@ -282,7 +282,7 @@ module Lode
                   'kobold' => ['big ugly kobold', 0.9] }.freeze
 
   BATTLE_BOSS_HP = 3000 # the health a boss has at least; nothing that comes in numbers has as much
-  BATTLE_BOSSES = %w[battle_worn_empyrean_captain silver_scaled_cold_wyrm cinereous_chthonian_sybil luminous_masked_seferiath].freeze # (before their health is known)
+  BATTLE_BOSSES = %w[battle_worn_empyrean_captain silver_scaled_cold_wyrm cinereous_chthonian_sybil luminous_masked_seferiath warg_packmother].freeze # (before their health is known)
 
   # A boss is marked as one, and drawn full size. One that was raised to follow somebody is none.
   def self.battle_boss(cr)

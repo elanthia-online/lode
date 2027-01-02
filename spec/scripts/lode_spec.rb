@@ -16942,6 +16942,7 @@ RSpec.describe 'lode.lic' do
     let(:said) { [] }
     let(:alarms) { [] }
     let(:joins) { [] }
+    let(:sent) { [] }
     let(:walks) { [] }
     let(:world) { {} }
     let(:rooms) do
@@ -16951,7 +16952,7 @@ RSpec.describe 'lode.lic' do
     end
     let(:vars) do
       %i[@track_at @track_mode @track_call @track_mates @track_spot @track_trail @track_with @track_since @track_ended @track_apart @track_apart_at @track_differ @track_back @track_why
-         @track_home @track_town @track_silent @track_settle @track_told @track_shown @track_alarm @track_job @track_began @track_go @track_paused @track_held @track_ways @track_both @track_stood]
+         @track_home @track_town @track_silent @track_settle @track_told @track_shown @track_alarm @track_job @track_began @track_go @track_paused @track_held @track_ways @track_both @track_stood @track_opened]
     end
 
     def script(name, **more)
@@ -17027,14 +17028,15 @@ RSpec.describe 'lode.lic' do
       stub_const('Lode::Group', Class.new do
         define_singleton_method(:leader) { mine.()[:follows] ? test.send(:pc, mine.()[:follows]) : :self }
         define_singleton_method(:nouns) { mine.()[:leads] || [mine.()[:follows]].compact }
-        define_singleton_method(:join) do |who|
-          test.joins << [mine.()[:name], who.noun]
-          next({ err: who }) if test.world[who.noun][:closed]
-
-          mine.()[:follows] = who.noun
-          { ok: who }
-        end
       end)
+      allow(suite).to receive(:dothistimeout) do |command, _, words|
+        who = command.delete_prefix('join ')
+        joins << [@who, who]
+        said = world[who][:closed] ? "#{who} does not let you join her." : "You join #{who}."
+        me[:follows] = who unless world[who][:closed]
+        said if said.match?(words)
+      end
+      allow(suite).to receive(:put) { |command| sent << [@who, command] }
       stub_const('Lode::Script', Class.new { define_singleton_method(:running) { mine.()[:scripts].select(&:on) } })
       stub_const('Lode::SubScript', Class.new { define_singleton_method(:start) { |**, &job| (mine.()[:jobs] ||= []) << job; Struct.new(:on) { def running? = on; def kill = self.on = false }.new(true) } })
       allow(suite).to receive(:start_script) do |name, args|
@@ -17296,6 +17298,48 @@ RSpec.describe 'lode.lic' do
       as('Ally') { suite.track_hear("But you are not in a group.\n") }
       pass(60)
       expect([view('Ally'), view('Quinn'), memory('Ally', :@track_with)]).to eq([nil, nil, nil])
+    end
+
+    it 'opens the leader\'s group at once, and again while one of its own is refused' do
+      group_up
+      part(31)
+      pass(5)
+      expect(sent).to eq([['Quinn', 'group open']])
+      pass(10)
+      expect(sent.size).to eq(1)
+      as('Ally') { suite.instance_variable_set(:@track_why, 'closed') }
+      pass(7)
+      expect(sent.size).to be_between(2, 4)
+      expect(sent.uniq).to eq([['Quinn', 'group open']])
+    end
+
+    it 'asks again a second later when it is refused, and every 5 seconds after the tenth time' do
+      group_up
+      part(31)
+      pass(5)
+      world['Quinn'][:closed] = true
+      waits = []
+      allow(suite).to receive(:track_wait).and_wrap_original do |_, why, secs|
+        waits << secs if why == 'closed'
+        world['Quinn'][:closed] = false if waits.size == 11
+      end
+      go_back
+      expect(waits).to eq(([1] * 9) + [5, 5])
+      expect(joins.size).to eq(12)
+    end
+
+    it 'is together again the moment the leader takes its hand' do
+      ['gently takes hold of your hand.', 'grabs your hand.', 'reaches out and holds your hand.', 'clasps your hand tenderly.', 'adds you to her group.'].each do |words|
+        world.clear
+        FileUtils.rm_rf(File.join(@dir, 'GSIV'))
+        group_up
+        part(31)
+        pass(5)
+        as('Ally') { suite.track_hear("<a exist=\"-2\" noun=\"Healer\">Healer</a> #{words}\n") }
+        expect(memory('Ally', :@track_apart)).to eq('lost') # somebody else's hand
+        as('Ally') { suite.track_hear("<a exist=\"-1\" noun=\"Quinn\">Quinn</a> #{words}\n") }
+        expect([words, memory('Ally', :@track_apart), memory('Ally', :@track_with)]).to eq([words, nil, 'Quinn'])
+      end
     end
 
     it 'joins again, pausing nothing, when the leader is back from town by itself' do

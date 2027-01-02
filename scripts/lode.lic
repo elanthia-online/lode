@@ -132,7 +132,7 @@
         on the map. GROUP also keeps a group of them together: one who is left behind pauses its
         scripts (healing ones go on), walks to the leader with go2, joins again, and lets the
         scripts go on, with a warning over the map or BATTLE and a sound until it has. The
-        leader is left alone. LEAVE or DISBAND ends it; LEAVE first to go off alone. In town it
+        leader sends GROUP OPEN and is otherwise left alone. LEAVE or DISBAND ends it; LEAVE first to go off alone. In town it
         waits until both have stood still for 30 seconds, runs no errand and goes no long way:
         Bring my group to its leader now, in the map's menu, calls it at once. One switch for all
         your characters, off at first. Each LODE keeps its room in data/<game>/lode_track/

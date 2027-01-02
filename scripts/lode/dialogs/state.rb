@@ -429,7 +429,7 @@ module Lode
       { name: 'Map', about: 'The map of the area you are in.', fields: [f.('map-command'), f.('regional-maps'), f.('map-track'), f.('alert-apart'), f.('alert-apart-sound')], map_pack: true,
         note: "TRACK and GROUP over the map are this choice too. It is one for all your characters on this computer: each needs LODE running.\n" \
               "With GROUP on, who is left behind outside a town pauses its scripts (healing ones go on), walks to the leader's room and joins again; then they go on. " \
-              "The leader is left alone: it gets the warning and the sound. LEAVE and DISBAND end it: LEAVE first to go off alone. Who parts in town may have errands there: it goes back " \
+              "The leader gets the warning and the sound, sends GROUP OPEN so that the other can join, and is otherwise left alone. LEAVE and DISBAND end it: LEAVE first to go off alone. Who parts in town may have errands there: it goes back " \
               "once both have stood still for 30 seconds and it is not a long way. Bring my group to its leader now, in the map's menu, calls it at once." },
       calendar_settings_section(f),
       { name: 'Bigshot', about: 'Your saved bigshot profiles: click one to hunt with it. HUNT, STOP and SETUP are in the part.',

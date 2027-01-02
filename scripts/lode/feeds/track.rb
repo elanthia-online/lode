@@ -9,8 +9,9 @@ module Lode
   # A group is known by what its followers remember: each one's file names its
   # leader. That memory outlasts Lich's own list, which the separation itself
   # empties. A follower alone decides that it was left behind, goes back and
-  # joins again; every other LODE only shows what its file says. The leader is
-  # never touched: it gets the warning and the alarm.
+  # joins again; every other LODE only shows what its file says. The leader's
+  # opens the group to it (GROUP OPEN), and is otherwise left alone: it gets the
+  # warning and the alarm.
   TRACK_MODES = { 'off' => 'Not shown', 'track' => 'Show them on the map (TRACK)', 'group' => 'Show them, and keep my group together (GROUP)' }.freeze
   TRACK_EVERY = 0.5 # seconds between two looks
   TRACK_STILL = 4 # told again after this long with no change, so it is known to be fresh
@@ -41,6 +42,10 @@ module Lode
   # (go2 passes over an 'off' for the last two, so they are put off around the walk)
   TRACK_GO2 = %w[--disable-confirm --preserve-scripts --max-stuck=60 --get-silvers=off --use-portmasters=off --use-urchins=off --use-seeking=off --fwi-trinket=off --use-gigas-hwtravel=off --stop-for-dead=off].freeze
   TRACK_WAYS = %w[mapdb_use_portmasters mapdb_use_day_pass].freeze
+  TRACK_AGAIN = [1, 10, 5].freeze # JOIN again after a second when it is refused, after the tenth time every 5
+  TRACK_OPEN = 3 # seconds between two GROUP OPEN of a leader whose group still refuses one of its own
+  # Taken by the hand or added, by whom.
+  TRACK_HELD = /\A([A-Z][a-z]+) (?:(?:grabs|reaches out and holds|gently takes hold of) your hand\.|clasps your hand tenderly\.|adds you to (?:his|her|their|its|[A-Z][a-z]+'s) group\.)/.freeze
   TRACK_ALARM = [5, 60, 30].freeze # every 5 seconds for the first 60, then every 30
 
   @track_mates = {}
@@ -273,10 +278,10 @@ module Lode
 
   # The game's own words for a group that ended on purpose, which come before anyone walks off.
   def self.track_hear(chunk)
-    return unless @track_mode && @track_mode != 'off' && chunk.include?('group')
+    return unless @track_mode && @track_mode != 'off' && (chunk.include?('group') || chunk.include?('your hand'))
 
     chunk.each_line do |line|
-      next unless line.include?('group')
+      next unless line.include?('group') || line.include?('your hand')
 
       case line.gsub(/<[^>]*>/, '').strip
       # (not in it any more, and told to LEAVE all the same: it is to stay where it is)
@@ -286,6 +291,11 @@ module Lode
         # (my followers may be elsewhere and not hear it: my file tells them)
         @track_ended = Time.now.to_f
         track_forget
+      when TRACK_HELD # the leader was quicker than my JOIN
+        if @track_apart && Regexp.last_match(1) == @track_with
+          @track_since = Time.now.to_f
+          track_whole
+        end
       when /\A[A-Z][a-z]+ designates you as the new leader of the group/
         track_follow(track_me, Time.now.to_f)
       end
@@ -373,6 +383,7 @@ module Lode
 
   # The words once, and the alarm until all are back.
   def self.track_warn(now)
+    track_open(now)
     names = (track_view || {})[:names] || []
     if names.empty?
       # (not for one who logged off, or left the group)
@@ -392,6 +403,21 @@ module Lode
     alert('apart')
   end
 
+  # The leader's one part in it: a closed group lets nobody join. Lich does not
+  # hear a GROUP CLOSE, so it is opened at once whatever it was, and again if
+  # one of mine is still refused.
+  def self.track_open(now)
+    return unless track_mode == 'group' && (@track_with.nil? || @track_with == track_me)
+
+    mine = @track_mates.values.select { |one| one[:apart] && one[:with] == track_me }
+    first = @track_alarm.nil? && mine.any? { |one| one[:apart] == 'lost' }
+    again = mine.any? { |one| one[:why] == 'closed' } && now - @track_opened.to_f >= TRACK_OPEN
+    return unless first || again
+
+    @track_opened = now
+    put 'group open'
+  end
+
   # --- the way back, a follower's own ---------------------------------------------------
   def self.track_work(now)
     return unless @track_apart == 'lost' || track_idle?(now) || (@track_apart == 'quiet' && @track_back && now - @track_back >= 5) # (back together: only to join)
@@ -406,7 +432,7 @@ module Lode
   def self.track_wanted? = track_mode == 'group' && !@track_apart.nil? && !@track_with.nil?
 
   def self.track_regroup
-    fails = 0
+    fails = refused = 0
     if track_idle?(Time.now.to_f)
       return @track_why = 'far' unless (mate = @track_mates[@track_with]) && track_near?(mate)
 
@@ -425,9 +451,9 @@ module Lode
           track_wait(nil, 0.5)
           next
         end
-        break track_forget if @track_apart == 'quiet' # (asked once: nobody is left behind here)
-
-        track_wait('closed', 10)
+        refused += 1
+        soon, tries, late = TRACK_AGAIN
+        track_wait('closed', refused < tries ? soon : late)
       elsif track_same?(@track_spot, mate) || (@track_spot[:room] && track_room(mate) == @track_spot[:room]) # (one room of the map can be several of the game's)
         track_wait('hidden', 1)
       elsif @track_apart == 'quiet'
@@ -460,8 +486,10 @@ module Lode
     return true if pc.status.to_s.include?('dead')
 
     waitrt?
-    said = Group.join(pc)
-    said.is_a?(Hash) && (said[:ok] || said[:noop]) ? true : false
+    name = pc.noun.to_s
+    # (not Group.join: it does not know this refusal and waits 3 seconds for another answer)
+    said = dothistimeout("join #{name}", 3, /^You join #{name}|already a member of #{name}'s group|^#{name} does not let you join|^#{name}'s group status is closed|^What were you referring to/)
+    said.to_s.match?(/^You join|already a member/)
   end
 
   # Walks to the leader's room as its file had it; when the leader has gone on

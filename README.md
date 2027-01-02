@@ -64,7 +64,7 @@ hand, `lode install` uses `scripts/` and `data/` under the Lich folder.
   sent anywhere.
 - TRACK over the map shows all your characters on this computer on it. GROUP also
   keeps a group of them together: who is left behind pauses its
-  scripts, walks back to the leader and joins again, with a warning over the map
+  scripts, walks back to the leader, whose group opens (GROUP OPEN), and joins again, with a warning over the map
   and a sound until it has. In town it waits until both have stood still for
   30 seconds. LEAVE the group first to go off alone. It is one switch for all of them, and off at first.
   Each LODE then keeps its room in a small file here (`data/<game>/lode_track/`),

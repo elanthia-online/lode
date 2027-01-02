@@ -21,7 +21,8 @@ module Lode
   TRACK_TRAIL = 2 # seconds of my own last rooms: a leader's file can still name one of them while we walk
   TRACK_SETTLE = 2 # after a group ended on purpose, before Lich's list is believed again
   TRACK_IDLE = 30 # seconds both stand still in town before the one who followed goes back: a sale takes less
-  TRACK_NEAR = 180 # seconds of walking, the most it goes by itself after a parting in town
+  TRACK_NEAR = 20 # by the map, where a plain step is 0.2, the most it goes by itself after a parting in town:
+  # the longest way across a town is 17 (84 rooms), the shortest to another town 28 (142 rooms)
   TRACK_TOWN_STEPS = 6
   TRACK_TOWN_TAGS = ['town', 'bank', 'gemshop', 'furrier', 'locksmith', 'inn', 'advguild', 'npccleric', 'npchealer', 'herbalist', 'pawnshop',
                      'weaponshop', 'armorshop', 'post office', 'locksmith pool', 'locksmithpool', 'urchin-access', 'publiclockers', 'meta:locker'].freeze
@@ -42,6 +43,8 @@ module Lode
   # (go2 passes over an 'off' for the last two, so they are put off around the walk)
   TRACK_GO2 = %w[--disable-confirm --preserve-scripts --max-stuck=60 --get-silvers=off --use-portmasters=off --use-urchins=off --use-seeking=off --fwi-trinket=off --use-gigas-hwtravel=off --stop-for-dead=off].freeze
   TRACK_WAYS = %w[mapdb_use_portmasters mapdb_use_day_pass].freeze
+  # Put off while the map is asked how far it is: go2 takes none of them either, and the day pass looks into your pack.
+  TRACK_SHORT = [*TRACK_WAYS, 'mapdb_fwi_trinket', 'mapdb_use_urchins'].freeze
   TRACK_AGAIN = [1, 10, 5].freeze # JOIN again after a second when it is refused, after the tenth time every 5
   TRACK_OPEN = 3 # seconds between two GROUP OPEN of a leader whose group still refuses one of its own
   # Taken by the hand or added, by whom.
@@ -111,7 +114,9 @@ module Lode
     return if @track_at && (now - @track_at).abs < TRACK_EVERY
 
     @track_at = now
-    first = @track_mode.nil?
+    # (not by @track_mode: ;lode --map-track sets that while no LODE runs)
+    first = !@track_running
+    @track_running = true
     track_recall(now) if first
     if track_sync == 'off'
       @track_told ||= first # what an earlier run left goes too
@@ -156,6 +161,10 @@ module Lode
 
     lead = Group.leader
     here = track_here
+    named = lead.respond_to?(:noun) ? lead.noun.to_s : nil
+    @track_left = nil if named != @track_left
+    return if named && named == @track_left # (Lich still lists who was left: see track_hear)
+
     if lead.eql?(:self)
       track_follow(track_me, now) if Group.nouns.map(&:to_s).intersect?(here)
     elsif lead && here.include?(lead.noun.to_s) && (@track_apart.nil? || lead.noun.to_s != @track_with)
@@ -222,10 +231,13 @@ module Lode
     if @track_apart.nil? && @track_differ && now - @track_differ >= TRACK_APART
       @track_apart = track_town?(@track_home) ? 'quiet' : 'lost'
       @track_apart_at = now
-    elsif @track_apart == 'quiet' && @track_call.to_f > @track_apart_at.to_f
+    elsif @track_apart == 'quiet' && track_called?
       @track_apart = 'lost'
     end
   end
+
+  # "Bring my group to its leader now" was said since we parted.
+  def self.track_called? = @track_call.to_f > @track_apart_at.to_f
 
   # Since when neither of us has moved, nor I been on an errand.
   def self.track_stand(mate, now)
@@ -233,17 +245,37 @@ module Lode
     return if both == @track_both && Script.running.none? { |s| TRACK_ERRANDS.include?(s.name.to_s.downcase) }
 
     @track_why = nil if @track_apart == 'quiet'
+    @track_far = nil
     @track_both = both
     @track_stood = now
   end
 
   # Parted in town and done there: time to go back.
   def self.track_idle?(now)
-    @track_apart == 'quiet' && @track_why != 'far' && @track_differ && @track_stood && now - [@track_stood, @track_apart_at].max >= TRACK_IDLE
+    @track_apart == 'quiet' && (@track_far.nil? || @track_far != @track_both) && @track_differ && @track_stood && now - [@track_stood, @track_apart_at].max >= TRACK_IDLE
   end
 
   # Another town can be a day's walk through anything.
-  def self.track_near?(mate)
+  def self.track_near?(mate) = track_on_foot { track_short_way?(mate) }
+
+  # @track_far is for the two rooms that were asked about: one of us may have moved since.
+  def self.track_too_far(both)
+    @track_far = both
+    @track_why = 'far' if both == @track_both
+  end
+
+  def self.track_on_foot
+    seeking = $go2_use_seeking
+    were = TRACK_SHORT.to_h { |key| [key, UserVars.public_send(key)] }.select { |_, on| on }
+    $go2_use_seeking = false
+    were.each_key { |key| UserVars.public_send("#{key}=", nil) }
+    yield
+  ensure
+    (were || {}).each { |key, was| UserVars.public_send("#{key}=", was) }
+    $go2_use_seeking = seeking
+  end
+
+  def self.track_short_way?(mate)
     from = Room[@track_spot[:room]] or return false
     to = track_room(mate) or return false
     way = from.path_to(to) or return false
@@ -278,20 +310,27 @@ module Lode
 
   # The game's own words for a group that ended on purpose, which come before anyone walks off.
   def self.track_hear(chunk)
-    return unless @track_mode && @track_mode != 'off' && (chunk.include?('group') || chunk.include?('your hand'))
+    return unless @track_mode && @track_mode != 'off' && (chunk.include?('group') || chunk.include?('your hand') || chunk.include?('You join'))
 
     chunk.each_line do |line|
-      next unless line.include?('group') || line.include?('your hand')
+      next unless line.include?('group') || line.include?('your hand') || line.include?('You join')
 
       case line.gsub(/<[^>]*>/, '').strip
-      # (not in it any more, and told to LEAVE all the same: it is to stay where it is)
-      when /\AYou leave [A-Z][a-z]+'s group\./, /\ABut you are not in a group\./, /\A(?:[A-Z][a-z]+) removes you from (?:the|his|her|their|its) group/ then track_forget
+      when /\ABut you are not in a group\./
+        # Not in it any more, and told to LEAVE all the same: it is to stay where it
+        # is. Lich does not read this line and can go on naming that leader.
+        lead = Group.leader
+        @track_left = lead.noun.to_s if lead.respond_to?(:noun)
+        track_forget
+      when /\AYou join [A-Z][a-z]+\./ then @track_left = nil
+      when /\AYou leave [A-Z][a-z]+'s group\./, /\A(?:[A-Z][a-z]+) removes you from (?:the|his|her|their|its) group/ then track_forget
       when /\A([A-Z][a-z]+) disbands (?:his|her|their|its) group/ then track_forget if Regexp.last_match(1) == @track_with
       when /\AYou disband your group\./, /\AYou have no group to disband\./
         # (my followers may be elsewhere and not hear it: my file tells them)
         @track_ended = Time.now.to_f
         track_forget
       when TRACK_HELD # the leader was quicker than my JOIN
+        @track_left = nil
         if @track_apart && Regexp.last_match(1) == @track_with
           @track_since = Time.now.to_f
           track_whole
@@ -381,6 +420,9 @@ module Lode
     ["#{one[:name]}: #{where}", one[:why] && format(TRACK_WHY[one[:why]], lead)].compact.join(', ')
   end
 
+  # Read aloud only when you have reading on (reader_notice speaks whatever is set).
+  def self.track_say(text) = reader_on? ? reader_notice(text) : msg(text)
+
   # The words once, and the alarm until all are back.
   def self.track_warn(now)
     track_open(now)
@@ -389,13 +431,14 @@ module Lode
       # (not for one who logged off, or left the group)
       lead = @track_with || track_me
       back = @track_alarm && @track_alarm[:names].all? { |name| name == track_me ? @track_with : @track_mates.dig(name, :with) == lead }
-      reader_notice('Your group is together again.') if back && track_mode == 'group'
+      # (nor while one has only stopped following: too far for it to walk)
+      track_say('Your group is together again.') if back && track_mode == 'group' && track_view.nil?
       return @track_alarm = nil
     end
     fresh = names - (@track_alarm ? @track_alarm[:names] : [])
     @track_alarm ||= { from: now, due: now }
     @track_alarm[:names] = names
-    reader_notice("YOUR GROUP IS SEPARATED. #{track_view[:lost].join('; ')}") if fresh.any?
+    track_say("YOUR GROUP IS SEPARATED. #{track_view[:lost].join('; ')}") if fresh.any?
     return if now < @track_alarm[:due]
 
     soon, first, late = TRACK_ALARM
@@ -433,8 +476,11 @@ module Lode
 
   def self.track_regroup
     fails = refused = 0
-    if track_idle?(Time.now.to_f)
-      return @track_why = 'far' unless (mate = @track_mates[@track_with]) && track_near?(mate)
+    if (town = track_idle?(Time.now.to_f))
+      both = @track_both
+      mate = @track_mates[@track_with] or return # (its LODE starts again: asked later)
+      asked = track_room(mate)
+      return track_too_far(both) unless track_near?(mate)
 
       @track_apart = 'lost' if track_wanted?
     end
@@ -460,7 +506,11 @@ module Lode
         break # the leader went on
       elsif (to = track_room(mate)).nil?
         track_wait('unmapped', 2)
-      elsif track_walk(to)
+      elsif town && to != asked && !track_called? && !track_near?(mate)
+        # The leader went on meanwhile, a long way: back to what it was before the walk.
+        @track_apart = 'quiet'
+        break track_too_far(@track_both)
+      elsif track_walk(asked = to)
         fails = 0
       else
         fails += 1
@@ -578,7 +628,7 @@ module Lode
     track_release
     path = @track_told && !stays && track_file(track_me)
     @track_told = nil
-    @track_mode = nil if stops # (Lich keeps this module: the next ;lode is a first look again)
+    @track_mode = @track_running = nil if stops # (Lich keeps this module: the next ;lode is a first look again)
     File.delete(path) if path && File.exist?(path)
   end
 end

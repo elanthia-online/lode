@@ -3386,16 +3386,52 @@ RSpec.describe 'lode.lic' do
       expect(suite.login_done?).to be(true)
     end
 
-    it 'does not wait for ever for an autostart that is not there or does not end' do
+    it 'waits 3 seconds for an autostart to begin, and a minute for one that runs, so that it finds no Saga to start panels for' do
       stub_const('Lich::Common::PostLoad', Module.new)
       xml.merge!(name: 'Tester', next_level_text: '500 until next level', next_level_value: 50)
-      [false, true].each do |runs|
-        suite.instance_variable_set(:@login_at, nil)
+      connector = File.read(File.join(__dir__, '..', '..', 'scripts/lode/session/frontend.rb'))
+      expect(connector[/patience: (\d+)/, 1].to_i).to eq(suite::AUTOSTART_PATIENCE)
+      [[false, suite::AUTOSTART_MAX], [true, suite::AUTOSTART_PATIENCE]].each do |runs, most|
+        %i[@login_at @autostart_ran @autostart_ended].each { |v| suite.instance_variable_set(v, nil) }
         @autostart = runs
         expect(suite.login_done?).to be(false)
-        @now += suite::AUTOSTART_MAX + 0.1
-        expect(suite.login_done?).to be(true)
+        @now += most - 0.1
+        expect([runs, suite.login_done?]).to eq([runs, false])
+        @now += 0.2
+        expect([runs, suite.login_done?]).to eq([runs, true])
       end
+    end
+
+    it 'knows a custom autostart too, and says what it waits for' do
+      stub_const('Lich::Common::PostLoad', Module.new)
+      early
+      xml.merge!(name: 'Tester', next_level_text: '500 until next level', next_level_value: 50)
+      allow(Script).to receive(:running?) { |name| 'custom/autostart'.match?(/\A#{name}\z/i) }
+      expect(suite.login_done?).to be(false)
+      @now += 20
+      expect(suite.login_done?).to be(false)
+      expect(suite.early_words(20)).to eq(['Tester is in.', 'Waiting for your autostart to finish...'])
+    end
+
+    it 'opens the window before the login, and keeps none when it cannot' do
+      main = File.read(File.join(__dir__, '..', '..', 'scripts/lode.lic'))
+      expect(main).to match(/^Lode\.early_open if early$/)
+      opened = []
+      stub_const('Lich::API', Class.new { define_singleton_method(:webui_open) { |page:| opened << page; page == :page } })
+      allow(suite).to receive_messages(early_who: suite.early_who(argv), prepare_art: nil, make_page: :page, early_model: {})
+      [[{}, true], [{ make_page: :refused }, false]].each do |other, open|
+        allow(suite).to receive_messages(other)
+        xml[:name] = ''
+        expect(suite.early_open(:owner)).to be(open)
+        expect(suite.instance_variable_get(:@early).nil?).to be(!open)
+      end
+      allow(suite).to receive(:make_page).and_raise('no page')
+      expect(suite.early_open(:owner)).to be(false)
+      expect(suite.instance_variable_get(:@early)).to be_nil
+      allow(suite).to receive(:simple?).and_return(true)
+      expect(Lich).not_to receive(:log) if Lich.respond_to?(:log)
+      opened.clear
+      expect([suite.early_open(:owner), opened, suite.instance_variable_get(:@early)]).to eq([false, [], nil])
     end
 
     it 'keeps the place the window was given and a close for the main loop, and drops keys' do
@@ -9554,6 +9590,23 @@ RSpec.describe 'lode.lic' do
         expect(walked).to eq([['go2', ['9', '_disable_confirm_']]])
       ensure
         LodeMap.instance_variable_set(:@ways, nil)
+      end
+
+      it 'has TRACK, GROUP and the call to the leader among the map\'s buttons' do
+        press = lambda do |words|
+          button = of_type('button').find { |b| b.props[:label] == words } or return
+          @tb.bindings.find { |(cid, event), _| cid == button.cid && event.to_s == 'activate' }.last.call(Struct.new(:payload).new({}))
+          events.pop
+        end
+        show = ->(mode) { page(simple: true, simple_open: ['map'], map_words: { room: 5, title: 'X', ways: [], track: mode }) }
+        show.('off')
+        expect(press.('Show my characters: off')).to eq([:map, :menu, :track, 'track'])
+        expect(press.('Keep my group together: off')).to eq([:map, :menu, :track, 'group'])
+        expect(press.('Bring my group to its leader now')).to be_nil
+        show.('group')
+        expect(press.('Show my characters: on')).to eq([:map, :menu, :track, 'off'])
+        expect(press.('Keep my group together: on')).to eq([:map, :menu, :track, 'track'])
+        expect(press.('Bring my group to its leader now')).to eq([:map, :menu, :track_call])
       end
 
       it 'gives the map\'s find box the focus, and the page the rest' do
@@ -16952,7 +17005,8 @@ RSpec.describe 'lode.lic' do
     end
     let(:vars) do
       %i[@track_at @track_mode @track_call @track_mates @track_spot @track_trail @track_with @track_since @track_ended @track_apart @track_apart_at @track_differ @track_back @track_why
-         @track_home @track_town @track_silent @track_settle @track_told @track_shown @track_alarm @track_job @track_began @track_go @track_paused @track_held @track_ways @track_both @track_stood @track_opened]
+         @track_home @track_town @track_silent @track_settle @track_told @track_shown @track_alarm @track_job @track_began @track_go @track_paused @track_held @track_ways @track_both @track_stood @track_opened
+         @track_far @track_running @track_left]
     end
 
     def script(name, **more)
@@ -17009,10 +17063,10 @@ RSpec.describe 'lode.lic' do
       test = self
       stub_const('DATA_DIR', @dir)
       allow(Time).to receive(:now) { Time.at(clock[0]) }
-      allow(suite).to receive_messages(save_settings: nil, msg: nil)
-      allow(suite).to receive(:reader_notice) { |text| said << [@who, text] }
+      allow(suite).to receive(:save_settings)
+      allow(suite).to receive(:msg) { |text| said << [@who, text] }
       allow(suite).to receive(:alert) { |kind| alarms << [@who, kind, clock[0]] }
-      stub_const('Lode::UserVars', Struct.new(:mapdb_use_portmasters, :mapdb_use_day_pass).new(nil, nil))
+      stub_const('Lode::UserVars', Struct.new(:mapdb_use_portmasters, :mapdb_use_day_pass, :mapdb_fwi_trinket, :mapdb_use_urchins).new)
       allow(suite).to receive(:waitrt?)
       allow(suite).to receive(:sleep) { |secs| clock[0] += secs }
       mine = -> { test.send(:me) }
@@ -17283,12 +17337,183 @@ RSpec.describe 'lode.lic' do
         suite.instance_variable_set(:@track_spot, { uid: nil, room: 2 })
         mate = { uid: nil, room: 32 }
         allow(here).to receive(:path_to).with(32).and_return([30, 32])
-        allow(Lode::Map).to receive(:estimate_time).with([2, 30, 32]).and_return(180, 181)
+        allow(Lode::Map).to receive(:estimate_time).with([2, 30, 32]).and_return(20, 20.2)
         expect([suite.track_near?(mate), suite.track_near?(mate)]).to eq([true, false])
         allow(here).to receive(:path_to).and_return(nil)
         expect(suite.track_near?(mate)).to be(false)
         expect(suite.track_near?({ uid: nil, room: nil })).to be(false)
       end
+    end
+
+    it 'takes the other end of a town for near and the next town for far, by what the map says of both' do
+      # Wehnimer's Landing to Icemule Trace, and right across Ta'Illistim: rooms on the way, each 0.2
+      expect(142 * 0.2).to be > suite::TRACK_NEAR
+      expect(84 * 0.2).to be < suite::TRACK_NEAR
+    end
+
+    it 'asks how far it is with every shortcut of yours put off, and back after it' do
+      add('Ally', 2)
+      kept = suite::UserVars
+      kept.mapdb_use_day_pass = true
+      kept.mapdb_fwi_trinket = 'a small trinket'
+      kept.mapdb_use_urchins = true
+      seeking = $go2_use_seeking
+      $go2_use_seeking = true
+      during = nil
+      allow(rooms[2]).to receive(:path_to) { during = [*kept.to_a, $go2_use_seeking]; raise 'no way' }
+      as('Ally') do
+        suite.instance_variable_set(:@track_spot, { uid: nil, room: 2 })
+        expect(suite.track_near?({ uid: nil, room: 32 })).to be(false)
+      end
+      expect(during).to eq([nil, nil, nil, nil, false])
+      expect([*kept.to_a, $go2_use_seeking]).to eq([nil, true, 'a small trinket', true, true])
+    ensure
+      $go2_use_seeking = seeking
+    end
+
+    def parted_in_town(to = 32)
+      add('Quinn', 2, leads: %w[Ally])
+      add('Ally', 2, follows: 'Quinn', scripts: [script('hunter')])
+      as('Quinn') { suite.track_set('group') }
+      pass(2)
+      part(to)
+      pass(34)
+    end
+
+    # As the loop of its LODE goes on meanwhile.
+    def leader_goes(to)
+      part(to)
+      suite.instance_variable_set(:@track_spot, { uid: me[:uid], room: me[:room] })
+      suite.instance_variable_set(:@track_mates, { 'Quinn' => suite.instance_variable_get(:@track_mates)['Quinn'].merge(room: to, uid: to + 7000) })
+    end
+
+    it 'does not go after a leader who goes on to another town meanwhile' do
+      allow(suite).to receive(:track_near?) { |mate| mate[:room] != 1 }
+      parted_in_town
+      allow(suite).to receive(:start_script) do |_, args|
+        walks << args[0]
+        me.merge!(room: 31, uid: 7031)
+        leader_goes(1)
+        script('go2').tap { |s| s.on = false }
+      end
+      go_back
+      expect(walks).to eq(['32'])
+      expect(world['Ally'][:scripts][0].paused).to be(false)
+      expect(memory('Ally', :@track_apart)).to eq('quiet')
+      pass(34) # (it stands elsewhere now: asked once more)
+      go_back
+      expect(walks.size).to eq(1)
+      expect(view('Ally')).to eq(lost: [], quiet: ['Ally and Quinn parted in town: too far to walk by itself'], names: [])
+      pass(20)
+      expect([said, alarms]).to eq([[], []])
+    end
+
+    it 'does not say that all are together again when one only stays behind' do
+      group_up
+      part(31)
+      pass(5)
+      said.clear
+      as('Ally') do
+        suite.instance_variable_set(:@track_apart, 'quiet')
+        suite.track_too_far(suite.instance_variable_get(:@track_both))
+      end
+      pass(3)
+      expect(said).to eq([])
+      expect(view('Quinn')[:quiet].size).to eq(1)
+    end
+
+    it 'goes after them all the same once you have called them together' do
+      allow(suite).to receive(:track_near?) { |mate| mate[:room] != 1 }
+      parted_in_town
+      allow(suite).to receive(:start_script) do |_, args|
+        walks << args[0]
+        me.merge!(room: args[0].to_i, uid: args[0].to_i + 7000)
+        if walks.size == 1
+          leader_goes(1)
+          suite.instance_variable_set(:@track_call, clock[0])
+        end
+        script('go2').tap { |s| s.on = false }
+      end
+      go_back
+      expect(walks).to eq(%w[32 1])
+    end
+
+    it 'asks later, not never, when the leader\'s LODE starts again or the leader moves while it looks for the way' do
+      parted_in_town
+      allow(suite).to receive(:track_near?).and_return(true)
+      as('Ally') do
+        mates = suite.instance_variable_get(:@track_mates)
+        suite.instance_variable_set(:@track_mates, {})
+        suite.track_regroup
+        suite.instance_variable_set(:@track_mates, mates)
+        expect([suite.instance_variable_get(:@track_why), suite.track_idle?(clock[0])]).to eq([nil, true])
+        allow(suite).to receive(:track_near?) { suite.instance_variable_set(:@track_both, [:moved]); false }
+        suite.track_regroup
+        expect([suite.instance_variable_get(:@track_why), suite.track_idle?(clock[0])]).to eq([nil, true])
+        allow(suite).to receive(:track_near?).and_return(false)
+        suite.track_regroup
+        expect([suite.instance_variable_get(:@track_why), suite.track_idle?(clock[0])]).to eq(['far', false])
+      end
+    end
+
+    it 'does not take up a leader it was told to leave because Lich still lists them, until it joins again' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_hear("But you are not in a group.\n") }
+      part(30)
+      pass(5)
+      part(31)
+      pass(10)
+      expect([world['Ally'][:follows], view('Ally')]).to eq(['Quinn', nil])
+      part(30)
+      as('Ally') { suite.track_hear("You join <a exist=\"-1\" noun=\"Quinn\">Quinn</a>.\n") }
+      pass(2)
+      expect(memory('Ally', :@track_with)).to eq('Quinn')
+    end
+
+    it 'says it on the screen alone, and aloud only while reading aloud is on' do
+      spoken = []
+      allow(suite).to receive(:voice_say) { |text, **| spoken << text }
+      allow(suite).to receive(:reader_now).and_return('voice')
+      group_up
+      part(31)
+      pass(5)
+      expect([said.size, spoken]).to eq([2, []])
+      world.clear
+      FileUtils.rm_rf(File.join(@dir, 'GSIV'))
+      group_up
+      world.each_value { |one| one[:settings]['reader'] = true }
+      part(31)
+      pass(5)
+      expect(spoken.size).to eq(2)
+    end
+
+    it 'goes on with the way back also when the switch was typed while LODE was closed' do
+      group_up
+      part(31)
+      pass(5)
+      as('Ally') { suite.track_end(stops: true); suite.track_set('group') }
+      world['Ally'][:jobs] = nil
+      pass(2)
+      expect(view('Ally')[:names]).to eq(['Ally'])
+      as('Ally') { suite.track_end(stops: true); suite.track_set('off') }
+      pass(2)
+      expect(Dir.children(suite.track_folder)).to eq(['_all.json'])
+    end
+
+    it 'is looked after by LODE\'s loop, hears the game through its feed and ends with it' do
+      main = File.read(File.join(__dir__, '..', '..', 'scripts/lode/main.rb'))
+      run = main[/def self\.run\b.*?^  end$/m]
+      expect(run[/loop do.*?^    end$/m]).to include('track_tick(events)')
+      expect(run[/^  ensure$.*/m]).to include('track_end(stops: true)')
+      hook = nil
+      stub_const('DownstreamHook', Class.new { define_singleton_method(:add) { |_, action, **| hook = action } })
+      allow(suite).to receive_messages(feed_scan: nil, alert_scan: nil, reconnect_hear: nil)
+      suite.watch_feed
+      group_up
+      as('Ally') { hook.call("You leave <a exist=\"-1\" noun=\"Quinn\">Quinn</a>'s group.\n") }
+      expect(memory('Ally', :@track_with)).to be_nil
     end
 
     it 'stays where it is after LEAVE, also when the game says it is in no group any more' do
@@ -17557,7 +17782,7 @@ RSpec.describe 'lode.lic' do
       end
       go_back
       expect(during[0]).to be(false)
-      expect(kept.to_a).to eq([true, nil])
+      expect(kept.to_a).to eq([true, nil, nil, nil])
     end
 
     it 'goes on with the way back when LODE starts again meanwhile, but not hours later' do

@@ -14,7 +14,8 @@ module Lode
   EARLY_ARG = 'early'
   EARLY_GAMES = { 'GS3' => 'GSIV', 'GSX' => 'GSPlat', 'GSF' => 'GSF', 'GST' => 'GST' }.freeze
   EARLY_SLOW = 15 # seconds until the window says that the game is slow to answer
-  AUTOSTART_MAX = 3 # seconds after the login that LODE waits for the player's autostart
+  AUTOSTART_MAX = 3 # seconds after the login that LODE waits for the player's autostart to begin
+  AUTOSTART_PATIENCE = 60 # and for one that runs to end, as the connector does: what it starts must not take LODE for Saga yet
   AUTOSTART_SETTLE = 0.5 # after it ended, for the scripts it started
   EXPERIENCE_MAX = 30 # seconds to go without the experience line
 
@@ -51,7 +52,7 @@ module Lode
 
     @settings = nil # read again, from what was just found
     @early.merge!(events: Queue.new, at: l6_now)
-    raise 'the simple page opens after the login' if simple?
+    return early_drop || false if simple? # (that one opens after the login)
 
     prepare_art(owner)
     auto = settings['auto-resize']
@@ -108,15 +109,14 @@ module Lode
     now = l6_now
     @login_at ||= now
     return false unless experience_known? || now - @login_at > EXPERIENCE_MAX
-    return true if now - @login_at > AUTOSTART_MAX
 
-    if Script.running?('autostart')
+    if Script.running?('(?:custom/)?autostart')
       @autostart_ran = true
       @autostart_ended = nil
-      return false
+      return now - @login_at > AUTOSTART_PATIENCE
     end
     @autostart_ended ||= now if @autostart_ran
-    @autostart_ended ? now - @autostart_ended > AUTOSTART_SETTLE : false
+    @autostart_ended ? now - @autostart_ended > AUTOSTART_SETTLE : now - @login_at > AUTOSTART_MAX
   end
 
   # The experience line comes with the login.
@@ -157,6 +157,8 @@ module Lode
   # What the window says in the story's place.
   def self.early_words(seconds = 0)
     return ["#{@early[:name]} is not in: the game closed the connection."] if early_refused?
+
+    return ["#{@early[:name]} is in.", 'Waiting for your autostart to finish...'] if @login_at && @autostart_ran && seconds > EARLY_SLOW
 
     ["Logging #{@early[:name]} in..."] + (seconds > EARLY_SLOW ? ['The game is taking longer than usual to answer.'] : [])
   end

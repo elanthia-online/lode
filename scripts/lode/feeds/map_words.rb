@@ -9,12 +9,12 @@ module LodeMap
     # each with the room it leads to.
     # @return [Hash] room: its number, title:, map: its map's name, found: true
     #   when it is not yours, note:, ways: [[room number, what to type, title]], dialog: the box that is open,
-    #   mates: your other characters, in words
+    #   mates: your other characters, in words, track: whether they are shown and kept together
     def words
       room = marker_room
       return { dialog: @dialog } unless room
 
-      { room: room.id, title: room_title(room), map: room.image && map_name(room.image), found: @fake_room && @fake_room != Room.current&.id ? true : false,
+      { room: room.id, title: room_title(room), map: room.image && map_name(room.image), found: @fake_room && @fake_room != Room.current&.id ? true : false, track: Lode.track_mode,
         note: notes[room.id.to_s], ways: ways_of(room), dialog: @dialog, mates: mate_words }
     end
 

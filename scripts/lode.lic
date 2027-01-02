@@ -138,12 +138,17 @@
         your characters, off at first. Each LODE keeps its room in data/<game>/lode_track/
         meanwhile; nothing is sent anywhere.
       - feat: LODE picked on the launcher opens its window while the game still logs you in, in your
-        own layout and empty, and fills it as the game answers.
+        own layout and empty, and fills it as the game answers (not with the simple page, or the
+        first time a character uses LODE).
       - feat: a gold bar marks the newest of your last actions under BATTLE's doll.
 
-    v1.3.0 (2027-01-02), v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
-      - Their notes are in the script as 1.3.0 had it, to leave this list room:
+    v1.3.0 (2027-01-02)
+      - Its notes are in the script as 1.3.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.3.0/scripts/lode.lic
+
+    v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
+      - Their notes are in the script as 1.2.0 had it:
+        https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic
 =end
 
 # The suite itself is the files in scripts/lode/, loaded in order.

@@ -149,6 +149,12 @@ module Lode
       word = mw[:note].to_s.strip.empty? ? 'Add a note' : 'Edit the note'
       tools << ['sp_map_write', word, "#{word}: to room #{mw[:room]}", act.(:note)]
     end
+    if (mode = mw[:track])
+      together = mode == 'group'
+      tools << ['sp_map_track', "Show my characters: #{mode == 'off' ? 'off' : 'on'}", "Show my characters on this computer: #{mode == 'off' ? 'off' : 'on'}", act.(:track, mode == 'off' ? 'track' : 'off')]
+      tools << ['sp_map_group', "Keep my group together: #{together ? 'on' : 'off'}", "Keep my group together: #{together ? 'on' : 'off'}", act.(:track, together ? 'track' : 'group')]
+      tools << ['sp_map_call', 'Bring my group to its leader now', 'Bring my group to its leader now', act.(:track_call)] if together
+    end
     simple_buttons(b, 'sp_map_tools', tools, inner)
     return nil unless mw[:dialog]
 

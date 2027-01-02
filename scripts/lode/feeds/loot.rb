@@ -33,14 +33,19 @@ module Lode
   LOOT_SEEN_FILE = 'seen_lines.json'
   LOOT_SEEN_EVERY = 30 # seconds between two writes of the counts
   LOOT_CLEAR_FILE = 'seen_cleared.json' # what was cleared and when, for the other characters' LODE, each of which writes the whole table
-  LOOT_CLEARS = 40 # of them kept
+  LOOT_CLEARS = 200 # of them kept
+  LOOT_CLEAR_TRIES = 4
   LOOT_CLEAR_LOOK = 5 # seconds between two looks at that file
   LOOT_SEEN_SHOWN = 300 # lines the review lists
   REPEATED_CMD = /\A\*lode\s+repeated(?:\s+(\S.*?))?\s*\z/i.freeze
   # Never counted, so never left out: what you act on or the combat filter owns. A death, a spell
   # being prepared, hiding and being found, and a creature's state (down, up, held, stunned, weakened).
+  LOOT_DEATH = /\b(?:dies|death|dead|lifeless|life going out|decay(?:s|ing)? (?:away|into)|collapses|crumbles|expires)\b/i.freeze
   LOOT_SAME_NOT = Regexp.union(
-    /\b(?:dies|death|dead|lifeless|life going out|decay(?:s|ing)? (?:away|into)|collapses|crumbles|expires)\b/i,
+    LOOT_DEATH,
+    /\b(?:webbing|ensnared|restraining|curls up|disoriented|confused|blinded|wakes up|startled|falls down|stands back up|upright|sits down|stirs|staggers|totters|slumps|in a daze|enthralled)\b/i,
+    /\b(?:spell form|raw mana|waves (?:his|her|its|a) \w+|flicks (?:his|her|its) hands|sing(?:s|ing)?|song|chanty|shanty|sigil|syllable|blends with|vanish\w*|from sight|never to be seen)\b/i,
+    /\b(?:awkward proposition|is struck|unable to avoid|avoids the|launches itself|regain (?:his|her|its) composure|recover some strength|lose some|back into action|waking up|does not react|unaffected|lips working)\b/i,
     /\b(?:incantation|phrase|chant(?:s|ing)?|prayer|invocation|utters|murmur\w*|mutter\w*|rasps out|gestures?|traces|steeples|raises (?:his|her|its) voice)\b/i,
     /\b(?:hiding|into the shadows|fades (?:from|into)|slips (?:into|out of)|comes into view|is revealed)\b/i,
     /\b(?:falls over|knocked (?:down|to the ground|out of)|to the ground|stands up|(?:to|onto|on) (?:his|her|its) feet|standing position|struggles to rise|rises? (?:slowly|fluidly|back)|leaps up|jerks up)\b/i,
@@ -88,8 +93,9 @@ module Lode
   LOOT_STAYS = /\b(?:stands?|gets?|jumps?|leaps?|sits?|rises?|looks?|wakes?|springs?|straightens?|rears?|falls?|lies|lays?|kneels?|crouch(?:es)?|settles?|calms?|slows?|goes|knocked|struck|bears?|stares?|glances?|peers?|gazes?|passes|passed|spreads?|lashes|cries|calls?|screams?|shouts?|lets?|blurts?|bursts?|breaks?|reach(?:es)?|holds?|stretch(?:es)?|lash(?:es)?|strikes?|thrusts?|sets?|hunkers?|bows?|drops?|slumps?|topples?|crashes|tumbles?|sinks?) (?:\w+ )?(?:up|down|out)\b/
   LOOT_PAL = /\b[Yy]our .+ followed\.\z|, following you\.\z/ # the one that follows you is yours
   LOOT_PALS = 6 # companions remembered
+  LOOT_HELD_KEPT = 24 # things that were in your hands, remembered
   # What it does with your weapon; and what you would want to know: it will not follow, it is spoken to or hurt, you are dead.
-  LOOT_PAL_ACTS = /concentrates intently|flickers for a moment|hands? (?:\w+ )?to you|refuses|corpse|out of (?:the room|sight)|"|!\z/
+  LOOT_PAL_ACTS = /concentrates intently|flickers for a moment|hands? (?:\w+ )?to you|refuses|appreciate|corpse|out of (?:the room|sight)|"|!\z/
   LOOT_ROOM = /<style|<component|<inv |You also see|Also here/ # (a room's own text, or a list of things)
 
   def self.loot_on?(key) = settings[key] == true
@@ -146,7 +152,10 @@ module Lode
 
   # Whether a line is BATTLE's own now.
   def self.loot_line?(line, events)
-    return (@loot_open = nil) if line.include?('<prompt ')
+    if line.include?('<prompt ')
+      @loot_sent = loot_sent
+      return (@loot_open = nil)
+    end
 
     body = line.sub(LOOT_LEAD, '')
     plain = body.gsub(/<[^>]+>/, '').strip
@@ -207,8 +216,8 @@ module Lode
   # A creature walking in or away. Not one that comes to somebody (a player's
   # name in the line), and not a line with you in it.
   def self.loot_came?(body, plain, ids)
-    return false unless loot_on?('battle-arrivals')
-    return loot_moves?(body, plain) && loot_theirs?(plain) if body.match?(LOOT_CAME)
+    return false if !loot_on?('battle-arrivals') || plain.include?('"') # (what is said is never taken)
+    return ids.uniq.size == 1 && loot_moves?(body, plain) && loot_theirs?(plain) if body.match?(LOOT_CAME)
 
     body = body.gsub(%r{</?d(?: [^>]*)?>}, '') # (a way to go is a link of its own)
     # (one creature and nothing else in the line, which is a sentence of its own)
@@ -228,10 +237,21 @@ module Lode
   # A hazard of the room, with no creature and nobody in the line.
   def self.loot_hazard?(body, plain)
     return false unless loot_on?('battle-hazard-lines') && settings['battle-hazards'] == true && !body.include?('<pushBold/>')
+
+    mine = loot_mine_ids # (read at every such line, to know what passed through your hands)
     # (a sentence of its own; a player and the room's scenery have ids below zero)
     return false if body.match?(LOOT_ROOM) || body.include?('exist="-') || !plain.match?(/\A[A-Z].*[.!]\z/)
 
-    body.scan(/<a exist="\d+" noun="([^"]+)">/).flatten.any? { |noun| loot_hazards.include?(noun.downcase) } && loot_theirs?(plain) && !plain.sub(/\A\w+/, '').match?(LOOT_NAMED)
+    body.scan(/<a exist="(\d+)" noun="([^"]+)">/).any? { |id, noun| loot_hazards.include?(noun.downcase) && !mine.include?(id) } && loot_theirs?(plain) && !plain.sub(/\A\w+/, '').match?(LOOT_NAMED)
+  end
+
+  # The ids of what you wear, hold, or held a moment ago: an orb you handed to a clerk is no hazard.
+  def self.loot_mine_ids
+    held = [GameObj.right_hand, GameObj.left_hand].compact.map { |o| o.id.to_s }.reject(&:empty?)
+    @loot_held = ((@loot_held || []) | held).last(LOOT_HELD_KEPT)
+    @loot_held | (GameObj.inv || []).map { |o| o.id.to_s }
+  rescue StandardError
+    @loot_held || []
   end
 
   # The nouns the hazards go by: the last word of each of their names.
@@ -248,7 +268,7 @@ module Lode
       return !body.include?('exist="-')
     end
     pal = ids.uniq
-    pal.size == 1 && (@loot_pal || []).include?(pal[0]) && !plain.match?(/\A(?:You |\[)/) && !plain.match?(LOOT_PAL_ACTS) && !body.match?(LOOT_ROOM) && !loot_foe?(pal[0])
+    pal.size == 1 && (@loot_pal || []).include?(pal[0]) && !plain.match?(/\A\[|\byou(?:r|rs|rself)?\b/i) && !plain.match?(LOOT_PAL_ACTS) && !plain.match?(LOOT_DEATH) && !body.match?(LOOT_ROOM) && !loot_foe?(pal[0])
   end
 
   # Whether the id is one you can fight: what follows you to attack you is no companion.
@@ -260,9 +280,11 @@ module Lode
 
   # A line about one creature alone that has been shown LOOT_SAME times already.
   # Only while the combat filter is on ALL or YOU (it is that filter's cleaning, carried on), and
-  # never a line of LOOT_SAME_NOT.
+  # never a line of LOOT_SAME_NOT, nor one that comes between a command and the next prompt:
+  # that may be the game's answer to it (a LOOK at the creature, a manoeuvre it refuses).
   def self.loot_same?(body, plain, ids)
     return false unless loot_on?('battle-flavor') && loot_combat_hidden? && body.match?(LOOT_CAME) && ids.uniq.size == 1 && loot_theirs?(plain) && !loot_moves?(body, plain)
+    return false if loot_answer?
     return false unless loot_creature?(ids.first) # (a thing of yours can be in bold too)
     return false if plain.match?(LOOT_SAME_NOT) || LodeFilters.combat_death_line?(body)
 
@@ -272,6 +294,15 @@ module Lode
     seen.shift if seen.size >= LOOT_SEEN && !seen.key?(plain)
     @loot_seen_new = true
     (seen[plain] = seen[plain].to_i + 1) > LOOT_SAME
+  end
+
+  # Whether a command went to the game since the last prompt, typed or a script's.
+  def self.loot_answer? = !loot_sent.equal?(@loot_sent)
+
+  def self.loot_sent
+    $_CLIENTBUFFER_.last
+  rescue StandardError
+    nil
   end
 
   def self.loot_combat_hidden?
@@ -297,7 +328,8 @@ module Lode
   # What was cleared, the newest last: [{ 'at' => seconds, 'all' => true | 'lines' => [...] | 'word' => '...' }].
   def self.loot_clears_read
     all = JSON.parse(File.read(loot_clear_path))
-    all.is_a?(Array) ? all.select { |one| one.is_a?(Hash) && one['at'].is_a?(Numeric) }.last(LOOT_CLEARS) : []
+    soon = Time.now.to_f + 60 # (a time that cannot be would stop every later clear)
+    all.is_a?(Array) ? all.select { |one| one.is_a?(Hash) && one['at'].is_a?(Numeric) && one['at'].to_f.between?(0, soon) }.last(LOOT_CLEARS) : []
   rescue StandardError
     []
   end
@@ -337,15 +369,32 @@ module Lode
     @loot_seen ||= loot_seen_read
     loot_clears_apply(now: true)
     one = what.slice('all', 'lines', 'word').merge('at' => [Time.now.to_f, @loot_clear_at.to_f + 0.001].max)
-    FileUtils.mkdir_p(File.dirname(loot_clear_path))
-    part = "#{loot_clear_path}.#{Process.pid}.part"
-    File.write(part, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS)))
-    File.rename(part, loot_clear_path)
-    gone = loot_clears_apply(now: true)
+    # Here first, so that what is said is what was done; then told to the others.
+    before = @loot_seen.size
+    @loot_seen.delete_if { |line, _| loot_cleared?(one, line) }
+    @loot_clear_at = one['at']
+    loot_clear_tell(one)
     loot_seen_save
-    gone
+    before - @loot_seen.size
   rescue StandardError
     0
+  end
+
+  # Writes a clear where every LODE reads it. Another LODE may hold the file for an instant: tried again.
+  def self.loot_clear_tell(one)
+    FileUtils.mkdir_p(File.dirname(loot_clear_path))
+    part = "#{loot_clear_path}.#{Process.pid}.part"
+    LOOT_CLEAR_TRIES.times do |n|
+      File.write(part, JSON.generate((loot_clears_read + [one]).last(LOOT_CLEARS)))
+      File.rename(part, loot_clear_path)
+      return true
+    rescue SystemCallError
+      sleep(0.02 * (n + 1))
+    end
+    File.delete(part) if File.exist?(part)
+    false
+  rescue StandardError
+    false
   end
 
   # The table for the review: [[line, times]], the most seen first.
@@ -367,11 +416,13 @@ module Lode
     when :open then return dialog_open('repeated')
     when :command then return seen_command(arg.to_s.strip)
     when :all then gone = loot_seen_clear('all' => true)
+    when :pick then return (d[:line] = arg.is_a?(String) ? arg : nil if d)
     when :line
-      row = loot_seen_rows[d[:sel]] if d && d[:sel].is_a?(Integer)
-      return seen_said(d, 'Pick a line in the list first.', true) unless row
+      # (the line as it was picked; its row may be another by now)
+      line = d && (d[:line] || (d[:sel].is_a?(Integer) ? (loot_seen_rows[d[:sel]] || []).first : nil))
+      return seen_said(d, 'Pick a line in the list first.', true) unless line
 
-      gone = loot_seen_clear('lines' => [row[0]])
+      gone = loot_seen_clear('lines' => [line])
     when :word
       word = arg.to_s.strip
       return seen_said(d, 'Type a name or a noun of three letters or more.', true) if word.size < 3
@@ -379,7 +430,7 @@ module Lode
       gone = loot_seen_clear('word' => word)
     else return
     end
-    d&.merge!(sel: nil, tkey: d[:tkey].to_i + 1)
+    d&.merge!(sel: nil, line: nil, tkey: d[:tkey].to_i + 1)
     seen_said(d, gone == 1 ? '1 line cleared: it shows again and counts from none.' : "#{gone} lines cleared: they show again and count from none.")
   end
 

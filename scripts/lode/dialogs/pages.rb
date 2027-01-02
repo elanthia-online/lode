@@ -1113,10 +1113,13 @@ module Lode
       if seen[:rows].empty?
         text(key: 'dlg_rep_none', content: 'No lines are counted yet.', tone: :neutral)
       else
-        sel = d[:sel].is_a?(Integer) ? ["r#{d[:sel]}"] : []
+        # (the line picked, not its row: the list sorts itself again as the counts go up)
+        at = d[:line] ? seen[:rows].index { |line, _| line == d[:line] } : d[:sel]
+        sel = at.is_a?(Integer) ? ["r#{at}"] : []
         pick = proc do |ev|
           row = Array(ev.payload[:rows]).first.to_s
-          events << [:dialog, :select, row.delete_prefix('r').to_i] if row.start_with?('r')
+          i = row.delete_prefix('r').to_i
+          events << [:dialog, :select, i] << [:dialog, :seen, :pick, (seen[:rows][i] || []).first] if row.start_with?('r')
         end
         rows = seen[:rows].each_with_index.map do |(line, n), i|
           { key: "r#{i}", cells: { 'line' => line, 'times' => n > most ? "#{most}+" : n.to_s, 'now' => n > most ? 'left out' : 'shown' },

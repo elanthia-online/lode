@@ -781,7 +781,8 @@ module Lode
     own = []
     battle_group_row(own, src, bt.merge(group: ours), side[1], h, foot + 2, most: rows)
     l.concat(shift(own.map { |ly| ly[:kind] == :region ? ly.merge(key: ly[:key].sub(/\A(grp|ghurt)_/, '\1_u')) : ly }, side[0], 0))
-    bt.merge(group: bt.dig(:people, :room) ? others : nil)
+    top = bt.dig(:people, :room) ? others : others.select { |pc| pc[:unseen] } # (somebody hiding is told whoever the row is for)
+    bt.merge(group: top.empty? ? nil : top)
   end
 
   # One of them. Those of your group whose injuries are shown (pc[:marks]) have

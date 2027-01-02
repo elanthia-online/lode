@@ -236,6 +236,14 @@
         place of the first one of its name (ghostly goliath plunderer). It has the living one's now.
       - change: a boss (the Empyrean captain, the wyrm, the sybil, the seferiath, or any creature with 3000
         health) fills as much of BATTLE as it can, in the fixed formation too. The others keep their end.
+      - fix: COMBAT ALL and YOU hid the room's player list with a rider in it, a creature coming
+        through an arch, a companion following its owner and a player at a shop. Only another player's
+        move on a creature you can fight is hidden; what a creature does to a player shows.
+      - fix: "Someone is hiding" was lost in BATTLE with your group under the doll.
+      - fix: BATTLE's line switches took a companion's line with you in it, its death, a creature's
+        speech and a thing of yours named like a hazard. The five-times rule leaves more states and
+        spell preparations alone and never counts between a command and its prompt. "Clear this
+        line" cleared another line when the list had moved.
     v1.2.0 (2026-12-31), v1.1.0 (2026-12-23) and v1.0.0 (2026-12-17)
       - Their notes are in the script as 1.2.0 had it, to leave this list room:
         https://github.com/elanthia-online/lode/blob/v1.2.0/scripts/lode.lic

@@ -3677,6 +3677,9 @@ RSpec.describe 'lode.lic' do
       it 'hides what another player does to a creature in ALL and YOU, and that you are now targeting it' do
         ally = '<a exist="-101" noun="Ally">Ally</a>'
         his = '<a exist="-101" noun="Ally">his</a>'
+        horse = '<pushBold/><a exist="55" noun="horse">grey horse</a><popBold/>'
+        here = { pcs: [double(noun: 'Ally'), double(noun: 'Other')], targets: [double(id: '7')], dead: [] }
+        stub_const('GameObj', Module.new.tap { |m| here.each { |k, v| m.define_singleton_method(k) { v } } })
         moves = ["#{ally} rotates #{his} wrist, #{his} blade executing a casual spin as he advances on #{troll}!",
                  "With a percussive snap, #{ally} shakes out #{his} arms in quick succession and bears down on #{troll} in a fury!",
                  "Sidling in close, <a exist=\"-101\" noun=\"Ally\">he</a> drags the blade across the back of #{troll}'s right leg!",
@@ -3690,6 +3693,23 @@ RSpec.describe 'lode.lic' do
         kept = ["#{ally} searches #{troll}.", "#{ally} skinned #{troll}, yielding a troll hide.", "#{ally} says, \"Mind #{troll}!\"",
                 "In the nick of time, #{ally} interposes #{his} shield between you and #{troll}!", "#{ally} just arrived.", "#{ally}'s quickened movements settle to normal."]
         expect(left('you', kept)).to eq(kept)
+        # The room's own text, scenery (its id is below zero too), a mount, a companion or a shopkeeper
+        # (in bold, and nothing to fight), and what a creature does to a player: none is a player's move.
+        arch = '<a exist="-900" noun="arch">stone arch</a>'
+        clerk = '<pushBold/><a exist="60" noun="clerk">clerk</a><popBold/>'
+        rest = ["Also here: #{ally} who is riding a #{horse}, <a exist=\"-102\" noun=\"Other\">Other</a>", "Also here: #{ally} who is sitting by #{troll}",
+                "#{troll} just came through a #{arch}.", "#{horse} follows #{ally}.", "#{ally} confers quietly with the #{clerk}.",
+                "#{ally} rides south on a #{horse}.", "<a exist=\"-103\" noun=\"Stranger\">Stranger</a> advances on #{troll}!"]
+        rest.each { |line| expect(filters.others_move?(line, filters.plain_text(line))).to be(false), line }
+        stomp = "#{troll} rears back and tries to stomp #{ally}!"
+        expect(filters.others_move?(stomp, filters.plain_text(stomp))).to be(false)
+        mine = 'Bloodstained light spills down from the heavens in an undulating deluge, bathing you in a cascade of transcendent power!'
+        expect(filters.others_move?(mine, mine)).to be(false)
+        %w[nods waved bowing].each { |verb| line = "#{ally} #{verb} at #{troll}."; expect(filters.others_move?(line, filters.plain_text(line))).to be(false), verb }
+        blade = "#{ally} swings a nodachi at #{troll} from his bowstring, unwavering!"
+        expect(filters.others_move?(blade, filters.plain_text(blade))).to be(true) # (a word that only starts like one of those)
+        # NUMBERS and DAMAGE hide no move of anybody's
+        %w[numbers dmg].each { |mode| expect(left(mode, moves[0])).to eq([moves[0]]), mode }
         # a line about yourself is never another's move
         stub_const('Char', Module.new.tap { |m| m.define_singleton_method(:name) { 'Ally' } })
         expect(filters.others_move?(moves[0], filters.plain_text(moves[0]))).to be(false)
@@ -9637,7 +9657,10 @@ RSpec.describe 'lode.lic' do
         stays = [head.('triton radical', 'stands up with a grunt.'), head.('battle mastodon', 'slams a gigantic foot down, sending tremors rippling outward from the point of impact!'),
                  head.('skull rattle master', 'shakes a rattle up and down.'), %(<pushBold/><a exist="12" noun="Someone">Someone</a><popBold/> marches in with a tired look on her face.\r\n),
                  %(<pushBold/>A <a exist="4711" noun="banshee">mist-wreathed banshee's</a><popBold/> form rapidly disperses into cold mists before drifting away.\r\n),
-                 head.('giant warg', 'charges north at you!'), head.('spirit wisp', 'hurries off after Somebody.')]
+                 head.('giant warg', 'charges north at you!'), head.('spirit wisp', 'hurries off after Somebody.'),
+                 # two creatures in the line (an attack), and what one says as it comes: never taken
+                 %(<pushBold/>A <a exist="4711" noun="packmother">warg packmother</a><popBold/> lunges towards the <pushBold/><a exist="4712" noun="golem">gorefrost golem</a><popBold/>, most likely intending to finish it off!\r\n),
+                 head.('jungle troll', 'yells out, "Gr\'rak in dur!"'), head.('seeker', 'shuffles in, muttering, "I will not stop!"')]
         # one that comes in a line that opens with something else
         cr = ->(name, noun = name.split.last) { %(<pushBold/>a <a exist="4711" noun="#{noun}">#{name}</a><popBold/>) }
         went += ["Mad, guttural chanting precedes the arrival of #{cr.('halfling bloodspeaker')}.  The bloodspeaker hobbles into the area, #{bold.('her', 'bloodspeaker')} body bent.\r\n",
@@ -9676,7 +9699,22 @@ RSpec.describe 'lode.lic' do
         suite.settings['battle-hazards'] = true
         gone.each { |line| expect(suite.loot_hear(line, heard)).to be_nil, line }
         stays.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+        # A thing of yours that shares a hazard's last word is none: what you wear, hold, or held a moment ago.
+        orb = ->(id) { %(The <a exist="#{id}" noun="orb">orb</a> is restricted to this account.\r\n) }
+        hands = [double(id: '71'), double(id: nil)]
+        worn = [double(id: '72')]
+        stub_const('GameObj', Module.new.tap do |m|
+          m.define_singleton_method(:right_hand) { hands[0] }
+          m.define_singleton_method(:left_hand) { hands[1] }
+          m.define_singleton_method(:inv) { worn }
+        end)
+        [orb.('71'), orb.('72')].each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
+        hands[0] = double(id: nil) # handed to the clerk
+        clerk = %(The dwarven clerk turns the <a exist="71" noun="orb">orb</a> over in his hands a few times.\r\n)
+        expect(suite.loot_hear(clerk, heard)).to equal(clerk)
+        expect(suite.loot_hear(orb.('73'), heard)).to be_nil
       ensure
+        suite.instance_variable_set(:@loot_held, nil)
         suite.settings.merge!('battle-hazard-lines' => false, 'battle-hazards' => false)
       end
 
@@ -9689,7 +9727,10 @@ RSpec.describe 'lode.lic' do
         expect(suite.loot_hear("#{compass}Your #{pal.()} followed.\r\n", heard)).to eq("#{compass}\r\n")
         expect(suite.loot_hear("<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} floats in, following you.\r\n", heard)).to be_nil
         expect(suite.loot_hear(idle, heard)).to be_nil
-        expect(suite.loot_hear("Thin tendrils of grey fog creep across the ground toward you from the #{pal.()}.\r\n", heard)).to be_nil
+        # never a line with you in it but its following: what it does to you, the answer to an order, and never its death
+        yours = ["Thin tendrils of grey fog creep across the ground toward you from the #{pal.()}.\r\n", "The #{pal.()} acknowledges your order to attack.\r\n",
+                 "I don't think a #{pal.()} would appreciate that.\r\n", "The #{pal.()} rolls over onto its side with a whimper before surrendering to death.\r\n"]
+        yours.each { |line| expect(suite.loot_hear(line, heard)).to equal(line), line }
         stays = ["<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} concentrates intently on #{pal.('its')} surroundings for a moment.\r\n",
                  %(<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} flickers for a moment and manifests a <a exist="9" noun="mace">spiked mace</a>, which #{pal.('it')} hands to you.\r\n),
                  "<pushBold/>A #{pal.('dusky vaporous spirit').delete_prefix('<pushBold/>')} flickers for a moment.\r\n", "Falling behind, your #{pal.()} refuses to follow.\r\n",
@@ -9727,10 +9768,23 @@ RSpec.describe 'lode.lic' do
         # never a death, a spell being prepared, hiding, or a creature's state
         ['rolls over onto its side with a whimper before surrendering to death.', 'utters a garbled, sibilant phrase.', 'darts into the shadows.', 'is forced out of hiding!',
          'loses its balance and falls over.', 'stands up with a grunt.', 'is rooted in place!', 'is vulnerable to the heat!', 'slowly comes back to consciousness.',
-         'steeples his clawed fingers together, murmuring a quick incantation.', 'is no longer protected by the shimmering field of energy.'].each do |rest|
+         'steeples his clawed fingers together, murmuring a quick incantation.', 'is no longer protected by the shimmering field of energy.',
+         'becomes ensnared in thick strands of webbing!', 'stands back up with a grunt.', 'is startled awake!', 'curls up defensively.', 'staggers slightly, swaying about in a daze.',
+         'slowly waves his hand!', 'clumsily twists her palsied hands into a spell form.', 'raises her rusty voice to sing an unearthly shanty.',
+         'blends with the shadows, moving too swiftly for the eye to follow.', 'turns and runs screaming into the distance, never to be seen again.',
+         'is lying down -- attempting to shield trample him would be a rather awkward proposition.', 'is unable to avoid being injured by the firestorm!'].each do |rest|
           said = same.sub(/glows; its.*\r\n/, "#{rest}\r\n")
           expect(Array.new(8) { suite.loot_hear(said, heard) }).to all(equal(said)), rest
         end
+        # never a line between a command and the next prompt: it may be the game's answer (a LOOK at the creature)
+        looked = same.sub('glows', 'is roughly the height of a halfling')
+        sent_was = $_CLIENTBUFFER_
+        $_CLIENTBUFFER_ = ['look at golem']
+        expect(Array.new(8) { suite.loot_hear(looked, heard) }).to all(equal(looked))
+        suite.loot_hear("<prompt time=\"1\">&gt;</prompt>\r\n", heard)
+        expect(Array.new(7) { suite.loot_hear(looked, heard) }).to eq(([looked] * suite::LOOT_SAME) + [nil, nil])
+        $_CLIENTBUFFER_ = sent_was
+        suite.instance_variable_set(:@loot_sent, sent_was&.last)
         other = same.sub('glows', 'shudders')
         expect(suite.loot_hear(other, heard)).to equal(other) # another line is counted for itself
         at_you = "<pushBold/>A #{bold.('gorefrost golem').delete_prefix('<pushBold/>')} swings a mighty arm at you!\r\n"
@@ -9740,7 +9794,7 @@ RSpec.describe 'lode.lic' do
         [at_you, named, yours, came].each { |line| expect(Array.new(8) { suite.loot_hear(line, heard) }).to all(equal(line)), line }
         # the counts are kept for good: a new start still leaves it out, and the other line goes on from one
         suite.loot_stop
-        expect(JSON.parse(File.read(suite.loot_seen_path)).values.sort).to eq([1, suite::LOOT_SAME + 1])
+        expect(JSON.parse(File.read(suite.loot_seen_path)).values.sort).to eq([1, suite::LOOT_SAME + 1, suite::LOOT_SAME + 1])
         expect(suite.loot_hear(same, heard)).to be_nil
         expect(Array.new(suite::LOOT_SAME) { suite.loot_hear(other, heard) }).to eq(([other] * (suite::LOOT_SAME - 1)) + [nil])
         suite.loot_stop
@@ -9781,7 +9835,9 @@ RSpec.describe 'lode.lic' do
         expect(suite.dialog_view[:seen]).to include(total: 3)
         suite.seen_event(:line)
         expect(d[:error]).to be(true)
-        d[:sel] = suite.loot_seen_rows.index { |text, _| text.include?('yawns') }
+        # the line as it was picked, whatever row it has by the time of the click
+        d[:sel] = 0
+        suite.seen_event(:pick, suite.loot_seen_rows.find { |text, _| text.include?('yawns') }.first)
         suite.seen_event(:line)
         expect(d).to include(sel: nil, error: false)
         expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.', 'A gorefrost golem creaks in the cold.'])
@@ -9793,6 +9849,16 @@ RSpec.describe 'lode.lic' do
         suite.instance_variable_set(:@dialog, nil)
         suite.seen_command('')
         expect(said.join("\n")).to include('scratches its ear').and include('2 counted')
+        suite.seen_command('clear golem') # a name clears its lines only
+        expect(suite.loot_seen_rows.map(&:first)).to eq(['A cave troll scratches its ear.'])
+        # a clear that cannot be told to the others is still done here, and says so; a time that cannot be is not read
+        allow(File).to receive(:rename).and_wrap_original { |m, from, to| to.end_with?(suite::LOOT_CLEAR_FILE) ? raise(Errno::EACCES) : m.call(from, to) }
+        allow(suite).to receive(:sleep)
+        expect(suite.loot_seen_clear('lines' => ['A cave troll scratches its ear.'])).to eq(1)
+        expect(suite.loot_seen_rows).to eq([])
+        allow(File).to receive(:rename).and_call_original
+        File.write(suite.loot_clear_path, JSON.generate([{ 'at' => 1e300, 'all' => true }]))
+        expect(suite.loot_clears_read).to eq([])
         suite.seen_command('clear all')
         expect(suite.loot_seen_rows).to eq([])
         expect(JSON.parse(File.read(suite.loot_seen_path))).to eq({})
@@ -12940,6 +13006,10 @@ RSpec.describe 'lode.lic' do
         names = ->(l) { l.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('grp_') } }
         l = draw.call(300, 300 + 4 + (tall * 3))
         expect(@drawn).to include(group: nil) # no room's players asked for: nothing is left for the top
+        # ... but for somebody hiding, who is told whoever the row is for
+        hider = { name: 'Someone is hiding', group: false, unseen: true }
+        draw.call(300, 900, bt.merge(group: group + [hider]))
+        expect(@drawn[:group]).to eq([hider])
         expect(names.call(l).map { |r| r[:key] }).to eq(%w[grp_u0 grp_u1 grp_u2])
         expect(names.call(l).map { |r| r[:x1] }.uniq.size).to eq(1) # one under the other
         expect(names.call(l)).to all(satisfy { |r| r[:x1] >= 600 && r[:x2] <= 800 && r[:y1] >= 300 })

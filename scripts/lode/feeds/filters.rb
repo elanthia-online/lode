@@ -647,23 +647,46 @@ module LodeFilters
   def hides_combat?(mode) = %w[all you].include?(mode)
 
   # What somebody else does to a creature, which no attack rule knows as one (the
-  # opening of a weapon technique, a flourish between two blows): the line names
-  # another player and a creature and says nothing of you, or is the end of such a move.
-  # Never speech, and never a search or a skinning, which BATTLE's own switch is for.
-  OTHERS_MOVE_ENDS = Regexp.union(/\AYou are now targeting .+\.\z/,
-                                  /\ABloodstained light spills down from the heavens in an undulating deluge, bathing /,
+  # opening of a weapon technique, a flourish between two blows): the line opens with
+  # another player of the room, names a creature you can fight and says nothing of you,
+  # or is the end of such a move. Never speech, never a search or a skinning (BATTLE's
+  # own switch is for those), never the room's own text, and never what a creature does
+  # to a player: that line opens with the creature.
+  OTHERS_MOVE_TARGET = /\AYou are now targeting .+\.\z/.freeze
+  OTHERS_MOVE_ENDS = Regexp.union(/\ABloodstained light spills down from the heavens in an undulating deluge, bathing /,
                                   /\AFlowing with deadly grace, \w+ smoothly reverses the direction of \w+ blade and slashes again!\z/,
                                   /\AThe mesmerizing sway of body and blade glides to its inevitable end with one final twirl of \w+'s /,
                                   /\AWith a broad flourish, \w+ sweeps \w+ .+ into a whirling display /).freeze
-  OTHERS_MOVE_NOT = /"|\b(?:you|your|yours|yourself)\b|\b(?:search|skinn|gather|loot|point|nod|wave|smile|bow|whisper)/i.freeze
+  OTHERS_MOVE_NOT = /"|\b(?:you|your|yours|yourself)\b|\b(?:search|skinn|gather|loot|point|nod|wave|smile|bow|whisper)(?:s|es|d|ed|ded|ing|ding)?\b/i.freeze
+  OTHERS_MOVE_ROOM = /<style|<component|<inv |You also see|Also here/.freeze # (a room's own text, or a list)
 
   def others_move?(line, plain_line)
     plain = plain_line.strip
+    return true if plain.match?(OTHERS_MOVE_TARGET)
+    return false if plain.match?(OTHERS_MOVE_NOT) || line.match?(OTHERS_MOVE_ROOM)
     return true if plain.match?(OTHERS_MOVE_ENDS)
-    return false unless line.match?(%r{<pushBold/>[^<]*<a exist="\d+"}) && !plain.match?(OTHERS_MOVE_NOT)
 
-    me = (Char.name.to_s rescue '')
-    line.scan(/<a exist="-\d+" noun="([^"]+)"/).flatten.any? { |name| name != me }
+    # (scenery has an id below zero as a player has: the first link has to be somebody in the room)
+    first = line.match(/<a exist="(-?\d+)" noun="([^"]+)"/) or return false
+    return false unless first[1].start_with?('-') && others_here.include?(first[2])
+
+    foes = others_foes
+    line.scan(%r{<pushBold/>[^<]*<a exist="(\d+)"}).flatten.any? { |id| foes.include?(id) }
+  end
+
+  # The room's other players by name, and the ids of what can be fought or lies dead here:
+  # a mount, a companion or a shopkeeper is none of those.
+  def others_here
+    me = Char.name.to_s
+    (GameObj.pcs || []).map { |pc| pc.noun.to_s }.reject { |name| name.empty? || name == me }
+  rescue StandardError
+    []
+  end
+
+  def others_foes
+    [GameObj.targets, GameObj.dead].flat_map { |all| all.to_a.map { |one| one.id.to_s } }
+  rescue StandardError
+    []
   end
 
   # Reads the persisted mode, migrating the old boolean "filter_combat_math"

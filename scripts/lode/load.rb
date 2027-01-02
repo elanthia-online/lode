@@ -76,6 +76,7 @@ module LodeFiles
     feeds/track
     feeds/bleed
     feeds/creature_art
+    feeds/custom_art
     feeds/map_pack
     feeds/calendar_engine
     feeds/calendar

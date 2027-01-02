@@ -6584,6 +6584,8 @@ RSpec.describe 'lode.lic' do
   end
 
   describe "a hotbar button's picture box" do
+    before { stub_const('DATA_DIR', LodeSpec::ART_DIR) } # (no Custom Hotbars pictures in it)
+
     # Lich takes no page that names a picture it cannot serve: each has to be a file LODE
     # comes with, or one it draws as it starts (hot_lines).
     def there?(src)
@@ -6616,12 +6618,152 @@ RSpec.describe 'lode.lic' do
       expect(shown).to eq(['/files/p/hotbar/kill.png'])
     end
 
+    describe 'the Custom Hotbars pictures' do
+      let(:mine) { suite::CustomArt }
+      let(:dir) { Dir.mktmpdir('lode_custom_art') }
+      let(:here) { File.join(dir, 'lode', 'custom_hotbars') }
+      let(:stun) { File.binread(File.join(suite::Pictures::DIR, 'status', 'stun.png')) }
+      let(:src) { { prefix: '/data/', pics: '/pics/' } }
+
+      def fresh = { '@said' => nil, '@step' => nil, '@job' => nil, '@all' => nil, '@looked' => 0, '@fine' => {} }.each { |k, v| mine.instance_variable_set(k, v) }
+
+      before do
+        stub_const('DATA_DIR', dir)
+        allow(suite).to receive(:msg)
+        fresh
+      end
+
+      after do
+        FileUtils.rm_rf(dir)
+        fresh
+      end
+
+      # GitHub, with these pictures in the pack.
+      def github(files)
+        out = StringIO.new(String.new(encoding: Encoding::BINARY))
+        Zlib::GzipWriter.wrap(out) do |gz|
+          Gem::Package::TarWriter.new(gz) { |tar| files.each { |name, data| tar.add_file_simple(name, 0o644, data.bytesize) { |io| io.write(data) } } }
+          gz.finish
+        end
+        bytes = out.string
+        asset = { name: mine::PACK, state: 'uploaded', size: bytes.bytesize, digest: "sha256:#{Digest::SHA256.hexdigest(bytes)}", browser_download_url: 'https://github.com/x/pack' }
+        allow(suite::CreatureArt).to receive(:get) { |url, *_| url == mine::RELEASE ? JSON.generate(assets: [asset]) : bytes }
+      end
+
+      def put(name, data)
+        FileUtils.mkdir_p(here)
+        File.binwrite(File.join(here, name), data)
+        mine.instance_variable_set(:@looked, 0)
+      end
+
+      it 'are looked into once each, and one that is added or deleted is seen at the next look' do
+        look = lambda do
+          mine.instance_variable_set(:@looked, 0)
+          mine.all
+        end
+        expect(look.call).to eq({}) # no folder yet
+        FileUtils.mkdir_p(here)
+        %w[a b].each { |name| File.binwrite(File.join(here, "#{name}.png"), stun) }
+        File.write(File.join(here, 'c.png'), 'no picture')
+        allow(mine).to receive(:ours?).and_call_original
+        first = look.call
+        expect(first.keys).to eq(%w[a b])
+        expect(look.call).to equal(first)
+        %w[a b].each { |name| expect(mine).to have_received(:ours?).with(File.join(here, "#{name}.png")).once }
+        File.binwrite(File.join(here, 'c.png'), stun)
+        File.delete(File.join(here, 'a.png'))
+        expect(look.call.keys).to eq(%w[b c])
+        expect(mine.groups).to eq([['CUSTOM HOTBARS', [['pack_b.stun', 'B'], ['pack_c.stun', 'C']]]])
+      end
+
+      it 'puts one whose name starts with a heading under it, after those without one' do
+        names = %w[eloot_sell travel--old_map travel--ship-wheel sea_salt--anchor my--own--map odd--]
+        allow(mine).to receive(:all).and_return(names.to_h { |n| [n, true] })
+        expect(mine.groups).to eq([['CUSTOM HOTBARS', [['pack_eloot_sell.stun', 'Eloot sell'], ['pack_odd--.stun', 'Odd']]],
+                                   ['CUSTOM HOTBARS: MY', [['pack_my--own--map.stun', 'Own map']]],
+                                   ['CUSTOM HOTBARS: SEA SALT', [['pack_sea_salt--anchor.stun', 'Anchor']]],
+                                   ['CUSTOM HOTBARS: TRAVEL', [['pack_travel--old_map.stun', 'Old map'], ['pack_travel--ship-wheel.stun', 'Ship wheel']]]])
+        expect('p:pack_travel--old_map.stun').to match(mine::SAVED)
+        allow(mine).to receive(:all).and_return((1..151).to_h { |n| ["sea--n#{n}", true] })
+        expect(mine.groups.map { |title, list| [title, list.size] }).to eq([['CUSTOM HOTBARS: SEA', 150], ['CUSTOM HOTBARS: SEA 2', 1]])
+      end
+
+      it 'come in a folder of their own, stand first in the picker, and go on a button in color and in grayscale' do
+        expect(suite.hot_pic_groups.first.first).to eq('HOTBAR')
+        github('NOTICE.txt' => 'AI-generated', 'eloot_sell.png' => stun, 'gem_scales.png' => stun)
+        mine.run
+        expect(mine.view).to eq(count: 2, busy: nil, said: 'Custom Hotbars pictures: 2 new or changed, 2 in all.')
+        expect(Dir.children(here)).to contain_exactly('NOTICE.txt', 'eloot_sell.png', 'gem_scales.png', 'pack.txt')
+        expect(Dir.exist?(File.join(dir, 'lode', 'creatures'))).to be(false)
+        expect(suite.hot_pic_groups.first).to eq(['CUSTOM HOTBARS', [['pack_eloot_sell.stun', 'Eloot sell'], ['pack_gem_scales.stun', 'Gem scales']]])
+        _tree, shown = sources(picking: true)
+        expect(shown.first(2).map { |url| url[%r{custom_hotbars/.*}] }).to eq(%w[custom_hotbars/eloot_sell.png custom_hotbars/gem_scales.png])
+        button = suite.hot_mine(suite.hot_blank('hot_n1', { command: ';eloot sell' }), { command: ';eloot sell', icon: 'p:pack_eloot_sell.stun' })
+        expect(button).to include(drawn: 'pack_eloot_sell.stun', use: 'stun', picked: true)
+        expect(suite::HotArt.url(src, 'pack_eloot_sell')).to eq('/data/custom_hotbars/eloot_sell.png')
+        expect(suite::HotArt.url(src, 'pack_eloot_sell', gray: true)).to eq('/data/gray_custom_hotbars1/eloot_sell.png')
+        expect(suite.hot_pic_name('pack_eloot_sell.stun')).to eq('Eloot sell')
+        mine.run
+        expect(mine.view[:said]).to eq('You have the newest Custom Hotbars pictures (2).')
+      end
+
+      it 'keep a picture of your own, in color until it has its grayscale, and leave out what is no picture' do
+        put('my_bow.png', stun)
+        put('My Bow.png', stun)
+        put('broken.png', 'x')
+        expect(mine.all.keys).to eq(%w[my_bow])
+        expect(mine.url(src, 'pack_my_bow', gray: true)).to eq('/data/custom_hotbars/my_bow.png')
+        mine.ensure_gray
+        expect(mine.url(src, 'pack_my_bow', gray: true)).to eq('/data/gray_custom_hotbars1/my_bow.png')
+        other = File.binread(File.join(suite::Pictures::DIR, 'status', 'sleep.png'))
+        github('my_bow.png' => other, 'silver_chest.png' => other)
+        mine.run
+        expect(mine.view[:said]).to end_with('1 of your own stayed as they are.')
+        expect(File.binread(File.join(here, 'my_bow.png'))).to eq(stun)
+      end
+
+      it 'leave a button its choice while the picture is not here, and show its usual one' do
+        suite.settings['hot-own'] = { 'hot_n1' => { 'command' => 'bow', 'icon' => 'p:pack_eloot_sell.stun' }, 'hot_kill' => { 'text' => 'Hit' } }
+        own = suite.hot_own('hotbar')['hot_n1']
+        expect(own).to eq(command: 'bow', icon: 'p:pack_eloot_sell.stun')
+        expect(suite.hot_mine(suite.hot_blank('hot_n1', own), own)).to include(drawn: 'keys.stun', art: :keys)
+        allow(suite).to receive(:save_settings)
+        suite.hot_own_set('hot_kill', 'Strike', '', 'p:pack_../evil.stun')
+        expect(suite.settings['hot-own']).to eq('hot_n1' => { 'command' => 'bow', 'icon' => 'p:pack_eloot_sell.stun' }, 'hot_kill' => { 'text' => 'Strike' })
+        put('eloot_sell.png', stun)
+        expect(suite.hot_mine(suite.hot_blank('hot_n1', own), own)).to include(drawn: 'pack_eloot_sell.stun')
+        expect(suite::HotArt.url(src, 'pack_gone')).to be_nil
+      ensure
+        suite.settings.delete('hot-own')
+      end
+
+      it 'are fetched from the picker, which says how far it is' do
+        get = -> { sources(picking: true).first.each.find { |c| c.cid.end_with?('hot_pick_get') }.props }
+        expect(get.call).to include(label: 'Get the Custom Hotbars pictures', disabled: false)
+        allow(mine).to receive(:start)
+        suite.hot_handle(%i[quick hot_pack])
+        expect(mine).to have_received(:start)
+        allow(mine).to receive(:view).and_return({ count: 0, busy: '45%', said: nil })
+        expect(get.call).to include(label: 'Downloading: 45%', disabled: true)
+        allow(mine).to receive(:view).and_call_original
+        put('eloot_sell.png', stun)
+        expect(get.call).to include(label: 'Look for new ones')
+      end
+
+      it 'say so when there are none on GitHub yet' do
+        allow(suite::CreatureArt).to receive(:get).and_return('{"assets":[]}')
+        mine.start
+        mine.instance_variable_get(:@job).join
+        expect(mine.view[:said]).to include('there are none on GitHub yet')
+      end
+    end
+
     it 'keeps the picture box inside the window, wherever the button is' do
       [[10, 10], [10, 880], [1490, 500]].each do |pos|
         tree, = sources(picking: true, pos: pos)
         top = tree.each.find { |c| c.cid.end_with?('hot_pick') }.placement[:y]
         room = tree.each.find { |c| c.cid.end_with?('hot_pick_scroll') }.props[:max_height]
-        expect(top + 70 + room).to be <= 900
+        expect(top + 110 + room).to be <= 900
         expect(room).to be >= 400
       end
     end
@@ -6664,7 +6806,7 @@ RSpec.describe 'lode.lic' do
       expect(row.(essence: 0, target: nil)).to include(dim: true)
       expect(suite.hot_bar_of('hot_sacrifice')).to eq('hotbar')
       expect(row.(essence: 3)[:drawn]).to eq('sacrifice.debuff')
-      expect(suite.hot_pic_groups.flat_map(&:last)).to include(['sacrifice.debuff', 'Sacrifice'])
+      expect(suite.hot_usual_groups.flat_map(&:last)).to include(['sacrifice.debuff', 'Sacrifice'])
       allow(suite).to receive_messages(shadow_essence: 4, hot_own: {}, hot_stance: 'offensive')
       stub_const('Char', double(stance: 'Guarded'))
       expect(suite.hot_row_state(nil, nil)).to include(essence: 4)
@@ -13449,8 +13591,8 @@ RSpec.describe 'lode.lic' do
         expect(files).to eq(%w[NOTICE.txt cold_wyrm.png pack.txt warg.png])
         expect(File.read(File.join(here, 'NOTICE.txt'))).to eq('AI-generated')
         expect(art.view).to include(count: 2, said: 'Creature pictures: 2 new or changed, 2 in all.')
-        expect { art.unpack(pack({ 'NOTICE.txt' => 'x' * 20_001 }.merge(set))) }.to raise_error(/not a creature picture/)
-        expect { art.unpack(pack({ 'NOTICE.txt' => :link }.merge(set))) }.to raise_error(/not a creature picture/)
+        expect { art.unpack(pack({ 'NOTICE.txt' => 'x' * 20_001 }.merge(set))) }.to raise_error(/not a picture/)
+        expect { art.unpack(pack({ 'NOTICE.txt' => :link }.merge(set))) }.to raise_error(/not a picture/)
         expect { art.unpack(pack('NOTICE.txt' => 'only this')) }.to raise_error('the file is empty')
       end
 
@@ -13510,14 +13652,14 @@ RSpec.describe 'lode.lic' do
          { 'warg.png' => :link }, { 'warg.png' => 'puts 1' * 20 }, { 'warg.png' => '' }, { 'warg.png' => big }, { 'warg.png' => png(1025, 10) }, { 'warg.png' => png(0, 10) }].each do |bad|
           github(pack({ 'cold_wyrm.png' => png(30, 40) }.merge(bad)))
           art.run
-          expect(art.view[:said]).to include('not a creature picture'), bad.keys.first
+          expect(art.view[:said]).to include('not a picture'), bad.keys.first
           expect(Dir.exist?(here)).to be(false), bad.keys.first
         end
         github(pack({}))
         art.run
         expect(art.view[:said]).to include('empty')
         stub_const('Lode::CreatureArt::MOST', 60)
-        expect { art.unpack(pack(set)) }.to raise_error(/not a creature picture/) # more than the whole may hold
+        expect { art.unpack(pack(set)) }.to raise_error(/not a picture/) # more than the whole may hold
       end
 
       it 'takes only the file GitHub has the checksum of, whole' do

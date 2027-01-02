@@ -38,7 +38,7 @@ module Lode
       wounds: wounds, bleed: safely('bleeding', nil) { bleed_state(l6) }, font: s['font-scale'].to_f, suite: suite, reader: reader_state, kb: kb_state, kb_said: kb_said, simple: simple?, simple_open: simple_open, simple_menu: safely('options', nil) { simple_menu_state },
       track: safely('your characters', nil) { track_view },
       map_words: simple? && simple_open.include?('map') ? safely('map in words', nil) { LodeMap.words } : nil,
-      hazard_corner: hazard_corner_state, creature_art: CreatureArt.view, map_pack: MapPack.view,
+      hazard_corner: hazard_corner_state, creature_art: CreatureArt.view, custom_art: (CustomArt.view if @quick_box), map_pack: MapPack.view,
       design: s['design'], layouts: layout_list, l6: l6, rt: safely('rt', nil) { rt_state(l6) }, battle: safely('battle', nil) { battle_state(l6, suite[:creatures], suite[:players]) }, bigshot: safely('bigshot', nil) { bigshot_state(l6) }, calendar: safely('calendar', nil) { calendar_state(l6) }, inventory: safely('inventory', nil) { inventory_state(l6) }, hotbar: safely('hotbar', nil) { hotbar_state(l6) }, hotmagic: safely('magic hotbar', nil) { hotmagic_state(l6) },
       **HOT_SPLITS.to_h { |part| [part.to_sym, safely('magic hotbar', nil) { hotmagic_state(l6, part) }] }, hotfav: safely('favorites hotbar', nil) { hotfav_state(l6) }, quick: quick_shown, quick_box: @quick_box, hot_menu: hot_menu_state, disarm_box: safely('disarms', nil) { disarm_state }, gone_box: safely('where it went', nil) { gone_look(l6) }, wheel: s['wheel-scroll'] != false, styles: style_view, fill: fill_view(s), fill_bottom: bottom_view(s), dialog: board?(s['design']) ? dialog_view : nil, lists: board?(s['design']) ? list_view : nil, story: story_state, story_menu: story_menu_state, prompt: prompt_state, map: safely('map', nil) { LodeMap.state(behind: battle_map?(l6)) }, battle_map: (LodeMap.backdrop if battle_map?(l6)), icons: s['icons'], icon_color: s['icon-color'], doll: s['doll'], doll_hurt: s['doll-hurt-only'] == true, look: @look, gender: character_gender, race: character_race, story_native: story_native?, feed_pictures: feed_pictures?, icon_sizes: { effects: s['effect-icons'], creatures: s['creature-icons'], players: s['player-icons'], gems: s['gem-icons'] }, grind: grind_state, resource_type: (Resources.type.to_s rescue nil), profession: (Stats.prof.to_s rescue nil)
     }
@@ -88,6 +88,7 @@ module Lode
     (0..Icons::RING_STEPS).each { |k| Icons.ensure_ring(dir, k) }
     RtArt.ensure(dir)
     safely('grayscale pictures', nil) { Pictures.ensure_gray(dir) }
+    safely('grayscale custom pictures', nil) { CustomArt.ensure_gray }
     safely('traced art', nil) do
       Traced.ensure_msg(dir)
     end

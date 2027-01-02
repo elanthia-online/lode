@@ -45,12 +45,13 @@ module Lode
     end
 
     # One that cannot be read, made or written is left out, whatever its error, and tried again at the next start.
-    def self.make_grays(kind, place, how)
+    # from, every: where they are and their names, for pictures LODE does not come with (CustomArt).
+    def self.make_grays(kind, place, how, from = File.join(DIR, kind), every = names(kind).keys)
       list = File.join(place, GRAY_LIST)
       made = made_list(list)
       sums = {}
-      fresh = names(kind).keys.count do |name|
-        bytes = File.binread(File.join(DIR, kind, "#{name}.png"))
+      fresh = every.count do |name|
+        bytes = File.binread(File.join(from, "#{name}.png"))
         sum = Zlib.crc32(bytes).to_s(16)
         target = File.join(place, "#{name}.png")
         known = made[name] == sum && File.file?(target)
@@ -337,6 +338,7 @@ module Lode
     # Its picture in full color, or in grayscale (made in data/lode), never
     # tinted; nil when it has none.
     def self.url(src, drawn, gray: false)
+      return CustomArt.url(src, drawn, gray: gray) if drawn.to_s.start_with?(CustomArt::PRE)
       return unless have?(drawn)
 
       Pictures.url(src, 'hotbar', name_of(drawn), gray: gray)

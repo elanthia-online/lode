@@ -16,7 +16,7 @@ module Lode
   BATTLE_GROUP_CELL = [150, 230].freeze # one of your group: the narrowest and the widest
   BATTLE_GROUP_BAR = 4
   BATTLE_GROUP_ALIGNS = { 'left' => 'At the left', 'center' => 'In the middle', 'right' => 'At the right',
-                          'doll' => 'Under your doll, where there is room' }.freeze
+                          'doll' => 'Your group under your doll, where there is room' }.freeze
   BATTLE_GROUP_MARKS = 4 # the most statuses before a name
   BATTLE_GROUP_WIDE = 320 # the widest one of them is with a line of injuries, which wants the room
   # An area in few letters, for the line of injuries under one of your group.
@@ -259,7 +259,7 @@ module Lode
       end
       @battle_doll_drawn = side && (side[:zoom] * 100).round unless bt[:whole] # (for its menu: the size it has room for)
       x0, wide, foot, mine = battle_side(l, src, m, side, w, h)
-      bt = bt.merge(group: nil) if battle_group_under(l, src, bt, side && [mine, side[:w]], foot, h)
+      bt = battle_group_under(l, src, bt, side && [mine, side[:w]], foot, h) || bt
       # The map behind the creatures: under all of the part, its strip over the top of their side.
       back = battle_map(src, bt, m[:battle_map], [x0, title_px, wide, h - title_px], [w, whole])
       field = []
@@ -701,20 +701,22 @@ module Lode
     (tall * rows) + 2
   end
 
-  # Them under your doll and all that stands under it, where that is asked and the column
-  # has the room for one of them at least: one under the other, as many as it holds.
-  # @return [Boolean] whether they are drawn there (and so not along the top)
+  # Your group under your doll and all that stands under it, where that is asked and the
+  # column has the room for one of them at least: one under the other, as many as it holds.
+  # The room's other players keep the top.
   # side: the column's left edge and width. foot: where what stands in it ends.
+  # @return [Hash, nil] BATTLE's state with those left for the top, or nil where the group is not drawn here
   def self.battle_group_under(l, src, bt, side, foot, h)
-    return false unless side && foot && bt[:group] && bt.dig(:people, :align) == 'doll'
+    return nil unless side && foot && bt[:group] && bt.dig(:people, :align) == 'doll'
 
+    ours, others = bt[:group].partition { |pc| pc[:group] != false }
     rows = (h - foot - 4) / battle_member_h(battle_group_hurt?(bt))
-    return false if rows < 1
+    return nil if rows < 1 || ours.empty?
 
     own = []
-    battle_group_row(own, src, bt, side[1], h, foot + 2, most: rows)
-    l.concat(shift(own, side[0], 0))
-    true
+    battle_group_row(own, src, bt.merge(group: ours), side[1], h, foot + 2, most: rows)
+    l.concat(shift(own.map { |ly| ly[:kind] == :region ? ly.merge(key: ly[:key].sub(/\A(grp|ghurt)_/, '\1_u')) : ly }, side[0], 0))
+    bt.merge(group: bt.dig(:people, :room) ? others : nil)
   end
 
   # One of them. Those of your group whose injuries are shown (pc[:marks]) have

@@ -12729,16 +12729,24 @@ RSpec.describe 'lode.lic' do
         draw = ->(foot, h, look = bt) { [].tap { |l| @drawn = suite.battle_group_under(l, spec.art, look, [600, 200], foot, h) } }
         names = ->(l) { l.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('grp_') } }
         l = draw.call(300, 300 + 4 + (tall * 3))
-        expect(@drawn).to be(true)
-        expect(names.call(l).map { |r| r[:key] }).to eq(%w[grp_0 grp_1 grp_2])
+        expect(@drawn).to include(group: nil) # no room's players asked for: nothing is left for the top
+        expect(names.call(l).map { |r| r[:key] }).to eq(%w[grp_u0 grp_u1 grp_u2])
         expect(names.call(l).map { |r| r[:x1] }.uniq.size).to eq(1) # one under the other
         expect(names.call(l)).to all(satisfy { |r| r[:x1] >= 600 && r[:x2] <= 800 && r[:y1] >= 300 })
         two = draw.call(300, 300 + 4 + (tall * 2))
-        expect(names.call(two).map { |r| r[:key] }).to eq(%w[grp_0 grp_more])
+        expect(names.call(two).map { |r| r[:key] }).to eq(%w[grp_u0 grp_umore])
         expect(draw.call(300, 300 + tall)).to be_empty # no room for one: they keep the top
-        expect(@drawn).to be(false)
+        expect(@drawn).to be_nil
         expect(draw.call(300, 900, bt.merge(people: bt[:people].merge(align: 'center')))).to be_empty
-        expect(suite.battle_group_under([], spec.art, bt, nil, nil, 900)).to be(false) # no doll
+        expect(suite.battle_group_under([], spec.art, bt, nil, nil, 900)).to be_nil # no doll
+        # The room's other players are never moved: they keep the top.
+        others = [{ name: 'Somebody', group: false }, { name: 'Another', group: false }]
+        room = bt.merge(group: [others[0], group[0], others[1]], people: bt[:people].merge(room: true))
+        under = draw.call(300, 900, room)
+        expect(names.call(under).map { |r| r[:label] }.join).to include('Ally').and(satisfy { |s| !s.include?('Somebody') })
+        expect(@drawn[:group]).to eq(others)
+        expect(draw.call(300, 900, room.merge(group: others))).to be_empty # none of your group: nothing under the doll
+        expect(@drawn).to be_nil
       end
 
       it 'gives the toolbar a third row while arranging in a narrow window, so HIDDEN is never cut off' do

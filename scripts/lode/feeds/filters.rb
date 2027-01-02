@@ -658,12 +658,14 @@ module LodeFilters
                                   /\AThe mesmerizing sway of body and blade glides to its inevitable end with one final twirl of \w+'s /,
                                   /\AWith a broad flourish, \w+ sweeps \w+ .+ into a whirling display /).freeze
   OTHERS_MOVE_NOT = /"|\b(?:you|your|yours|yourself)\b|\b(?:search|skinn|gather|loot|point|nod|wave|smile|bow|whisper)(?:s|es|d|ed|ded|ing|ding)?\b/i.freeze
+  # What a creature does, told with the player's name first: never this rule's to hide.
+  OTHERS_MOVE_FOE = /\A\s*(?:[A-Z][a-z]+ (?:manages to (?:evade|dodge|block|parry)|notices|is \w+(?: \w+){0,4} by)\b|An empty void opens beside)|\bmental struggle\b|\bglances in \w+ direction\b/.freeze
   OTHERS_MOVE_ROOM = /<style|<component|<inv |You also see|Also here/.freeze # (a room's own text, or a list)
 
   def others_move?(line, plain_line)
     plain = plain_line.strip
     return true if plain.match?(OTHERS_MOVE_TARGET)
-    return false if plain.match?(OTHERS_MOVE_NOT) || line.match?(OTHERS_MOVE_ROOM)
+    return false if plain.match?(OTHERS_MOVE_NOT) || plain.match?(OTHERS_MOVE_FOE) || line.match?(OTHERS_MOVE_ROOM)
     return true if plain.match?(OTHERS_MOVE_ENDS)
 
     # (scenery has an id below zero as a player has: the first link has to be somebody in the room)

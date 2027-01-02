@@ -3706,6 +3706,15 @@ RSpec.describe 'lode.lic' do
         mine = 'Bloodstained light spills down from the heavens in an undulating deluge, bathing you in a cascade of transcendent power!'
         expect(filters.others_move?(mine, mine)).to be(false)
         %w[nods waved bowing].each { |verb| line = "#{ally} #{verb} at #{troll}."; expect(filters.others_move?(line, filters.plain_text(line))).to be(false), verb }
+        # a creature's doing told with the player's name first stays; the player's own aura or spell goes
+        ["#{ally} manages to evade #{troll}!", "#{ally} manages to dodge #{troll}'s blow!", "#{ally} is knocked to the ground by #{troll}!", "#{ally} notices #{troll} botch an attempt at concealing himself.",
+         "An empty void opens beside #{ally}, and #{troll} emerges from the emptiness as it quickly closes behind it.", "#{ally} and #{troll} appear to be in a violent mental struggle!",
+         "As #{ally} seeks the solace of the shadows, #{troll} glances in her direction and a burst of colored light throws the darkness back."].each do |line|
+          expect(filters.others_move?(line, filters.plain_text(line))).to be(false), line
+        end
+        ["The flaming aura surrounding #{ally} lashes out at #{troll}, but it manages to dodge the licking flames!", "#{ally}'s spell is deflected by #{troll}'s barrier in a flash of red light!"].each do |line|
+          expect(filters.others_move?(line, filters.plain_text(line))).to be(true), line
+        end
         blade = "#{ally} swings a nodachi at #{troll} from his bowstring, unwavering!"
         expect(filters.others_move?(blade, filters.plain_text(blade))).to be(true) # (a word that only starts like one of those)
         # what your own things do by themselves goes; somebody quoting such a line is speech, and stays
@@ -9777,7 +9786,9 @@ RSpec.describe 'lode.lic' do
         ['rolls over onto its side with a whimper before surrendering to death.', 'utters a garbled, sibilant phrase.', 'darts into the shadows.', 'is forced out of hiding!',
          'loses its balance and falls over.', 'stands up with a grunt.', 'is rooted in place!', 'is vulnerable to the heat!', 'slowly comes back to consciousness.',
          'steeples his clawed fingers together, murmuring a quick incantation.', 'is no longer protected by the shimmering field of energy.',
-         'becomes ensnared in thick strands of webbing!', 'stands back up with a grunt.', 'is startled awake!', 'curls up defensively.', 'staggers slightly, swaying about in a daze.',
+         'becomes ensnared in thick strands of webbing!', 'bursts through a rusted wall panel.', 'swoops down from high overhead!', 'snarls menacingly as she advances!',
+         'lifts up the end of its huge tail and slams it into the floor, shaking everything violently!', 'appears less powerful.', 'flesh wounds regenerate quickly.', 'dazed expression clears.',
+         'stands back up with a grunt.', 'is startled awake!', 'curls up defensively.', 'staggers slightly, swaying about in a daze.',
          'slowly waves his hand!', 'clumsily twists her palsied hands into a spell form.', 'raises her rusty voice to sing an unearthly shanty.',
          'blends with the shadows, moving too swiftly for the eye to follow.', 'turns and runs screaming into the distance, never to be seen again.',
          'is lying down -- attempting to shield trample him would be a rather awkward proposition.', 'is unable to avoid being injured by the firestorm!'].each do |rest|
@@ -9828,7 +9839,7 @@ RSpec.describe 'lode.lic' do
         allow(suite).to receive(:sleep)
         suite.settings.merge!('battle-loot' => false, 'battle-flavor' => true)
         LodeFilters.combat_filter_mode = 'all'
-        vars = %i[@loot_seen @loot_base @loot_clear_at @loot_clear_looked @loot_seen_new @loot_seen_at]
+        vars = %i[@loot_seen @loot_base @loot_clear_at @loot_clear_looked @loot_seen_new @loot_seen_at @loot_clear_owed]
         as = ->(state) { vars.to_h { |v| [v, suite.instance_variable_get(v)] }.tap { vars.each { |v| suite.instance_variable_set(v, state[v]) } } }
         line = ->(does) { "<pushBold/>A #{bold.('cave troll').delete_prefix('<pushBold/>')} #{does}.\r\n" }
         plain = ->(does) { "A cave troll #{does}." }
@@ -9874,6 +9885,33 @@ RSpec.describe 'lode.lic' do
         held.close
         suite.loot_seen_save
         expect(on_disk.call).to have_key(plain.('stretches'))
+        # a clear while the lock is held writes nothing: the next write takes the line out and tells the others
+        refuse = nil
+        allow(File).to receive(:rename).and_wrap_original { |m, from, to| refuse && to.end_with?(refuse) ? raise(Errno::EACCES) : m.call(from, to) }
+        told = -> { JSON.parse(File.read(suite.loot_clear_path)).flat_map { |one| Array(one['lines']) } }
+        held = File.open("#{suite.loot_seen_path}.lock", File::RDWR | File::CREAT)
+        held.flock(File::LOCK_EX)
+        expect(suite.loot_seen_clear('lines' => [plain.('stretches')])).to eq(1)
+        expect([on_disk.call.key?(plain.('stretches')), suite.instance_variable_get(:@loot_clear_told)]).to eq([true, false])
+        held.flock(File::LOCK_UN)
+        held.close
+        suite.loot_seen_save
+        expect([on_disk.call.key?(plain.('stretches')), suite.loot_seen_rows.map(&:first).include?(plain.('stretches')), told.call.include?(plain.('stretches'))]).to eq([false, false, true])
+        # ... and so does a clear that was told while the table could not be written
+        refuse = suite::LOOT_SEEN_FILE
+        expect(suite.loot_seen_clear('lines' => [plain.('growls')])).to eq(1)
+        expect([on_disk.call.key?(plain.('growls')), suite.instance_variable_get(:@loot_seen_new)]).to eq([true, true])
+        refuse = nil
+        suite.loot_seen_save
+        expect([on_disk.call.key?(plain.('growls')), suite.loot_seen_rows.map(&:first).include?(plain.('growls')), suite.instance_variable_get(:@loot_clear_owed)]).to eq([false, false, []])
+        # a line counted while the table is written is in the next write
+        once = true
+        allow(suite).to receive(:loot_write).and_wrap_original { |m, *args| (once && (once = false).nil?) || learn.call('blinks', 1) if once; m.call(*args) }
+        learn.call('hums', 1)
+        suite.loot_seen_save
+        expect([on_disk.call.key?(plain.('blinks')), suite.loot_seen_rows.to_h[plain.('blinks')], suite.instance_variable_get(:@loot_seen_new)]).to eq([false, 1, true])
+        suite.loot_seen_save
+        expect(on_disk.call[plain.('blinks')]).to eq(1)
       ensure
         held&.close unless held&.closed?
         suite.settings['battle-flavor'] = false

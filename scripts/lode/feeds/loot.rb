@@ -54,7 +54,9 @@ module Lode
     /\b(?:falls over|knocked (?:down|to the ground|out of)|to the ground|stands up|(?:to|onto|on) (?:his|her|its) feet|standing position|struggles to rise|rises? (?:slowly|fluidly|back)|leaps up|jerks up)\b/i,
     /\b(?:rooted|stunned|unconscious|consciousness|awareness|recovers|recover (?:his|her|its)|vulnerable|no longer|less protected|protected by|weak and feeble|sluggish\w*|dazed)\b/i,
     /\b(?:confusion|somehow different|slow down|distracted|panic\w*|terror|recoils|freezes|dodges|evades?|favor (?:his|her|its) wounded|surrounded by|buffeted|convulses|pinned|tumbles)\b/i,
-    /\b(?:webbed|loses (?:an?|his|her|its)|lose an aura|less (?:imposing|confident|nimble)|does not seem to be affected|regain focus)\b/i
+    /\b(?:webbed|loses (?:an?|his|her|its)|lose an aura|less (?:imposing|confident|nimble)|does not seem to be affected|regain focus)\b/i,
+    # (a way of arriving the arrivals rule does not know, the start of an attack, a change of strength)
+    /\b(?:bursts through|emerges|forms from|swoops|slams|advances|less powerful|regenerates?|with power|expression clears)\b/i
   ).freeze
   LOOT_KEYS = { 'battle-loot'         => 'Treasure: what a search or skinning gave, over its creature and not in the story',
                 'battle-arrivals'     => 'Arrivals and departures: not in the story (the pictures show them)',
@@ -372,7 +374,9 @@ module Lode
       end
     end
     nil
-  rescue SystemCallError
+  rescue SystemCallError => e
+    Lode.debug "repeated lines: nothing is saved (#{e.class}: #{loot_seen_path}.lock)" unless @loot_lock_said
+    @loot_lock_said = true
     nil
   end
 
@@ -442,7 +446,9 @@ module Lode
     gone = before - @loot_seen.size
     @loot_clear_at = one['at']
     @loot_clear_told = loot_clear_tell(one)
-    loot_seen_save([one]) # (out of the file too, whether or not the others could be told)
+    (@loot_clear_owed ||= []) << [one, @loot_clear_told] # (kept until the file has it: a write that fails is tried again)
+    @loot_clear_owed.shift while @loot_clear_owed.size > LOOT_CLEARS
+    loot_seen_save # (out of the file too, whether or not the others could be told)
     gone
   rescue StandardError
     0
@@ -525,11 +531,15 @@ module Lode
   # Written from the part's own tick, not while a line of the game waits. Every character's LODE
   # shares the file: what this one counted since it last read it is added to what the file has
   # now, so two that learn different lines keep both, and a line cleared meanwhile stays cleared.
-  # clears: what this LODE has just cleared, taken out of the file too.
-  def self.loot_seen_save(clears = [])
+  # What this LODE cleared is taken out of the file too, and the others are told of it, at
+  # this write or, where that fails, at the next one that works.
+  def self.loot_seen_save
     loot_clears_apply(now: true)
     @loot_seen_new = false
     @loot_seen_at = Time.now.to_f
+    owed = (@loot_clear_owed || []).dup
+    owed.each { |pair| pair[1] ||= loot_clear_tell(pair[0]) }
+    clears = owed.map(&:first)
     done = loot_locked do
       mine = (@loot_seen || {}).dup
       base = @loot_base || {}
@@ -545,13 +555,15 @@ module Lode
       end
       next false unless loot_write(loot_seen_path, JSON.generate(disk))
 
-      # (a line counted while this was written is not lost)
-      (@loot_seen || {}).each { |line, n| (more = n - mine[line].to_i).positive? && (disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min) }
+      # (a line counted while this was written is not lost: it is over what the file has, for the next write)
       @loot_base = disk.dup
+      (@loot_seen || {}).each { |line, n| (more = n - mine[line].to_i).positive? && (disk[line] = [disk[line].to_i + more, LOOT_SAME + 1].min) }
+      @loot_seen_new = true unless disk == @loot_base
       @loot_seen = disk
+      (@loot_clear_owed || []).reject! { |pair| pair[1] && owed.any? { |old| old.equal?(pair) } }
       true
     end
-    @loot_seen_new = true unless done # (the next turn writes it)
+    @loot_seen_new = true if !done || !(@loot_clear_owed || []).empty? # (the next turn writes it)
     nil
   rescue StandardError
     @loot_seen_new = true

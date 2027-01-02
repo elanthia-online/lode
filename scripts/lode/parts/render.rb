@@ -155,12 +155,19 @@ module Lode
     filters_in = over && x - spare + 8 + menus_w <= right
     rows = over && !filters_in ? 2 : 1
     dx, dy = rows == 2 ? [4 - (left_end + 9), TOOLBAR_H] : [filters_in ? -spare : 0, 0]
+    # Too wide for that second row as well (arranging, in a narrow window): the tools get a third, under the filters.
+    rows = 3 if rows == 2 && x + dx > right
     if over
       seg = l.slice!(mark..)
       seg = seg.drop(tools_at[0] - mark) if filters_in
+      if rows == 3
+        l.concat(shift(seg.first(tools_at[0] - mark), dx, dy))
+        seg = seg.drop(tools_at[0] - mark)
+        dx, dy = 4 - tools_at[1], TOOLBAR_H * 2
+      end
       l.concat(shift(seg, dx, dy))
       menus.concat(tool_menus.map { |menu| shift(menu, dx, dy) })
-      x = rows == 2 ? left_end : x - spare
+      x = rows > 1 ? left_end : x - spare
     else
       menus.concat(tool_menus)
     end

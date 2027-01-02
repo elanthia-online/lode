@@ -12720,6 +12720,25 @@ RSpec.describe 'lode.lic' do
         expect(suite::BATTLE_KEYS).to include('battle-doll-status')
       end
 
+      it 'gives the toolbar a third row while arranging in a narrow window, so HIDDEN is never cut off' do
+        base = spec.fresh_model
+        m = base.merge(l6: (base[:l6] || {}).merge(arrange: true, hidden: %w[map rt]))
+        chips = ->(l) { l.select { |ly| ly[:kind] == :region && ly[:key].to_s.start_with?('l6_', 'pf_', 'dlg_') } }
+        wide, _, wide_rows = suite.l6_toolbar(m, spec.art, 2000)
+        expect(wide_rows).to eq(1)
+        tools = chips.call(wide).select { |ly| %w[l6_arrange l6_menu].include?(ly[:key]) }
+        least = (tools.map { |ly| ly[:x2] }.max - tools.map { |ly| ly[:x1] }.min).ceil + 12 # the tools by themselves
+        seen = (least..2000).step(10).map do |cw|
+          l, tall, rows = suite.l6_toolbar(m, spec.art, cw)
+          expect(tall).to eq(suite::TOOLBAR_H * rows), cw.to_s
+          expect(chips.call(l).map { |ly| ly[:key] }).to include(*chips.call(wide).map { |ly| ly[:key] }.grep(/\Al6_/)), cw.to_s
+          expect(chips.call(l).map { |ly| ly[:x2] }.max).to be <= cw, cw.to_s
+          expect(chips.call(l).find { |ly| ly[:key] == 'l6_menu' }[:y1]).to be >= suite::TOOLBAR_H * 2 if rows == 3
+          rows
+        end
+        expect(seen.uniq.sort).to eq([1, 2, 3])
+      end
+
       it 'writes the time left under each status, debuff and buff beside the doll, with a switch, and makes the room for it' do
         %w[DEFAULT_SETTINGS BATTLE_KEYS].each { |c| expect(suite.const_get(c)).to include('battle-doll-times') }
         expect(suite::PART_SWITCHES['battle']).to include('battle-doll-times' => 'true')

@@ -10316,6 +10316,14 @@ RSpec.describe 'lode.lic' do
         expect(suite).to have_received(:quiet_job).exactly(3).times
         suite.bleed_ask(last + suite::BLEED_GAP)
         expect(suite).to have_received(:quiet_job).exactly(4).times
+        # the computer's clock set back: no second one at once, and the next is not years away
+        allow(suite).to receive(:model).and_return(me.merge(wounds: { 'back' => [3, 0] }))
+        suite.bleed_ask(last + suite::BLEED_GAP - 1)
+        expect(suite).to have_received(:quiet_job).exactly(4).times
+        suite.bleed_ask(last - 86_400)
+        expect(suite).to have_received(:quiet_job).exactly(5).times
+        suite.bleed_ask(last - 86_400 - suite::BLEED_AGAIN)
+        expect(suite).to have_received(:quiet_job).exactly(6).times
       ensure
         suite.bleed_listen(false)
       end
@@ -12063,20 +12071,27 @@ RSpec.describe 'lode.lic' do
           expect(now.call).to eq(before)
           expect(pack.view[:count]).to eq(0)
         end
-        # the worker is stopped there
+        # the worker is stopped there: the stop waits until it has done with the rooms
         reached = Queue.new
-        worker = Thread.new { pack.put_on([good[0], good[1].merge('rooms' => half.(-> { reached << true; sleep 30 }))]) }
+        done = false
+        worker = Thread.new do
+          pack.put_on([good[0], good[1].merge('rooms' => half.(-> { reached << true; sleep 0.3; done = true }))])
+          sleep 30
+        end
         pack.instance_variable_set(:@keeper, worker)
         Timeout.timeout(5) { reached.pop }
         expect(now.call).not_to eq(before)
-        pack.stop
-        expect(worker.alive?).to be(false)
+        Timeout.timeout(5) { pack.stop }
+        expect([worker.alive?, done]).to eq([false, true])
         expect(now.call).to eq(before)
         # a file of the folder that is no room file is left out, and the others go on as before
-        [{ 'rooms' => 'unfinished' }, good[0].merge('rooms' => { '1' => [1, 2, 3] }), good[0].merge('rooms' => { 'x' => [1, 2, 3, 4] }), good[0].merge('title' => nil), [1]].each_with_index do |bad, i|
+        [{ 'rooms' => 'unfinished' }, good[0].merge('rooms' => { '1' => [1, 2, 3] }), good[0].merge('rooms' => { 'x' => [1, 2, 3, 4] }), good[0].merge('title' => nil), [1],
+         good[0].merge('rooms' => { '9' * 30 => [1, 2, 3, 4] }), good[0].merge('image' => '../town_environs.png'), good[0].merge('plain' => 'a/b.png')].each_with_index do |bad, i|
           File.write(File.join(pack.folder, "zz#{i}.json"), JSON.generate(bad))
         end
         expect(pack.read_all).to eq(good)
+        # (a picture is a file of the maps folder by its name alone, whether or not such a file is there)
+        expect([{}, { 'image' => '../town_environs.png' }, { 'plain' => '../x.png' }, { 'plain' => 'C:/x.png' }].map { |part| pack.sound?(good[0].merge(part)) }).to eq([true, false, false, false])
         settled
         pack.tick
         expect(pack.view[:count]).to eq(2)
@@ -12096,6 +12111,64 @@ RSpec.describe 'lode.lic' do
         pack.tick
         expect(rooms[2].image).to eq('town_environs.png')
         expect(pack.view).to include(script: true, have: true)
+        # ... and the map fix writes nothing there either
+        allow(::LodeMap).to receive(:respond)
+        ::LodeMap.fix_mode(true)
+        expect(::LodeMap).to have_received(:respond).with(/and stop ;regional_maps if it runs/)
+        expect(::LodeMap.instance_variable_get(:@fix_mode)).not_to be(true)
+      end
+
+      it 'puts the rooms back when taking the maps off was cut short, and keeps a title a room had of its own' do
+        pack.take(packed(set), 'a' * 64)
+        settled
+        good = pack.read_all
+        first = rooms.compact.select { |r| good[0]['rooms'].key?(r.id.to_s) }.min_by(&:id)
+        first.tags << "meta:mapname:#{good[0]['title']}" # the very title LODE adds, there before it
+        before = rooms.compact.map { |r| [r.image, r.image_coords, r.tags.dup] }
+        now = -> { rooms.compact.map { |r| [r.image, r.image_coords, r.tags] } }
+        pack.put_on(good)
+        expect(first.tags.count("meta:mapname:#{good[0]['title']}")).to eq(2)
+        changed = rooms.compact.reject { |r| r.image == 'old.png' }
+        expect(changed.size).to be > 1
+        fail_once = true
+        changed.last.define_singleton_method(:image=) { |name| fail_once ? (fail_once = false; raise 'cut short') : super(name) }
+        expect { pack.take_off }.to raise_error('cut short')
+        expect(now.call).not_to eq(before)
+        pack.stop
+        expect(now.call).to eq(before)
+        # a stop from inside the worker's own look ends the worker too
+        stub_const('XMLData', double(game: 'GS3'))
+        pack.start
+        worker = pack.instance_variable_get(:@keeper)
+        allow(pack).to receive(:tick) { pack.stop }
+        Timeout.timeout(10) { worker.join }
+        expect(now.call).to eq(before)
+      end
+
+      it 'keeps what the rooms were while ;regional_maps has them, for when the maps go off or on again' do
+        before = rooms.compact.map { |r| [r.image, r.image_coords, r.tags.dup] }
+        now = -> { rooms.compact.map { |r| [r.image, r.image_coords, r.tags] } }
+        had = rooms.compact.sum { |r| r.tags.grep(/\Ameta:map/).size }
+        pack.take(packed(set), 'a' * 64)
+        settled
+        pack.tick
+        titled = rooms.compact.sum { |r| r.tags.grep(/\Ameta:map/).size }
+        expect(titled).to be > had
+        running = true
+        Script.define_singleton_method(:running?) { |name| running && name == 'regional_maps' }
+        2.times { pack.tick }
+        expect(rooms.compact.sum { |r| r.tags.grep(/\Ameta:map/).size }).to eq(had) # that script titles them itself
+        pack.stop # while it runs: the rooms are that script's to keep
+        expect(now.call).not_to eq(before)
+        running = false
+        pack.tick # on again here, and once
+        expect(rooms.compact.sum { |r| r.tags.grep(/\Ameta:map/).size }).to eq(titled)
+        running = true
+        pack.tick
+        running = false
+        settings['regional-maps'] = false
+        pack.tick
+        expect(now.call).to eq(before)
       end
     end
 

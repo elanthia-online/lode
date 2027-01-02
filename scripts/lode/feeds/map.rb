@@ -651,7 +651,7 @@ module LodeMap
 
     def fix_mode(on)
       # What fix mode sets is meant for the map database, and these maps are not in it.
-      return respond('[map fix: switch the redrawn maps off first (SETTINGS, Map, or ;lode --regional-maps=off)]') if on && Lode::MapPack.view[:count].positive?
+      return respond('[map fix: switch the redrawn maps off first (SETTINGS, Map, or ;lode --regional-maps=off; and stop ;regional_maps if it runs)]') if on && Lode::MapPack.redrawn?
 
       @fix_mode = on ? true : false
       @fix_click = nil
@@ -712,10 +712,10 @@ module LodeMap
     # ;map fix: two corners set the room's square on this map (in memory, as ;map does).
     def fix_click(x, y)
       # (asked again at every click: the redrawn maps may have been put on since fix mode began)
-      if Lode::MapPack.view[:count].positive?
+      if Lode::MapPack.redrawn?
         @fix_mode = false
         @fix_click = nil
-        return respond('[map fix: off. The redrawn maps are on now: switch them off first (SETTINGS, Map, or ;lode --regional-maps=off)]')
+        return respond('[map fix: off. The redrawn maps are on now: switch them off first (SETTINGS, Map, or ;lode --regional-maps=off; and stop ;regional_maps if it runs)]')
       end
       unless @fix_click
         @fix_click = [x, y, @map]

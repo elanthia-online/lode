@@ -107,7 +107,7 @@ module Lode
     icon = bleed_icon?
     wounds = (model || {})[:wounds] || {}
     sig = [icon, wounds, @bleed_news.to_i]
-    return if sig == @bleed_sig && !(icon && @bleed_asked && now - @bleed_asked >= BLEED_AGAIN)
+    return if sig == @bleed_sig && !(icon && @bleed_asked && (now - @bleed_asked).abs >= BLEED_AGAIN) # (whichever way the clock went)
 
     # (until a HEALTH was read, a deep wound may be one that is bandaged already)
     open = @bleed_read ? !@bleed.empty? : wounds.any? { |_, (wound, _)| wound.to_i > 1 }
@@ -117,7 +117,7 @@ module Lode
       return
     end
     # (when the last one went to the game, which switching the marks off and on does not forget)
-    return if (@bleed_sent && (now - @bleed_sent).between?(0, BLEED_GAP - 0.001)) || bleed_dead? || LodeCharManager.open? || Script.running?('go2')
+    return if (@bleed_sent && (now - @bleed_sent).abs < BLEED_GAP) || bleed_dead? || LodeCharManager.open? || Script.running?('go2')
 
     asked = quiet_job do
       rows = bleed_read(Lich::Util.quiet_command_xml('health', /#{Regexp.escape(BLEED_OPENS)}/, /<prompt time=/))

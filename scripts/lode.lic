@@ -105,7 +105,7 @@
     *lode calendar [words]      - the events calendars (or *lode cal)
     *lode disarms               - the rooms you lost an item in
     *lode filter spam|animals|flares|combat [mode] - story filters
-    *lode filter preps [clear <number>|all] - the preps it learned to hide
+    *lode filter preps [clear <number>|clear all] - the preps it hides
     *lode gone [words]          - the items that left you, and where
     *lode inventory [words]     - search what you wear and carry
     *lode messaging help        - messaging markers

@@ -5,6 +5,7 @@
 require 'digest'
 require 'fileutils'
 require 'json'
+require 'monitor'
 require 'rubygems/package'
 require 'stringio'
 require 'zlib'
@@ -29,6 +30,10 @@ module Lode
     SIDE = 16_384 # and a picture's longest side, in pixels
     CHECK_SECS = 3
     STOP_WAIT = 2 # seconds for the worker to end
+    # Whoever changes the rooms holds this, and the worker is only ever stopped by one who
+    # holds it: so never halfway through putting the maps on or taking them off.
+    GUARD = Monitor.new
+    FILE_NAME = /\A[a-z0-9][a-z0-9_-]{0,79}\.png\z/.freeze # a picture of the maps folder, and nothing else
 
     @said = nil # how the last try ended
     @step = nil # what it is doing now
@@ -191,8 +196,9 @@ module Lode
       @have = @script = @seen = nil
       return unless XMLData.game.to_s.start_with?('GS')
 
+      turn = @turn = Object.new
       @keeper = Thread.new do
-        loop do
+        while @turn.equal?(turn) # (stopped from inside a look: that was the last one)
           begin
             tick
           rescue StandardError => e
@@ -203,16 +209,19 @@ module Lode
       end
     end
 
-    # (the worker is gone before the maps are taken off: what it had put on so far is on record)
+    # The worker is gone before the maps are taken off, and it is never stopped while it changes a room.
     def self.stop
       keeper = @keeper
-      @keeper = nil
+      @keeper = @turn = nil
       if keeper && keeper != Thread.current
-        keeper.kill
+        GUARD.synchronize { keeper.kill }
         keeper.join(STOP_WAIT)
       end
       take_off
     end
+
+    # Whether the rooms have the redrawn maps now, from here or from ;regional_maps.
+    def self.redrawn? = (@on && !@on.empty?) || @script ? true : false
 
     # Puts the maps on, off, or on again: after a download (here or in another
     # LODE), a choice in SETTINGS, or a map database reload, which makes every room anew.
@@ -220,7 +229,7 @@ module Lode
       # ;regional_maps does the same without LODE; where it runs, it has them.
       if (@script = Script.running?('regional_maps') ? true : false)
         @have = true
-        @on = nil
+        hand_over
         return
       end
       at = File.directory?(folder) ? File.mtime(folder) : nil
@@ -238,8 +247,9 @@ module Lode
 
     # A room file as put_on needs it: names, and every room a box of four whole numbers.
     def self.sound?(map)
-      map.is_a?(Hash) && %w[image title short].all? { |key| map[key].is_a?(String) && !map[key].empty? } && map['rooms'].is_a?(Hash) && !map['rooms'].empty? &&
-        map['rooms'].all? { |id, box| id.to_s.match?(/\A\d+\z/) && box.is_a?(Array) && box.size == 4 && box.all?(Integer) }
+      map.is_a?(Hash) && %w[title short].all? { |key| map[key].is_a?(String) && !map[key].empty? } && map['image'].to_s.match?(FILE_NAME) &&
+        (map['plain'].nil? || map['plain'].to_s.match?(FILE_NAME)) && map['rooms'].is_a?(Hash) && !map['rooms'].empty? &&
+        map['rooms'].all? { |id, box| id.to_s.match?(/\A\d{1,7}\z/) && box.is_a?(Array) && box.size == 4 && box.all?(Integer) }
     end
 
     # The maps whose pictures are the ones their click boxes were made for.
@@ -268,49 +278,78 @@ module Lode
       list = Room.list
       return if list.nil? || list.empty? # not read yet: at the next look
 
-      # Each change is on record before it is made: a stop or an error halfway leaves
-      # take_off everything it needs to put the rooms back as they were.
-      @before ||= {}.compare_by_identity
-      @on ||= []
-      maps.each do |map|
-        @on << (one = [map, [], nil])
-        rooms = map['rooms'].filter_map do |id, box|
-          room = list[id.to_i] or next
-          @before[room] ||= [room.image, room.image_coords]
-          room.image = map['image']
-          room.image_coords = box
-          room
+      GUARD.synchronize do
+        # Each change is on record before it is made: an error halfway leaves
+        # take_off everything it needs to put the rooms back as they were.
+        @before ||= {}.compare_by_identity
+        @ours ||= {}
+        @on ||= []
+        maps.each do |map|
+          @on << (one = [map, [], nil])
+          @ours[map['image']] = true
+          rooms = map['rooms'].filter_map do |id, box|
+            room = list[id.to_i] or next
+            @before[room] ||= [room.image, room.image_coords]
+            room.image = map['image']
+            room.image_coords = box
+            room
+          end
+          first = rooms.min_by(&:id) or next
+          one[2] = first
+          ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"].reverse_each do |tag|
+            one[1].unshift(tag)
+            first.tags.unshift(tag)
+          end
         end
-        first = rooms.min_by(&:id) or next
-        one[2] = first
-        ["meta:mapname:#{map['title']}", "meta:mapshortname:#{map['short']}"].reverse_each do |tag|
-          one[1].unshift(tag)
-          first.tags.unshift(tag)
-        end
+        @on.select! { |_, _, first| first }
+        LodeMap.pictures_changed(names_of(@on)) unless @on.empty?
       end
-      @on.select! { |_, _, first| first }
-      LodeMap.pictures_changed(names_of(@on)) unless @on.empty?
     rescue StandardError
       take_off
       raise
     end
 
-    # The usual maps again. A room something else has given another picture since is left as it is.
-    def self.take_off
-      on = @on
-      before = @before
-      @on = @before = nil
-      return if on.nil? || on.empty?
-
-      ours = on.to_h { |map, _, _| [map['image'], true] }
-      on.each { |_, names, first| names.each { |tag| first && (i = first.tags.index(tag)) && first.tags.delete_at(i) } }
-      (before || {}).each do |room, (image, box)|
-        next unless ours[room.image]
-
-        room.image = image # nil where it was on no map
-        room.image_coords = box
+    # The titles LODE put on a map's lowest room come off: one of each, as they went on.
+    def self.untitle(on)
+      on.each do |_, names, first|
+        while (tag = names.first)
+          (i = first&.tags&.index(tag)) && first.tags.delete_at(i)
+          names.shift
+        end
       end
-      LodeMap.pictures_changed(names_of(on))
+    end
+
+    # ;regional_maps has the rooms now. LODE's titles come off; what the rooms were before
+    # stays on record, for when that script ends and the maps are switched off here.
+    def self.hand_over
+      GUARD.synchronize do
+        on = @on
+        next if on.nil?
+
+        untitle(on)
+        @on = nil
+      end
+    end
+
+    # The usual maps again. A room something else has given another picture since is left as it is.
+    # What is on record is forgotten only once every room is back: stopped or failed halfway, the
+    # next call goes on where this one ended.
+    def self.take_off
+      GUARD.synchronize do
+        on = @on
+        ours = @ours # every picture LODE gave a room since the rooms were last as they had been
+        next @on = nil if ours.nil? || (on.nil? && @script) # nothing of ours on the rooms, or the script's to keep
+
+        untitle(on || [])
+        (@before || {}).each do |room, (image, box)|
+          next unless ours[room.image]
+
+          room.image = image # nil where it was on no map
+          room.image_coords = box
+        end
+        @on = @before = @ours = nil
+        LodeMap.pictures_changed(names_of(on)) if on && !on.empty?
+      end
     end
 
     def self.names_of(on) = on.flat_map { |map, _, _| [map['image'], map['plain']].compact }

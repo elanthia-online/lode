@@ -185,5 +185,5 @@ nav a[aria-current]{color:var(--gold);text-decoration:underline;text-underline-o
 .walk li:before{content:counter(w);position:absolute;left:0;top:-3px;width:32px;height:32px;border:1px solid #c89b55;border-radius:50%;text-align:center;font:bold 16px/32px Arial,sans-serif;color:#ffe2ad}
 .walk figure{margin:0 0 6px;text-align:left}.walk figure img{width:100%;height:auto;margin:0;display:block;border:1px solid #6d5230;border-radius:4px}
 .walk figcaption{font:15px/1.4 Arial,sans-serif;color:#d8d2c8;margin-top:6px}
-.walk pre{max-width:340px}.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.walk pre{max-width:none;width:fit-content;min-width:min(340px,100%);box-sizing:border-box}.walk p.says{font-size:15px;color:#b6b3af;margin:0 0 6px}.walk pre.game{width:auto;background:#101418;color:#e8e4da;border-color:#3b434c}.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
 @media(max-width:700px){.walk li{padding-left:0}.walk li>p:first-child{padding-left:44px;min-height:32px}.looks{grid-template-columns:minmax(0,1fr)}}

@@ -14037,6 +14037,7 @@ RSpec.describe 'lode.lic' do
         def bound(event) = @tb.instance_variable_get(:@bindings)[[part.cid, event]]
 
         it 'binds a click on BATTLE to the map only while clicks are the map\'s, and sends one as a click on the map' do
+          suite.instance_variable_set(:@battle_map_clicked, nil)
           page(look)
           expect(part.props[:layers][1][:src]).to eq(view[:src]) # (over the part's own background)
           expect(part.props[:context_menu]).to eq('l6cm_battle')
@@ -14064,7 +14065,19 @@ RSpec.describe 'lode.lic' do
           hears[1].call(click.new({ x: gx + ((area[:x1] + 10) * zoom), y: gy + ((area[:y1] + 30) * zoom) }))
           expect(events.pop(true)).to eq([:battle])
           expect(suite.battle_map_pan[0]).to be_between(1, 30) # (as far as the map goes)
+          expect(hears[2].call(click.new({}))).to be_nil # a drag is no click
+          expect(events).to be_empty
+          # a press that goes nowhere is the click (the page keeps the pointer, so the canvas hears none), with the keys held
+          suite.instance_variable_set(:@battle_map_dragged, nil)
+          hears[0].call(click.new({ x: gx + ((area[:x1] + 30) * zoom), y: gy + ((area[:y1] + 20) * zoom), button: 1, state: 1 }))
+          hears[1].call(click.new({ x: gx + ((area[:x1] + 31) * zoom), y: gy + ((area[:y1] + 20) * zoom) }))
           hears[2].call(click.new({}))
+          sheet = part.props[:layers][1]
+          expect(events.pop(true)).to eq([:map, :surface, { x: area[:x1] + 30 - sheet[:x], y: area[:y1] + 20 - sheet[:y], button: 'primary', modifiers: ['shift'] }])
+          # and should the canvas send its own click for it after all, that one is not a second
+          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'primary', modifiers: [] }))
+          expect(events).to be_empty
+          suite.instance_variable_set(:@battle_map_clicked, nil)
           suite.instance_variable_set(:@battle_map_pan, nil)
           suite.instance_variable_set(:@battle_map_dragged, nil)
           page(look)

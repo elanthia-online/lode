@@ -18,7 +18,7 @@ module Lode
     l6 = l6_view
     suite = suite_state
     {
-      scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: @window,
+      scale: s['scale'].to_f, on_top: s['on-top'] ? true : false, window: s['auto-resize'] ? @window : nil, # (unticked in SETTINGS: at its own size at once)
       background: s['background'], palette: s['palette'], bg_menu: @bg_menu ? true : false, design_menu: @design_menu ? true : false,
       bonuses: exp_bonuses&.reject { |key,| bars_off.include?(key) }, bars_off: bars_off,
       show: { room: s['display-room'], silver: s['display-silver'], bounty: s['display-bounty'],
@@ -168,7 +168,7 @@ module Lode
           g = ev[1]
           next unless g[:width].to_i >= 50 && g[:height].to_i >= 50
 
-          @window = [g[:width].to_i, g[:height].to_i] if auto
+          @window = [g[:width].to_i, g[:height].to_i]
           remember_window(g)
           geometry_dirty ||= Time.now
           self.model = snapshot

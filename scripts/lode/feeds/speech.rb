@@ -116,11 +116,23 @@ module Lode
   # A channel in a module of its own, or back in THOUGHTS.
   def self.esp_module(id, on)
     return unless ESP_CHANNELS.key?(id.to_s)
-    return part_hide(id) unless on
+    return esp_back(id.to_s) unless on
 
-    rects, = l6_framed(arrange: true) # where nothing shown is just now
-    saved = settings[l6_slot].is_a?(Hash) && settings[l6_slot].key?(id.to_s)
-    l6_save(id.to_s, saved ? nil : l6_free_spot(rects, *ESP_START), on: true)
+    # Where you left it, while that is clear. (A layout that was copied or
+    # imported has a place for every part, one on the other.) Else where nothing shows.
+    rects, = l6_framed(arrange: true)
+    x, y, w, h = settings[l6_slot].is_a?(Hash) ? settings[l6_slot][id.to_s] : nil
+    clear = x && rects.except(id.to_s).values.none? { |rx, ry, rw, rh| rx < x + w && rx + rw > x && ry < y + h && ry + rh > y }
+    l6_save(id.to_s, clear ? nil : l6_free_spot(rects, *ESP_START), on: true)
+  end
+
+  # Its module hidden. In a module of your own it is that one's to let go, so that is said instead.
+  def self.esp_back(id)
+    l6 = l6_view
+    panel, = (l6[:panels] || {}).find { |one, pn| Array(pn[:parts]).include?(id) && part_on_board?(l6, one) }
+    return part_hide(id) if panel.nil? || (l6[:rects] || {}).key?(id) || tab_group_of(l6, id)
+
+    msg "#{L6_NAMES[id]} is in your module #{l6_name({ names: custom_names }, panel)}: take it out there (CUSTOMIZE LAYOUT, CUSTOM MODULES) to have it in THOUGHTS again."
   end
 
   # Which lines of a feed it shows (feed_mutex held): nil for all of them, else their places in it.

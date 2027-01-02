@@ -332,6 +332,7 @@ module Lode
     panel_slots = {}
     corner_art = {} # the hazards behind the story
     corner_names = [] # how many and what they are, over it
+    battle_live = nil # BATTLE taken apart, while its map is in a box of its own
     tabs = v[:tabs] || []
     tabbed = arrange ? [] : tabs.flat_map { |g| g[:ids] }
     parts = order.map do |id|
@@ -369,6 +370,7 @@ module Lode
         corner_art[id], corner_names = hazard_corner_layers(m, src, pw, ph, listed)
       end
       layers.concat(corner_art[id]) if corner_art[id] && !window.(id)
+      Thread.current[:lode_map_live] = id == 'battle' && !arrange
       if window.(id)
         section(layers, 0, l6_name(v, id).upcase, w: pw) unless id == 'story' || tabbed.include?(id) # its tab names it
       else
@@ -389,9 +391,12 @@ module Lode
       layers += corner_names if id == 'story' && !window.(id)
       layers = l6_restyle(layers, st, chips) if st.is_a?(Hash) && !st.empty?
       if id == 'battle'
-        # The map behind its creatures runs to the part's edge: the outline again, over it. And where the map lies, for the clicks on it.
+        # The map behind its creatures runs to the part's edge: the outline again, over it.
         layers << layers[1] if outline && m[:battle_map] && (m[:battle] || {})[:map]
-        battle_map_seen(layers, m[:battle_map])
+        # Clicks the map's: the browser moves it, in a box of its own.
+        battle_live = Thread.current[:lode_map_live] && battle_map_live(layers, m[:battle_map], (m[:battle] || {})[:map] || {}, (scale * z).round(4), events)
+        Thread.current[:lode_map_live] = nil
+        layers = battle_live[:part] if battle_live
       end
       live = drag && drag[:id] == id
       if arrange
@@ -403,6 +408,7 @@ module Lode
       [id, x, y, w, h, z, pw, ph, trim(layers)]
     end
     Thread.current[:lode_bare] = bare_was
+    Thread.current[:lode_map_live] = nil
     Thread.current[:lode_nolines] = lines_was
     Thread.current[:lode_chips] = chips_was
     Thread.current[:lode_back] = nil
@@ -466,12 +472,8 @@ module Lode
             elsif menus.include?(id) || (id == 'prompt' && !arrange) then canvas.merge!(surface_events: true, context_menu: "l6cm_#{id}")
             end
             if id == 'battle' && !arrange && m[:battle_map] && (m[:battle] || {})[:map]
-              # The map behind its creatures. Clicks the map's: a click walks there and Ctrl+wheel zooms it.
-              canvas.merge!(surface_events: true, on: handler.merge(Lode.battle_map_procs(events).slice(:surface_activate, :zoom))) if m[:battle][:map][:clicks] == 'map'
               # Its menu opens under the strip, and its boxes (find a room, a note) too while the MAP part does not show.
               battle_map_at = [(x * scale).round, ((top + y + (Lode.title_px * 2)) * scale).round, (w * scale).round]
-              battle_drag = m[:battle][:map][:clicks] == 'map' # (a drag moves the map then)
-              Lode.battle_map_geometry(at.(x, y), scale * z) if battle_drag
             end
             if arrange
               overlay(key: "l6m_#{id}", placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: pointer.(id, :move)) do
@@ -517,8 +519,18 @@ module Lode
                 cid = Lode.story_live_button(self, events, id, views[id], x, y, w, scale, page_w, page_h, id != 'story' && !tabbed.include?(id))
                 live = cid if id == 'story'
               end
-            elsif id == 'battle' && battle_drag
-              overlay(key: 'l6b_battle', placement: at.(x, y), pointer_events: true, pointer_tracking: true, on: Lode.battle_map_pointer(events)) { composite(**canvas) }
+            elsif id == 'battle' && battle_live
+              # The part, the map in its box, what stands on the map (the pointer goes through it), and your group's buttons.
+              composite(**canvas, placement: at.(x, y))
+              grow = canvas[:scale]
+              spot = at.(x, y).then { |pt| { x: pt[:x] + (battle_live[:at][0] * grow).round, y: pt[:y] + (battle_live[:at][1] * grow).round } }
+              own = { width: battle_live[:at][2], scale: grow, clip_layers: true }
+              menu = canvas.slice(:context_menu)
+              scroll(**battle_live[:box], placement: spot) { composite(**battle_live[:canvas], **menu) }
+              composite(key: 'l6bmap_over', placement: spot.merge(pass_through: true), height: battle_live[:at][3], layers: battle_live[:over], **own)
+              if battle_live[:band].any?
+                composite(key: 'l6bmap_band', placement: spot, height: battle_live[:band_h], layers: battle_live[:band], on: handler, surface_events: true, **menu, **own)
+              end
             elsif id == 'prompt'
               composite(**canvas, placement: at.(x, y))
               cmd = Lode.prompt_controls(self, m, events, x, y, w, h, scale, page_h)
@@ -657,7 +669,7 @@ module Lode
     keys << { keys: 'ctrl+end', target: live, event: 'activate' } if live
     ui.facility(:accelerators, keys)
   ensure
-    Thread.current[:lode_back] = Thread.current[:lode_face] = nil
+    Thread.current[:lode_back] = Thread.current[:lode_face] = Thread.current[:lode_map_live] = nil
     Thread.current[:lode_top] = top_was
     Thread.current[:lode_bare] = bare_was # as they were, should the parts raise
     Thread.current[:lode_nolines] = lines_was

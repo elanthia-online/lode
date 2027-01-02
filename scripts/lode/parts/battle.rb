@@ -283,7 +283,9 @@ module Lode
       next l.concat(field, found) unless back
 
       l.concat(battle_map_aimed(field, back, [x0, wide], @battle_field[:top], h), back[:strip], found)
-      l.insert(base, *back[:under])
+      # (In a box of its own the picture only says so: battle_map_live takes it out.)
+      boxed = battle_map_live?(bt[:map]) && l.any? { |ly| ly[:key] == BATTLE_MAP_AREA }
+      l.insert(base, *(boxed ? back[:under].first(1) : back[:under]))
     ensure
       Thread.current[:lode_plate] = nil
     end

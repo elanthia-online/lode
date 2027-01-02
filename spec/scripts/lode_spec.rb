@@ -5750,6 +5750,11 @@ RSpec.describe 'lode.lic' do
       expect([shown(:thoughts), shown(:esphelp)]).to eq([[sale], [help]])
       suite.esp_view({ rects: { 'cp_u1234' => [0, 0, 9, 9] }, panels: { 'cp_u1234' => { parts: ['espmerchant'] } } })
       expect(shown(:thoughts)).to eq([help])
+      # that module behind another tab: still apart
+      suite.esp_view({ rects: { 'speech' => [0, 0, 9, 9] }, tabs: [{ ids: %w[speech cp_u1234], on: 'speech' }], panels: { 'cp_u1234' => { parts: ['espmerchant'] } } })
+      expect(shown(:thoughts)).to eq([help])
+      suite.esp_view({ rects: { 'speech' => [0, 0, 9, 9] }, panels: { 'cp_u1234' => { parts: ['espmerchant'] } } }) # one that is hidden
+      expect(shown(:thoughts)).to eq([help, sale])
       suite.esp_view({ rects: {} })
       expect(shown(:thoughts)).to eq([help, sale])
     end
@@ -5799,9 +5804,21 @@ RSpec.describe 'lode.lic' do
       expect(rect[2, 2].zip(suite::ESP_START).map { |got, want| want - got }).to all(be_between(0, 8)) # (sizes keep to the grid)
       expect(on).to be(true)
       expect(rect[0] >= 400 || rect[1] >= 300).to be(true)
-      store['l6'] = { 'esphelp' => [5, 5, 100, 100, false] }
+      store['l6'] = { 'esphelp' => [500, 5, 100, 100, false] }
       suite.esp_module('esphelp', true)
       expect(saved['esphelp']).to eq([nil, true])
+      store['l6'] = { 'esphelp' => [0, 0, 300, 200, false] } # (a place under the story, as a copied or imported layout has it)
+      suite.esp_module('esphelp', true)
+      expect(saved['esphelp'][0]).to eq(rect)
+      allow(suite).to receive(:l6_view).and_return({ rects: { 'cp_u1234' => [0, 0, 9, 9] }, panels: { 'cp_u1234' => { parts: ['esphelp'] } } })
+      allow(suite).to receive(:custom_names).and_return({ 'cp_u1234' => 'Talk' })
+      said = []
+      allow(suite).to receive(:msg) { |t| said << t }
+      expect(suite).not_to receive(:part_hide)
+      suite.esp_module('esphelp', false) # it shows in a module of your own: nothing is hidden, and it says where it is
+      expect(said).to contain_exactly(a_string_matching(/Help is in your module Talk: take it out there/))
+      RSpec::Mocks.space.proxy_for(suite).reset
+      allow(suite).to receive_messages(l6_view: { rects: { 'esphelp' => [0, 0, 9, 9] } }, settings: store)
       expect(suite).to receive(:part_hide).with('esphelp')
       suite.esp_module('esphelp', false)
       suite.esp_module('story', false) # not a channel
@@ -6519,6 +6536,16 @@ RSpec.describe 'lode.lic' do
         expect(tops(:list, tm, tall)['Strength']).to eq(2 + tall - suite.row_px) # just fits: no gap
         long = tops(:list, tm.merge(back: lines.size - 4), suite.row_px * 5)
         expect(long['MISSING SPELLS  2']).to eq(long['Kills'] + suite.row_px)
+      end
+
+      it 'keeps them at the foot of their own column while another is longer than the part, scrolled or not' do
+        many = (1..60).map { |i| { kind: :row, sec: :spells, name: "Spell #{i}", time: '5s', secs: 5, tip: 't' } }
+        busy = tm.merge(rows: many + tm[:rows])
+        at = tops(:columns, busy, 600)
+        expect(at['Strength'] + suite.row_px).to eq(602)
+        scrolled = tops(:columns, busy.merge(back: 20), 600)
+        expect(scrolled['Strength']).to eq(at['Strength'])
+        expect(scrolled.keys).to include('Spell 30').and(satisfy { |words| !words.include?('Spell 2') })
       end
     end
 
@@ -14680,7 +14707,7 @@ RSpec.describe 'lode.lic' do
         example.run
       ensure
         suite.settings.merge!(was)
-        %i[@battle_field @battle_map_at].each { |v| suite.instance_variable_set(v, nil) }
+        %i[@battle_field @battle_map_box @battle_map_pan].each { |v| suite.instance_variable_set(v, nil) }
       end
 
       before { allow(suite).to receive_messages(save_settings: nil, msg: nil) }
@@ -14818,7 +14845,7 @@ RSpec.describe 'lode.lic' do
         expect(grouped.find { |ly| ly[:key] == 'tgt_1' }[:y1]).to be > top * 2
       end
 
-      it 'moves the map off your room by the keys or a drag, never past its ends, and has it on you again with a new room or the centre key' do
+      it 'moves the map off your room by the keys, never past its ends, and has it on you again with a new room or the centre key' do
         axes = [[0, 2000, 500, 300], [0, 1500, 400, 200]] # the map from 0, 2000 by 1500, you at 500, 400, the side 300 by 200
         expect(suite.battle_map_pan_in(['m', 500, 400], axes)).to eq([0, 0])
         expect(suite.battle_map_pan_step(1, 0)).to be(true)
@@ -14839,31 +14866,8 @@ RSpec.describe 'lode.lic' do
         suite.battle_map_pan_step(1, 0)
         moved = stage.find { |ly| ly[:kind] == :image && ly[:src] == view[:src] }.values_at(:x, :y)
         expect([home[0] - moved[0], moved[1]]).to eq([suite.battle_map_pan[0], home[1]])
-        # a drag: the main button on the map, past a few pixels; the click that ends it walks nowhere
-        suite.battle_map_pan_in(['m', 500, 400], axes)
-        suite.instance_variable_set(:@battle_map_at, [0, 0, 0, 14, 300, 200].freeze)
-        suite.battle_map_geometry({ x: 10, y: 20 }, 2.0)
-        suite.battle_map_press(10 + 200, 20 + 100, 3)
-        expect(suite.battle_map_drag(400, 300)).to be(false) # not the main button
-        suite.battle_map_press(10 + 200, 20 + 10, 1)
-        expect(suite.battle_map_drag(400, 300)).to be(false) # on the strip
-        suite.battle_map_press(10 + 200, 20 + 100, 1)
-        expect(suite.battle_map_drag(10 + 206, 20 + 100)).to be(false) # three part pixels: still a click
-        suite.battle_map_let_go
-        expect(suite.battle_map_dragged?).to be(false)
-        suite.battle_map_press(10 + 200, 20 + 100, 1)
-        expect(suite.battle_map_drag(10 + 160, 20 + 120)).to be(true)
-        expect(suite.battle_map_pan).to eq([20, -10]) # the map goes with the pointer
-        suite.battle_map_let_go
-        expect(suite.battle_map_dragged?).to be(true)
-        expect(suite.battle_map_drag(0, 0)).to be(false) # let go: it stays
-        walked = []
-        click = suite.battle_map_procs(walked)[:surface_activate]
-        click.call(Struct.new(:payload).new({ x: 100, y: 100, button: 'primary' }))
-        expect(walked).to be_empty
       ensure
         suite.instance_variable_set(:@battle_map_pan, nil)
-        suite.instance_variable_set(:@battle_map_dragged, nil)
       end
 
       it 'has Shift and an arrow move the map wherever the caret is, Shift+Home and Shift+C put it back, and leaves a macro its key' do
@@ -14894,8 +14898,6 @@ RSpec.describe 'lode.lic' do
         expect(keyed(l, 'tgt_').size).to eq(1)
         expect(keyed(l, 'tip_haz_').size).to eq(1)
         expect(keyed(l, 'map_link_') + keyed(l, 'map_exit_') + keyed(l, 'map_note_') + keyed(l, suite::BATTLE_MAP_AREA)).to be_empty
-        suite.battle_map_seen(l, view)
-        expect(suite.battle_map_point({ x: 350, y: 200, button: 'primary', modifiers: [] })).to be_nil
         expect(suite.l6_part_layers('battle', me.merge(battle: { list: [foe('1')], hits: {}, names: true, health: 'numbers' }), src, 700, 300).size).to be < l.size
         group = { group: [{ name: 'Someone', group: true, hp: [10, 20] }], people: { group: true, room: false, hurt: false, align: 'center' } }
         aimed = stage(hazards: ['a roiling gas cloud'], map: { clicks: 'map' }, **group)
@@ -14917,16 +14919,6 @@ RSpec.describe 'lode.lic' do
         expect(area).to include(x1: 0, y1: field, x2: 700, y2: 300)
         expect(area).not_to have_key(:label)
         expect(aimed.index(area)).to be > aimed.index { |ly| ly[:key] == 'grp_0' }
-        suite.battle_map_seen(aimed, view)
-        expect(suite.battle_map_point({ x: 350, y: top + ((300 - top) / 2), button: 'primary', modifiers: [:shift] })).to eq(x: 1000, y: 700, button: 'primary', modifiers: [:shift])
-        expect(suite.battle_map_point({ x: 360.4, y: 200, button: 'primary', modifiers: [] })).to include(x: 1010, y: 200 - dy)
-        expect(suite.battle_map_point({ x: 350, y: field - 1, button: 'primary', modifiers: [] })).to be_nil # on the strip or the players
-        expect(suite.battle_map_point({ x: 350, y: 200, button: 'secondary', modifiers: [] })).to be_nil # BATTLE's own menu
-        moved = suite.shift(aimed, 0, -10) # (a part drawn without its title row)
-        suite.battle_map_seen(moved, view)
-        expect(suite.battle_map_point({ x: 350, y: 190, button: 'primary', modifiers: [] })).to include(x: 1000, y: 200 - dy)
-        suite.battle_map_seen(aimed.reject { |ly| ly[:key] == suite::BATTLE_MAP_AREA }, view)
-        expect(suite.battle_map_point({ x: 350, y: 200, button: 'primary', modifiers: [] })).to be_nil
         doll = stage(map: { clicks: 'map' }, doll: { side: 'left', debuffs: false, buffs: false, bars: false, hurt: true, size: 100 })
         side = doll.find { |ly| ly[:key] == suite::BATTLE_MAP_AREA }
         expect(side[:x1]).to be > 90
@@ -14973,7 +14965,7 @@ RSpec.describe 'lode.lic' do
           suite.settings['battle-map'] = true
           expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.3, clicks: 'creatures', plates: true, pan: [0, 0])
           suite.settings.merge!('battle-map-opacity' => 70, 'battle-map-clicks' => 'map', 'battle-map-plates' => false)
-          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.7, clicks: 'map', plates: false, pan: [0, 0])
+          expect(suite.battle_state(shown, { list: [] })[:map]).to eq(opacity: 0.7, clicks: 'map', plates: false, pan: suite.battle_map_moves)
           suite.settings.merge!('battle-map-opacity' => 500, 'battle-map-clicks' => 'elsewhere')
           expect(suite.battle_state(shown, { list: [] })[:map]).to include(opacity: 1.0, clicks: 'creatures')
           suite.settings['battle-map-opacity'] = 1
@@ -15089,67 +15081,109 @@ RSpec.describe 'lode.lic' do
         def part = @tree.each.find { |c| c.props[:key] == 'l6p_battle' }
         def bound(event) = @tb.instance_variable_get(:@bindings)[[part.cid, event]]
 
-        it 'binds a click on BATTLE to the map only while clicks are the map\'s, and sends one as a click on the map' do
-          suite.instance_variable_set(:@battle_map_clicked, nil)
+        def found(key) = @tree.each.find { |c| c.props[:key].to_s.match?(key) }
+        def hears(node, event) = @tb.instance_variable_get(:@bindings)[[node.cid, event]]
+        def sheets = @tree.each.select { |c| c.type.to_s == 'composite' && Array(c.props[:layers]).any? { |ly| ly[:src] == view[:src] } }
+        def report(**more) = Struct.new(:payload).new(more)
+
+        let(:aimed) { look.merge(map: look[:map].merge(clicks: 'map', pan: 0)) }
+
+        it 'draws the map in the part, under everything, while clicks are the creatures\'' do
           page(look)
           expect(part.props[:layers][1][:src]).to eq(view[:src]) # (over the part's own background)
           expect(part.props[:context_menu]).to eq('l6cm_battle')
-          expect(bound(:surface_activate)).to be_nil
-          expect(bound(:zoom)).to be_nil
-          page(look.merge(map: look[:map].merge(clicks: 'map')))
-          expect(part.props).to include(surface_events: true, context_menu: 'l6cm_battle') # a right-click is still BATTLE's menu
-          sheet = part.props[:layers][1]
-          area = part.props[:layers].find { |ly| ly[:key] == suite::BATTLE_MAP_AREA }
-          click = Struct.new(:payload)
-          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'primary', modifiers: [] }))
-          expect(events.pop(true)).to eq([:map, :surface, { x: area[:x1] + 30 - sheet[:x], y: area[:y1] + 20 - sheet[:y], button: 'primary', modifiers: [] }])
-          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] - 5, button: 'primary', modifiers: [] }))
-          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'secondary', modifiers: [] }))
+          expect(sheets).to eq([part])
+          expect(found(/\Al6bmap_/)).to be_nil
+          page(aimed, nil) # no map's view: nothing of it
+          expect(found(/\Al6bmap_/)).to be_nil
+          expect(sheets).to be_empty
+        end
+
+        it 'has the browser move the map while clicks are the map\'s: in a box of its own, under the creatures, and a click on it is one on the map' do
+          page(aimed)
+          box = found(/\Al6bmap_\d+\z/)
+          over = found(/\Al6bmap_over\z/)
+          canvas = found(/\Al6bmap_canvas\z/)
+          expect(sheets).to eq([canvas])
+          expect(@tree.each.to_a.then { |all| [part, box, canvas, over].map { |c| all.index(c) } }).to eq(@tree.each.to_a.then { |all| [part, box, canvas, over].map { |c| all.index(c) }.sort })
+          expect([box.type.to_s, box.props[:scrollbars]]).to eq(['scroll', false])
+          expect(over.placement).to include(pass_through: true) # the pointer goes through them to the map
+          words = ->(c) { c.props[:layers].filter_map { |ly| ly[:text] } }
+          expect(words.(over)).to include('giant warg')
+          expect(words.(part)).not_to include('giant warg') # (once, not under the map too)
+          expect(words.(part)).to include('BATTLE', 'FOLLOW')
+          expect(over.props[:layers].none? { |ly| ly[:kind].to_s == 'region' }).to be(true)
+          # your room in the middle of it
+          scale = canvas.props[:scale]
+          start = box.props[:initial_scroll]
+          expect(start[:x] + (box.props[:width] / 2.0)).to be_within(2).of(view[:focus][0] * scale)
+          expect(start[:y] + (box.props[:height] / 2.0)).to be_within(2).of(view[:focus][1] * scale)
+          expect(canvas.props).to include(width: 2000, height: 1500, surface_events: true, context_menu: 'l6cm_battle')
+          expect(canvas.props[:layers].map { |ly| ly[:label] }).to include('Click for Town', 'a note up here') # all of it: a drag brings any of it in
+          hears(canvas, :surface_activate).call(report(x: 1000, y: 700, button: 'primary', modifiers: [:shift]))
+          expect(events.pop(true)).to eq([:map, :surface, { x: 1000, y: 700, button: 'primary', modifiers: [:shift] }])
+          hears(canvas, :surface_activate).call(report(x: 1000, y: 700, button: 'secondary', modifiers: [])) # BATTLE's own menu
           expect(events).to be_empty
-          bound(:zoom).call(click.new({ direction: :in }))
+          hears(canvas, :zoom).call(report(direction: :in))
           expect(events.pop(true)).to eq([:map, :zoom, 'in'])
-          # and a drag moves the map: the part sits in a holder that hears the pointer, only while clicks are the map's
-          holder = @tree.each.find { |c| c.props[:key] == 'l6b_battle' }
-          expect(holder.props).to include(pointer_events: true, pointer_tracking: true)
-          hears = %i[pointer_press pointer_motion pointer_release].map { |event| @tb.instance_variable_get(:@bindings)[[holder.cid, event]] }
-          expect(hears).to all(be_a(Proc))
-          gx, gy, zoom = suite.instance_variable_get(:@battle_map_geo)
-          hears[0].call(click.new({ x: gx + ((area[:x1] + 40) * zoom), y: gy + ((area[:y1] + 30) * zoom), button: 1 }))
-          hears[1].call(click.new({ x: gx + ((area[:x1] + 10) * zoom), y: gy + ((area[:y1] + 30) * zoom) }))
-          expect(events.pop(true)).to eq([:battle])
-          expect(suite.battle_map_pan[0]).to be_between(1, 30) # (as far as the map goes)
-          expect(hears[2].call(click.new({}))).to be_nil # a drag is no click
-          expect(events).to be_empty
-          # a press that goes nowhere is the click (the page keeps the pointer, so the canvas hears none), with the keys held
-          suite.instance_variable_set(:@battle_map_dragged, nil)
-          hears[0].call(click.new({ x: gx + ((area[:x1] + 30) * zoom), y: gy + ((area[:y1] + 20) * zoom), button: 1, state: 1 }))
-          hears[1].call(click.new({ x: gx + ((area[:x1] + 31) * zoom), y: gy + ((area[:y1] + 20) * zoom) }))
-          hears[2].call(click.new({}))
-          sheet = part.props[:layers][1]
-          expect(events.pop(true)).to eq([:map, :surface, { x: area[:x1] + 30 - sheet[:x], y: area[:y1] + 20 - sheet[:y], button: 'primary', modifiers: ['shift'] }])
-          # a button of the part (a wound on the doll, TEND, the heading's) is pressed through the same holder
-          button = part.props[:layers].reverse.find { |ly| ly[:kind].to_s == 'region' && ly[:activates] }
-          bx = (button[:x1] + button[:x2]) / 2.0
-          by = (button[:y1] + button[:y2]) / 2.0
-          hears[0].call(click.new({ x: gx + (bx * zoom), y: gy + (by * zoom), button: 1 }))
-          hears[2].call(click.new({}))
-          expect(events.pop(true)).to eq([:region, button[:key].to_s])
-          hears[0].call(click.new({ x: gx + (bx * zoom), y: gy + (by * zoom), button: 1 }))
-          hears[1].call(click.new({ x: gx + ((bx + 40) * zoom), y: gy + (by * zoom) }))
-          hears[2].call(click.new({})) # dragged off it: nothing, and the map stays
-          expect(events).to be_empty
-          expect(suite.battle_map_dragged?).to be(false)
-          # and should the canvas send its own click for it after all, that one is not a second
-          bound(:surface_activate).call(click.new({ x: area[:x1] + 30, y: area[:y1] + 20, button: 'primary', modifiers: [] }))
-          expect(events).to be_empty
-          suite.instance_variable_set(:@battle_map_clicked, nil)
-          suite.instance_variable_set(:@battle_map_pan, nil)
-          suite.instance_variable_set(:@battle_map_dragged, nil)
-          page(look)
-          expect(@tree.each.find { |c| c.props[:key] == 'l6b_battle' }).to be_nil
-          page(look.merge(map: look[:map].merge(clicks: 'map')), nil) # no map's view: nothing of it
-          expect(bound(:surface_activate)).to be_nil
-          expect(part.props[:layers].none? { |ly| ly[:src] == view[:src] }).to be(true)
+        end
+
+        it 'says where the map starts once: a redraw leaves it where a drag put it, the keys go on from there, and a new room has it on you' do
+          page(aimed)
+          first = found(/\Al6bmap_\d+\z/)
+          scale = found(/\Al6bmap_canvas\z/).props[:scale]
+          start = first.props[:initial_scroll]
+          before = hears(first, :scrolled)
+          before.call(report(position_x: start[:x] + (90 * scale).round, position: start[:y] - (60 * scale).round))
+          expect(suite.battle_map_pan.zip([90, -60])).to all(satisfy { |got, want| (got - want).abs <= 1 })
+          expect(events).to be_empty # the browser has moved it: nothing to draw
+          page(aimed)
+          expect(found(/\Al6bmap_\d+\z/).props.values_at(:key, :initial_scroll)).to eq(first.props.values_at(:key, :initial_scroll))
+          moves = suite.battle_map_moves
+          step = suite.instance_variable_get(:@battle_map_step)[0]
+          suite.battle_map_pan_step(-1, 0)
+          expect(suite.battle_map_moves).to eq(moves + 1) # (which has the page drawn)
+          page(aimed)
+          keyed = found(/\Al6bmap_\d+\z/)
+          expect(keyed.props[:key]).not_to eq(first.props[:key])
+          expect(keyed.props[:initial_scroll][:x]).to be_within(3).of(start[:x] + ((90 - step) * scale))
+          before.call(report(position_x: 0, position: 0)) # a late word from the box before
+          expect(suite.battle_map_pan[0]).to be_within(1).of(90 - step)
+          page(aimed, view.merge(focus: [1100, 700]))
+          expect(suite.battle_map_pan).to eq([0, 0])
+          at = found(/\Al6bmap_\d+\z/).props
+          expect(at[:initial_scroll][:x] + (at[:width] / 2.0)).to be_within(2).of(1100 * scale)
+        end
+
+        it 'lays a map smaller than the box in its middle, and its clicks and marks with it' do
+          small = { size: [300, 90], canvas: [300, 90], focus: [150, 45], marker: [140, 35, 20, 20, 2], links: [], notes: [], tags: [], exits: {} }
+          page(aimed, view.merge(small))
+          canvas = found(/\Al6bmap_canvas\z/)
+          x, y = canvas.props[:layers][0].values_at(:x, :y)
+          expect(x).to eq((canvas.props[:width] - 300) / 2)
+          expect(canvas.props[:layers].find { |ly| ly[:shape].to_s == 'ring' }.values_at(:x, :y)).to eq([140 + x, 35 + y])
+          expect(found(/\Al6bmap_\d+\z/).props[:initial_scroll]).to eq(x: 0, y: 0)
+          hears(canvas, :surface_activate).call(report(x: x + 150, y: y + 45, button: 'primary', modifiers: []))
+          expect(events.pop(true)[2]).to include(x: 150, y: 45)
+        end
+
+        it 'keeps the buttons of your group over the map, and the doll\'s beside it' do
+          group = { group: [{ name: 'Someone', group: true, hp: [10, 20] }], people: { group: true, room: false, hurt: false, align: 'center' } }
+          page(aimed.merge(group))
+          band = found(/\Al6bmap_band\z/)
+          keys = band.props[:layers].map { |ly| ly[:key].to_s }
+          expect(keys).to eq(['grp_0'])
+          expect(band.props[:height]).to be < found(/\Al6bmap_over\z/).props[:height]
+          expect(band.placement).not_to include(pass_through: true)
+          page(aimed.merge(doll: { side: 'left', debuffs: false, buffs: false, bars: false, hurt: true, size: 100 }))
+          expect(found(/\Al6bmap_over\z/).placement[:x]).to be > part.placement[:x] + 50
+          expect(part.props[:layers].count { |ly| ly[:kind].to_s == 'region' && ly[:activates] }).to be > 3
+        end
+
+        it 'leaves the map in the part while the layout is arranged' do
+          page(aimed.merge(list: [foe('1')]), view, l6: suite.l6_view.merge(arrange: true))
+          expect(found(/\Al6bmap_/)).to be_nil
+          expect(sheets).to eq([part])
         end
 
         it 'has the map\'s menu and its boxes under the strip while the MAP part does not show' do

@@ -392,10 +392,13 @@ module Lode
     shown = 0
     cols.each_with_index do |lines, i|
       col = []
-      gap = scroll ? 0 : timer_gap(tm, h - lines.sum { |r| timer_line_h(r) })
+      # (a column that fits has its own foot, whatever another needs, and does not scroll away from it)
+      free = h - lines.sum { |r| timer_line_h(r) }
+      gap = timer_gap(tm, free)
+      from = tm[:missing_low] && free >= 0 && lines.any? { |r| timer_missing_head?(r) } ? 0 : back
       y = y0
       count = 0
-      lines.drop(back).each do |r|
+      lines.drop(from).each do |r|
         rh = timer_line_h(r)
         y += gap if timer_missing_head?(r)
         break if y + rh > y0 + h

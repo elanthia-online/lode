@@ -20,6 +20,7 @@ module Lode
   BATTLE_MAP_PLATE = 0.72 # how much of what is under them the plates behind the words hide
   BATTLE_MAP_MARK_LEAST = 0.45 # the map's marks are never fainter than this share of their own
   BATTLE_MAP_AREA = 'bmap_area'.freeze # the region that says where clicks are the map's
+  BATTLE_MAP_BAND = 'bmap_band'.freeze # and the one between its strip and that: your group, whose buttons stay theirs
 
   # The part's own background, letting a little of the map through: behind the strip and the words.
   def self.battle_map_back = (Thread.current[:lode_back] || BG).merge(a: BATTLE_MAP_PLATE)
@@ -43,7 +44,8 @@ module Lode
     iw, ih = mv[:size]
     mx, my = mv[:focus] || [ox + (iw / 2), oy + (ih / 2)]
     # Moved off your room by the keys or a drag, as far as the map goes; on you again with each new room.
-    px, py = battle_map_pan_in([mv[:src], mx, my], [[ox, iw, mx, fw], [oy, ih, my, fh]])
+    # (While the browser moves it, battle_map_live says where it lies.)
+    px, py = battle_map_live?(set) ? [0, 0] : battle_map_pan_in([mv[:src], mx, my], [[ox, iw, mx, fw], [oy, ih, my, fh]])
     dx = battle_map_fit(fx, fw, ox, iw, mx + px)
     dy = battle_map_fit(fy, fh, oy, ih, my + py)
     out[:under] << { kind: :image, src: mv[:src], x: ox + dx, y: oy + dy, w: iw, h: ih, opacity: set[:opacity] }
@@ -197,27 +199,9 @@ module Lode
 
     kept = drawn.reject { |ly| ly[:kind] == :region && [ly[:y1], ly[:y2]].min >= top }
     tips = back[:tips].filter_map { |ly| ly[:y2] - top < 1 ? nil : ly.merge(y1: [ly[:y1], top].max) }
+    over = title_px + back[:high]
+    kept << { kind: :region, key: BATTLE_MAP_BAND, x1: x0, y1: over, x2: x0 + wide, y2: top } if top > over
     kept.concat(tips) << { kind: :region, key: BATTLE_MAP_AREA, x1: x0, y1: top, x2: x0 + wide, y2: high }
-  end
-
-  # Where the map lies in the part as it was last drawn (its layers, after any
-  # move of them), for the clicks on it.
-  def self.battle_map_seen(layers, mv)
-    area = layers.find { |ly| ly[:kind] == :region && ly[:key] == BATTLE_MAP_AREA }
-    pic = area && mv && mv[:src] && layers.find { |ly| ly[:kind] == :image && ly[:src] == mv[:src] }
-    @battle_map_at = pic ? [pic[:x] - mv[:offset][0], pic[:y] - mv[:offset][1], *area.values_at(:x1, :y1, :x2, :y2)].freeze : nil
-    # Its buttons too (wounds, TEND, the heading's): while a drag moves the map their presses come through the same holder.
-    @battle_map_buttons = area ? layers.filter_map { |ly| ly.values_at(:key, :x1, :y1, :x2, :y2) if ly[:kind] == :region && ly[:activates] }.freeze : nil
-  end
-
-  # A click on BATTLE as the map takes one (LodeMap.surface): nil for one that is not the map's.
-  def self.battle_map_point(payload)
-    dx, dy, x1, y1, x2, y2 = @battle_map_at
-    x = payload[:x].to_f
-    y = payload[:y].to_f
-    return nil unless dx && payload[:button].to_s == 'primary' && x.between?(x1, x2) && y.between?(y1, y2)
-
-    { x: (x - dx).round, y: (y - dy).round, button: 'primary', modifiers: Array(payload[:modifiers]) }
   end
 
   # --- moving the map behind the creatures -------------------------------------
@@ -225,9 +209,6 @@ module Lode
   # the creatures' side (parts/map_window.rb has the keys), and while clicks
   # are the map's a drag moves it with the pointer. The centre key, or your
   # next room, puts it back on you.
-  BATTLE_MAP_DRAG = 4 # part pixels the pointer goes before a press is a drag, not a click
-  BATTLE_MAP_KEYS = { 'shift' => 1, 'meta' => 2, 'ctrl' => 4, 'alt' => 8 }.freeze # the page's bits for the keys held with a press
-  BATTLE_MAP_DRAG_MS = 400 # a click this soon after a drag ended is the drag's own
 
   def self.battle_map_pan = @battle_map_pan || [0, 0]
 
@@ -256,84 +237,123 @@ module Lode
     return false if to == battle_map_pan
 
     @battle_map_pan = to
+    @battle_map_moves = battle_map_moves + 1
     true
   end
 
   def self.battle_map_pan_home = battle_map_pan_to(0, 0)
 
-  # For the pointer: the part's place on the page and the page pixels a part pixel takes.
-  def self.battle_map_geometry(place, zoom) = @battle_map_geo = [place[:x].to_f, place[:y].to_f, zoom.to_f].freeze
+  # How often the keys moved it. The page is drawn again for those; a drag needs none.
+  def self.battle_map_moves = @battle_map_moves || 0
 
-  # The part's pointer handlers while clicks are the map's. The same procs on
-  # every render: WebUI keeps a drag going across repaints only while its
-  # callbacks are unchanged.
-  def self.battle_map_pointer(events)
-    @battle_map_pointer = nil unless @battle_map_pointer && @battle_map_pointer[:queue].equal?(events)
-    (@battle_map_pointer ||= { queue: events })[:on] ||= {
-      pointer_press: proc { |ev| Lode.battle_map_press(ev.payload[:x].to_f, ev.payload[:y].to_f, ev.payload[:button], ev.payload[:state]) },
-      pointer_motion: proc { |ev| events << [:battle] if Lode.battle_map_drag(ev.payload[:x].to_f, ev.payload[:y].to_f) },
-      pointer_release: proc { |_ev| (click = Lode.battle_map_let_go) && events << click }
-    }.freeze
+  # --- the map the browser moves --------------------------------------------------
+  # While clicks are the map's, its picture is in a scroll box of its own, as
+  # MAP's is: the browser moves it with the pointer, and nothing is drawn
+  # again on the way. (Drawing the page for each step of a drag left the map
+  # a second and more behind the pointer.) BATTLE is then four things, one on
+  # the other: the part without what stands on the map; the box; what stands
+  # on the map, which the pointer goes through; and your group's buttons.
+
+  # Whether the part being drawn has its map in a box: while it is on the board, not being arranged.
+  def self.battle_map_live?(set) = Thread.current[:lode_map_live] == true && set[:clicks] == 'map'
+
+  # BATTLE's layers taken apart for that.
+  # @param layers [Array<Hash>] all of the part, its background first
+  # @param mv [Hash, nil] LodeMap's view; set: bt[:map]; px: the page pixels a part pixel takes
+  # @return [Hash, nil] part, over, band: layers (over and band from at); at: the box in the part, x, y, w, h;
+  #   box, canvas: what the scroll box and the map in it are made with. nil when the map has no room for clicks.
+  def self.battle_map_live(layers, mv, set, px, events)
+    area = layers.find { |ly| ly[:key] == BATTLE_MAP_AREA }
+    pic = area && mv && mv[:src] && layers.find { |ly| ly[:kind] == :image && ly[:src] == mv[:src] }
+    return nil unless pic
+
+    band = layers.find { |ly| ly[:key] == BATTLE_MAP_BAND }
+    x1 = area[:x1]
+    y1 = (band || area)[:y1]
+    x2, y2 = area.values_at(:x2, :y2)
+    mine = [pic, area, band].compact
+    rest = layers.reject { |ly| mine.any? { |one| one.equal?(ly) } }
+    inside = ->(ly) { (b = battle_map_bounds(ly)) && b[0] >= x1 && b[1] >= y1 && b[2] <= x2 && b[3] <= y2 }
+    part = rest.reject { |ly| ly[:kind] != :region && inside.(ly) }
+    over = rest.drop(1).select { |ly| ly[:kind] != :region && (b = battle_map_bounds(ly)) && b[0] < x2 && b[2] > x1 && b[1] < y2 && b[3] > y1 }
+    # (Only pictures and rectangles may start outside a canvas.)
+    over = shift(over, -x1, -y1).reject { |ly| !%i[image rectangle].include?(ly[:kind]) && (ly[:x].negative? || ly[:y].negative?) }
+    keys = band ? rest.select { |ly| ly[:kind] == :region && ly[:y1] >= y1 && ly[:y2] <= band[:y2] && ly[:x1] >= x1 && ly[:x2] <= x2 } : []
+    { part: part, over: over, band: shift(keys, -x1, -y1), band_h: band ? band[:y2] - y1 : 0, at: [x1, y1, x2 - x1, y2 - y1] }
+      .merge(battle_map_box(mv, set, [x2 - x1, y2 - y1], px, events))
   end
 
-  # A press of the main button on the map starts what may become a drag.
-  def self.battle_map_press(x, y, button, state = 0)
-    gx, gy, zoom = @battle_map_geo
-    _, _, x1, y1, x2, y2 = @battle_map_at
-    @battle_map_held = nil
-    return unless zoom&.positive? && x1 && button.to_i == 1 # (the main button)
+  # A layer's place: left, top, right, bottom.
+  def self.battle_map_bounds(ly)
+    return [*[ly[:x1], ly[:x2]].minmax, *[ly[:y1], ly[:y2]].minmax].values_at(0, 2, 1, 3) if ly.key?(:x1)
 
-    lx = (x - gx) / zoom
-    ly = (y - gy) / zoom
-    # (the one drawn last lies on top)
-    on = (@battle_map_buttons || []).reverse_each.find { |_, ax, ay, bx, by| lx.between?(*[ax, bx].minmax) && ly.between?(*[ay, by].minmax) }
-    return @battle_map_held = { x: x, y: y, zoom: zoom, moved: false, button: on[0] } if on
-
-    keys = BATTLE_MAP_KEYS.select { |_, bit| state.to_i.anybits?(bit) }.keys
-    @battle_map_held = { x: x, y: y, zoom: zoom, from: battle_map_pan, moved: false, at: [lx, ly], keys: keys } if lx.between?(x1, x2) && ly.between?(y1, y2)
+    ly[:x] && ly[:y] && [ly[:x], ly[:y], ly[:x] + ly[:w].to_f, ly[:y] + ly[:h].to_f]
   end
 
-  # The pointer moved with the button down: the map goes with it.
-  # @return [Boolean] whether the map moved
-  def self.battle_map_drag(x, y)
-    held = @battle_map_held or return false
-    dx = (x - held[:x]) / held[:zoom]
-    dy = (y - held[:y]) / held[:zoom]
-    held[:moved] ||= dx.abs >= BATTLE_MAP_DRAG || dy.abs >= BATTLE_MAP_DRAG
-    held[:moved] && !held[:button] && battle_map_pan_to(held[:from][0] - dx, held[:from][1] - dy)
-  end
-
-  # The button is up. The page keeps the pointer from the press on, so the canvas hears no click
-  # of its own: a press that went nowhere is the click, and comes back as the map takes one.
-  # @return [Array, nil] that click as the main loop takes it (the map's, or a button's), nil after a drag
-  def self.battle_map_let_go
-    held = @battle_map_held
-    @battle_map_held = nil
-    return nil unless held
-    if held[:moved]
-      @battle_map_dragged = battle_now unless held[:button]
-      return nil
+  # The scroll box and the map in it. Where it starts is said once: for your
+  # room, for the keys, for a new size. Each is a box of its own (its key has
+  # a number), so the browser takes the new place; else the map stays where
+  # a drag left it through every redraw.
+  def self.battle_map_box(mv, set, side, px, events)
+    bw, bh = side
+    ox, oy = mv[:offset]
+    iw, ih = mv[:size]
+    cw = [iw, bw.floor].max
+    ch = [ih, bh.floor].max
+    off = [(cw - iw) / 2, (ch - ih) / 2] # a map smaller than the box lies in its middle
+    mx, my = mv[:focus] || [ox + (iw / 2), oy + (ih / 2)]
+    pan = battle_map_pan_in([mv[:src], mx, my], [[ox, iw, mx, bw], [oy, ih, my, bh]])
+    wide = [(bw * px).round, (bh * px).round]
+    about = [mv[:src], mx, my, wide, px, battle_map_moves]
+    unless @battle_map_box && @battle_map_box[:about] == about
+      home = [mx - ox + off[0], my - oy + off[1]]
+      start = [0, 1].map { |i| (((home[i] + pan[i]) * px) - (wide[i] / 2.0)).round.clamp(0, [([cw, ch][i] * px).floor - wide[i], 0].max) }
+      rev = (@battle_map_box || { rev: 0 })[:rev] + 1
+      @battle_map_box = { about: about, rev: rev, start: start, home: home, wide: wide, px: px, by: [ox - off[0], oy - off[1]],
+                          scrolled: proc { |ev| Lode.battle_map_scrolled(rev, ev.payload) } }.freeze
     end
-    return [:region, held[:button].to_s] if held[:button]
-
-    @battle_map_clicked = battle_now
-    at = battle_map_point({ x: held[:at][0], y: held[:at][1], button: 'primary', modifiers: held[:keys] })
-    at && [:map, :surface, at]
+    now = @battle_map_box
+    { box: { key: "l6bmap_#{now[:rev]}", width: wide[0], height: wide[1], scrollbars: false,
+             initial_scroll: { x: now[:start][0], y: now[:start][1] }, on: { scrolled: now[:scrolled] } },
+      canvas: { key: 'l6bmap_canvas', width: cw, height: ch, scale: px, clip_layers: true, surface_events: true,
+                layers: battle_map_sheet(mv, set, off, [cw, ch]), on: battle_map_procs(events).slice(:surface_activate, :zoom) } }
   end
 
-  # Whether the canvas's own click is one the release has sent already.
-  def self.battle_map_clicked? = !@battle_map_clicked.nil? && battle_now - @battle_map_clicked < BATTLE_MAP_DRAG_MS
+  # The map on its own canvas: its picture, and everywhere on it its marks and the places that say something.
+  def self.battle_map_sheet(mv, set, off, size)
+    ox, oy = mv[:offset]
+    tips, marks = battle_map_marks(map_layers(mv).drop(1), [off[0] - ox, off[1] - oy], [0, 0, *size], set[:opacity]).partition { |ly| ly[:kind] == :region }
+    crosses, rest = marks.partition { |ly| ly[:kind] == :marker && ly[:shape] == :cross }
+    tips = tips.first(LAYER_LIMIT / 2)
+    rest = rest.last(LAYER_LIMIT / 4)
+    [{ kind: :image, src: mv[:src], x: off[0], y: off[1], w: mv[:size][0], h: mv[:size][1], opacity: set[:opacity] },
+     *crosses.first(LAYER_LIMIT - 1 - tips.size - rest.size), *rest, *tips]
+  end
 
-  # Whether the click that just came is the end of a drag, not a walk to that room.
-  def self.battle_map_dragged? = !@battle_map_dragged.nil? && battle_now - @battle_map_dragged < BATTLE_MAP_DRAG_MS
+  # Where the browser has it now: the keys go on from there. (One box's word is not taken for the next.)
+  def self.battle_map_scrolled(rev, payload)
+    now = @battle_map_box
+    return unless now && now[:rev] == rev
 
-  # What BATTLE's canvas reports through while clicks are the map's.
+    at = [payload[:position_x].to_f, payload[:position].to_f]
+    @battle_map_pan = [0, 1].map { |i| (((at[i] + (now[:wide][i] / 2.0)) / now[:px]) - now[:home][i]).round }
+  end
+
+  # What the map's canvas reports through.
   def self.battle_map_procs(events)
     @battle_map_procs = nil unless @battle_map_procs && @battle_map_procs[:queue].equal?(events)
     @battle_map_procs ||= {
       queue: events,
-      surface_activate: proc { |ev| !battle_map_dragged? && !battle_map_clicked? && (at = battle_map_point(ev.payload)) && events << [:map, :surface, at] },
+      surface_activate: proc { |ev| (at = battle_map_point(ev.payload)) && events << [:map, :surface, at] },
       zoom: proc { |ev| events << [:map, :zoom, ev.payload[:direction].to_s] }
     }
+  end
+
+  # A click on that canvas as the map takes one (LodeMap.surface); nil for a right-click, which is BATTLE's menu.
+  def self.battle_map_point(payload)
+    now = @battle_map_box
+    return nil unless now && payload[:button].to_s == 'primary'
+
+    { x: (payload[:x].to_f + now[:by][0]).round, y: (payload[:y].to_f + now[:by][1]).round, button: 'primary', modifiers: Array(payload[:modifiers]) }
   end
 end

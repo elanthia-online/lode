@@ -10467,6 +10467,91 @@ RSpec.describe 'lode.lic' do
     def pictures(layers) = layers.select { |ly| ly[:kind] == :image && ly[:src].include?('/creatures/') && !ly[:tint] }
     def words(layers) = layers.filter_map { |ly| ly[:text] }
 
+    describe 'a boss' do
+      let(:arts) { super().merge('battle_worn_empyrean_captain' => ['battle-worn_empyrean_captain.png', 340, 360]) }
+      let(:fixed) { { fixed: { size: 96, space: 100, rows: 1, fit: false } } }
+
+      def captain(more = {}) = suite.battle_boss(foe('9', { name: 'captain', full: 'battle-worn Empyrean captain', art: 'battle_worn_empyrean_captain', grow: 0.8, hp: [5456, 10_000] }.merge(more)))
+      def one(layers, name) = pictures(layers).select { |ly| ly[:src].include?(name) }
+      def place(layers, id) = layers.find { |ly| ly[:kind] == :region && ly[:key] == "tgt_#{id}" }.values_at(:x1, :x2)
+
+      it 'is one by its health or its kind, never by a follower that was raised or a phylactery' do
+        boss = ->(more) { suite.battle_boss(foe('1', more))[:boss] == true }
+        expect(boss.({ hp: [1, 3000] })).to be(true)
+        expect(boss.({ hp: nil, art: 'silver_scaled_cold_wyrm' })).to be(true)
+        expect([{ hp: [2700, 2700] }, { hp: nil }, { full: 'animated snowy warg packmother', hp: [7500, 7500] }, { relic: true, hp: [9000, 9000] }].map(&boss)).to eq([false] * 4)
+      end
+
+      it 'fills the part in the fixed formation as it does in the other, alone' do
+        fix, free = [fixed, {}].map { |look| one(drawn([captain], w: 900, h: 780, **look), 'captain')[0] }
+        expect(fix).to eq(free)
+        expect(fix[:h]).to be > 650
+        expect(one(drawn([captain], w: 500, h: 780, **fixed), 'captain')[0][:w]).to be > 480 # all of a narrow part
+      end
+
+      it 'takes the width the others leave, who keep their size and their places at the end you are at' do
+        %w[right left].each do |face|
+          list = (1..2).map { |i| foe(i.to_s, slot: i - 1) }
+          before = drawn(list, w: 900, h: 780, face: face, **fixed)
+          with = drawn([captain, *list], w: 900, h: 780, face: face, **fixed)
+          expect(one(with, 'warg').map { |ly| ly.slice(:x, :y, :w, :h) }).to eq(one(before, 'warg').map { |ly| ly.slice(:x, :y, :w, :h) })
+          expect(one(with, 'captain')[0][:h]).to be > 550
+          (bx1, bx2), *others = %w[9 1 2].map { |id| place(with, id) }
+          expect(others.all? { |x1, x2| x2 <= bx1 || x1 >= bx2 }).to be(true)
+          expect(others.all? { |x1, _| face == 'left' ? x1 < bx1 : x1 > bx1 }).to be(true)
+        end
+      end
+
+      it 'has the others smaller before any of them is left out, and no smaller than can be read' do
+        big = { fixed: fixed[:fixed].merge(size: 200, rows: 2) }
+        sizes = [1, 6, 60].to_h do |count|
+          layers = drawn([captain, *(1..count).map { |i| foe(i.to_s, slot: i - 1) }], w: 900, h: 780, **big)
+          [count, [one(layers, 'warg').size, one(layers, 'warg').map { |ly| ly[:w] }.max, words(layers).grep(/more/).size]]
+        end
+        expect(sizes[1]).to eq([1, 196, 0])
+        expect(sizes[6][0]).to eq(6)
+        expect(sizes[6][1]).to be < 196
+        expect(sizes[60][1]).to be >= suite::BATTLE_FIXED_LEAST - 8
+        expect(sizes[60][2]).to eq(1)
+      end
+
+      it 'is far larger than the others in the formation that fills the part too, with the hazards at your end' do
+        layers = drawn([captain, foe('1'), foe('2')], w: 900, h: 780, hazards: ['fire cloud'])
+        expect(one(layers, 'captain')[0][:h]).to be > 550
+        expect(one(layers, 'warg').size).to eq(2)
+        expect(one(layers, 'warg').map { |ly| ly[:h] }.max).to be < 200
+        expect(layers.select { |ly| ly[:text].to_s.match?(/Fire/) }.map { |ly| ly[:x] }.min).to be > place(layers, '9')[1]
+      end
+
+      it 'takes no place of the formation, and none of the layers the others need however hard it is hit' do
+        slots = suite.battle_slots([captain, foe('1'), foe('2')])
+        expect(slots.map { |cr| cr[:slot] }).to eq([nil, 0, 1])
+        now = suite.battle_now
+        hits = { '9' => (1..40).map { |i| { id: '9', n: i, amount: 100 + i, at: now } } }
+        layers = drawn([captain, *(1..6).map { |i| foe(i.to_s, slot: i - 1) }], w: 1400, h: 400, hits: hits, **fixed, fixed: fixed[:fixed].merge(size: 48))
+        expect(one(layers, 'warg').size).to eq(6)
+        expect(layers.size).to be <= suite::LAYER_LIMIT
+        many = (1..50).map { |i| foe(i.to_s, slot: i - 1) }
+        calm, hard = [{}, hits].map { |some| drawn([captain, *many], w: 1400, h: 700, hits: some, fixed: { size: 48, space: 100, rows: 4, fit: false }) }
+        expect(one(hard, 'warg').size).to eq(one(calm, 'warg').size)
+        expect(hard.size).to be <= suite::LAYER_LIMIT
+      end
+
+      it 'remembers where each was drawn in all of the field, for what a search gives' do
+        list = [captain, foe('1', slot: 0), foe('2', slot: 1)]
+        layers = nil
+        3.times { layers = drawn(list, w: 900, h: 780, **fixed) }
+        spots = suite.instance_variable_get(:@battle_spots)
+        expect(%w[9 1 2].map { |id| spots[id][0] }).to eq(%w[9 1 2].map { |id| place(layers, id)[0] })
+      end
+
+      it 'is marked in what the part is given, before its health is known too' do
+        allow(suite).to receive_messages(part_read?: true, creature_record: nil)
+        given = { id: '9', name: 'captain', full: 'battle-worn Empyrean captain', noun: 'captain', statuses: [], badges: [], badge_lich: [], hp: nil, dead: false }
+        expect(suite.battle_state(shown, { list: [given] })[:list][0]).to include(boss: true, grow: 1.0)
+      end
+    end
+
     it 'starts hidden, is worked out only while it shows, and has its own page in SETTINGS' do
       expect(suite.l6_default_on?('battle')).to be(false)
       expect(suite.battle_state({ rects: {} }, { list: [foe('1')] })).to be_nil

@@ -347,12 +347,55 @@ module Lode
     label(l, 4, top, w - 8, row_px, 'No creatures', CAPTION, size: BODY_SIZE) if list.empty? && at[:none]
     return if list.empty? && hazards.empty?
 
-    words = text_mode?
-    px = list_px(:battle)
-    under = battle_under_h(bt)
+    at = at.merge(top: top, px: list_px(:battle), under: battle_under_h(bt))
     @battle_fixed_drawn = nil unless bt[:whole]
-    return battle_fixed(l, src, bt, list, hazards, at.merge(top: top, px: px, under: under)) if bt[:fixed] && !bt[:whole]
+    bosses, rest = bt[:whole] || text_mode? ? [[], list] : list.partition { |cr| cr[:boss] }
+    return battle_crowd(l, src, bt, list, hazards, at) if bosses.empty?
 
+    # A boss is as large as there is room for, in the fixed formation too. The
+    # others and the hazards keep their end, the one you are at, and what is
+    # left of the width: all of it that the boss's picture has no use for, and
+    # never less than BATTLE_BOSS_LEAVES of it.
+    return battle_crowd(l, src, bt.except(:fixed), bosses, hazards, at) if rest.empty?
+
+    wide = [battle_boss_wide(bosses, at), (w * (1 - BATTLE_BOSS_LEAVES)).floor].min
+    left = bt[:face] == 'left'
+    { bosses => [wide, left ? w - wide : 0], rest => [w - wide, left ? 0 : wide] }.each do |some, (room, x)|
+      part = []
+      boss = some.equal?(bosses)
+      # The damage on a boss takes no layers the others are drawn with; the boss has its own, however many they are.
+      free = LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size - (bosses.size * BATTLE_BOSS_OWN)
+      held = boss ? ((rest.size + hazards.size) * BATTLE_BOSS_HOLDS).clamp(0, [free, 0].max) : 0
+      was = (@battle_spots || {}).dup
+      battle_crowd(part, src, boss ? bt.except(:fixed, :justify) : bt, some, boss ? [] : hazards, at.merge(w: room, of: w, used: at[:used] + l.size + held))
+      l.concat(shift(part, x, 0))
+      # Where those just drawn are remembered to be: in all of the field, not in their side of it.
+      some.map { |cr| cr[:id].to_s }.each do |id|
+        spot = (@battle_spots || {})[id]
+        @battle_spots[id] = [spot[0] + x, *spot.drop(1)].freeze if spot && !spot.equal?(was[id])
+      end
+    end
+  end
+
+  BATTLE_BOSS_LEAVES = 0.3 # of the width, for the others and the hazards
+  BATTLE_BOSS_HOLDS = 12 # layers kept for each of them
+  BATTLE_BOSS_OWN = 60 # and for a boss
+
+  # How wide bosses are at the height there is, side by side.
+  def self.battle_boss_wide(bosses, at)
+    tall = [at[:h] - at[:under] - at[:top] - at[:px] - 3, 16].max
+    bosses.sum do |cr|
+      _, iw, ih = BattleArt.all[cr[:art]] || [nil, 1, 1]
+      [(tall * iw / ih.to_f).ceil + 4, wide_px(BATTLE_SLOT_TEXT)].max
+    end + 8
+  end
+
+  # The creatures and the hazards in at[:w], from at[:top] down, in the formation that is set.
+  def self.battle_crowd(l, src, bt, list, hazards, at)
+    return battle_fixed(l, src, bt, list, hazards, at) if bt[:fixed] && !bt[:whole]
+
+    w, h, top, px, under = at.values_at(:w, :h, :top, :px, :under)
+    words = text_mode?
     floor = [h - under, top + 16].max # a part too low for it all shows the top of it
     tall = [floor - top - px - 3, 16].max # the tallest a picture gets: a row of statuses stays free over it
     # The hazards stand before the creatures, at the end you are at; the creatures stay in the middle as long as they keep clear of them.
@@ -395,7 +438,9 @@ module Lode
   # changes size as creatures come and go; only the part's own size counts.
   def self.battle_fixed(l, src, bt, list, hazards, at)
     w, h, top, px, under = at.values_at(:w, :h, :top, :px, :under)
-    rows, size, step, over = battle_fixed_shape(bt, at).values_at(:rows, :size, :step, :over)
+    # (beside a boss they are as large as without it, if the room that is left holds one)
+    rows, size, step, over = battle_fixed_shape(bt, at.merge(w: at[:of] || w)).values_at(:rows, :size, :step, :over)
+    size = [size, [w - 8, 16].max].min if at[:of]
     @battle_fixed_drawn = size
     floor = [h - under, top + 16].max
     left = bt[:face] == 'left'
@@ -408,6 +453,14 @@ module Lode
     from, room = left ? [taken, [w, 16].max] : [0, [w, 16].max - taken]
     ends = [size, step].max # the first one's picture starts at the edge, however close they stand
     cols = [((room - from - 8 - ends) / step) + 1, 1].max
+    # Beside a boss they are smaller before any of them is left out.
+    while at[:of] && cols * rows < list.size && size > BATTLE_FIXED_LEAST && !text_mode?
+      size -= 4
+      step = [(size * bt[:fixed][:space] / 100.0).round, 12].max
+      ends = [size, step].max
+      cols = [((room - from - 8 - ends) / step) + 1, 1].max
+    end
+    @battle_fixed_drawn = size
     spots, left_off = battle_fixed_spots(list, cols * rows)
     spare = LAYER_LIMIT - BATTLE_LAYER_ROOM - at[:used] - l.size
     line = []

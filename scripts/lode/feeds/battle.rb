@@ -281,6 +281,17 @@ module Lode
   BATTLE_LIKE = { 'wooden_doll' => ['darkly inked fetish master', 0.5], 'treekin_sapling' => ['treekin druid', 0.75], RELIC_ART => ['lich', 0.44],
                   'kobold' => ['big ugly kobold', 0.9] }.freeze
 
+  BATTLE_BOSS_HP = 3000 # the health a boss has at least; nothing that comes in numbers has as much
+  BATTLE_BOSSES = %w[battle_worn_empyrean_captain silver_scaled_cold_wyrm cinereous_chthonian_sybil luminous_masked_seferiath].freeze # (before their health is known)
+
+  # A boss is marked as one, and drawn full size. One that was raised to follow somebody is none.
+  def self.battle_boss(cr)
+    return cr if cr[:relic] || cr[:full].to_s.match?(/\Aanimated /i)
+    return cr unless BATTLE_BOSSES.include?(cr[:art]) || (cr[:hp] && cr[:hp][1].to_i >= BATTLE_BOSS_HP)
+
+    cr.merge(boss: true, grow: 1.0)
+  end
+
   def self.battle_template(name) = (Lich::Gemstone::CreatureTemplate[name] rescue nil)
 
   # @return [Hash] grow: how large it is drawn, like: what its height follows, if anything
@@ -364,7 +375,7 @@ module Lode
     list = battle_order(((creatures || {})[:list] || []) + relics_now)
     list = list.reject { |cr| cr[:dead] } unless look[:dead]
     noun = (creatures || {})[:names] == 'noun'
-    list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]) }
+    list = list.map { |cr| cr.merge(cr[:relic] ? {} : battle_kind(cr[:id], cr[:full]), name: noun && !cr[:noun].to_s.empty? ? cr[:noun] : cr[:name]).then { |one| battle_boss(one) } }
     list = look[:fixed] ? battle_slots(list, dead: battle_dead_stands?(look)) : list.tap { @battle_slots = nil }
     look.merge(list: list, hits: battle_hits_now)
   end
@@ -437,8 +448,9 @@ module Lode
   # The fixed formation's places: each living creature keeps the one it took, the first
   # free one counted from you, until it dies or goes. (Another room has other creatures.)
   # dead: the dead stand where they fell, so they keep theirs until they are gone.
+  # A boss takes none: it has a side of its own.
   def self.battle_slots(list, dead: false)
-    living = list.reject { |cr| cr[:dead] && !dead }.map { |cr| cr[:id] }
+    living = list.reject { |cr| (cr[:dead] && !dead) || cr[:boss] }.map { |cr| cr[:id] }
     held = (@battle_slots || {}).slice(*living)
     living.each do |id|
       next if held.key?(id)
@@ -583,7 +595,7 @@ module Lode
       { id: "t#{i}", name: name, full: name, art: art, **battle_size(art, kind, max), statuses: dead ? ['dead'] : words, badges: dead ? [] : creature_marks(words),
         badge_lich: dead ? [] : creature_liches(words), hp: [[left, 0].max, max], target: i.zero?, dead: dead, up: hits.select { |hit| hit[:at] - 600 <= now && hit[:at] + BATTLE_HIT_MS > now } }
     end
-    { list: list.map { |cr| cr.except(:up) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }
+    { list: list.map { |cr| battle_boss(cr.except(:up)) }, hits: list.to_h { |cr| [cr[:id], cr[:up]] } }
   end
 
   # The test's hits on you: two in each set, a light one and a hard one.

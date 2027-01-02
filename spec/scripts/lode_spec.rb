@@ -6847,6 +6847,39 @@ RSpec.describe 'lode.lic' do
     end
   end
 
+  describe 'HANDS in columns' do
+    # Every word by column and row, for a part so many columns wide and rows high.
+    def placed(cols, rows, feet = 1)
+      hands = %w[RIGHT LEFT PREP R1 R2 R3].map { |n| [n, nil, n] }
+      things = (1..feet).map { |i| { id: i, name: "thing#{i}" } }
+      l = []
+      w = cols * suite.wide_px(suite::L6_HAND_W) + 4
+      suite.l6_hands(l, nil, { hands: hands, treasure: { feet: things } }, w, rows * suite.row_px + 2)
+      place = ->(x, y) { [x > w / 2 ? 1 : 0, (y - 2) / suite.row_px] }
+      words = l.select { |e| e[:kind].to_s == 'label' && e[:text] != '-' }
+      tips = l.select { |e| e[:kind].to_s == 'region' }
+      [words.to_h { |e| [e[:text], place.(e[:x], e[:y])] }, tips.to_h { |e| [e[:label], place.(e[:x1], e[:y1])] }]
+    end
+
+    it 'keeps your hands and FEET on the left and the reserve on the right in two' do
+      words, tips = placed(2, 4)
+      expect(words).to include('RIGHT' => [0, 0], 'LEFT' => [0, 1], 'PREP' => [0, 2], 'FEET' => [0, 3], 'thing1' => [0, 3],
+                               'R1' => [1, 0], 'R2' => [1, 1], 'R3' => [1, 2])
+      expect(tips).to include('R1' => [1, 0], 'PREP' => [0, 2], 'get thing1' => [0, 3])
+      expect(placed(2, 4, 0)[0]['FEET']).to eq([0, 3])
+    end
+
+    it 'puts more at your feet under both, and says when some do not fit' do
+      expect(placed(2, 5, 4)[0]).to include('thing1' => [0, 3], 'thing2' => [0, 4], 'thing3' => [1, 3], 'thing4' => [1, 4])
+      expect(placed(2, 4, 4)[0]).to include('thing1' => [0, 3], '+3 more' => [1, 3])
+    end
+
+    it 'goes straight down in one, and as before in two too low for it' do
+      expect(placed(1, 7)[0]).to include('R1' => [0, 3], 'R3' => [0, 5], 'FEET' => [0, 6])
+      expect(placed(2, 2)[0]).to include('RIGHT' => [0, 0], 'LEFT' => [0, 1], 'PREP' => [1, 0], 'R1' => [1, 1])
+    end
+  end
+
   describe 'a font of its own for a part' do
     after { Thread.current[:lode_face] = nil }
 
